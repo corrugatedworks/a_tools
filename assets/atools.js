@@ -47,20 +47,47 @@
     } finally { clearTimeout(timer); }
   }
 
-  // Overpass (OpenStreetMap) query; tries the main server, then public mirrors.
+  // Overpass (OpenStreetMap) query; tries the main server, then public mirrors. When the first server fails, the
+  // shared data layer (assets/lib/data.js, loaded on demand) starts reading the same area from OpenFreeMap (OSM
+  // vector tiles), then Overture Maps, and that answer is used if every mirror fails too.
+  // opts.merge: add the buildings Overture has and OpenStreetMap lacks (for drawings and 3D of buildings).
+  // The JSON says where it came from: j.fallback = 'openfreemap' | 'overture' (absent for Overpass).
   const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-  async function overpass(q, ms = 60000) {
-    let last;
-    for (const url of OVERPASS) {
+  const SELF = (document.currentScript && document.currentScript.src) || '';
+  let dataP = null;
+  function dataLayer() {
+    if (window.ATData) return Promise.resolve(window.ATData);
+    if (!dataP) dataP = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = SELF ? SELF.replace(/atools\.js(\?.*)?$/, 'lib/data.js') : '../../assets/lib/data.js';
+      s.onload = () => res(window.ATData); s.onerror = () => { dataP = null; rej(new Error('data.js')); }; document.head.appendChild(s);
+    });
+    return dataP;
+  }
+  async function overpass(q, ms = 60000, opts = {}) {
+    let last, backup = null;
+    const startBackup = () => { if (!backup) { backup = dataLayer().then(D => D.fallback(q)); backup.catch(() => {}); } };
+    for (let i = 0; i < OVERPASS.length; i++) {
       try {
-        const j = await fetchJson(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) }, ms);
+        const j = await fetchJson(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(q) }, i ? Math.min(ms, 30000) : ms);
         // Overpass reports its own timeouts inside a 200 response.
         if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark))
           throw Object.assign(new Error(j.remark), { why: 'The area is too big or the server too busy for this query.' });
-        return j;
-      } catch (e) { last = e; }
+        return opts.merge ? merged(j, q) : j;
+      } catch (e) { last = e; startBackup(); }
     }
-    throw last;
+    try {
+      const j = await backup;
+      toast(j.fallback === 'openfreemap' ? 'The OpenStreetMap servers are busy, so this map uses OpenFreeMap (OpenStreetMap data, updated weekly).' : 'OpenStreetMap could not be reached, so this map uses Overture Maps data.');
+      return opts.merge ? merged(j, q) : j;
+    } catch (e) { throw last; }
+  }
+  const merged = (j, q) => dataLayer().then(D => D.mergeBuildings(j, q)).catch(() => j);
+
+  // A short message at the bottom of the window that goes away by itself.
+  function toast(text, ms = 7000) {
+    let el = document.getElementById('atToast');
+    if (!el) { el = document.createElement('div'); el.id = 'atToast'; el.className = 'at-toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.textContent = text; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), ms);
   }
   // One-line message for a failed load, e.g. errorText(e, 'buildings').
   const errorText = (e, what) => `Could not load ${what}. ${(e && e.why) || 'Something went wrong.'} Try again in a minute${/too big/.test((e && e.why) || '') ? ' or pick a smaller area' : ''}.`;
@@ -171,7 +198,7 @@
     document.querySelectorAll('[data-feedback]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); feedbackDialog(); }));
   }
 
-  window.ATools = { getSite, setSite, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy };
+  window.ATools = { getSite, setSite, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer };
   startCounter();
   document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); });
 })();

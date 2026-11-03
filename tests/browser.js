@@ -42,6 +42,21 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
+  // 1b. Overpass down: a tool still draws, from the shared data layer's fallback (stand-in here), and says so.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addInitScript(([s, els]) => { localStorage.setItem('atools.site', JSON.stringify(s)); window.ATData = { fallback: async () => ({ elements: els, fallback: 'openfreemap' }), mergeBuildings: async j => (j.merged = true, j) }; }, [{ lat: lat0, lng: lng0, name: 'Kadıköy' }, F.osm().elements]);
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    await p.route('**/*', r => { const u = r.request().url();
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+    await p.goto(ROOT + 'tools/figure-ground/index.html'); await p.waitForTimeout(300);
+    await runBtn(p, 'load').catch(e => p.errs.push(e.message));
+    const fg = await p.evaluate(() => ({ st: document.getElementById('status').textContent, toast: (document.getElementById('atToast') || {}).textContent || '', paths: document.querySelectorAll('#out svg path, svg path').length }));
+    ok(/buildings loaded/.test(fg.st) && /OpenFreeMap/.test(fg.toast) && !p.errs.length, `Overpass down: Figure-Ground draws from the fallback and says where the data came from (${fg.st} · "${fg.toast.slice(0, 60)}…")`);
+    await ctx.close();
+  }
+
   // 2. Site Section: a 580 m line through 14 buildings cuts all 14 (buildings near B were dropped before),
   //    and the ground does not ride over the roofs (the elevation model includes +12 m building bumps).
   {

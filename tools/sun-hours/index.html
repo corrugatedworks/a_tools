@@ -113,6 +113,7 @@
 <script src="../../assets/lib/sun.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
+<script src="../../assets/lib/data.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const rad = Math.PI / 180, MARGIN = 120, STEP = 10;   // metres of neighbours outside the square; minutes per sun step
@@ -217,8 +218,8 @@ async function run() {
   $('status').innerHTML = '<span class="spinner"></span>Loading neighbouring buildings…';
   let masses = [], note = '';
   try {
-    const [j, G] = await Promise.all([ATFabric.fetchMasses(s, R + MARGIN), $('oGhsl').checked ? ATGhsl.load(s, R + MARGIN).catch(() => null) : null]);
-    masses = ATFabric.masses(j, s, R + MARGIN, { defH: +$('defH').value || 9, floorH: 3, ghsl: G && G.cells ? G : null });
+    const [j, G] = await Promise.all([ATFabric.fetchMasses(s, R + MARGIN), ATData.context(s, R + MARGIN, { ghsl: $('oGhsl').checked }).catch(() => null)]);
+    masses = ATFabric.masses(j, s, R + MARGIN, { defH: +$('defH').value || 9, floorH: 3, ghsl: G && G.ghsl, heritage: G && G.heritage });
   } catch (e) {
     if (footprint.length < 3) {   // nothing would cast a shadow: a result would only mislead
       clearResult(); $('status').textContent = ATools.errorText(e, 'neighbouring buildings'); $('run').disabled = false; return;

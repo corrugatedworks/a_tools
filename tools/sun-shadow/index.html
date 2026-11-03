@@ -267,7 +267,7 @@ async function loadNeighbours() {
   $('ctxInfo').innerHTML = '<span class="spinner"></span>Loading neighbours…';
   const q = `[out:json][timeout:20];way["building"](around:200,${lat},${lng});out geom;`;
   try {
-    const [j, G] = await Promise.all([ATools.overpass(q, 30000), $('oGhsl').checked ? ATGhsl.load({ lat, lng }, 250).then(g => g.cells ? g : null).catch(() => null) : null]);
+    const [j, G] = await Promise.all([ATools.overpass(q, 30000, { merge: true }), $('oGhsl').checked ? ATGhsl.load({ lat, lng }, 250).then(g => g.cells ? g : null).catch(() => null) : null]);
     const fpC = state.footprint.length ? centroid(state.footprint) : null;
     neighbourLayer.clearLayers();
     let known = 0;

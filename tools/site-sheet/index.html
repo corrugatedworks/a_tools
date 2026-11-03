@@ -149,6 +149,7 @@
 <script src="../../assets/lib/climate.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
+<script src="../../assets/lib/data.js"></script>
 <script src="../../assets/lib/axo.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -205,8 +206,8 @@ async function make() {
   };
   $('sunLegend').innerHTML = `<span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:#5d8a3c"></i>20 Mar</span><span><i style="background:#2f5d8a"></i>21 Dec</span><span>Times UTC${tz >= 0 ? '+' : ''}${tz}</span>`;
 
-  const [fab, cli, gh] = await Promise.allSettled([ATFabric.load(s, R), ATClimate.fetchYear(s, year), ATGhsl.load(s, Math.min(R, 250))]);
-  const G = gh.status === 'fulfilled' && gh.value.cells ? gh.value : null;
+  const [fab, cli, gh] = await Promise.allSettled([ATFabric.load(s, R), ATClimate.fetchYear(s, year), ATData.context(s, Math.min(R, 250))]);
+  const C = gh.status === 'fulfilled' ? gh.value : null, G = C && C.ghsl;
   const geo = fab.status === 'fulfilled' ? fab.value : null, d = cli.status === 'fulfilled' ? cli.value : null;
 
   let st = null;
@@ -216,7 +217,7 @@ async function make() {
     $('fgSub').textContent = `${2 * R >= 1000 ? (2 * R / 1000) + ' km' : 2 * R + ' m'} square around the site · ${st.count.toLocaleString('en-US')} buildings`;
     $('fgLegend').innerHTML = `<span><i style="background:#111"></i>Buildings</span><span><i style="background:#c9c6bd"></i>Streets</span><span><i style="background:#dfe8d6"></i>Green</span><span><i style="background:#d6e3ee"></i>Water</span><span><i style="background:#c8553d;border-radius:50%"></i>Site</span>`;
     // Massing of the nearest 500 m, from the same download; unknown heights from GHSL, else 3 floors.
-    const RA = Math.min(R, 250), ms = ATFabric.masses(geo.raw, s, RA, { defH: 9, floorH: 3, ghsl: G });
+    const RA = Math.min(R, 250), ms = ATFabric.masses(geo.raw, s, RA, { defH: 9, floorH: 3, ghsl: G, heritage: C && C.heritage });
     const known = ms.filter(m => m.known).length;
     $('axo').innerHTML = `<svg viewBox="0 0 1000 820">${ATAxo.svg(ms, { R: RA, H: 820 })}</svg>`;
     try { // crop to the drawing so the model fills its panel

@@ -109,6 +109,7 @@
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
+<script src="../../assets/lib/data.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const rad = Math.PI / 180, MAXL = 1000, SCALES = [100, 200, 500, 1000, 2000, 5000];
@@ -220,8 +221,8 @@ async function run() {
   $('status').innerHTML = '<span class="spinner"></span>Loading buildings, streets and terrain…';
   const NS = 100, prof = [...Array(NS)].map((_, i) => m2ll([b[0] * i / (NS - 1), b[1] * i / (NS - 1)], o));
   const [osm, ter, gh] = await Promise.allSettled([ATFabric.fetchMasses({ lat: mid.lat, lng: mid.lng }, R, { roads: true }), elevations(prof),
-    $('oGhsl').checked ? ATGhsl.load(o, L0 + depth + 60) : Promise.resolve(null)]);
-  const G = gh.status === 'fulfilled' && gh.value && gh.value.cells ? gh.value : null;
+    ATData.context(o, L0 + depth + 60, { ghsl: $('oGhsl').checked })]);
+  const C = gh.status === 'fulfilled' ? gh.value : null, G = C && C.ghsl;
   const notes = [];
   if (osm.status !== 'fulfilled' && ter.status !== 'fulfilled') {
     $('status').textContent = ATools.errorText(osm.reason, 'buildings or terrain'); $('run').disabled = false; return;
@@ -235,7 +236,7 @@ async function run() {
   let cut = [], beyond = [], roads = [];
   if (osm.status === 'fulfilled') {
     const j = osm.value, ms = ATFabric.masses(j, o, L0 + depth + 60, {   // coordinates are from A, so the box must reach past B
-      defH: +$('defH').value || 9, floorH: 3, ghsl: G });
+      defH: +$('defH').value || 9, floorH: 3, ghsl: G, heritage: C && C.heritage });
     usedGhsl = ms.some(m => m.est === 'ghsl');
     ms.forEach(m => {
       const iv = cutIntervals(m, L0, b), h = m.z1 - m.z0, lv = m.tags && m.tags['building:levels'] ? +m.tags['building:levels'] : null, name = m.tags && m.tags.name || '';

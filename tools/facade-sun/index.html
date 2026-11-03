@@ -113,6 +113,7 @@
 <script src="../../assets/lib/sun.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
+<script src="../../assets/lib/data.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const rad = Math.PI / 180, NEAR = 200;   // metres of neighbours that can cast shadows on the facades
@@ -169,8 +170,8 @@ $('pick').onclick = async () => {
   const c = map.getCenter(), at = { lat: c.lat, lng: c.lng };
   $('status').innerHTML = '<span class="spinner"></span>Loading mapped buildings…';
   try {
-    const [j, gh] = await Promise.all([ATFabric.fetchMasses(at, 150), $('oGhsl').checked ? ATGhsl.load(at, 150).then(g => g.cells ? g : null).catch(() => null) : null]);
-    mapped = { at, list: ATFabric.masses(j, at, 150, { defH: +$('defH').value || 9, floorH: 3, ghsl: gh }) };
+    const [j, gh] = await Promise.all([ATFabric.fetchMasses(at, 150), ATData.context(at, 150, { ghsl: $('oGhsl').checked }).catch(() => null)]);
+    mapped = { at, list: ATFabric.masses(j, at, 150, { defH: +$('defH').value || 9, floorH: 3, ghsl: gh && gh.ghsl, heritage: gh && gh.heritage }) };
   } catch (e) { $('status').textContent = ATools.errorText(e, 'buildings') + ' You can draw the footprint instead.'; stopModes(); return; }
   if (!picking) return;
   pickLayer.clearLayers();
@@ -282,7 +283,7 @@ async function run() {
 
   $('status').innerHTML = '<span class="spinner"></span>Loading neighbours' + (year ? ' and weather…' : '…');
   const [mres, wres] = await Promise.allSettled([
-    Promise.all([ATFabric.fetchMasses(s, NEAR), $('oGhsl').checked ? ATGhsl.load(s, NEAR).then(g => g.cells ? g : null).catch(() => null) : null]).then(([j, gh]) => ATFabric.masses(j, s, NEAR, { defH: +$('defH').value || 9, floorH: 3, ghsl: gh })),
+    Promise.all([ATFabric.fetchMasses(s, NEAR), ATData.context(s, NEAR, { ghsl: $('oGhsl').checked }).catch(() => null)]).then(([j, gh]) => ATFabric.masses(j, s, NEAR, { defH: +$('defH').value || 9, floorH: 3, ghsl: gh && gh.ghsl, heritage: gh && gh.heritage })),
     year ? fetchRadiation(s, year) : Promise.resolve(null)
   ]);
   let masses = [];

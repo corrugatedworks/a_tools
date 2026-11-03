@@ -177,3 +177,8 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 .fb-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 @media print { .fb-open, dialog.fb { display: none !important; } }
 @media (max-width: 520px) { .site-pill { max-width: 34vw; } .fb-open { padding: 0 10px; } }
+
+/* Toast: a short message at the bottom of the window */
+.at-toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); max-width: min(560px, calc(100% - 32px)); background: var(--ink); color: #fff;
+  font-size: 13px; line-height: 1.45; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 1000; }
+.at-toast.on { opacity: 1; transform: translate(-50%, 0); }

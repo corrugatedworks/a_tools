@@ -97,6 +97,7 @@
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
+<script src="../../assets/lib/data.js"></script>
 <script src="../../assets/lib/axo.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -163,8 +164,8 @@ function groundAt(T, x, y) {
   return (fx >= fy ? a + fx * (b - a) + fy * (c - b) : a + fy * (d - a) + fx * (c - d)) - T.base;
 }
 
-function buildModel(j, T, G) {
-  const buildings = ATFabric.masses(j, site, R, { defH: +$('defH').value || 9, floorH: +$('floorH').value || 3, ground: (x, y) => groundAt(T, x, y), ghsl: G });
+function buildModel(j, T, G, HER) {
+  const buildings = ATFabric.masses(j, site, R, { defH: +$('defH').value || 9, floorH: +$('floorH').value || 3, ground: (x, y) => groundAt(T, x, y), ghsl: G, heritage: HER });
   const streets = j.elements.filter(el => el.tags && el.tags.highway && el.geometry).map(el => el.geometry.map(g => ATFabric.xy(g.lat, g.lon, site)));
   return { buildings, streets, T };
 }
@@ -201,14 +202,14 @@ async function load() {
   $('status').innerHTML = '<span class="spinner"></span>Loading buildings' + ($('oTerrain').checked ? ' and terrain…' : '…');
   $('load').disabled = true;
   const o = { ...site };
-  const [osm, ter, gh] = await Promise.allSettled([fetchOsm(o), $('oTerrain').checked ? fetchTerrain(o) : Promise.resolve(null), $('oGhsl').checked ? ATGhsl.load(o, R) : Promise.resolve(null)]);
+  const [osm, ter, gh] = await Promise.allSettled([fetchOsm(o), $('oTerrain').checked ? fetchTerrain(o) : Promise.resolve(null), ATData.context(o, R, { ghsl: $('oGhsl').checked })]);
   if (osm.status !== 'fulfilled') {
     $('status').textContent = ATools.errorText(osm.reason, 'buildings');
     $('load').disabled = false; return;
   }
   const T = ter.status === 'fulfilled' ? ter.value : null;
-  const G = gh.status === 'fulfilled' && gh.value && gh.value.cells ? gh.value : null;
-  model = buildModel(osm.value, T, G);
+  const C = gh.status === 'fulfilled' ? gh.value : null, G = C && C.ghsl, HER = C && C.heritage;
+  model = buildModel(osm.value, T, G, HER);
   model.site = o;
   const bs = model.buildings, known = bs.filter(b => b.known).length;
   $('sB').textContent = bs.length.toLocaleString('en-US');

@@ -185,7 +185,7 @@ async function run() {
      node["amenity"];node["shop"];node["office"];); out geom;`;
   $('run').disabled = true; $('status').innerHTML = '<span class="spinner"></span>Loading OpenStreetMap data…';
   try {
-    const [j, gh] = await Promise.all([ATools.overpass(q, 120000), ATGhsl.load(o, Math.max(w, h) / 2).then(g => g.cells ? g : null).catch(() => null)]);
+    const [j, gh] = await Promise.all([ATools.overpass(q, 120000, { merge: true }), ATGhsl.load(o, Math.max(w, h) / 2).then(g => g.cells ? g : null).catch(() => null)]);
     $('status').innerHTML = '<span class="spinner"></span>Classifying…';
     await new Promise(r => setTimeout(r, 20));
     data = build(j, o, w, h, gh);

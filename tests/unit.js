@@ -3,8 +3,8 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
 ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
 ctx.ATSentinel = S2; ctx.ATTerrain = TR;
@@ -177,6 +177,27 @@ const laserChecks = (async () => {
   const zz = await GIS.zip([{ name: 'doc.kml', data: kml }, { name: 'files/a.txt', data: 'x'.repeat(500) }]), un = await GIS.unzip(zz);
   ok(un.length === 2 && new TextDecoder().decode(un[0].data) === kml && un[1].data.length === 500, 'KMZ: the ZIP reader gets back what the writer stored and deflated');
 })();
+// Shared heights: the same building gets the same height whatever the radius of the call, the source (ids differ
+// between Overpass, OpenFreeMap and Overture) and the tool; a Wikidata item lifts the building it stands in.
+{
+  const site = { lat: 40.99, lng: 29.03 }, mL = 1 / 110540, mG = 1 / (111320 * Math.cos(40.99 * Math.PI / 180));
+  const sq = (x, y, w, id, tags = { building: 'yes' }) => ({ type: 'way', id, tags, geometry: [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => ({ lat: site.lat + b * mL, lon: site.lng + a * mG })) });
+  const els = k => [sq(0, 0, 20, 1 + k), sq(40, 10, 15, 2 + k), sq(-60, 30, 12, 3 + k, { building: 'mosque', name: 'Test Camii' }), sq(100, -80, 30, 4 + k, { building: 'yes', 'building:levels': '5' }), sq(-120, -40, 18, 5 + k)];
+  const gh = { at: (x, y) => 9 + (x > 0 ? 3 : 0) }, her = [{ name: 'Test Camii', kind: 'mosque', lat: site.lat + 36 * mL, lng: site.lng - 54 * mG, height: 31 }];
+  const A = F.masses({ elements: els(0) }, site, 150, { ghsl: gh, heritage: her }), B = F.masses({ elements: els(1000) }, site, 500, { ghsl: gh, heritage: her });
+  const hs = ms => ms.map(m => +(m.z1 - m.z0).toFixed(2)).join(',');
+  ok(hs(A) === hs(B), `heights: radius 150 m and 500 m, and other ids, give the same heights (${hs(A)})`);
+  const cami = A.find(m => m.tags.name === 'Test Camii'), five = A.find(m => m.tags['building:levels'] === '5');
+  ok(cami.est === 'wikidata' && cami.height === 31 && cami.landmark === 'Test Camii' && five.known && five.height === 15, 'heights: the Wikidata item gives the mosque 31 m; OSM levels stay as tagged');
+  const C = F.masses({ elements: els(0) }, site, 150, { ghsl: gh, heritage: [{ ...her[0], height: null }] });
+  ok(C.find(m => m.landmark).est === 'landmark rule' && Math.abs(C.find(m => m.landmark).height - 10) < 0.01, 'heights: without a Wikidata height, a small mosque takes the rule (10 m)');
+  ok(DA.areaOf('[out:json][bbox:40.98,29.02,41.00,29.04];way["building"];out geom;').half > 800 && Math.round(DA.areaOf('way(around:300,40.99,29.03)').half) === 300 && DA.themesOf('nwr["amenity"="cafe"];way["highway"]').join() === 'transportation,places',
+    'data layer: query area from a bbox or around:, themes from the OSM keys');
+  const T = (l, p, ty) => DA.ofmTags(l, p, ty);
+  ok(T('building', { render_height: 12 }, 3).height === '12' && !T('building', { render_height: 5 }, 3).height && T('transportation', { class: 'minor', brunnel: 'bridge' }, 2).highway === 'residential' && T('transportation', { class: 'path', subclass: 'steps' }, 2).highway === 'steps' &&
+    T('poi', { subclass: 'cafe', name: 'X' }, 1).amenity === 'cafe' && T('poi', { class: 'shop', subclass: 'supermarket' }, 1).shop === 'supermarket' && T('water', { class: 'ocean' }, 3).water === 'sea',
+    'data layer: OpenFreeMap features read as OSM tags (5 m is the unknown-height default, so it is dropped)');
+}
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([

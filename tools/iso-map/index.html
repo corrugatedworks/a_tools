@@ -171,7 +171,7 @@ async function run() {
      nwr["historic"]["name"];nwr["tourism"~"^(attraction|museum|viewpoint|gallery)$"]["name"];nwr["man_made"~"^(tower|lighthouse|pier|minaret)$"];way["building:part"];way["barrier"="city_wall"];way["historic"="citywalls"];); out geom;`;
   $('run').disabled = true; $('status').innerHTML = '<span class="spinner"></span>Loading OpenStreetMap data…';
   try {
-    const [osm, ter, gh] = await Promise.allSettled([ATools.overpass(q, 120000), terrainGrid(o, R), ATGhsl.load(o, R)]);
+    const [osm, ter, gh] = await Promise.allSettled([ATools.overpass(q, 120000, { merge: true }), terrainGrid(o, R), ATGhsl.load(o, R)]);
     if (osm.status !== 'fulfilled') throw osm.reason;
     data = build(osm.value, o, R);
     data.terr = ter.status === 'fulfilled' ? ter.value : null;

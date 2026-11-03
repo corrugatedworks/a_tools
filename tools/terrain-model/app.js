@@ -141,7 +141,7 @@ async function build() {
   const shaped = [];
   if ($('rBench').checked && lay.roads.length) { ATTerrain.benches(T, lay.roads.filter(r => r.car && !r.bridge && !r.tunnel && !r.area).map(r => ({ pts: r.pts, width: r.width }))); shaped.push('road benches'); }
   if ($('rChan').checked && lay.waterways.length) { ATTerrain.channels(T, lay.waterways.filter(w => !w.tunnel)); shaped.push('stream beds'); }
-  const massOpts = () => ({ defH: 9, floorH: 3, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G });
+  const massOpts = () => ({ defH: 9, floorH: 3, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
   // Buildings cut to the square, so the model has a clean edge.
   const cut = bs => bs.map(b => ({ ...b, outer: clipSquare(b.outer, half), holes: b.holes.map(h => clipSquare(h, half)).filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > 2);
@@ -150,7 +150,7 @@ async function build() {
   // Sea floor under the sea (the model ground only; the analysis keeps the sea at 0 m).
   let seaDepth = 0;
   if (BA && seaMask) { seaDepth = ATOpen.seaFloor(T, seaMask, BA); ATTerrain.stats(T); shaped.push(`sea floor to ${Math.round(seaDepth)} m`); }
-  const landmarks = monuments(buildings, WD, o, T);
+  const landmarks = landmarkList(buildings);
   step('shape', 'ok', shaped.join(', ') || 'as measured');
   await tick();
 
@@ -188,32 +188,15 @@ async function build() {
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 let PIN = null;   // scenes and releases of an opened project, used by the next build
-// Landmarks: a building with no height of its own that holds a Wikidata item (or is tagged as one in OSM) takes
-// the item's height (P2048), else a rule for its kind: castles and fortresses 14 m, mosques and churches from the
-// size of the prayer hall (a dome rises with the span), clock towers 18 m, towers 20 m, tombs and baths 7 m.
-const LANDMARK = [
-  [/castle|fortress|fort\b|citadel|kale/i, () => 14], [/clock tower|saat kulesi/i, () => 18], [/lighthouse|fener/i, () => 16], [/tower|kule/i, () => 20],
-  [/mosque|cami|mescit/i, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/cathedral|basilica|church|kilise|chapel|synagogue|monastery/i, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
-  [/türbe|tomb|mausoleum|bath|hammam|hamam|kiosk|köşk|fountain|çeşme/i, () => 7], [/madrasa|medrese|caravanserai|han\b|inn/i, () => 9], [/theatre|opera|palace|saray/i, a => Math.min(24, Math.max(12, 6 + Math.sqrt(a) * 0.25))]];
-function monuments(buildings, WD, o, T) {
-  const out = [], items = (WD || []).filter(w => w.height || LANDMARK.some(([re]) => re.test(w.kind + ' ' + w.name)));
-  const grid = new Map(), cell = 50, key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
-  buildings.forEach(b => { const c = b.outer[0]; const k = key(c[0], c[1]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); });
-  const near = (x, y) => { const r = []; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) (grid.get((Math.floor(x / cell) + i) + ',' + (Math.floor(y / cell) + j)) || []).forEach(b => r.push(b)); return r; };
-  const setH = (b, h, why, name) => {
-    const gs = b.outer.map(([x, y]) => ATTerrain.at(T, x, y)), zm = (Math.min(...gs) + Math.max(...gs)) / 2;
-    b.z1 = Math.max(b.z0 + 2, zm + h); b.est = why; b.landmark = name; out.push({ name, h: +h.toFixed(1), why });
-  };
-  items.forEach(w => {
-    const cand = near(w.x, w.y).filter(b => !b.known && !b.landmark);
-    let b = cand.find(b => ATTerrain.inside([w.x, w.y], b.outer));
-    if (!b) b = cand.map(b => ({ b, d: Math.min(...b.outer.map(p => Math.hypot(p[0] - w.x, p[1] - w.y))) })).filter(x => x.d < 15).sort((a, c) => a.d - c.d)[0]?.b;
-    if (!b) return;
-    const a = Math.abs(ATTerrain.signedArea(b.outer)), rule = LANDMARK.find(([re]) => re.test(w.kind + ' ' + w.name));
-    if (w.height) setH(b, w.height, 'wikidata', w.name); else if (rule) setH(b, rule[1](a), 'landmark rule', w.name);
+// Landmarks with their own height (the rules live in ATFabric.masses, shared by every tool); OSM and Overture
+// landmarks without a Wikidata item keep the type defaults of ATFabric.estimate and are named here.
+function landmarkList(buildings) {
+  const out = [];
+  buildings.forEach(b => {
+    const t = b.tags || {};
+    if (b.landmark) out.push({ name: b.landmark, h: +(b.height || b.z1 - b.z0).toFixed(1), why: b.est });
+    else if (!b.known && (t.historic || /^(mosque|church|cathedral|castle|tower)$/.test(t.building || '')) && t.name) { b.landmark = t.name; out.push({ name: t.name, h: +(b.z1 - b.z0).toFixed(1), why: 'type default' }); }
   });
-  // OSM or Overture landmarks without a Wikidata item keep the type defaults of ATFabric.estimate; name them.
-  buildings.forEach(b => { const t = b.tags || {}; if (!b.landmark && !b.known && (t.historic || /^(mosque|church|cathedral|castle|tower)$/.test(t.building || '')) && t.name) { b.landmark = t.name; b.est = b.est || 'type default'; out.push({ name: t.name, h: +(b.z1 - b.z0).toFixed(1), why: 'type default' }); } });
   return out;
 }
 // Labels: Wikidata's listed and historic buildings first, then Overture places by rank and confidence, at most
