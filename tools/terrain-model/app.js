@@ -93,7 +93,8 @@ const lineInBox = (pts, h) => pts.some(([x, y]) => Math.abs(x) <= h && Math.abs(
 async function build() {
   const o = { ...site }, half = SIZE / 2, want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
-  progress(`Building model · ${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square`);
+  // The title gives the area: the size chosen is the side of the square.
+  progress(`Building model · ${SIZE >= 1000 ? +(SIZE * SIZE / 1e6).toFixed(2) + ' km²' : +(SIZE * SIZE / 1e4).toFixed(2) + ' ha'}`);
   const n = SIZE <= 500 && DETAIL > 401 ? 401 : DETAIL;
   step('dem', 'run');
   const dem = ATTerrain.load(o, half, { n, onStep: s => step('dem', 'run', s) }).then(T => { step('dem', 'ok', `${T.src.split(' (')[0]} · ${n}×${n}`); return T; }, e => { step('dem', 'fail', e.why || e.message); throw e; });
