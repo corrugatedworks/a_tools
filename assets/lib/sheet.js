@@ -2,108 +2,331 @@
 // A nod to the drafting sheet (a double frame with grid references along the border, register marks, a ruled title
 // block, an alternating scale bar, a stamped sheet number), set in Inter and JetBrains Mono on warm paper, with one
 // accent colour. Any ISO size or a custom one, landscape or portrait; the drawing area is what is left of the page.
-// ATSheet.PAPER, ATSheet.size(name, orient) → [w, h] mm; ATSheet.fit(extentM, scales, paper) → scales that fit.
-// ATSheet.frame(opts) → { svg: string (open <svg> with paper, frame and title block; close it with '</svg>'), area: { x, y, w, h } }
-//   opts: { w, h (mm), title, kicker, subtitle, site, scale, sheet: '06', of: '07', date, sources, north: true,
-//           scaleBar: { m, scale }, accent, ink, paper, notes: [lines], legend: svg string (drawn in the block) }
+// Landscape: the title block is a column on the right. Portrait: it is a strip along the foot, and a legend, if any,
+// gets a column on the right of the drawing.
+//
+// ATSheet.size(name, orient) → [w, h] mm            ATSheet.area(w, h, { legend }) → { x, y, w, h } drawing area
+// ATSheet.fit(extentM, scales, paper, orient)      → scales at which an extent fits
+// ATSheet.paperFor(wM, hM, scale, orient, opts)    → smallest ISO paper whose drawing area holds wM × hM metres at 1:scale
+// ATSheet.frame(opts) → { svg: open <svg> with paper, frame and title block (close it with '</svg>'), area, page }
+//   opts: { w, h (mm), title, kicker, subtitle, site, coords, scale, sheet: '06', of: '07', date, sources, notes: [lines],
+//           north: true | false, scaleBar: { scale }, legend: svg string drawn at legendW × legendH mm (scaled to fit),
+//           accent, ink, paper }
+// ATSheet.panels(list, area, opts) → svg string: drawings laid out in a grid on the drawing area, each with a numbered
+//   caption. list: [{ title, sub, body: svg string or <svg> element or canvas or image URL, aspect: w / h }]
+// ATSheet.page(opts) → a whole sheet as one svg string (frame + opts.panels or opts.draw(area) → svg string)
+// ATSheet.print(svgs, [w, h]) prints the sheets (one per page) at their paper size; ATSheet.png(svg, name, dpi);
+// ATSheet.saveSvg(svg, name); ATSheet.dialog(opts) opens the sheet window: paper, orientation, preview, PDF / SVG / PNG.
+// ATSheet.picker(el, onChange) draws paper and orientation buttons into el and remembers the choice.
 (function () {
 const PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
+const SCALES = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 25000];
+const MONO = 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace';
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function size(name = 'A3', orient = 'landscape', custom = null) {
   const [a, b] = name === 'custom' && custom ? custom : PAPER[name] || PAPER.A3;
   return orient === 'portrait' ? [Math.min(a, b), Math.max(a, b)] : [Math.max(a, b), Math.min(a, b)];
 }
-// Title block width and the margins, in mm, for a page w × h.
-const layout = (w, h) => { const m = w >= 800 ? 14 : w >= 500 ? 11 : 8, tb = Math.min(110, Math.max(70, w * 0.2)); return { m, tb, gutter: m * 0.7 }; };
-// The drawing area of a page (left of the title block), to size a map before drawing it.
-function area(w, h) { const L = layout(w, h); return { x: L.m + 4, y: L.m + 4, w: w - 2 * L.m - 8 - L.tb - L.gutter, h: h - 2 * L.m - 8 }; }
+// Margins, title block (column width or strip height), legend column and gutter, in mm, for a page w × h.
+function layout(w, h) {
+  const portrait = h > w * 1.02, m = Math.min(w, h) >= 500 ? 14 : Math.min(w, h) >= 280 ? 11 : 8;
+  const k = Math.sqrt(Math.max(w, h) / 420);
+  return { m, portrait, gutter: m * 0.7, tb: portrait ? Math.min(78, Math.max(40, 46 * k)) : Math.min(110, Math.max(70, w * 0.2)), lg: Math.min(110, Math.max(46, w * 0.22)), k };
+}
+// The drawing area of a page, to size a drawing before making it; opts.legend reserves the legend column in portrait.
+function area(w, h, opts = {}) {
+  const L = layout(w, h), x = L.m + 4, y = L.m + 4;
+  if (!L.portrait) return { x, y, w: w - 2 * L.m - 8 - L.tb - L.gutter, h: h - 2 * L.m - 8 };
+  const lg = opts.legend ? L.lg + L.gutter : 0;
+  return { x, y, w: w - 2 * L.m - 8 - lg, h: h - 2 * L.m - 8 - L.tb - L.gutter };
+}
 // Scales (from a list) at which an extent of extentM metres fits the drawing area of the paper.
-function fit(extentM, scales, paper = 'A3', orient = 'landscape') { const [w, h] = size(paper, orient), A = area(w, h), room = Math.min(A.w, A.h); return scales.filter(s => extentM * 1000 / s <= room); }
-// The smallest ISO paper on which an extent fits at a scale.
-function smallest(extentM, scale, orient = 'landscape') { return Object.keys(PAPER).reverse().find(p => fit(extentM, [scale], p, orient).length) || 'A0'; }
+function fit(extentM, scales = SCALES, paper = 'A3', orient = 'landscape') { const [w, h] = size(paper, orient), A = area(w, h), room = Math.min(A.w, A.h); return scales.filter(s => extentM * 1000 / s <= room); }
+// The smallest ISO paper whose drawing area holds wM × hM metres at 1:scale.
+function paperFor(wM, hM, scale, orient = 'landscape', opts = {}) {
+  return Object.keys(PAPER).reverse().find(p => { const [w, h] = size(p, orient), A = area(w, h, opts); return wM * 1000 / scale <= A.w + 0.01 && hM * 1000 / scale <= A.h + 0.01; }) || null;
+}
+const smallest = (extentM, scale, orient = 'landscape') => paperFor(extentM, extentM, scale, orient) || 'A0';
+// The page for a drawing of dw × dh mm at true scale: the chosen paper, or with 'auto' the smallest that holds it.
+function pageFor(p, dw, dh, opts = {}) {
+  let w = p.w, h = p.h;
+  if (p.paper === 'auto') { const pa = Object.keys(PAPER).reverse().find(n => { const [a, b] = size(n, p.orient), A = area(a, b, opts); return dw <= A.w + 0.01 && dh <= A.h + 0.01; }) || 'A0'; [w, h] = size(pa, p.orient); }
+  const A = area(w, h, opts); return { w, h, A, fits: dw <= A.w + 0.01 && dh <= A.h + 0.01 };
+}
+// A drawing made at true size (mm) on the area: centred if it fits, else shrunk to fit.
+function atScale(svg, A, fits) { const d = body(svg); if (fits) { const m = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/.exec(d.svg || ''); if (m) return place(d, A.x + (A.w - +m[1]) / 2, A.y + (A.h - +m[2]) / 2, +m[1], +m[2]); } return place(d, A.x, A.y, A.w, A.h); }
+
+// Words of a text in lines of at most `per` characters.
+const lines = (t, per) => { const out = []; let line = ''; String(t).split(/\s+/).forEach(wd => { if ((line + ' ' + wd).trim().length > per && line) { out.push(line.trim()); line = ''; } line += ' ' + wd; }); if (line.trim()) out.push(line.trim()); return out; };
 
 function frame(o) {
   const w = o.w || 420, h = o.h || 297, L = layout(w, h), m = L.m, ink = o.ink || '#1b1b19', paper = o.paper || '#f6f3ec', acc = o.accent || '#c8553d';
-  const soft = '#6d6a63', faint = '#a8a398', f = w / 420;   // type grows a little with the page
-  const fs = v => (v * Math.max(0.8, Math.min(1.6, Math.sqrt(f)))).toFixed(2);
-  const A = area(w, h), tx = w - m - L.tb, ty = m, tw = L.tb, th = h - 2 * m;
+  const soft = '#6d6a63', faint = '#a8a398';
+  const fs = v => +(v * Math.max(0.8, Math.min(1.6, L.k))).toFixed(2);   // type grows a little with the page
+  const A = area(w, h, { legend: !!o.legend });
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" font-family="Inter, Helvetica, Arial, sans-serif" fill="${ink}">`;
   s += `<rect width="${w}" height="${h}" fill="${paper}"/>`;
   // Frame: a heavy outer line and a hairline inside it, with grid references in the band between.
   s += `<rect x="${m - 4}" y="${m - 4}" width="${w - 2 * m + 8}" height="${h - 2 * m + 8}" fill="none" stroke="${ink}" stroke-width="0.6"/>`;
   s += `<rect x="${m}" y="${m}" width="${w - 2 * m}" height="${h - 2 * m}" fill="none" stroke="${ink}" stroke-width="0.15"/>`;
-  const cols = Math.max(4, Math.round((w - 2 * m) / 70)), rows = Math.max(3, Math.round((h - 2 * m) / 70));
+  const cols = Math.max(4, Math.round((w - 2 * m) / 70)), rows = Math.max(3, Math.round((h - 2 * m) / 70)), ref = `font-family="${MONO}" font-size="${fs(2)}" text-anchor="middle" fill="${soft}"`;
   for (let i = 0; i < cols; i++) {
-    const x0 = m + (w - 2 * m) * i / cols, x1 = m + (w - 2 * m) * (i + 1) / cols, cx = (x0 + x1) / 2;
+    const x0 = m + (w - 2 * m) * i / cols, cx = (m + (w - 2 * m) * (i + 0.5) / cols).toFixed(1);
     if (i) s += `<path d="M${x0.toFixed(1)} ${m - 4}V${m}M${x0.toFixed(1)} ${h - m}V${h - m + 4}" stroke="${ink}" stroke-width="0.15"/>`;
-    s += `<text x="${cx.toFixed(1)}" y="${m - 1.2}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2)}" text-anchor="middle" fill="${soft}">${i + 1}</text><text x="${cx.toFixed(1)}" y="${h - m + 3}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2)}" text-anchor="middle" fill="${soft}">${i + 1}</text>`;
+    s += `<text x="${cx}" y="${m - 1.2}" ${ref}>${i + 1}</text><text x="${cx}" y="${h - m + 3}" ${ref}>${i + 1}</text>`;
   }
   for (let j = 0; j < rows; j++) {
-    const y0 = m + (h - 2 * m) * j / rows, y1 = m + (h - 2 * m) * (j + 1) / rows, cy = (y0 + y1) / 2 + 0.8, L1 = String.fromCharCode(65 + j);
+    const y0 = m + (h - 2 * m) * j / rows, cy = (m + (h - 2 * m) * (j + 0.5) / rows + 0.8).toFixed(1), c = String.fromCharCode(65 + j);
     if (j) s += `<path d="M${m - 4} ${y0.toFixed(1)}H${m}M${w - m} ${y0.toFixed(1)}H${w - m + 4}" stroke="${ink}" stroke-width="0.15"/>`;
-    s += `<text x="${m - 2}" y="${cy.toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2)}" text-anchor="middle" fill="${soft}">${L1}</text><text x="${w - m + 2}" y="${cy.toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2)}" text-anchor="middle" fill="${soft}">${L1}</text>`;
+    s += `<text x="${m - 2}" y="${cy}" ${ref}>${c}</text><text x="${w - m + 2}" y="${cy}" ${ref}>${c}</text>`;
   }
-  // Register marks at the corners, and fold marks along the edges.
+  // Register marks at the corners.
   [[m / 2, m / 2], [w - m / 2, m / 2], [m / 2, h - m / 2], [w - m / 2, h - m / 2]].forEach(([x, y]) => { s += `<g stroke="${faint}" stroke-width="0.15" fill="none"><circle cx="${x}" cy="${y}" r="1.6"/><path d="M${x - 2.6} ${y}H${x + 2.6}M${x} ${y - 2.6}V${y + 2.6}"/></g>`; });
-  // Title block: ruled cells from the top down; the sheet number stamped at the foot.
-  s += `<g><rect x="${tx}" y="${ty}" width="${tw}" height="${th}" fill="${paper}" stroke="${ink}" stroke-width="0.15"/>`;
-  const p = 4, X = tx + p; let y = ty + p;
-  const rule = (yy, wgt = 0.15) => { s += `<path d="M${tx} ${yy.toFixed(1)}H${tx + tw}" stroke="${ink}" stroke-width="${wgt}"/>`; };
-  // Lines of a text that fit the block at a type size (Inter is about half an em wide per character).
-  const wrap = (t, size) => { const per = Math.floor((tw - 2 * p) / (+fs(size) * 0.5)), out = []; let line = ''; String(t).split(' ').forEach(wd => { if ((line + ' ' + wd).trim().length > per && line) { out.push(line.trim()); line = ''; } line += ' ' + wd; }); if (line.trim()) out.push(line.trim()); return out; };
-  const label = (t, yy) => { s += `<text x="${X}" y="${yy.toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(1.9)}" letter-spacing=".25" fill="${soft}">${esc(t).toUpperCase()}</text>`; };
-  const text = (t, yy, size, weight = 400, col = ink) => { s += `<text x="${X}" y="${yy.toFixed(1)}" font-size="${fs(size)}" font-weight="${weight}" fill="${col}">${esc(t)}</text>`; };
-  // Kicker and the drawing's title.
-  s += `<rect x="${X}" y="${y}" width="${fs(2.4)}" height="${fs(2.4)}" fill="${acc}"/>`;
-  s += `<text x="${X + +fs(4)}" y="${(y + +fs(2.2)).toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2.1)}" letter-spacing=".4" fill="${acc}">${esc((o.kicker || 'Site analysis').toUpperCase())}</text>`;
-  y += +fs(9); text(o.title || 'Drawing', y, 6.2, 650); y += +fs(5);
-  if (o.subtitle) wrap(o.subtitle, 2.8, soft).forEach(l => { text(l, y, 2.8, 400, soft); y += +fs(3.8); });
-  y += 2; rule(y, 0.3); y += +fs(5);
-  // Site.
-  label('Site', y); y += +fs(4); text(o.site || '', y, 3.2, 600); y += +fs(4);
-  if (o.coords) { s += `<text x="${X}" y="${y.toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2.1)}" fill="${soft}">${esc(o.coords)}</text>`; y += +fs(4); }
-  y += 1; rule(y); y += +fs(5);
-  // Legend, if any, drawn by the caller into a group placed here.
-  if (o.legend) { label('Legend', y); y += +fs(3); s += `<g transform="translate(${X} ${y.toFixed(1)}) scale(${fs(1)})">${o.legend}</g>`; y += (o.legendH || 30) * +fs(1); rule(y); y += +fs(5); }
-  if (o.notes && o.notes.length) {
-    label('Notes', y); y += +fs(4);
-    const per = Math.floor((tw - 2 * p) / (+fs(2.5) * 0.52));
-    o.notes.forEach(n => { const words = String(n).split(' '); let line = ''; words.forEach(wd => { if ((line + ' ' + wd).length > per) { text(line.trim(), y, 2.5, 400, ink); y += +fs(3.4); line = ''; } line += ' ' + wd; }); if (line.trim()) { text(line.trim(), y, 2.5, 400, ink); y += +fs(3.4); } y += +fs(1.4); });
-    rule(y); y += +fs(5);
-  }
-  // Foot of the block, from the bottom up: stamp and sheet number, scale and date cells, north and scale bar, sources.
-  const fy = ty + th, cellH = +fs(12);
-  rule(fy - cellH, 0.3); rule(fy - 2 * cellH);
-  s += `<path d="M${tx + tw / 2} ${fy - 2 * cellH}V${fy - cellH}" stroke="${ink}" stroke-width="0.15"/>`;
-  label('Scale', fy - 2 * cellH + +fs(4)); s += `<text x="${X}" y="${(fy - cellH - +fs(3)).toFixed(1)}" font-size="${fs(4)}" font-weight="650">${o.scale ? '1:' + o.scale : 'NTS'}</text>`;
-  s += `<text x="${tx + tw / 2 + p}" y="${(fy - 2 * cellH + +fs(4)).toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(1.9)}" letter-spacing=".25" fill="${soft}">DATE</text><text x="${tx + tw / 2 + p}" y="${(fy - cellH - +fs(3)).toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2.6)}">${esc(o.date || new Date().toISOString().slice(0, 10))}</text>`;
-  // The stamp: a ring with the tool's mark, and the sheet number set large beside it.
-  const sx = X + +fs(19), sy = fy - cellH / 2 + +fs(0.6), r = +fs(4.4);
-  s += `<g transform="rotate(-8 ${sx} ${sy})"><circle cx="${sx}" cy="${sy}" r="${r}" fill="none" stroke="${acc}" stroke-width="0.35"/><circle cx="${sx}" cy="${sy}" r="${(r * 0.78).toFixed(2)}" fill="none" stroke="${acc}" stroke-width="0.15"/>`
-    + `<text x="${sx}" y="${(sy + +fs(0.9)).toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2.1)}" font-weight="600" text-anchor="middle" fill="${acc}">a_t</text></g>`;
-  label('Sheet', fy - cellH + +fs(4)); s += `<text x="${tx + tw - p}" y="${(fy - +fs(3)).toFixed(1)}" font-size="${fs(8)}" font-weight="700" text-anchor="end" letter-spacing="-.2">${esc(o.sheet || '01')}<tspan font-size="${fs(3.2)}" font-weight="400" fill="${soft}"> / ${esc(o.of || '01')}</tspan></text>`;
-  // North arrow and scale bar above the cells.
-  let by = fy - 2 * cellH - +fs(5);
-  if (o.scaleBar && o.scaleBar.scale) {
-    const mm = 1000 / o.scaleBar.scale, bar = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].find(v => v * mm >= tw * 0.45) || 2000, bw = bar * mm, seg = 5, sw = bw / seg;
-    for (let k = 0; k < seg; k++) s += `<rect x="${(X + k * sw).toFixed(2)}" y="${(by - 2).toFixed(1)}" width="${sw.toFixed(2)}" height="2" fill="${k % 2 ? paper : ink}" stroke="${ink}" stroke-width="0.15"/>`;
-    s += `<text x="${X}" y="${(by - 3.2).toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2)}">0</text><text x="${(X + bw).toFixed(1)}" y="${(by - 3.2).toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(2)}" text-anchor="middle">${bar} m</text>`;
-  }
-  if (o.north !== false) {
-    const nx = tx + tw - p - +fs(5), ny = by - +fs(6), nr = +fs(4.2);
-    s += `<g transform="translate(${nx} ${ny})"><circle r="${nr}" fill="none" stroke="${ink}" stroke-width="0.15"/><path d="M0 ${-nr}L${(nr * 0.38).toFixed(2)} ${(nr * 0.55).toFixed(2)}L0 ${(nr * 0.25).toFixed(2)}Z" fill="${ink}"/><path d="M0 ${-nr}L${(-nr * 0.38).toFixed(2)} ${(nr * 0.55).toFixed(2)}L0 ${(nr * 0.25).toFixed(2)}Z" fill="none" stroke="${ink}" stroke-width="0.2"/>`
+
+  // Pieces of the title block, each drawn into a box at (X, y) with width bw.
+  const rule = (x0, x1, yy, wgt = 0.15) => { s += `<path d="M${x0.toFixed(1)} ${yy.toFixed(1)}H${x1.toFixed(1)}" stroke="${ink}" stroke-width="${wgt}"/>`; };
+  const vrule = (x, y0, y1, wgt = 0.15) => { s += `<path d="M${x.toFixed(1)} ${y0.toFixed(1)}V${y1.toFixed(1)}" stroke="${ink}" stroke-width="${wgt}"/>`; };
+  const label = (t, X, yy) => { s += `<text x="${X.toFixed(1)}" y="${yy.toFixed(1)}" font-family="${MONO}" font-size="${fs(1.9)}" letter-spacing=".25" fill="${soft}">${esc(t).toUpperCase()}</text>`; };
+  const text = (t, X, yy, size, weight = 400, col = ink, extra = '') => { s += `<text x="${X.toFixed(1)}" y="${yy.toFixed(1)}" font-size="${fs(size)}" font-weight="${weight}" fill="${col}"${extra}>${esc(t)}</text>`; };
+  const per = (bw, size) => Math.max(8, Math.floor(bw / (fs(size) * 0.52)));
+  // Kicker, title and subtitle; returns the y below them.
+  const head = (X, y, bw, big = 6.2) => {
+    s += `<rect x="${X.toFixed(1)}" y="${y.toFixed(1)}" width="${fs(2.4)}" height="${fs(2.4)}" fill="${acc}"/>`;
+    s += `<text x="${(X + fs(4)).toFixed(1)}" y="${(y + fs(2.2)).toFixed(1)}" font-family="${MONO}" font-size="${fs(2.1)}" letter-spacing=".4" fill="${acc}">${esc((o.kicker || 'Site analysis').toUpperCase())}</text>`;
+    y += fs(big + 3); lines(o.title || 'Drawing', per(bw, big) * 0.95).slice(0, 2).forEach((l, i) => { if (i) y += fs(big * 1.08); text(l, X, y, big, 650, ink, ' letter-spacing="-.15"'); }); y += fs(5);
+    if (o.subtitle) lines(o.subtitle, per(bw, 2.8)).slice(0, 4).forEach(l => { text(l, X, y, 2.8, 400, soft); y += fs(3.8); });
+    return y;
+  };
+  const siteCell = (X, y) => { label('Site', X, y); y += fs(4); text(o.site || '', X, y, 3.2, 600); y += fs(4); if (o.coords) { s += `<text x="${X.toFixed(1)}" y="${y.toFixed(1)}" font-family="${MONO}" font-size="${fs(2.1)}" fill="${soft}">${esc(o.coords)}</text>`; y += fs(4); } return y; };
+  const notesCell = (X, y, bw, yMax) => {
+    if (!o.notes || !o.notes.length) return y;
+    label('Notes', X, y); y += fs(4);
+    for (const n of o.notes) { for (const l of lines(n, per(bw, 2.5))) { if (y > yMax) return y; text(l, X, y, 2.5); y += fs(3.4); } y += fs(1.4); }
+    return y;
+  };
+  const sourcesCell = (X, yBottom, bw, maxLines = 12) => {
+    if (!o.sources) return yBottom;
+    const ls = lines(o.sources, per(bw, 1.9)).slice(0, maxLines);
+    ls.slice().reverse().forEach((l, i) => text(l, X, yBottom - i * fs(2.7), 1.9, 400, soft));
+    const top = yBottom - ls.length * fs(2.7) - 0.6; label('Sources', X, top); return top - fs(3);
+  };
+  const scaleBar = (X, by, bw) => {
+    if (!o.scaleBar || !o.scaleBar.scale) return;
+    const mm = 1000 / o.scaleBar.scale, bar = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(v => v * mm >= bw * 0.45) || 5000, b = bar * mm, sw = b / 5;
+    for (let k = 0; k < 5; k++) s += `<rect x="${(X + k * sw).toFixed(2)}" y="${(by - 2).toFixed(1)}" width="${sw.toFixed(2)}" height="2" fill="${k % 2 ? paper : ink}" stroke="${ink}" stroke-width="0.15"/>`;
+    s += `<text x="${X.toFixed(1)}" y="${(by - 3.2).toFixed(1)}" font-family="${MONO}" font-size="${fs(2)}">0</text><text x="${(X + b).toFixed(1)}" y="${(by - 3.2).toFixed(1)}" font-family="${MONO}" font-size="${fs(2)}" text-anchor="middle">${bar >= 1000 ? bar / 1000 + ' km' : bar + ' m'}</text>`;
+  };
+  const north = (nx, ny) => {
+    if (o.north === false) return; const nr = fs(4.2);
+    s += `<g transform="translate(${nx.toFixed(1)} ${ny.toFixed(1)})"><circle r="${nr}" fill="none" stroke="${ink}" stroke-width="0.15"/><path d="M0 ${-nr}L${(nr * 0.38).toFixed(2)} ${(nr * 0.55).toFixed(2)}L0 ${(nr * 0.25).toFixed(2)}Z" fill="${ink}"/><path d="M0 ${-nr}L${(-nr * 0.38).toFixed(2)} ${(nr * 0.55).toFixed(2)}L0 ${(nr * 0.25).toFixed(2)}Z" fill="none" stroke="${ink}" stroke-width="0.2"/>`
       + `<text y="${(-nr - 1.2).toFixed(1)}" font-size="${fs(2.6)}" font-weight="700" text-anchor="middle">N</text></g>`;
+  };
+  // Scale and date cells over the stamp and sheet number: a box x0..x1, y0..y1 split in two rows.
+  const cells = (x0, x1, y0, y1, p) => {
+    const ch = (y1 - y0) / 2, X = x0 + p, mid = (x0 + x1) / 2;
+    rule(x0, x1, y0 + ch, 0.3); vrule(mid, y0, y0 + ch);
+    label('Scale', X, y0 + fs(4)); text(o.scale ? '1:' + o.scale : 'NTS', X, y0 + ch - fs(3), 4, 650);
+    label('Date', mid + p, y0 + fs(4)); s += `<text x="${(mid + p).toFixed(1)}" y="${(y0 + ch - fs(3)).toFixed(1)}" font-family="${MONO}" font-size="${fs(2.6)}">${esc(o.date || new Date().toISOString().slice(0, 10))}</text>`;
+    // The stamp: a ring with the tools' mark, and the sheet number set large beside it.
+    const sx = Math.min(X + fs(19), x1 - p - fs(22)), sy = y1 - ch / 2 + fs(0.6), r = Math.min(fs(4.4), ch * 0.38);
+    s += `<g transform="rotate(-8 ${sx.toFixed(1)} ${sy.toFixed(1)})"><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${r}" fill="none" stroke="${acc}" stroke-width="0.35"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${(r * 0.78).toFixed(2)}" fill="none" stroke="${acc}" stroke-width="0.15"/>`
+      + `<text x="${sx.toFixed(1)}" y="${(sy + fs(0.9)).toFixed(1)}" font-family="${MONO}" font-size="${fs(2.1)}" font-weight="600" text-anchor="middle" fill="${acc}">a_t</text></g>`;
+    label('Sheet', X, y1 - ch + fs(4));
+    s += `<text x="${(x1 - p).toFixed(1)}" y="${(y1 - fs(3)).toFixed(1)}" font-size="${fs(8)}" font-weight="700" text-anchor="end" letter-spacing="-.2">${esc(o.sheet || '01')}<tspan font-size="${fs(3.2)}" font-weight="400" fill="${soft}"> / ${esc(o.of || '01')}</tspan></text>`;
+  };
+  // A legend drawn by the caller at legendW × legendH mm, scaled to a box.
+  const legend = (X, y, bw, bh) => {
+    const lw = o.legendW || 80, lh = o.legendH || 30, k = Math.max(0.3, Math.min(fs(1), bw / lw, bh / lh));
+    s += `<g transform="translate(${X.toFixed(1)} ${y.toFixed(1)}) scale(${k.toFixed(3)})">${o.legend}</g>`; return y + lh * k;
+  };
+  const p = 4;
+  if (!L.portrait) {
+    // Column on the right, from the top down: head, site, legend, notes; from the foot up: cells, scale bar and north, sources.
+    const tw = L.tb, tx = w - m - tw, ty = m, th = h - 2 * m, X = tx + p, bw = tw - 2 * p, fy = ty + th, cellH = fs(12);
+    s += `<g><rect x="${tx}" y="${ty}" width="${tw}" height="${th}" fill="${paper}" stroke="${ink}" stroke-width="0.15"/>`;
+    let y = head(X, ty + p, bw); y += 2; rule(tx, tx + tw, y, 0.3); y += fs(5);
+    y = siteCell(X, y); y += 1; rule(tx, tx + tw, y); y += fs(5);
+    rule(tx, tx + tw, fy - 2 * cellH); cells(tx, tx + tw, fy - 2 * cellH, fy, p);
+    const by = fy - 2 * cellH - fs(5); scaleBar(X, by, bw); north(tx + tw - p - fs(5), by - fs(6));
+    const footTop = sourcesCell(X, by - fs(16), bw) - fs(2);
+    if (o.legend) { label('Legend', X, y); y += fs(3); y = legend(X, y, bw, Math.max(20, footTop - y - fs(8) - (o.notes && o.notes.length ? fs(16) : 0))); y += fs(3); rule(tx, tx + tw, y); y += fs(5); }
+    y = notesCell(X, y, bw, footTop - fs(3));
+    s += '</g>';
+  } else {
+    // Strip along the foot: head | site, scale bar, north | notes, sources | cells; the legend gets a column on the right.
+    const sh = L.tb, sy = h - m - sh, sx = m, sw = w - 2 * m, Y = sy + p;
+    s += `<g><rect x="${sx}" y="${sy}" width="${sw}" height="${sh}" fill="${paper}" stroke="${ink}" stroke-width="0.15"/>`;
+    const c1 = sw * 0.36, c2 = sw * 0.2, c4 = Math.max(fs(44), sw * 0.2), c3 = sw - c1 - c2 - c4;
+    const x1 = sx + c1, x2 = x1 + c2, x3 = x2 + c3; [x1, x2, x3].forEach(x => vrule(x, sy, sy + sh));
+    head(sx + p, Y, c1 - 2 * p, Math.min(6.2, sh / fs(1) * 0.13));
+    siteCell(x1 + p, Y + fs(1)); const by = sy + sh - fs(4); scaleBar(x1 + p, by, c2 - 2 * p - fs(10)); north(x2 - p - fs(5), by - fs(6));
+    const top = sourcesCell(x2 + p, sy + sh - p, c3 - 2 * p, 5); notesCell(x2 + p, Y + fs(1), c3 - 2 * p, top - fs(2));
+    cells(x3, sx + sw, sy, sy + sh, p);
+    if (o.legend) {
+      const lx = w - m - L.lg, ly = m, lh = sy - L.gutter - m;
+      s += `<rect x="${lx.toFixed(1)}" y="${ly}" width="${L.lg.toFixed(1)}" height="${lh.toFixed(1)}" fill="${paper}" stroke="${ink}" stroke-width="0.15"/>`;
+      label('Legend', lx + p, ly + p + fs(2)); legend(lx + p, ly + p + fs(5), L.lg - 2 * p, lh - 2 * p - fs(5));
+    }
+    s += '</g>';
   }
-  by -= +fs(12);
-  if (o.sources) {
-    const per = Math.floor((tw - 2 * p) / (+fs(1.9) * 0.52)), words = String(o.sources).split(' '), lines = []; let line = '';
-    words.forEach(wd => { if ((line + ' ' + wd).length > per) { lines.push(line.trim()); line = ''; } line += ' ' + wd; }); if (line.trim()) lines.push(line.trim());
-    lines.reverse().forEach((l, i) => { s += `<text x="${X}" y="${(by - i * +fs(2.7)).toFixed(1)}" font-size="${fs(1.9)}" fill="${soft}">${esc(l)}</text>`; });
-    s += `<text x="${X}" y="${(by - lines.length * +fs(2.7) - 0.6).toFixed(1)}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="${fs(1.9)}" letter-spacing=".25" fill="${soft}">SOURCES</text>`;
-  }
-  s += '</g>';
   return { svg: s, area: A, page: [w, h] };
 }
 
-window.ATSheet = { PAPER, size, area, fit, smallest, frame, esc };
+// ---------- Drawings on the sheet ----------
+// Any drawing as { inner svg string, aspect }: an svg string or element (its viewBox), a canvas, or an image URL.
+function body(b, aspect) {
+  if (b == null) return { svg: '', aspect: aspect || 1.4 };
+  if (typeof HTMLCanvasElement !== 'undefined' && b instanceof HTMLCanvasElement) return { url: b.toDataURL('image/png'), aspect: aspect || b.width / b.height };
+  if (typeof HTMLImageElement !== 'undefined' && b instanceof HTMLImageElement) return { url: b.src, aspect: aspect || b.naturalWidth / b.naturalHeight };
+  if (typeof b === 'string' && /^(data:|https?:|blob:)/.test(b)) return { url: b, aspect: aspect || 1.4 };
+  let str = typeof b === 'string' ? b : new XMLSerializer().serializeToString(b);
+  if (typeof b !== 'string' && !/viewBox=/.test(str.slice(0, 400))) { const r = b.getBoundingClientRect(); str = str.replace('<svg', `<svg viewBox="0 0 ${r.width} ${r.height}"`); }
+  const vb = /viewBox="\s*([-\d.e]+)[\s,]+([-\d.e]+)[\s,]+([-\d.e]+)[\s,]+([-\d.e]+)/.exec(str);
+  return { svg: str, aspect: aspect || (vb ? +vb[3] / +vb[4] : 1.4) };
+}
+// Place a drawing in a box, kept in proportion and centred.
+function place(d, x, y, w, h) {
+  const k = Math.min(w / d.aspect, h), dw = k * d.aspect, dh = k, px = x + (w - dw) / 2, py = y + (h - dh) / 2;
+  if (d.url) return `<image href="${esc(d.url)}" x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${dw.toFixed(2)}" height="${dh.toFixed(2)}" preserveAspectRatio="xMidYMid meet"/>`;
+  if (!d.svg) return '';
+  // Nested svg: strip the outer size so the box decides it.
+  return d.svg.replace(/^[\s\S]*?<svg\b([^>]*)>/, (all, attrs) => `<svg${attrs.replace(/\s(width|height|x|y|style|class)="[^"]*"/g, '')} x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${dw.toFixed(2)}" height="${dh.toFixed(2)}" preserveAspectRatio="xMidYMid meet">`);
+}
+// The grid (columns × rows) that gives drawings of these proportions the most room in a box.
+function grid(aspects, W, H, cap) {
+  let best = null; const n = aspects.length;
+  for (let c = 1; c <= n; c++) {
+    const r = Math.ceil(n / c), cw = W / c, rh = H / r - cap; if (rh <= 0) continue;
+    const used = aspects.reduce((a, as) => { const k = Math.min(cw * 0.94 / as, rh); return a + k * k * as; }, 0);
+    if (!best || used > best.used) best = { c, r, used };
+  }
+  return best || { c: n, r: 1 };
+}
+function panels(list, A, opts = {}) {
+  const ink = opts.ink || '#1b1b19', soft = '#6d6a63', acc = opts.accent || '#c8553d', K = opts.k || 1, items = list.filter(Boolean).map(p => ({ ...p, d: body(p.body, p.aspect) }));
+  if (!items.length) return '';
+  const capH = items.some(p => p.title) ? 9 * K : 0, gap = 6 * K, g = grid(items.map(p => p.d.aspect), A.w + gap, A.h + gap, capH + gap);
+  let s = '';
+  items.forEach((p, i) => {
+    const span = p.wide && g.c > 1 ? Math.min(g.c, 2) : 1;
+    const ci = i % g.c, ri = Math.floor(i / g.c), cw = (A.w + gap) / g.c - gap, rh = (A.h + gap) / g.r - gap;
+    const x = A.x + ci * (cw + gap), y = A.y + ri * (rh + gap), bw = cw * span + gap * (span - 1);
+    if (p.title) {
+      s += `<text x="${x.toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-family="${MONO}" font-size="${(2.4 * K).toFixed(2)}" font-weight="600" fill="${acc}">${String(p.no || i + 1).padStart(2, '0')}</text>`
+        + `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-size="${(3.2 * K).toFixed(2)}" font-weight="650" fill="${ink}">${esc(p.title)}</text>`;
+      if (p.sub) s += `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" fill="${soft}">${esc(String(p.sub).slice(0, Math.floor(bw / (1.25 * K))))}</text>`;
+      s += `<path d="M${x.toFixed(1)} ${(y + capH - 0.8).toFixed(1)}H${(x + bw).toFixed(1)}" stroke="${ink}" stroke-width="0.12"/>`;
+    }
+    s += place(p.d, x, y + capH, bw, rh - capH);
+  });
+  return s;
+}
+// A whole sheet: frame plus panels, or a drawing made for the area.
+function page(o) {
+  const f = frame(o); let inner = '';
+  if (o.draw) inner = o.draw(f.area) || '';
+  else if (o.panels) inner = panels(o.panels, f.area, { ...o, k: Math.max(0.8, Math.min(1.6, layout(f.page[0], f.page[1]).k)) });
+  return f.svg + inner + '</svg>';
+}
+
+// ---------- Output ----------
+const FONTS = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap';
+// The printable document: one sheet per page at its paper size.
+function printHtml(svgs, wh) {
+  const [w, h] = wh || [420, 297];
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(typeof document !== 'undefined' ? document.title : 'Sheet')}</title><link rel="stylesheet" href="${FONTS}"><style>@page{size:${w}mm ${h}mm;margin:0}html,body{margin:0;padding:0}`
+    + `.pg{width:${w}mm;height:${h}mm;overflow:hidden;break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}.pg>svg{width:${w}mm;height:${h}mm;display:block}</style></head><body>`
+    + [].concat(svgs).map(x => `<div class="pg">${x}</div>`).join('') + '</body></html>';
+}
+function print(svgs, wh) {
+  const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(fr);
+  const d = fr.contentDocument; d.open(); d.write(printHtml(svgs, wh)); d.close();
+  const go = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { console.warn(e); } setTimeout(() => fr.remove(), 60000); };
+  (d.fonts && d.fonts.ready ? Promise.race([d.fonts.ready, new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(() => setTimeout(go, 200));
+}
+function saveSvg(svg, name = 'sheet.svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+// A sheet as a PNG at dpi; resolves to the blob (and downloads it when a name is given). Large pages are capped at 12k px.
+function png(svg, name, dpi = 200) {
+  return new Promise((res, rej) => {
+    const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg) || [0, 420, 297], k = Math.min(dpi / 25.4, 12000 / Math.max(+vb[1], +vb[2]));
+    const c = document.createElement('canvas'); c.width = Math.round(+vb[1] * k); c.height = Math.round(+vb[2] * k);
+    const img = new Image();
+    img.onload = () => { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => { if (name && b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); } res(b); }, 'image/png'); };
+    img.onerror = rej; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+}
+
+// ---------- Paper choice ----------
+const PKEY = 'atools.paper';
+function getPaper() { try { return Object.assign({ paper: 'A3', orient: 'landscape' }, JSON.parse(localStorage.getItem(PKEY)) || {}); } catch { return { paper: 'A3', orient: 'landscape' }; } }
+function setPaper(p) { try { localStorage.setItem(PKEY, JSON.stringify(p)); } catch {} }
+// Paper and orientation buttons in el; onChange({ paper, orient, w, h }). opts.auto adds 'Auto' (smallest that holds the drawing).
+function picker(el, onChange, opts = {}) {
+  const st = getPaper(), names = (opts.auto ? ['auto'] : []).concat(Object.keys(PAPER).reverse());
+  if (!opts.auto && st.paper === 'auto') st.paper = 'A3';
+  el.innerHTML = `<div class="seg at-paper">${names.map(n => `<button type="button" data-p="${n}"${n === st.paper ? ' class="on"' : ''}>${n === 'auto' ? 'Auto' : n}</button>`).join('')}</div>`
+    + `<div class="seg at-orient" style="margin-top:6px"><button type="button" data-o="landscape"${st.orient === 'landscape' ? ' class="on"' : ''}>Landscape</button><button type="button" data-o="portrait"${st.orient === 'portrait' ? ' class="on"' : ''}>Portrait</button></div>`;
+  const emit = () => { const [w, h] = size(st.paper === 'auto' ? 'A3' : st.paper, st.orient); setPaper(st); onChange && onChange({ ...st, w, h }); };
+  el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { st.paper = b.dataset.p; el.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('on', x === b)); emit(); });
+  el.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { st.orient = b.dataset.o; el.querySelectorAll('[data-o]').forEach(x => x.classList.toggle('on', x === b)); emit(); });
+  const [w, h] = size(st.paper === 'auto' ? 'A3' : st.paper, st.orient);
+  return { get: () => { const [w2, h2] = size(st.paper === 'auto' ? 'A3' : st.paper, st.orient); return { ...st, w: w2, h: h2 }; }, set: p => { Object.assign(st, p); el.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('on', x.dataset.p === st.paper)); el.querySelectorAll('[data-o]').forEach(x => x.classList.toggle('on', x.dataset.o === st.orient)); }, w, h };
+}
+
+// The sheet window: paper and orientation, a live preview, and PDF / SVG / PNG.
+// opts: { name (file base), build({ paper, orient, w, h }) → svg string or [svg strings] (may be async), note }
+let css = false;
+function dialog(opts) {
+  if (!css) {
+    css = true; const st = document.createElement('style');
+    st.textContent = `dialog.at-sheet{border:0;padding:0;border-radius:14px;width:min(1180px,calc(100vw - 32px));max-height:calc(100vh - 32px);box-shadow:0 30px 80px rgba(0,0,0,.35);background:var(--surface,#fff);color:var(--ink,#1b1b19)}
+dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px)}
+.at-sheet .sh-in{display:grid;grid-template-columns:250px 1fr;height:min(760px,calc(100vh - 32px))}
+.at-sheet .sh-side{padding:18px;border-right:1px solid var(--line,#e3e0d8);display:flex;flex-direction:column;gap:12px;overflow:auto}
+.at-sheet .sh-side h2{margin:0;font-size:17px}.at-sheet .sh-side .lab{font:600 10.5px/1 var(--mono,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--muted,#8a8882);margin:4px 0 6px}
+.at-sheet .sh-prev{background:repeating-linear-gradient(45deg,#e9e6de 0 10px,#e3e0d7 10px 20px);display:grid;place-items:center;overflow:auto;padding:24px;position:relative;min-height:0}
+.at-sheet .sh-prev .pages{display:grid;gap:18px;justify-items:center;width:100%}
+.at-sheet .sh-prev .pages>svg{flex:none;box-shadow:0 2px 0 rgba(0,0,0,.08),0 12px 30px rgba(0,0,0,.18);background:#fff}
+.at-sheet .sh-acts{display:grid;gap:6px;margin-top:auto}.at-sheet .sh-meta{font:12px/1.4 var(--mono,monospace);color:var(--ink-2,#4a4945)}
+.at-sheet .x{position:absolute;right:10px;top:10px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.85);cursor:pointer;font-size:16px;z-index:2}
+.at-sheet .seg button{min-width:0;padding:0 4px}
+@media (max-width:760px){.at-sheet .sh-in{grid-template-columns:1fr;height:auto}.at-sheet .sh-prev{min-height:50vh}}`;
+    document.head.appendChild(st);
+  }
+  const dl = document.createElement('dialog'); dl.className = 'at-sheet';
+  dl.innerHTML = `<div class="sh-in"><div class="sh-side"><div><div class="lab">Sheet</div><h2>${esc(opts.title || 'Drawing sheet')}</h2></div>
+    <div><div class="lab">Paper</div><div class="sh-pick"></div></div><div class="sh-meta"></div>${opts.note ? `<p class="hint" style="margin:0">${esc(opts.note)}</p>` : ''}
+    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div><button class="btn sh-close" type="button">Close</button></div></div>
+    <div class="sh-prev"><button class="x sh-close" type="button" aria-label="Close">×</button><div class="pages"></div></div></div>`;
+  document.body.appendChild(dl);
+  let cur = [], P = null, n = 0;
+  const render = async p => {
+    P = p; const my = ++n; dl.querySelector('.pages').innerHTML = '<p class="hint">Drawing the sheet…</p>';
+    try {
+      const out = [].concat(await opts.build(p)); if (my !== n) return; cur = out.filter(Boolean);
+      const wh = cur[0] && /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(cur[0]); if (wh) P = { ...P, w: +wh[1], h: +wh[2] };
+      const pg = dl.querySelector('.pages'), box = dl.querySelector('.sh-prev').getBoundingClientRect(); pg.innerHTML = cur.join('');
+      pg.querySelectorAll(':scope > svg').forEach(sv => { const vb = sv.viewBox.baseVal, a = vb.width / vb.height, wd = Math.min(box.width - 48, (box.height - 48) * a); sv.removeAttribute('width'); sv.removeAttribute('height'); sv.style.width = wd + 'px'; sv.style.height = wd / a + 'px'; });
+      const name = Object.keys(PAPER).find(k => { const [a, b] = PAPER[k]; return Math.abs(Math.max(P.w, P.h) - a) < 1 && Math.abs(Math.min(P.w, P.h) - b) < 1; }) || 'custom';
+      dl.querySelector('.sh-meta').textContent = `${name} ${P.w > P.h ? 'landscape' : 'portrait'} · ${Math.round(P.w)} × ${Math.round(P.h)} mm${cur.length > 1 ? ` · ${cur.length} sheets` : ''}`;
+    } catch (e) { console.error(e); dl.querySelector('.pages').innerHTML = `<p class="hint">The sheet could not be drawn: ${esc(e.message || e)}</p>`; }
+  };
+  const pk = picker(dl.querySelector('.sh-pick'), render, { auto: !!opts.auto });
+  const base = (opts.name || 'sheet').replace(/\.\w+$/, '');
+  dl.querySelector('.sh-pdf').onclick = () => { cur.length && print(cur, [P.w, P.h]); window.ATools && ATools.track && ATools.track((opts.name || 'sheet') + '/pdf'); };
+  dl.querySelector('.sh-svg').onclick = () => cur.forEach((x, i) => saveSvg(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.svg`));
+  dl.querySelector('.sh-png').onclick = () => cur.forEach((x, i) => png(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.png`, 200));
+  dl.querySelectorAll('.sh-close').forEach(b => b.onclick = () => dl.close());
+  dl.addEventListener('close', () => dl.remove());
+  dl.showModal(); render(pk.get());
+  return dl;
+}
+
+// Today's date and a site's coordinates as the sheets write them.
+const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
+
+const api = { PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, place, print, printHtml, png, saveSvg, picker, dialog, getPaper, setPaper, coords, esc, lines };
+if (typeof window !== 'undefined') window.ATSheet = api;
+if (typeof module !== 'undefined') module.exports = api;
 })();

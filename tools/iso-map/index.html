@@ -20,14 +20,6 @@
   .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
   .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   select { width: 100%; }
-  #printArea { display: none; }
-  @media print {
-    @page { size: A3 landscape; margin: 0; }
-    html, body { background: #fff !important; }
-    body > *:not(#printArea) { display: none !important; }
-    #printArea { display: block; }
-    #printArea svg { display: block; width: 420mm; height: 297mm; }
-  }
 </style>
 </head>
 <body>
@@ -41,7 +33,7 @@
 <main class="tool">
   <aside class="panel">
     <h1>Isometric Map</h1>
-    <p class="lead">A diorama of your site from open map data: buildings in 3D with sun shadows, streets, green, water and trees, with the main places labelled. Prints on A3.</p>
+    <p class="lead">A diorama of your site from open map data: buildings in 3D with sun shadows, streets, green, water and trees, with the main places labelled. Prints as a drawing sheet on any paper size.</p>
 
     <div class="group">
       <p class="group-title"><span class="step">1</span>Area</p>
@@ -86,7 +78,7 @@
       <div class="row">
         <button id="svg" class="btn" disabled>SVG</button>
         <button id="png" class="btn" disabled>PNG</button>
-        <button id="print" class="btn" disabled>A3 · PDF</button>
+        <button id="print" class="btn primary" disabled>Sheet · PDF</button>
       </div>
       <p class="label" style="margin:12px 0 6px">3D model</p>
       <div class="row">
@@ -107,7 +99,6 @@
     <div class="drawwrap" id="draw" hidden></div>
   </section>
 </main>
-<div id="printArea"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
@@ -118,6 +109,7 @@
 <script src="../../assets/lib/data.js"></script>
 <script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/terrain.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const rad = Math.PI / 180;
@@ -508,7 +500,7 @@ function clipLine(l, R) {
   return out.filter(c => c.length > 1);
 }
 
-function drawing() {
+function drawing(bare = false) {
   const D = data, C = STY[style], R = D.R, P_ = 'iso' + (++drawN) + '-';
   const view = +$('view').value, mode = $('hmode').value, showSh = $('optShadow').checked, showTr = $('optTrees').checked, showLb = $('optLabels').checked, ex = $('terr').value === 'step' ? 'step' : +$('terr').value;
   const f = [Math.sin((view + 180) * rad), Math.cos((view + 180) * rad)], r = [f[1], -f[0]], KY = 0.56, KZ = 0.95;
@@ -544,14 +536,14 @@ function drawing() {
   const step = hasT ? D.terr.step / 2 : 1e9;
   const drape = (list, zf = gz) => list.map(p => [p.outer, ...(p.holes || [])].map(rg => { const c = clipSq(rg.length > 1 && rg[0][0] === rg[rg.length - 1][0] && rg[0][1] === rg[rg.length - 1][1] ? rg.slice(0, -1) : rg, R); return c.length > 2 ? ringG(densify(c, step, true), true, zf) : ''; }).join('')).join('');
 
-  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="Inter, Helvetica, Arial, sans-serif">`;
+  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${bare ? MAPW : W} ${H}" font-family="Inter, Helvetica, Arial, sans-serif">`;
   o += `<defs><linearGradient id="${P_}bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.bg[0]}"/><stop offset="1" stop-color="${C.bg[1]}"/></linearGradient>`
     + `<pattern id="${P_}waves" width="14" height="7" patternUnits="userSpaceOnUse"><path d="M0 4.5 Q3.5 2 7 4.5 T14 4.5" fill="none" stroke="${C.waves}" stroke-opacity="${style === 'ink' ? .6 : .4}" stroke-width=".5"/></pattern>`
     + `<pattern id="${P_}wavesS" width="${(14 * S * .6).toFixed(1)}" height="${(7 * S * .5).toFixed(1)}" patternUnits="userSpaceOnUse"><path d="M0 ${(4.5 * S * .5).toFixed(1)} Q${(3.5 * S * .6).toFixed(1)} ${(2 * S * .5).toFixed(1)} ${(7 * S * .6).toFixed(1)} ${(4.5 * S * .5).toFixed(1)} T${(14 * S * .6).toFixed(1)} ${(4.5 * S * .5).toFixed(1)}" fill="none" stroke="${C.waves}" stroke-opacity="${style === 'ink' ? .6 : .4}" stroke-width="${(.5 * S * .5).toFixed(2)}"/></pattern>`
     + `<pattern id="${P_}dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r=".45" fill="#111"/><circle cx="3.7" cy="3.7" r=".45" fill="#111"/></pattern>`
     + `<clipPath id="${P_}fr"><rect x="${-R}" y="${-R}" width="${2 * R}" height="${2 * R}"/></clipPath>`
     + `<filter id="${P_}soft" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="${hasT ? 1.2 : (1.2 / S).toFixed(2)}"/></filter></defs>`;
-  o += `<rect width="${W}" height="${H}" fill="url(#${P_}bg)"/>`;
+  if (!bare) o += `<rect width="${W}" height="${H}" fill="url(#${P_}bg)"/>`;
 
   // Slab: the sides that face the viewer, their top edge following the ground.
   const edges = [[[-R, -R], [R, -R]], [[R, -R], [R, R]], [[R, R], [-R, R]], [[-R, R], [-R, -R]]];
@@ -737,15 +729,15 @@ function drawing() {
     });
   }
 
-  // Side panel.
-  const PX = MAPW + 20, title = $('title').value.trim() || D.o.name || 'Site', sub = $('sub').value.trim();
-  o += `<line x1="${MAPW}" y1="50" x2="${MAPW}" y2="${H - 50}" stroke="#d8d2c6"/>`;
-  o += `<text x="${PX}" y="92" font-size="13" letter-spacing="3" fill="${C.mute}">ISOMETRIC SITE MAP</text>`;
-  o += `<text x="${PX}" y="134" font-size="${title.length > 14 ? 28 : 38}" font-weight="700" fill="${C.ink}">${esc(title.length > 24 ? title.slice(0, 23) + '…' : title)}</text>`;
+  // Side panel (on a drawing sheet the frame carries the title, legend and notes; the drawing keeps its north and scale).
+  const PX = bare ? 40 : MAPW + 20, title = $('title').value.trim() || D.o.name || 'Site', sub = $('sub').value.trim();
+  if (!bare) o += `<line x1="${MAPW}" y1="50" x2="${MAPW}" y2="${H - 50}" stroke="#d8d2c6"/>`;
+  if (!bare) o += `<text x="${PX}" y="92" font-size="13" letter-spacing="3" fill="${C.mute}">ISOMETRIC SITE MAP</text>`;
+  if (!bare) o += `<text x="${PX}" y="134" font-size="${title.length > 14 ? 28 : 38}" font-weight="700" fill="${C.ink}">${esc(title.length > 24 ? title.slice(0, 23) + '…' : title)}</text>`;
   let yy = 134;
-  if (sub) { yy += 30; o += `<text x="${PX}" y="${yy}" font-size="18" fill="${C.ink}">${esc(sub.length > 34 ? sub.slice(0, 33) + '…' : sub)}</text>`; }
-  yy += 26; o += `<text x="${PX}" y="${yy}" font-size="13" fill="${C.mute}">${D.o.lat.toFixed(4)}° N, ${D.o.lng.toFixed(4)}° E</text>`;
-  yy += 50; o += `<text x="${PX}" y="${yy}" font-size="12" letter-spacing="2" font-weight="700" fill="${C.ink}">LEGEND</text>`;
+  if (sub && !bare) { yy += 30; o += `<text x="${PX}" y="${yy}" font-size="18" fill="${C.ink}">${esc(sub.length > 34 ? sub.slice(0, 33) + '…' : sub)}</text>`; }
+  yy += 26; if (!bare) o += `<text x="${PX}" y="${yy}" font-size="13" fill="${C.mute}">${D.o.lat.toFixed(4)}° N, ${D.o.lng.toFixed(4)}° E</text>`;
+  yy += 50; if (!bare) o += `<text x="${PX}" y="${yy}" font-size="12" letter-spacing="2" font-weight="700" fill="${C.ink}">LEGEND</text>`;
   const leg = [['Building', C.roof, C.wallDark]];
   if (D.blds.some(b => b.lm)) leg.push(['Landmark', C.lmRoof, C.lmDark]);
   if (D.blds.some(b => b.wall)) leg.push(['City or castle wall', C.lmLit, C.lmDark]);
@@ -757,8 +749,8 @@ function drawing() {
   if (D.school.length) leg.push(['Schools, hospitals, sport', C.school, C.school]);
   if (D.park.length) leg.push(['Parking', C.park, C.park]);
   if (D.sea.length || D.water.length) leg.push([D.sea.length ? 'Sea' : 'Water', C.sea, C.sea2]);
-  leg.forEach(([t, c1, c2], i) => { const y = yy + 20 + i * 26; o += `<rect x="${PX}" y="${y}" width="26" height="16" rx="2" fill="${c1}" stroke="${c2}" stroke-width="1.2"/><text x="${PX + 38}" y="${y + 12.5}" font-size="13" fill="${C.ink}">${t}</text>`; });
-  yy += 20 + leg.length * 26 + 34;
+  if (!bare) leg.forEach(([t, c1, c2], i) => { const y = yy + 20 + i * 26; o += `<rect x="${PX}" y="${y}" width="26" height="16" rx="2" fill="${c1}" stroke="${c2}" stroke-width="1.2"/><text x="${PX + 38}" y="${y + 12.5}" font-size="13" fill="${C.ink}">${t}</text>`; });
+  yy += 20 + leg.length * 26 + 34; if (bare) yy = H - 150;
   // North arrow: where north points on the drawing.
   const n0 = T(0, 0), n1 = T(0, 60), ang = Math.atan2(n1[0] - n0[0], -(n1[1] - n0[1])) / rad, cx = PX + 32, cy = yy + 34;
   o += `<g transform="translate(${cx},${cy}) rotate(${ang.toFixed(1)})"><circle r="28" fill="none" stroke="${C.ink}" stroke-width=".8"/><path d="M0,-24 L8,10 L0,4 L-8,10Z" fill="${C.ink}"/></g>`;
@@ -775,6 +767,8 @@ function drawing() {
     mode !== 'est' ? `these are drawn at ${mode} floors` : D.ghsl ? 'these are estimated from the local average' : 'these are estimated from footprint size',
     mode !== 'est' ? '(3.2 m each).' : D.ghsl ? 'building height (GHSL) and footprint size.' : '(1 to 6 floors of 3.2 m).', '',
     'Data © OpenStreetMap contributors (ODbL).', ...(D.ghsl && mode === 'est' ? ['Heights: GHS-BUILT-H 2018, EC JRC (CC BY 4.0).'] : []), `Drawn with a_tools, ${new Date().toISOString().slice(0, 10)}.`].filter((x, i) => x !== '' || i === 5);
+  drawing.info = { leg, notes, C, title, sub };
+  if (bare) return o + '</svg>';
   o += `<text x="${PX}" y="${yy}" font-size="12" letter-spacing="2" font-weight="700" fill="${C.ink}">NOTES</text>`;
   notes.forEach((n, i) => o += `<text x="${PX}" y="${yy + 24 + i * 19}" font-size="12.5" fill="${/^(Data|Heights:|Drawn)/.test(n) ? C.mute : C.ink}">${esc(n)}</text>`);
   o += `<text x="${PX}" y="${H - 52}" font-size="12" fill="${C.mute}">corrugatedworks.github.io/a_tools</text>`;
@@ -815,7 +809,15 @@ const modelBase = () => `iso-model-${ATools.slug($('title').value.trim() || data
 $('xObj').onclick = () => { ATools.download(modelBase() + '.obj', ATModel.obj(model3d()), 'text/plain'); ATools.track && ATools.track('iso-map/obj'); };
 $('xDxf').onclick = () => { ATools.download(modelBase() + '.dxf', ATModel.dxf(model3d()), 'application/dxf'); ATools.track && ATools.track('iso-map/dxf'); };
 $('xStl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ATModel.stl(model3d())], { type: 'model/stl' })); a.download = modelBase() + '.stl'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); ATools.track && ATools.track('iso-map/stl'); };
-$('print').onclick = () => { $('printArea').innerHTML = drawing(); ATools.track && ATools.track('iso-map/print'); window.print(); };
+// The drawing sheet: the diorama in the a_tools frame, with its legend and notes in the title block.
+$('print').onclick = () => ATSheet.dialog({ title: 'Isometric site map', name: fileBase() + '-sheet', build: p => {
+  const svg = drawing(true), I = drawing.info, D = data;
+  const legend = I.leg.map(([t, c1, c2], i) => `<rect x="0" y="${i * 5}" width="6" height="3.6" rx=".4" fill="${c1}" stroke="${c2}" stroke-width=".25"/><text x="9" y="${i * 5 + 2.9}" font-size="2.8">${ATSheet.esc(t)}</text>`).join('');
+  const notes = I.notes.filter(n => n && !/^(Data|Heights:|Drawn)/.test(n)), joined = []; notes.forEach(n => { if (joined.length && /^(these|\()/.test(n)) joined[joined.length - 1] += ' ' + n; else joined.push(n); });
+  return ATSheet.page({ w: p.w, h: p.h, kicker: 'Isometric site map', title: I.title, subtitle: I.sub, site: D.o.name || I.title, coords: ATSheet.coords(D.o.lat, D.o.lng), north: false,
+    legend, legendW: 70, legendH: I.leg.length * 5, notes: joined, sources: 'Data © OpenStreetMap contributors (ODbL)' + (D.ghsl ? '; heights GHS-BUILT-H 2018, EC JRC (CC BY 4.0)' : '') + (D.terr && D.terr.src ? '; terrain ' + D.terr.src : '') + '. Made with a_tools.',
+    sheet: '01', of: '01', panels: [{ body: svg }] });
+} });
 </script>
 </body>
 </html>

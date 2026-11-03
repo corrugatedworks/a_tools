@@ -192,14 +192,16 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(u.park && u.wiki && !u.generic && !u.hotel, `Urban Analysis Map: named parks count, Wikidata lifts a historic place but not a hotel or a strait, "feribot" is dropped (${JSON.stringify(u)})`);
     ok(u.sea > 0, `Urban Analysis Map: sea drawn from the coastline (${u.sea} areas)`);
     ok(u.theatre, 'Urban Analysis Map: a named theatre counts as a landmark');
-    await p.evaluate(() => { window.print = () => {}; }); await p.click('#printAll');
-    const dup = await p.evaluate(() => { const ids = [...document.querySelectorAll('clipPath[id], pattern[id]')].map(e => e.id); return ids.length - new Set(ids).size; });
-    ok(dup === 0, `Urban Analysis Map: clip and pattern ids unique after print (${dup} duplicates)`);
+    await p.evaluate(() => { window.__printed = null; ATSheet.print = (svgs, wh) => { window.__printed = { svgs, wh }; }; }); await p.click('#printAll');
+    const dup = await p.evaluate(() => { const d = new DOMParser().parseFromString('<div>' + window.__printed.svgs.join('') + '</div>', 'text/html'), ids = [...d.querySelectorAll('clipPath[id], pattern[id]')].map(e => e.id); return ids.length - new Set(ids).size; });
+    ok(dup === 0, `Urban Analysis Map: clip and pattern ids unique across the printed sheets (${dup} duplicates)`);
     // Each building used to be its own hatched path; Chrome re-encodes the hatch per path and the ink density PDF reached 260 MB.
     const np = await p.evaluate(() => { style = 'ink'; return (sheetSvg('density').match(/<path/g) || []).length; });
     // Ink sheets reached 30–90 MB as PDF (pattern fills re-tiled, every dash turned into geometry).
-    await p.evaluate(() => { style = 'ink'; window.print = () => {}; printSheets(['atlas', 'landuse', 'transport', 'open', 'landmarks', 'density', 'figure']); }); await p.emulateMedia({ media: 'print' });
-    const pdf = await p.pdf({ preferCSSPageSize: true, printBackground: true }); await p.emulateMedia({ media: 'screen' });
+    const pr = await p.evaluate(() => { style = 'ink'; printSheets(['atlas', 'landuse', 'transport', 'open', 'landmarks', 'density', 'figure']); return { html: ATSheet.printHtml(window.__printed.svgs, window.__printed.wh), wh: window.__printed.wh }; });
+    const pp = await p.context().newPage(); await pp.route(/fonts\.g/, r => r.abort()); await pp.setContent(pr.html);
+    const pdf = await pp.pdf({ preferCSSPageSize: true, printBackground: true }); await pp.close();
+    ok(pr.wh[0] === 420 && pr.wh[1] === 297, `Urban Analysis Map: sheets print at the chosen paper (${pr.wh.join(' × ')} mm)`);
     ok(pdf.length < 4e6, `Urban Analysis Map: all seven Ink sheets print to ${(pdf.length / 1e6).toFixed(1)} MB (limit 4 MB)`);
     ok(np < 120, `Urban Analysis Map: buildings drawn as one path per class (${np} paths for 170 buildings)`);
     ok(!p.errs.length, 'urban map: no errors');

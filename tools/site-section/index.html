@@ -18,17 +18,6 @@
   .sec-head b { font-size: 14px; }
   .sec-head span { font-size: 12px; color: var(--muted); }
   .ab { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #1b1b19; color: #fff; font: 700 12px Inter, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); cursor: grab; }
-  #print-sheet { display: none; }
-  @media print {
-    @page { size: A3 landscape; margin: 10mm; }
-    html, body { background: #fff !important; }
-    body > *:not(#print-sheet) { display: none !important; }
-    #print-sheet { display: block; font-family: Inter, sans-serif; color: #1b1b19; }
-    #print-sheet .ph { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.5px solid #1b1b19; padding-bottom: 3mm; margin-bottom: 6mm; }
-    #print-sheet h1 { margin: 0; font-size: 18pt; }
-    #print-sheet p { margin: 0; font-size: 8.5pt; color: #4a4945; }
-    #print-sheet .pf { margin-top: 4mm; font-size: 7pt; color: #8a8882; }
-  }
 </style>
 </head>
 <body>
@@ -80,12 +69,12 @@
         <div class="stat"><b id="sCut">–</b><span>Buildings cut</span></div>
         <div class="stat"><b id="sHW">–</b><span id="sHWl">Street H / W</span></div>
       </div>
-      <div class="field" style="margin-top:12px"><label for="scale">Print scale on A3</label>
+      <div class="field" style="margin-top:12px"><label for="scale">Print scale</label>
         <select id="scale"></select></div>
       <div class="row">
         <button id="svg" class="btn">SVG</button>
         <button id="dxf" class="btn">DXF</button>
-        <button id="print" class="btn">A3 · PDF</button>
+        <button id="print" class="btn primary">Sheet · PDF</button>
       </div>
       <p class="hint">DXF is in metres: x along the section from A, y is height above sea level. Layers: TERRAIN, CUT, BEYOND, ROADS, LEVELS, TEXT.</p>
     </div>
@@ -103,10 +92,10 @@
     </div>
   </section>
 </main>
-<div id="print-sheet"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
 <script src="../../assets/lib/data.js"></script>
@@ -379,8 +368,9 @@ function render(r) {
   $('sCut').textContent = r.cut.length;
   $('sHW').textContent = r.hw ? (r.hw.H / r.hw.W).toFixed(2) : '–';
   $('sHWl').textContent = r.hw ? `H/W at ${r.hw.name || 'the street'} (W ${f1(r.hw.W)} m)` : 'Street H / W (draw across a street)';
-  const fit = SCALES.filter(s => r.L0 * 1000 / s <= 395);
-  $('scale').innerHTML = (fit.length ? fit : [SCALES[SCALES.length - 1]]).map((s, i) => `<option value="${s}"${i === 0 ? ' selected' : ''}>1:${s}</option>`).join('');
+  // Every scale at which the section fits some paper (up to A0); the first that fits A3 is chosen.
+  const fit = SCALES.filter(s => r.L0 * 1000 / s <= 1110), a3 = fit.find(s => r.L0 * 1000 / s <= 300) || fit[fit.length - 1];
+  $('scale').innerHTML = (fit.length ? fit : [SCALES[SCALES.length - 1]]).map(s => `<option value="${s}"${s === a3 ? ' selected' : ''}>1:${s}${ATSheet.paperFor(r.L0, 1, s) ? ' · ' + ATSheet.paperFor(r.L0, 1, s) : ''}</option>`).join('');
   $('resGroup').hidden = false;
   setTimeout(() => map.invalidateSize(), 0);
 }
@@ -408,15 +398,17 @@ $('dxf').onclick = () => {
   o.push('0', 'ENDSEC', '0', 'EOF');
   ATools.download(fileBase() + '.dxf', o.join('\n'), 'application/dxf');
 };
-$('print').onclick = () => {
-  const r = result; if (!r) return;
-  const S = +$('scale').value, mmPerM = 1000 / S;
-  $('print-sheet').innerHTML = `<div class="ph"><div><h1>Section A–B</h1><p>${esc(r.name)} · ${Math.round(r.L0)} m · looking ${compass(r)} · scale 1:${S} on A3${vex > 1 ? ` · heights × ${vex}` : ''}</p></div>
-    <p>A ${r.A.lat.toFixed(5)}, ${r.A.lng.toFixed(5)} → B ${r.B.lat.toFixed(5)}, ${r.B.lng.toFixed(5)} · a_tools</p></div>
-    ${sectionSvg(r, { forPrint: { mmPerM } })}
-    <p class="pf">Buildings and streets © OpenStreetMap contributors (heights from tags${usedGhsl ? ', else estimated from GHS-BUILT-H 2018, EC JRC (CC BY 4.0)' : ''}, else ${$('defH').value} m). Terrain: Copernicus DEM 90 m via Open-Meteo. Early design and education use; survey before construction.</p>`;
-  window.print();
-};
+// The drawing sheet at the chosen scale: on the chosen paper, or with Auto on the smallest that holds it.
+$('print').onclick = () => { if (!result) return; ATSheet.dialog({ title: 'Site section', name: fileBase() + '-sheet', auto: true, build: p => {
+  const r = result, S = +$('scale').value, svg = sectionSvg(r, { forPrint: { mmPerM: 1000 / S } }), m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+  const pg = ATSheet.pageFor(p, +m[1], +m[2]);
+  return ATSheet.page({ w: pg.w, h: pg.h, kicker: 'Site section', title: 'Section A–B', subtitle: `${r.name ? r.name + ' · ' : ''}${Math.round(r.L0)} m, looking ${compass(r)}${vex > 1 ? `, heights × ${vex}` : ''}`,
+    site: (ATools.getSite() || {}).name || r.name || 'Site', coords: `A ${r.A.lat.toFixed(5)}, ${r.A.lng.toFixed(5)} → B ${r.B.lat.toFixed(5)}, ${r.B.lng.toFixed(5)}`,
+    scale: pg.fits && vex === 1 ? S : null, scaleBar: pg.fits ? { scale: S } : null, north: false,
+    notes: [pg.fits ? '' : `At 1:${S} the section does not fit this paper, so it is drawn smaller: choose Auto or a larger paper for a true scale.`, `${r.cut.length} buildings cut, ${r.beyond.length} seen beyond (${r.depth} m behind).`, r.hw ? `Street H/W at ${r.hw.name || 'the street'}: ${(r.hw.H / r.hw.W).toFixed(2)} (W ${f1(r.hw.W)} m).` : '', 'Early design and education use; survey before construction.'].filter(Boolean),
+    sources: `Buildings and streets © OpenStreetMap contributors (ODbL); heights from tags${usedGhsl ? ', else GHS-BUILT-H 2018, EC JRC (CC BY 4.0)' : ''}, else ${$('defH').value} m. Terrain: Copernicus DEM via Open-Meteo. Made with a_tools.`,
+    draw: A => ATSheet.atScale(svg, pg.A, pg.fits) });
+} }); };
 </script>
 </body>
 </html>
