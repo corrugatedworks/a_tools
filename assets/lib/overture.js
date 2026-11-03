@@ -112,7 +112,29 @@ function placeOf(p, lon, lat) {
   return { name, kind: m[1].replace(/_/g, ' '), lat, lon, conf: +p.confidence || 0, rank };
 }
 
-async function load(o, half, { themes = ['buildings', 'transportation', 'base'], release: pin = null, onStep = () => {} } = {}) {
+// Every place as an OpenStreetMap-style point (for tools that read amenities and shops when Overpass is down): the
+// category of the place mapped to the usual OSM tag; unmapped categories keep only the name.
+const OSMTAG = [
+  [/^(restaurant|.*_restaurant)$/, { amenity: 'restaurant' }], [/^(cafe|coffee_shop|tea_room|coffee_roastery)$/, { amenity: 'cafe' }], [/fast_food|burger|pizza|kebab|doner/, { amenity: 'fast_food' }],
+  [/bakery|patisserie/, { shop: 'bakery' }], [/supermarket|grocery|hypermarket/, { shop: 'supermarket' }], [/convenience|corner_store|kiosk/, { shop: 'convenience' }],
+  [/greengrocer|fruit_and_vegetable|produce/, { shop: 'greengrocer' }], [/butcher/, { shop: 'butcher' }],
+  [/kindergarten|preschool|nursery_school/, { amenity: 'kindergarten' }], [/child_care|day_care/, { amenity: 'childcare' }], [/school/, { amenity: 'school' }], [/university|college/, { amenity: 'university' }],
+  [/pharmacy|drugstore/, { amenity: 'pharmacy' }], [/^hospital/, { amenity: 'hospital' }], [/clinic|medical_center|health_center/, { amenity: 'clinic' }], [/doctor|physician|dentist/, { amenity: 'doctors' }],
+  [/bus_station/, { amenity: 'bus_station' }], [/bus_stop/, { highway: 'bus_stop' }], [/train_station|railway_station|metro_station|subway_station/, { railway: 'station' }], [/tram/, { railway: 'tram_stop' }], [/ferry/, { amenity: 'ferry_terminal' }],
+  [/playground/, { leisure: 'playground' }], [/^park|national_park|dog_park/, { leisure: 'park' }], [/garden/, { leisure: 'garden' }],
+  [/mosque/, { amenity: 'place_of_worship', religion: 'muslim' }], [/church|cathedral|chapel/, { amenity: 'place_of_worship', religion: 'christian' }], [/synagogue/, { amenity: 'place_of_worship', religion: 'jewish' }], [/place_of_worship|religious|temple/, { amenity: 'place_of_worship' }],
+  [/museum/, { tourism: 'museum' }], [/art_gallery/, { tourism: 'gallery' }], [/theatre|theater|opera|concert_hall/, { amenity: 'theatre' }], [/cinema|movie/, { amenity: 'cinema' }], [/library/, { amenity: 'library' }],
+  [/hotel|hostel|guest_house/, { tourism: 'hotel' }], [/bank/, { amenity: 'bank' }], [/post_office/, { amenity: 'post_office' }], [/police/, { amenity: 'police' }], [/fire_station/, { amenity: 'fire_station' }],
+  [/town_hall|city_hall|government|municipal/, { amenity: 'townhall' }], [/marketplace|farmers_market|bazaar|market$/, { amenity: 'marketplace' }], [/castle|fort/, { historic: 'castle' }], [/monument|memorial/, { historic: 'monument' }],
+  [/sports|stadium|gym|fitness/, { leisure: 'sports_centre' }], [/shopping_mall|mall/, { shop: 'mall' }], [/clothing|fashion|shoe/, { shop: 'clothes' }], [/bar$|pub|night_club/, { amenity: 'bar' }]];
+function placeTags(p) {
+  const tax = json(p.taxonomy) || {}, cats = [p.basic_category || '', tax.primary || '', ...(tax.hierarchy || []).slice().reverse()];
+  const nm = json(p.names), name = p['@name'] || (nm && nm.primary) || '';
+  for (const c of cats) for (const [re, t] of OSMTAG) if (c && re.test(c)) return { ...t, name, 'overture:category': cats[0] || cats[1] };
+  return name ? { name, 'overture:category': cats[0] || cats[1] || '' } : null;
+}
+
+async function load(o, half, { themes = ['buildings', 'transportation', 'base'], release: pin = null, allPlaces = false, onStep = () => {} } = {}) {
   const L = ATUtm.local(o), sw = L.ll(-half - 30, -half - 30), ne = L.ll(half + 30, half + 30);
   // A saved project pins its release; Overture keeps recent releases in the bucket for a while, so try it first.
   let rel = await release();
@@ -133,7 +155,11 @@ async function load(o, half, { themes = ['buildings', 'transportation', 'base'],
       const line = (geom, tags) => geom.forEach(l => clipLine(l, b).forEach(p => elements.push({ type: 'way', id: id++, tags, geometry: G(p) })));
       if (theme === 'buildings') (layers.building || []).forEach(f => { if (f.type === 3 && !f.props.is_underground) { poly(f.geom, buildingTags(f.props)); const [lon, lat] = f.geom[0][0][0], [px, py] = L.xy(lat, lon); if (Math.abs(px) <= half && Math.abs(py) <= half) counts.buildings = (counts.buildings || 0) + 1; } });
       if (theme === 'transportation') (layers.segment || []).forEach(f => { const t = f.type === 2 && segmentTags(f.props); if (t) { line(f.geom, t); counts.roads = (counts.roads || 0) + 1; } });
-      if (theme === 'places') (layers.place || []).forEach(f => { if (f.type !== 1) return; f.geom.forEach(([lon, lat]) => { if (lon < b.west || lon >= b.east || lat <= b.south || lat > b.north) return; const pl = placeOf(f.props, lon, lat); if (pl && pl.conf >= 0.5) places.push(pl); }); counts.places = places.length; });
+      if (theme === 'places') (layers.place || []).forEach(f => { if (f.type !== 1) return; f.geom.forEach(([lon, lat]) => {
+        if (lon < b.west || lon >= b.east || lat <= b.south || lat > b.north) return;
+        const pl = placeOf(f.props, lon, lat); if (pl && pl.conf >= 0.5) places.push(pl);
+        if (allPlaces && (+f.props.confidence || 0) >= 0.4) { const t = placeTags(f.props); if (t) elements.push({ type: 'node', id: id++, lat, lon, tags: t }); }
+      }); counts.places = places.length; });
       if (theme === 'base') {
         // ESA WorldCover 2021 as Overture's land_cover (simplified polygons), kept apart for the comparison map.
         (layers.land_cover || []).forEach(f => { if (f.type === 3) f.geom.forEach(rings => { const rs = rings.map(r => clipRing(r, b)).filter(r => r.length >= 4); if (rs.length) landCover.push({ cls: f.props.subtype, outer: rs[0], holes: rs.slice(1) }); }); });
@@ -155,5 +181,5 @@ async function load(o, half, { themes = ['buildings', 'transportation', 'base'],
   return { release: rel, elements, sea, counts, credit, landCover, places };
 }
 
-window.ATOverture = { load, release, credit, clipRing, clipLine, area };
+window.ATOverture = { load, release, credit, clipRing, clipLine, area, placeTags };
 })();
