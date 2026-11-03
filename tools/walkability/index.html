@@ -71,6 +71,8 @@
       <div class="stats">
         <div class="stat"><b id="sLen">–</b><span>Walkable streets in 15 min</span></div>
         <div class="stat"><b id="sReach">–</b><span>Furthest point reached</span></div>
+        <div class="stat"><b id="sPop5">–</b><span>People within 5 min</span></div>
+        <div class="stat"><b id="sPop15">–</b><span>People within 15 min</span></div>
       </div>
     </div>
 
@@ -93,6 +95,7 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
+<script src="../../assets/lib/ghsl.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const rad = Math.PI / 180;
@@ -240,6 +243,25 @@ function analyse(j, maxM) {
   $('sLen').textContent = (walkLen / 1000).toFixed(1) + ' km';
   $('sReach').textContent = Math.round(furthest) + ' m';
   $('status').textContent = `${edges.length.toLocaleString('en-US')} street segments and ${pois.length} places analysed.`;
+  people(reached, maxM);
+}
+
+// Residents within 5, 10 and 15 minutes: each ~90 m cell of GHS-POP 2025 by the walking time to its middle (nearest
+// reached street node plus the straight walk from it), as for the places.
+async function people(reached, maxM) {
+  ['sPop5', 'sPop15'].forEach(id => $(id).textContent = '…');
+  try {
+    const G = await ATGhsl.population(site, Math.ceil(maxM * 1.05)), mPerMin = speed * 1000 / 60, sum = [0, 0, 0];
+    const grid = new Map(), K = 100; reached.forEach(n => { const k = Math.floor(n.p[0] / K) + ',' + Math.floor(n.p[1] / K); (grid.get(k) || grid.set(k, []).get(k)).push(n); });
+    G.each((x, y, v) => {
+      let best = Infinity; const gx = Math.floor(x / K), gy = Math.floor(y / K);
+      for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) (grid.get((gx + dx) + ',' + (gy + dy)) || []).forEach(n => { const d = n.d + Math.hypot(n.p[0] - x, n.p[1] - y); if (d < best) best = d; });
+      const min = best / mPerMin; BANDS.forEach(([m], i) => { if (min <= m) sum[i] += v; });
+    });
+    const f = v => v >= 1e4 ? Math.round(v / 1000) + 'k' : Math.round(v).toLocaleString('en-US');
+    $('sPop5').textContent = f(sum[0]); $('sPop15').textContent = f(sum[2]);
+    if (last) last.people = sum;
+  } catch (e) { console.warn(e); ['sPop5', 'sPop15'].forEach(id => $(id).textContent = 'n/a'); }
 }
 
 // Shortest walking distance from start to every node (binary heap Dijkstra).
@@ -276,7 +298,7 @@ $('print').onclick = () => { if (!last) return alert('Analyse a start point firs
   notes: () => [`${$('score').textContent} services within 15 minutes: ${$('scoreT').textContent}.`, ...last.results.map(r => `${r.cat.name}: ${r.counts[0]} within 5′, ${r.counts[1]} within 10′, nearest ${isFinite(r.nearest) ? Math.max(1, Math.round(r.nearest)) + ' min' : 'none'}.`)],
   panels: () => [{ title: 'Walking network', sub: 'Streets by walking time, places reached, rings at 5, 10 and 15 minutes as the crow flies', body: walkPlan() }],
   legend: () => ATSheet.swatches([...BANDS.map(([m, c], i) => [`${i ? BANDS[i - 1][0] : 0}–${m} min walk`, c, 'line']), ...CATS.map(c => [c.name, c.color, 'dot'])]).svg, legendW: 70, legendH: (BANDS.length + CATS.length) * 5,
-  sources: 'Streets and places © OpenStreetMap contributors (ODbL). Made with a_tools.', north: true }); };
+  sources: 'Streets and places © OpenStreetMap contributors (ODbL); residents GHS-POP R2023A (2025), EC JRC (CC BY 4.0). Made with a_tools.', north: true }); };
 $('cats').innerHTML = CATS.map(c => `<div class="cat"><i style="background:${c.color}"></i><span>${c.name}</span><b>–</b><b>–</b><span class="near">–</span></div>`).join('');
 </script>
 </body>

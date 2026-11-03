@@ -8,13 +8,19 @@ const BINS = [[0, 2], [2, 4], [4, 6], [6, 8], [8, Infinity]];
 const BIN_COLORS = ['#d9e4ee', '#9fbcd6', '#5e8cb8', '#2f5d8a', '#1b3553'];
 const SEASONS = { year: null, winter: [11, 0, 1], spring: [2, 3, 4], summer: [5, 6, 7], autumn: [8, 9, 10] };
 
+// Answers kept for the browser session: Open-Meteo counts requests by the amount of data, and a repeated
+// press must not use the quota up.
+async function cached(key, make) {
+  try { const v = sessionStorage.getItem(key); if (v) return JSON.parse(v); } catch {}
+  const v = await make(); try { sessionStorage.setItem(key, JSON.stringify(v)); } catch {} return v;
+}
 async function fetchYear(site, y) {
   const url = 'https://archive-api.open-meteo.com/v1/archive?' + new URLSearchParams({
     latitude: site.lat.toFixed(4), longitude: site.lng.toFixed(4), start_date: `${y}-01-01`, end_date: `${y}-12-31`,
     hourly: 'temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,wind_direction_10m,shortwave_radiation',
     wind_speed_unit: 'ms', timezone: 'auto'
   });
-  const j = await ATools.fetchJson(url, {}, 45000);
+  const j = await cached('atools.om.' + url, () => ATools.fetchJson(url, {}, 45000));
   if (!j.hourly || !j.hourly.time || !j.hourly.time.length) throw Object.assign(new Error('empty'), { why: 'No weather data came back for this place and year.' });
   const d = analyse(j.hourly, y);
   d.lat = site.lat;
@@ -220,12 +226,16 @@ function notes(d) {
 // ---------- Future climate (CMIP6 HighResMIP via Open-Meteo, high emissions) ----------
 // Daily values 1991–2050 from one high-resolution model; → { years: [{ y, t, hot, rain }], base, fut, model }.
 const FUT_MODEL = 'EC_Earth3P_HR';
+// Two ten-year windows (2005–2014 and 2041–2050) rather than sixty years: a third of the request weight.
+const WIN = [[2005, 2014], [2041, 2050]];
 async function fetchFuture(site) {
-  const url = 'https://climate-api.open-meteo.com/v1/climate?' + new URLSearchParams({ latitude: site.lat.toFixed(4), longitude: site.lng.toFixed(4),
-    start_date: '1991-01-01', end_date: '2050-12-31', models: FUT_MODEL, daily: 'temperature_2m_mean,temperature_2m_max,precipitation_sum' });
-  const j = await ATools.fetchJson(url, {}, 45000);
-  if (!j.daily || !j.daily.time) throw Object.assign(new Error('empty'), { why: 'No climate projection came back for this place.' });
-  return future(j.daily);
+  const one = ([a, b]) => { const url = 'https://climate-api.open-meteo.com/v1/climate?' + new URLSearchParams({ latitude: site.lat.toFixed(2), longitude: site.lng.toFixed(2),
+    start_date: a + '-01-01', end_date: b + '-12-31', models: FUT_MODEL, daily: 'temperature_2m_mean,temperature_2m_max,precipitation_sum' }); return cached('atools.om.' + url, () => ATools.fetchJson(url, {}, 45000)); };
+  const js = []; for (const w of WIN) js.push(await one(w));
+  if (js.some(j => !j.daily || !j.daily.time)) throw Object.assign(new Error('empty'), { why: 'No climate projection came back for this place.' });
+  const D = { time: [], temperature_2m_mean: [], temperature_2m_max: [], precipitation_sum: [] };
+  js.forEach(j => Object.keys(D).forEach(k => D[k].push(...j.daily[k])));
+  return future(D);
 }
 function future(D) {
   const by = {};
@@ -234,19 +244,20 @@ function future(D) {
   const years = Object.values(by).filter(r => r.n > 300).map(r => ({ y: r.y, t: r.ts / r.n, hot: r.hot, rain: r.rain }));
   const avg = (a, b, k) => { const xs = years.filter(r => r.y >= a && r.y <= b); return xs.reduce((s, r) => s + r[k], 0) / Math.max(1, xs.length); };
   const per = (a, b) => ({ t: avg(a, b, 't'), hot: avg(a, b, 'hot'), rain: avg(a, b, 'rain') });
-  return { years, base: per(1991, 2020), fut: per(2036, 2050), model: FUT_MODEL };
+  return { years, base: per(...WIN[0]), fut: per(...WIN[1]), model: FUT_MODEL, win: WIN };
 }
 function chartFuture(F) {
   const W = 640, H = 230, L = 40, R = 40, T = 16, B = 28, ys = F.years, t0 = Math.floor(Math.min(...ys.map(r => r.t)) - 0.5), t1 = Math.ceil(Math.max(...ys.map(r => r.t)) + 0.5), hmax = Math.max(10, ...ys.map(r => r.hot));
-  const X = y => L + (y - 1991) / (2050 - 1991) * (W - L - R), Y = t => T + (t1 - t) / (t1 - t0) * (H - T - B), Yh = h => H - B - h / hmax * (H - T - B) * 0.45;
+  const X = y => L + (y - 2004) / (2051 - 2004) * (W - L - R), Y = t => T + (t1 - t) / (t1 - t0) * (H - T - B), Yh = h => H - B - h / hmax * (H - T - B) * 0.45;
   let o = `<svg viewBox="0 0 ${W} ${H}" style="max-width:820px" font-family="Inter, sans-serif" font-size="10" fill="#4a4945"><rect width="${W}" height="${H}" fill="#fff"/>`;
   o += `<rect x="${X(2021)}" y="${T}" width="${X(2050) - X(2021)}" height="${H - T - B}" fill="#f6efe9"/><text x="${X(2021) + 4}" y="${T + 11}" fill="#a5402d">projection</text>`;
   ys.forEach(r => o += `<rect x="${(X(r.y) - 3).toFixed(1)}" y="${Yh(r.hot).toFixed(1)}" width="6" height="${(H - B - Yh(r.hot)).toFixed(1)}" fill="#e0a23a" opacity=".55"/>`);
   for (let t = t0; t <= t1; t++) o += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="#eee"/><text x="${L - 6}" y="${Y(t) + 3}" text-anchor="end">${t}°</text>`;
-  [1991, 2000, 2010, 2020, 2030, 2040, 2050].forEach(y => o += `<text x="${X(y)}" y="${H - 10}" text-anchor="middle">${y}</text>`);
-  const sm = ys.map((r, i) => { const w = ys.slice(Math.max(0, i - 5), i + 6); return [r.y, w.reduce((s, q) => s + q.t, 0) / w.length]; });
-  o += `<polyline points="${ys.map(r => X(r.y).toFixed(1) + ',' + Y(r.t).toFixed(1)).join(' ')}" fill="none" stroke="#e6a99a" stroke-width="1"/>`;
-  o += `<polyline points="${sm.map(([y, t]) => X(y).toFixed(1) + ',' + Y(t).toFixed(1)).join(' ')}" fill="none" stroke="#c8553d" stroke-width="2.4"/>`;
+  [2005, 2010, 2015, 2020, 2030, 2041, 2050].forEach(y => o += `<text x="${X(y)}" y="${H - 10}" text-anchor="middle">${y}</text>`);
+  // Each window: the years (thin) and its mean (thick).
+  [F.win[0], F.win[1]].forEach(([a, b], k) => { const w = ys.filter(r => r.y >= a && r.y <= b), m = k ? F.fut.t : F.base.t;
+    o += `<polyline points="${w.map(r => X(r.y).toFixed(1) + ',' + Y(r.t).toFixed(1)).join(' ')}" fill="none" stroke="#e6a99a" stroke-width="1"/>`
+      + `<line x1="${X(a)}" x2="${X(b)}" y1="${Y(m).toFixed(1)}" y2="${Y(m).toFixed(1)}" stroke="#c8553d" stroke-width="2.4"/><text x="${X(b) + 4}" y="${(Y(m) + 3).toFixed(1)}" fill="#c8553d" font-weight="600">${m.toFixed(1)}°</text>`; });
   o += `<text x="${W - R + 4}" y="${H - B}" fill="#b9801f">${hmax}</text><text x="${W - R + 4}" y="${H - B - (H - T - B) * 0.45 - 2}" fill="#b9801f">days</text>`;
   return o + '</svg>';
 }

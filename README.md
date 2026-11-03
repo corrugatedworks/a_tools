@@ -36,7 +36,7 @@ Pick a site on the map, draw a building footprint, set its height, and see:
 
 ### Site Climate
 
-One year of hourly ERA5 weather (Open-Meteo) for the site: monthly temperature band with comfort zone, comfort hours, wind rose by season, hourly temperature heatmap, rain and solar radiation, and rule-based design notes. Climate to 2050: daily values 1991–2050 from the CMIP6 HighResMIP model EC-Earth3P-HR (high emissions) through Open-Meteo's climate API: annual mean temperature with an 11-year mean, days over 30 °C, and the change from 1991–2020 to 2036–2050. Air quality: the last three months of PM2.5, PM10, NO₂ and ozone from CAMS (Open-Meteo) as daily means against the WHO 2021 guidelines. Ground hazards (`assets/lib/hazards.js`): earthquakes of magnitude 4.5+ within 150 km since 1900 (USGS catalogue) and active faults within 150 km (GEM Global Active Faults, CC BY-SA 4.0), on a map with the nearest fault, its slip type and rate.
+One year of hourly ERA5 weather (Open-Meteo) for the site: monthly temperature band with comfort zone, comfort hours, wind rose by season, hourly temperature heatmap, rain and solar radiation, and rule-based design notes. Climate to 2050 (on demand, a heavy request for the weather server): daily values for 2005–2014 and 2041–2050 from the CMIP6 HighResMIP model EC-Earth3P-HR (high emissions) through Open-Meteo's climate API: annual mean temperature, days over 30 °C, and the change between the two decades. Weather answers are kept for the browser session, so a second press does not spend the server's quota. Air quality: the last three months of PM2.5, PM10, NO₂ and ozone from CAMS (Open-Meteo) as daily means against the WHO 2021 guidelines. Ground hazards (`assets/lib/hazards.js`): earthquakes of magnitude 4.5+ within 150 km since 1900 (USGS catalogue) and active faults within 150 km (GEM Global Active Faults, CC BY-SA 4.0), on a map with the nearest fault, its slip type and rate.
 
 ### Zoning Envelope
 
@@ -143,6 +143,8 @@ Data credits: Mapterhorn (see its attribution page; Copernicus DEM © DLR/Airbus
 An editable space list (area, number, zone) from templates (house, primary school, library, office floor, student housing), net / gross / floor-plate totals, an adjacency matrix (must / near / apart) and a force-laid bubble diagram with circle area proportional to floor area. Draggable; kept in the browser; CSV schedule and SVG diagram export.
 
 **Site picker at full size**: in Terrain Model, Site Sheet and Site Climate the site map opens over the whole drawing area at the start ("Use this place" or the main button folds it back into the panel); every small map in a panel has a ⤢ button to open it full size.
+
+**Walkability population**: residents within 5, 10 and 15 minutes from GHS-POP 2025 (EC JRC, about 90 m cells, read from its cloud-optimised GeoTIFF like the GHSL heights), each cell by the walking time to its middle.
 
 **Wider panel**: drag the right edge of any tool's panel to widen it (300 px up to half the window, remembered; double-click resets).
 
