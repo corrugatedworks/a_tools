@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,6 +11,11 @@
 <style>
   #pick { height: 220px; border-radius: var(--radius-sm); border: 1px solid var(--line); overflow: hidden; margin-top: 8px; }
   .card .chips { margin: 0 0 6px; }
+  /* The key figures as a row above the charts; the charts stay on white in the dark theme. */
+  .cres { padding: 22px 22px 0; }
+  .cres .stats { grid-template-columns: repeat(4, 1fr); }
+  .clim .card svg { background: #fff; border-radius: 6px; }
+  @media (max-width: 1100px) { .cres .stats { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -22,29 +27,34 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Site Climate</h1>
-    <p class="lead">A year of hourly weather for your site, turned into the charts and design clues a site analysis needs.</p>
-
-    <div class="group">
-      <p class="group-title"><span class="step">1</span>Location</p>
-      <div class="row noprint">
-        <input id="q" type="text" placeholder="Search a place">
-        <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Site Climate</h1>
+      <p class="lead">A year of hourly weather for your site, turned into the charts and design clues a site analysis needs.</p>
+      <div class="group" id="gLoc">
+        <p class="group-title"><span class="step">1</span>Location</p>
+        <div class="row noprint">
+          <input id="q" type="text" placeholder="Search a place">
+          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+        </div>
+        <div id="pick" class="noprint"></div>
+        <p class="hint" id="where">Tap the map to place the site.</p>
       </div>
-      <div id="pick" class="noprint"></div>
-      <p class="hint" id="where">Tap the map to place the site.</p>
+      <div class="group noprint" id="gData">
+        <p class="group-title"><span class="step">2</span>Data</p>
+        <div class="field"><label for="year">Year</label><select id="year"></select></div>
+        <p class="hint">Data: Open-Meteo historical weather API (ERA5 reanalysis, about 25 km grid). Good for site analysis, not for engineering design.</p>
+      </div>
     </div>
-
-    <div class="group noprint">
-      <p class="group-title"><span class="step">2</span>Data</p>
-      <div class="field"><label for="year">Year</label><select id="year"></select></div>
-      <button id="load" class="btn primary block">Analyse climate</button>
-      <p class="hint" id="status"></p>
+    <div class="action-bar noprint">
+      <p class="hint" id="status" aria-live="polite"></p>
+      <button id="load" class="btn primary main">Analyse climate<span class="action-sum" id="loadSum"></span></button>
+      <div class="action-more"><button type="button" id="print">Sheet · PDF</button></div>
     </div>
+  </aside>
 
-    <div class="group">
-      <p class="group-title">Key figures</p>
+  <section class="canvas clim">
+    <div class="cres" id="cres">
       <div class="stats">
         <div class="stat"><b id="kT">–</b><span>Mean temperature</span></div>
         <div class="stat"><b id="kRange">–</b><span>Daily range (mean)</span></div>
@@ -56,14 +66,6 @@
         <div class="stat"><b id="kSun">–</b><span>Solar radiation, horizontal</span></div>
       </div>
     </div>
-
-    <div class="group noprint">
-      <button id="print" class="btn primary block">Sheet · PDF</button>
-      <p class="hint">Data: Open-Meteo historical weather API (ERA5 reanalysis, about 25 km grid). Good for site analysis, not for engineering design.</p>
-    </div>
-  </aside>
-
-  <section class="canvas">
     <div class="sheet" id="sheet">
       <div class="card wide empty" id="empty"><div><b>Pick a site and press "Analyse climate"</b>Temperature, sun, wind and rain charts will appear here.</div></div>
     </div>
@@ -100,6 +102,7 @@ $('go').onclick = async () => {
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 const lastYear = new Date().getFullYear() - 1;
 for (let y = lastYear; y >= lastYear - 10; y--) $('year').add(new Option(y, y));
+const yearSum = () => { $('loadSum').textContent = $('year').value; }; yearSum(); $('year').addEventListener('change', yearSum);
 
 // ---------- Data ----------
 async function load() {
@@ -185,7 +188,7 @@ function drawRose() {
 }
 
 $('load').onclick = () => { pick.atFull && pick.atFull(false); load(); };
-$('print').onclick = () => ATSheet.fromPage({ title: 'Site climate', kicker: 'Site climate', name: 'climate-sheet', root: $('sheet'), statsRoot: document.querySelector('.panel'),
+$('print').onclick = () => ATSheet.fromPage({ title: 'Site climate', kicker: 'Site climate', name: 'climate-sheet', root: $('sheet'), statsRoot: $('cres'),
   sources: 'Weather: Open-Meteo historical archive (ERA5 reanalysis, ECMWF / Copernicus). Comfort band 18–26 °C is a rule of thumb. Made with a_tools.' });
 </script>
 </body>

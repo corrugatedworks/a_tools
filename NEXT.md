@@ -85,8 +85,8 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 3. The same pattern for the other tools. **Done:** Urban Map, Iso Map, Site Section (card: Counts · Drawing · Export,
    Drawing · Export, Result · Export; the sheet area leaves room for the card), Sun Study (the card follows the mode:
    shadows, sun hours, facades; each mode's main action at the foot), Zoning (figures above the drawings, "Make the
-   sheet" fixed), Walkability (Within reach · Network · Export). **Left:** Climate, Site Sheet, then Programme,
-   Precedents. Sheets that read figures from the page now read them from the card or the figures row.
+   sheet" fixed), Walkability (Within reach · Network · Export). Climate (key figures above the
+   charts), Site Sheet (the board stays paper in the dark theme). **Left:** Programme, Precedents. Sheets that read figures from the page now read them from the card or the figures row.
 4. The hub with real images.
 
 ## Later (open items)

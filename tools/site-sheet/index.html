@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,7 +10,10 @@
 <link rel="stylesheet" href="../../assets/atools.css">
 <style>
   #pick { height: 200px; border-radius: var(--radius-sm); border: 1px solid var(--line); overflow: hidden; margin-top: 8px; }
-  .canvas { padding: 22px; }
+  .canvas { padding: 22px; background: var(--map-bg); }
+  .action-more > *:disabled { opacity: .4; cursor: default; }
+  /* The board is paper: it keeps the light colours in the dark theme. */
+  .board { --ink: #1b1b19; --ink-2: #4a4945; --muted: #8a8882; --line: #e3e0d8; --surface: #ffffff; --surface-2: #f0eee8; --on-ink: #ffffff; color: var(--ink); }
   /* The board keeps A3 landscape proportions on screen and fills the page in print. */
   .board { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); aspect-ratio: 420 / 297;
     width: 100%; max-width: 1500px; margin: 0 auto; padding: 1.6%; display: grid; gap: 1.1% 1.4%;
@@ -69,11 +72,12 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
+  <aside class="panel staged">
+    <div class="panel-body">
     <h1>Site Analysis Sheet</h1>
     <p class="lead">Compose the site board: the figure-ground, 3D context, sun, wind and climate drawn here, plus any drawing you add from the other tools with “+ Site board”. Choose the panels, their order and the paper.</p>
 
-    <div class="group">
+    <div class="group" id="gLoc">
       <p class="group-title"><span class="step">1</span>Location</p>
       <div class="row">
         <input id="q" type="text" placeholder="Search a place">
@@ -83,7 +87,7 @@
       <p class="hint" id="where">Tap the map to place the site.</p>
     </div>
 
-    <div class="group">
+    <div class="group" id="gSheet">
       <p class="group-title"><span class="step">2</span>Sheet</p>
       <div class="field"><label for="title">Title</label><input id="title" type="text" placeholder="Site analysis"></div>
       <div class="field"><label for="author">Name or studio <span class="unit">optional</span></label><input id="author" type="text"></div>
@@ -91,8 +95,6 @@
         <div class="seg" id="radius"><button data-r="250">500 m</button><button data-r="500" class="on">1 km</button></div>
       </div>
       <div class="field"><label for="year">Weather year</label><select id="year"></select></div>
-      <button id="make" class="btn primary block">Make sheet</button>
-      <p class="hint" id="status"></p>
     </div>
 
     <div class="group">
@@ -104,8 +106,13 @@
     <div class="group">
       <p class="group-title"><span class="step">4</span>Paper</p>
       <div id="paper"></div>
-      <div class="row" style="margin-top:10px"><button id="print" class="btn primary" disabled>Print · PDF</button><button id="svg" class="btn" disabled>SVG</button><button id="png" class="btn" disabled>PNG</button></div>
       <p class="hint">Data: OpenStreetMap contributors (buildings, roads), Open-Meteo ERA5 reanalysis (weather). For early design and education.</p>
+    </div>
+    </div>
+    <div class="action-bar">
+      <p class="hint" id="status" aria-live="polite"></p>
+      <button id="make" class="btn primary main">Make sheet<span class="action-sum" id="makeSum"></span></button>
+      <div class="action-more"><button type="button" id="print" disabled>Print · PDF</button><button type="button" id="svg" disabled>SVG</button><button type="button" id="png" disabled>PNG</button></div>
     </div>
   </aside>
 
@@ -316,7 +323,8 @@ function panelOf(k) {
   if (k === 'rain') return { title: BUILT.rain, sub: 'Monthly rain (mm), daily solar radiation (kWh/m²)', body: svgOf('rain') };
   if (k === 'keys') return { title: BUILT.keys, body: ATSheet.table([['Figure', 'Value'], ...KEYS]) };
 }
-const paperPick = ATSheet.picker($('paper'), () => compose());
+const paperPick = ATSheet.picker($('paper'), () => { compose(); paperSum(); });
+const paperSum = () => { const p = paperPick.get(); $('makeSum').textContent = `${p.paper === 'auto' ? 'A3' : p.paper} ${p.orient}`; }; paperSum();
 function sheet() {
   const p = paperPick.get(), on = PL.order.filter(k => !PL.off.includes(k)), s = site;
   const legend = [...(on.includes('fg') && READY.fg ? [['Buildings', '#111'], ['Streets', '#c9c6bd'], ['Green', '#dfe8d6'], ['Water', '#d6e3ee']] : []),
