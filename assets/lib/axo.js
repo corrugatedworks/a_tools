@@ -3,9 +3,10 @@
 (function () {
 const rad = Math.PI / 180;
 
-// buildings: [{ outer, holes, z0, z1 }] in local metres (outer rings counter-clockwise).
+// buildings: [{ outer, holes, z0, z1, color: '#rrggbb' (optional), ghost: true (dashed outline only) }] in local
+// metres (outer rings counter-clockwise).
 // Returns inner markup for <svg viewBox="0 0 W H">, seen from compass direction viewAz.
-function svg(buildings, { R, viewAz = 225, terrain = null, siteZ = 0, W = 1000, H = 700, pad = 30, north = true } = {}) {
+function svg(buildings, { R, viewAz = 225, terrain = null, siteZ = 0, W = 1000, H = 700, pad = 30, north = true, marker = true } = {}) {
   const a = (viewAz - 180) * rad, ca = Math.cos(a), sa = Math.sin(a), k = 0.5;
   const rot = ([x, y, z]) => [x * ca - y * sa, x * sa + y * ca, z];
   const faces = [];
@@ -14,17 +15,19 @@ function svg(buildings, { R, viewAz = 225, terrain = null, siteZ = 0, W = 1000, 
     const v = Math.round(base + 60 * l);
     return `rgb(${v},${v - 3},${v - 10})`;
   };
+  const tint = (n, hex) => { const l = Math.max(0, (-n[0] * .6 - n[1] * .8)), f = 0.72 + 0.4 * l; return 'rgb(' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).join(',') + ')'; };
   buildings.forEach(b => {
-    [b.outer, ...b.holes].forEach(r => r.forEach((p, i) => {
+    const st = b.ghost ? { stroke: b.color || '#c0392b', dash: true } : b.color ? { stroke: '#5a2416' } : null;
+    [b.outer, ...(b.holes || [])].forEach(r => r.forEach((p, i) => {
       const q = r[(i + 1) % r.length];
       const A = rot([p[0], p[1], b.z0]), B = rot([q[0], q[1], b.z0]);
       const nx = B[1] - A[1], ny = -(B[0] - A[0]);   // outward normal for counter-clockwise outer rings
       if (ny >= 0) return;                            // faces away from the viewer
       const len = Math.hypot(nx, ny) || 1;
-      faces.push({ d: (A[1] + B[1]) / 2, pts: [A, B, rot([q[0], q[1], b.z1]), rot([p[0], p[1], b.z1])], fill: shade([nx / len, ny / len], 165) });
+      faces.push({ d: (A[1] + B[1]) / 2 - (b.ghost ? 1e5 : 0), pts: [A, B, rot([q[0], q[1], b.z1]), rot([p[0], p[1], b.z1])], fill: b.ghost ? 'none' : b.color ? tint([nx / len, ny / len], b.color) : shade([nx / len, ny / len], 165), ...st });
     }));
     const roof = b.outer.map(p => rot([p[0], p[1], b.z1]));
-    faces.push({ d: roof.reduce((s, p) => s + p[1], 0) / roof.length + 0.01, pts: roof, holes: b.holes.map(h => h.map(p => rot([p[0], p[1], b.z1]))), fill: '#f4f2ec' });
+    faces.push({ d: roof.reduce((s, p) => s + p[1], 0) / roof.length + 0.01 - (b.ghost ? 1e5 : 0), pts: roof, holes: (b.holes || []).map(h => h.map(p => rot([p[0], p[1], b.z1]))), fill: b.ghost ? 'none' : b.color ? tint([0, -1], b.color) : '#f4f2ec', ...st });
   });
   let ground = null;
   if (terrain) terrain.forEach(t => faces.push({ d: Math.max(...t.map(p => rot(p)[1])) + 1e6, pts: t.map(rot), fill: '#e9e6dd', ground: true }));
@@ -43,11 +46,11 @@ function svg(buildings, { R, viewAz = 225, terrain = null, siteZ = 0, W = 1000, 
   if (ground) s += `<path d="${ring(ground)}" fill="#e9e6dd" stroke="#d6d2c7"/>`;
   faces.forEach(f => {
     s += f.ground ? `<path d="${ring(f.pts)}" fill="${f.fill}" stroke="${f.fill}" stroke-width=".6"/>`
-      : `<path d="${ring(f.pts)}${(f.holes || []).map(ring).join('')}" fill="${f.fill}" fill-rule="evenodd" stroke="#4a4945" stroke-width=".35" stroke-linejoin="round"/>`;
+      : `<path d="${ring(f.pts)}${(f.holes || []).map(ring).join('')}" fill="${f.fill}" fill-rule="evenodd" stroke="${f.stroke || '#4a4945'}" stroke-width="${f.dash ? 1 : .35}"${f.dash ? ' stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`;
   });
   // Site marker at ground level and a north arrow.
   const sp = P(rot([0, 0, siteZ])).split(',');
-  s += `<circle cx="${sp[0]}" cy="${sp[1]}" r="6" fill="#c8553d" stroke="#fff" stroke-width="2"/>`;
+  if (marker) s += `<circle cx="${sp[0]}" cy="${sp[1]}" r="6" fill="#c8553d" stroke="#fff" stroke-width="2"/>`;
   if (north) {
     const n = rot([0, 1, 0]), nl = Math.hypot(n[0], n[1] * k) || 1, nx = n[0] / nl, ny = -n[1] * k / nl;
     s += `<g class="axo-n" transform="translate(${W - 50} 60)"><circle r="22" fill="#fff" stroke="#e3e0d8"/><path d="M${nx * 16} ${ny * 16} L${-ny * 8 - nx * 12} ${nx * 8 - ny * 12} L${-nx * 5} ${-ny * 5} L${ny * 8 - nx * 12} ${-nx * 8 - ny * 12}Z" fill="#1b1b19"/>` +

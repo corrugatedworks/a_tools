@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
 const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
 ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
@@ -264,5 +264,17 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   const pn = SH.panels([{ title: 'A', body: '<svg viewBox="0 0 200 100"></svg>' }, { title: 'B', body: '<svg viewBox="0 0 100 100"></svg>' }, { title: 'C', body: '<svg viewBox="0 0 100 300"></svg>' }], { x: 10, y: 10, w: 300, h: 200 });
   const boxes = [...pn.matchAll(/<svg viewBox="[^"]*" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
   ok(boxes.length === 3 && boxes.every(([x, y, w, h]) => x >= 9.9 && y >= 9.9 && x + w <= 310.1 && y + h <= 210.1) && boxes.every((b, i) => boxes.every((c, j) => i === j || b[0] + b[2] <= c[0] + 0.1 || c[0] + c[2] <= b[0] + 0.1 || b[1] + b[3] <= c[1] + 0.1 || c[1] + c[3] <= b[1] + 0.1)), `sheets: drawings laid out in rows inside the area without overlapping ${JSON.stringify(boxes.map(b => b.map(v => Math.round(v))))}`);
+}
+
+// Parcels: setbacks per edge (front on the street edge, rear opposite, sides between), the buildable area of a
+// rectangle and of an L-shaped plot, and the even inset that meets site coverage.
+{
+  const PC = ctx.window.ATParcel, rect = [[0, 0], [24, 0], [24, 32], [0, 32]];
+  const sb = PC.setbacks(rect, 0, { front: 5, side: 3, rear: 3 }), B = PC.buildable(rect, sb), I = PC.inset(B, 0.4 * 768);
+  ok(sb.join() === '5,3,3,3' && near(B.area, 432, 2) && near(I.area, 307.2, 1.5), `parcel: a 24 × 32 m plot with 5 / 3 / 3 m setbacks leaves ${B.area.toFixed(1)} m² (18 × 24 = 432), coverage 0.4 trims it to ${I.area.toFixed(1)} m²`);
+  const L = [[0, 0], [30, 0], [30, 12], [12, 12], [12, 30], [0, 30]], B2 = PC.buildable(L, L.map(() => 2));
+  ok(near(B2.area, 352, 3) && B2.regions.length === 1, `parcel: an L-shaped plot keeps both arms inside 2 m setbacks (${B2.area.toFixed(1)} m², exact 352)`);
+  const geo = { rings: [[[40.0, 29.0], [40.0, 29.0003], [40.0002, 29.0003], [40.0002, 29.0], [40.0, 29.0]]] }, lp = PC.local(geo, PC.middle(geo));
+  ok(lp.length === 4 && near(Math.abs(PC.area(lp)), 25.57 * 22.11, 6) && PC.area(lp) > 0, `parcel: a lat/lng ring becomes a counter-clockwise polygon in metres around its middle (${Math.abs(PC.area(lp)).toFixed(0)} m²)`);
 }
 

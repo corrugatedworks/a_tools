@@ -80,7 +80,7 @@
     </div>
 
     <div class="group">
-      <p class="hint" style="margin:0">Buildings and streets © OpenStreetMap contributors; heights come from OSM tags (height, levels × 3 m) or the default. Terrain: Copernicus DEM (90 m) via Open-Meteo, so small level changes and retaining walls do not show. Flat roofs.</p>
+      <p class="hint" style="margin:0">Buildings and streets © OpenStreetMap contributors; heights come from OSM tags (height, levels × 3 m) or the default. Terrain: the terrain engine of the Terrain Model (Mapterhorn or AWS terrain tiles, 30 m or finer; Open-Meteo's 90 m model if they fail), so small level changes and retaining walls do not show. Flat roofs.</p>
     </div>
   </aside>
 
@@ -96,6 +96,9 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
+<script src="../../assets/lib/utm.js"></script>
+<script src="../../assets/lib/terrain.js"></script>
+<script src="../../assets/lib/parcel.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
 <script src="../../assets/lib/data.js"></script>
@@ -190,6 +193,17 @@ function cutIntervals(m, L0, b) {
   return out;
 }
 
+// The terrain engine (assets/lib/terrain.js: Mapterhorn or AWS terrain tiles, 30 m or finer) on a square around the
+// section; Open-Meteo's 90 m points are the fallback.
+let TER = null, terrSrc = 'Copernicus DEM 90 m via Open-Meteo';
+const zLL = ll => { const p = ll2m(ll, TER.mid); return ATTerrain.at(TER, p[0], p[1]); };
+async function profile(mid, half, pts) {
+  try {
+    const n = Math.min(241, Math.max(81, Math.round(2 * half / 4) + 1));
+    TER = await ATTerrain.load(mid, half, { n }); TER.mid = mid; terrSrc = TER.src || 'terrain tiles';
+    return pts.map(zLL);
+  } catch (e) { console.warn(e); TER = null; terrSrc = 'Copernicus DEM 90 m via Open-Meteo'; return elevations(pts); }
+}
 async function elevations(points) {
   const out = [];
   for (let i = 0; i < points.length; i += 100) {
@@ -208,8 +222,8 @@ async function run() {
   const o = A, b = ll2m(B, o), L0 = Math.hypot(...b), u = [b[0] / L0, b[1] / L0], n = [-u[1] * look, u[0] * look];
   const depth = Math.max(0, +$('depth').value || 0), mid = m2ll([b[0] / 2, b[1] / 2], o), R = L0 / 2 + depth + 30;
   $('status').innerHTML = '<span class="spinner"></span>Loading buildings, streets and terrain…';
-  const NS = 100, prof = [...Array(NS)].map((_, i) => m2ll([b[0] * i / (NS - 1), b[1] * i / (NS - 1)], o));
-  const [osm, ter, gh] = await Promise.allSettled([ATFabric.fetchMasses({ lat: mid.lat, lng: mid.lng }, R, { roads: true }), elevations(prof),
+  const NS = Math.min(250, Math.max(100, Math.round(L0 / 4))), prof = [...Array(NS)].map((_, i) => m2ll([b[0] * i / (NS - 1), b[1] * i / (NS - 1)], o));
+  const [osm, ter, gh] = await Promise.allSettled([ATFabric.fetchMasses({ lat: mid.lat, lng: mid.lng }, R, { roads: true }), profile(mid, R + 20, prof),
     ATData.context(o, L0 + depth + 60, { ghsl: $('oGhsl').checked })]);
   const C = gh.status === 'fulfilled' ? gh.value : null, G = C && C.ghsl;
   const notes = [];
@@ -261,7 +275,7 @@ async function run() {
     // The elevation model includes roofs, so take the lowest of the centre and two points 45 m either side along the line.
     const near = beyond.slice().sort((a, b) => a.s - b.s).slice(0, 100);
     const pts = near.flatMap(x => [x.c, [x.c[0] - 45 * u[0], x.c[1] - 45 * u[1]], [x.c[0] + 45 * u[0], x.c[1] + 45 * u[1]]]);
-    try { const e = await elevations(pts.map(p => m2ll(p, o))); near.forEach((x, i) => x.z = Math.min(e[3 * i], e[3 * i + 1], e[3 * i + 2])); } catch (e) {}
+    try { const e = TER ? pts.map(p => zLL(m2ll(p, o))) : await elevations(pts.map(p => m2ll(p, o))); near.forEach((x, i) => x.z = Math.min(e[3 * i], e[3 * i + 1], e[3 * i + 2])); } catch (e) {}
   }
   beyond.forEach(x => { if (x.z == null || x.cutToo) x.z = Math.min(zAt(x.t0), zAt(x.t1), zAt((x.t0 + x.t1) / 2)); });
   beyond = beyond.filter(x => !x.cutToo || x.s < depth).sort((a, b) => b.s - a.s);   // far first
@@ -276,7 +290,10 @@ async function run() {
     const left = cut.filter(c => c.t1 <= main.t).sort((a, b) => b.t1 - a.t1)[0], right = cut.filter(c => c.t0 >= main.t).sort((a, b) => a.t0 - b.t0)[0];
     if (left && right) { const W = right.t0 - left.t1, H = (left.h + right.h) / 2; if (W > 2 && W < 150) hw = { W, H, a: left.t1, b: right.t0, name: main.name }; }
   }
-  result = { L0, zs, cut, beyond, roads, hw, notes, A: { lat: A.lat, lng: A.lng }, B: { lat: B.lat, lng: B.lng }, depth, name: site.name || '' };
+  // The shared parcel (Zoning, Terrain Model), where the line crosses it.
+  let parcel = null; const PAR = ATools.getParcel();
+  if (PAR) { const pl = ATParcel.local(PAR, o); if (pl) { const iv = cutIntervals({ outer: pl, holes: [] }, L0, b); if (iv.length) parcel = { name: PAR.name || 'Parcel', iv }; } }
+  result = { L0, zs, cut, beyond, roads, hw, notes, parcel, A: { lat: A.lat, lng: A.lng }, B: { lat: B.lat, lng: B.lng }, depth, name: site.name || '' };
   render(result);
   $('run').disabled = false;
   $('status').textContent = `${cut.length} building cut${cut.length === 1 ? '' : 's'}, ${beyond.length} behind, ${roads.length} street crossing${roads.length === 1 ? '' : 's'}.` + (notes.length ? ' ' + notes.join(' ') : '');
@@ -319,6 +336,12 @@ function sectionSvg(r, { W = 1100, forPrint = null } = {}) {
   });
   o += `<polyline points="${terr.map(p => p.map(v => v.toFixed(2)).join(',')).join(' ')}" fill="none" stroke="#1b1b19" stroke-width="${sw * 2}"/>`;
   o += labels;
+  // The parcel along the line: a bracket under the ground.
+  if (r.parcel) r.parcel.iv.forEach(([t0, t1], k) => {
+    const yb = Math.max(Y(zAtR(r, t0)), Y(zAtR(r, t1)), Y(zAtR(r, (t0 + t1) / 2))) + fs * 3.4;
+    o += `<path d="M${X(t0).toFixed(2)} ${(yb - fs * .6).toFixed(2)}V${yb.toFixed(2)}H${X(t1).toFixed(2)}V${(yb - fs * .6).toFixed(2)}" fill="none" stroke="#c8553d" stroke-width="${sw * 1.6}" stroke-dasharray="${fs * .5} ${fs * .3}"/>`;
+    if (!k) o += `<text x="${((X(t0) + X(t1)) / 2).toFixed(2)}" y="${(yb + fs * 1.1).toFixed(2)}" font-size="${fs * .8}" text-anchor="middle" fill="#c8553d">${esc(r.parcel.name)} · ${Math.round(t1 - t0)} m</text>`;
+  });
   // Streets crossed. Names go in up to three rows below the ground; a name that still collides is left out.
   const rows = [[], [], []];
   r.roads.slice().sort((a, b) => b.w - a.w).forEach(rd => {
@@ -385,7 +408,7 @@ const fileBase = () => `section-${ATools.slug(result.name)}-${Math.round(result.
 $('svg').onclick = () => result && ATools.download(fileBase() + '.svg', sectionSvg(result), 'image/svg+xml');
 $('dxf').onclick = () => {
   const r = result; if (!r) return;
-  const o = ['999', 'a_tools site section, metres: x from A along the section, y height above sea level. (c) OpenStreetMap contributors; Copernicus DEM via Open-Meteo.', '0', 'SECTION', '2', 'ENTITIES'];
+  const o = ['999', 'a_tools site section, metres: x from A along the section, y height above sea level. (c) OpenStreetMap contributors; terrain ' + terrSrc + '.', '0', 'SECTION', '2', 'ENTITIES'];
   const poly = (layer, pts, closed) => { o.push('0', 'POLYLINE', '8', layer, '66', '1', '70', closed ? '1' : '0'); pts.forEach(([x, y]) => o.push('0', 'VERTEX', '8', layer, '10', x.toFixed(3), '20', y.toFixed(3))); o.push('0', 'SEQEND', '8', layer); };
   const text = (layer, x, y, h, s) => o.push('0', 'TEXT', '8', layer, '10', x.toFixed(3), '20', y.toFixed(3), '40', String(h), '1', String(s).replace(/[^\x20-\x7e]/g, '?'));
   poly('TERRAIN', r.zs.map((z, i) => [r.L0 * i / (r.zs.length - 1), z]), false);
@@ -406,7 +429,7 @@ $('print').onclick = () => { if (!result) return; ATSheet.dialog({ title: 'Site 
     site: (ATools.getSite() || {}).name || r.name || 'Site', coords: `A ${r.A.lat.toFixed(5)}, ${r.A.lng.toFixed(5)} → B ${r.B.lat.toFixed(5)}, ${r.B.lng.toFixed(5)}`,
     scale: pg.fits && vex === 1 ? S : null, scaleBar: pg.fits ? { scale: S } : null, north: false,
     notes: [pg.fits ? '' : `At 1:${S} the section does not fit this paper, so it is drawn smaller: choose Auto or a larger paper for a true scale.`, `${r.cut.length} buildings cut, ${r.beyond.length} seen beyond (${r.depth} m behind).`, r.hw ? `Street H/W at ${r.hw.name || 'the street'}: ${(r.hw.H / r.hw.W).toFixed(2)} (W ${f1(r.hw.W)} m).` : '', 'Early design and education use; survey before construction.'].filter(Boolean),
-    sources: `Buildings and streets © OpenStreetMap contributors (ODbL); heights from tags${usedGhsl ? ', else GHS-BUILT-H 2018, EC JRC (CC BY 4.0)' : ''}, else ${$('defH').value} m. Terrain: Copernicus DEM via Open-Meteo. Made with a_tools.`,
+    sources: `Buildings and streets © OpenStreetMap contributors (ODbL); heights from tags${usedGhsl ? ', else GHS-BUILT-H 2018, EC JRC (CC BY 4.0)' : ''}, else ${$('defH').value} m. Terrain: ${terrSrc}. Made with a_tools.`,
     draw: A => ATSheet.atScale(svg, pg.A, pg.fits) });
 } }); };
 </script>

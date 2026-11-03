@@ -23,6 +23,10 @@
     try { localStorage.setItem(KEY, JSON.stringify(site)); } catch {}
     showSite();
   }
+  // The shared parcel (a plot outline the user loaded or drew): { name, rings: [[[lat, lng]]], source }.
+  const PKEY = 'atools.parcel';
+  function getParcel() { try { return JSON.parse(localStorage.getItem(PKEY)) || null; } catch { return null; } }
+  function setParcel(p) { try { if (p) localStorage.setItem(PKEY, JSON.stringify(p)); else localStorage.removeItem(PKEY); } catch {} }
   // Header pill showing the shared site, if any.
   function showSite() {
     const el = document.getElementById('sitePill');
@@ -198,7 +202,7 @@
     document.querySelectorAll('[data-feedback]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); feedbackDialog(); }));
   }
 
-  window.ATools = { getSite, setSite, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer };
+  window.ATools = { getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer };
   startCounter();
   document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); });
 })();

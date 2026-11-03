@@ -40,7 +40,9 @@ One year of hourly ERA5 weather (Open-Meteo) for the site: monthly temperature b
 
 ### Zoning Envelope
 
-Plot size, setbacks, site coverage, FAR, height limit and floor heights in; buildable footprint, floors, floor area, governing rule, plan and massing SVG out. Türkiye mode uses TAKS / KAKS (emsal) / Hmax terms. Pre-check only.
+Plot size, setbacks, site coverage, FAR, height limit and floor heights in; buildable footprint, floors, floor area, governing rule, plan and massing out. Türkiye mode uses TAKS / KAKS (emsal) / Hmax terms. Pre-check only.
+
+**Real parcel** (`assets/lib/parcel.js`): open the plot as KML, KMZ, GeoJSON or DXF (in Türkiye, download it from parselsorgu.tkgm.gov.tr by ada / parsel; the tool does not query TKGM itself), or tap its corners on the map. The street edge (longest by default, or chosen) takes the front setback, the edges facing away from it the rear one, the rest the side one; the buildable area is traced from a distance field, so concave plots work too, and site coverage shrinks it evenly. "Load the terrain and the buildings around" puts the envelope on the real ground (terrain engine) among its neighbours (shared data layer and heights), with the most the setbacks and height limit allow dashed. The parcel is shared: the Terrain Model draws and exports it, the Site Section marks where the line crosses it.
 
 ### Figure-Ground
 
@@ -64,7 +66,7 @@ Searches Wikidata (SPARQL at query.wikidata.org) for buildings by architect (P84
 
 ### Site Section
 
-Draw a line A–B (up to 1 km) on the map. Terrain: 100 samples along the line from Copernicus DEM (90 m) via the Open-Meteo elevation API. Buildings and streets: Overpass around the line. Buildings the line crosses are cut (even-odd intervals of the line against each footprint, holes included) and drawn in black; buildings on the chosen side within a set depth are projected onto the section plane and drawn as a lighter elevation, far to near, standing on the ground level at their own centre. Streets crossed are marked with their width (`width` tag, else lanes or a default per road class). For the widest street crossed, W is the distance between the first cut buildings either side and H their mean height. Spot levels every 5–250 m and at building bases. Exports: SVG, DXF (R12 polylines and text in metres, x from A, y above sea level) and a drawing sheet at a true scale (1:100 to 1:5000, each listed with the smallest paper that holds it; Auto picks that paper) with optional vertical exaggeration.
+Draw a line A–B (up to 1 km) on the map. Terrain: the Terrain Model's engine (Mapterhorn or AWS terrain tiles, 30 m or finer, one sample every 4 m), falling back to Copernicus DEM (90 m) via the Open-Meteo elevation API. Buildings and streets: Overpass around the line. Buildings the line crosses are cut (even-odd intervals of the line against each footprint, holes included) and drawn in black; buildings on the chosen side within a set depth are projected onto the section plane and drawn as a lighter elevation, far to near, standing on the ground level at their own centre. Streets crossed are marked with their width (`width` tag, else lanes or a default per road class). For the widest street crossed, W is the distance between the first cut buildings either side and H their mean height. Spot levels every 5–250 m and at building bases. Exports: SVG, DXF (R12 polylines and text in metres, x from A, y above sea level) and a drawing sheet at a true scale (1:100 to 1:5000, each listed with the smallest paper that holds it; Auto picks that paper) with optional vertical exaggeration.
 
 ### Urban Analysis Map
 
