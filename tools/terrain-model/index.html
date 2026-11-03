@@ -34,6 +34,9 @@
       <div class="field" style="margin-top:10px"><span class="label">Size</span>
         <div class="seg" id="size"><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
       </div>
+      <div class="row" style="margin-top:10px;gap:8px"><button id="projSave" class="btn">Save project</button><button id="projOpen" class="btn">Open project</button></div>
+      <input type="file" id="projFile" accept=".atools-terrain,.json" hidden>
+      <p class="hint" id="projNote">Saves the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server.</p>
     </div>
 
     <div class="group">

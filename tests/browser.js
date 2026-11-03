@@ -266,6 +266,18 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const tifm = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="tifmap"]').click())]).then(([d]) => d.path()).then(f => fs.statSync(f).size).catch(() => 0);
     ok(tifm > 10000, `Terrain Model: the map shown downloads as a GeoTIFF (${tifm} bytes)`);
     ok(!p.errs.length, `Terrain Model: sun and wind without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // Project file: save, change things, open it again: the same site, size, settings, parcel, underlay and scenes.
+    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => { document.getElementById('mapOn').value = 'lc'; document.getElementById('mapOn').dispatchEvent(new Event('change')); document.getElementById('cInt').value = '2'; document.querySelector('#style button[data-v="atlas"]').click(); document.getElementById('projSave').click(); })]);
+    const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
+    const reopened = await p.evaluate(async text => {
+      document.getElementById('mapOn').value = ''; document.getElementById('cInt').value = 'auto'; document.querySelector('#style button[data-v="clay"]').click(); document.getElementById('dTrees').checked = false;
+      const asked = []; const load0 = ATSentinel.load; ATSentinel.load = (o, h, opt = {}) => { asked.push(opt.id || null); return load0(o, h, opt); };
+      await TM.openProject(text); ATSentinel.load = load0;
+      const M = TM.M; return { name: M.site.name, size: 2 * M.half, mapOn: document.getElementById('mapOn').value, cInt: document.getElementById('cInt').value, style: document.querySelector('#style button.on').dataset.v, trees: document.getElementById('dTrees').checked, parcel: !!M.parcel, under: !!TM.UNDER, asked, note: document.getElementById('projNote').textContent };
+    }, proj);
+    ok(pj.format === 'atools-terrain' && pj.data && pj.data.s2 === 'fake' && pj.parcel && pj.underlay && proj.length < 3e6, `Terrain Model: the project file holds the site, settings, scenes, parcel and underlay (${(proj.length / 1e3).toFixed(0)} kB)`);
+    ok(reopened.size === 500 && reopened.mapOn === 'lc' && reopened.cInt === '2' && reopened.style === 'atlas' && reopened.trees && reopened.parcel && reopened.under && reopened.asked.includes('fake'), `Terrain Model: opening the project builds the same model with the same settings and scenes ${JSON.stringify(reopened)}`);
+    ok(!p.errs.length, `Terrain Model: project file without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await ctx.close();
   }
 

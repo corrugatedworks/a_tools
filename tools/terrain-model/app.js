@@ -97,17 +97,18 @@ async function build() {
   // Overture Maps: buildings OpenStreetMap lacks (traced from satellite imagery), and roads, water and land cover when OpenStreetMap is not reached.
   const themes = [want.b && 'buildings', want.r && 'transportation', (want.w || want.t || want.s) && 'base', want.p && 'places'].filter(Boolean);
   if (themes.length) step('ovt', 'run'); else step('ovt', 'skip', 'off');
-  const ovt = themes.length ? ATOverture.load(o, half, { themes, onStep: s => step('ovt', 'run', s) }).then(r => { step('ovt', 'ok', `${r.release.slice(0, 10)} · ${(r.counts.buildings || 0).toLocaleString('en-US')} buildings`); return r; }, e => { step('ovt', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const pin = PIN || {}; PIN = null;
+  const ovt = themes.length ? ATOverture.load(o, half, { themes, release: pin.overture, onStep: s => step('ovt', 'run', s) }).then(r => { step('ovt', 'ok', `${r.release.slice(0, 10)} · ${(r.counts.buildings || 0).toLocaleString('en-US')} buildings`); return r; }, e => { step('ovt', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   if (want.b) step('ghsl', 'run'); else step('ghsl', 'skip', 'off');
   const ghsl = want.b ? ATGhsl.load(o, half).then(g => { step('ghsl', 'ok', g.cells ? `median ${g.median.toFixed(0)} m` : 'no built cells'); return g.cells ? g : null; }, () => { step('ghsl', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
   if (want.s) step('s2', 'run'); else step('s2', 'skip', 'off');
-  const s2 = want.s ? ATSentinel.load(o, half, { onStep: s => step('s2', 'run', s) }).then(r => { step('s2', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const s2 = want.s ? ATSentinel.load(o, half, { id: pin.s2, onStep: s => step('s2', 'run', s) }).then(r => { step('s2', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   if (want.s) step('s2w', 'run'); else step('s2w', 'skip', 'off');
-  const s2w = want.s ? ATSentinel.load(o, half, { season: 'leafOff', bands: ['red', 'nir', 'green'], rgb: false, maxCloud: 40, tries: 3, onStep: s => step('s2w', 'run', s) }).then(r => { step('s2w', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2w', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const s2w = want.s ? ATSentinel.load(o, half, { id: pin.s2w, season: 'leafOff', bands: ['red', 'nir', 'green'], rgb: false, maxCloud: 40, tries: 3, onStep: s => step('s2w', 'run', s) }).then(r => { step('s2w', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2w', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   if (want.sea) step('bathy', 'run'); else step('bathy', 'skip', 'off');
   const bathy = want.sea ? ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
   step('wind', 'run');
-  const windY = new Date().getUTCFullYear() - 1;
+  const windY = pin.windYear || new Date().getUTCFullYear() - 1;
   const wind = ATSunWind.fetchWind(o, windY).then(hours => { step('wind', 'ok', `${windY} · ${hours.length.toLocaleString('en-US')} hours`); return { year: windY, hours }; }, e => { step('wind', 'fail', e.why || 'not reached'); return null; });
   if (want.p) step('wd', 'run'); else step('wd', 'skip', 'off');
   const wd = want.p ? ATOpen.heritage(o, half).then(r => { step('wd', 'ok', `${r.length} listed or historic`); return r; }, () => { step('wd', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
@@ -175,6 +176,7 @@ async function build() {
   ATools.track('terrain-model/build/' + SIZE);
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
+let PIN = null;   // scenes and releases of an opened project, used by the next build
 // Labels: Wikidata's listed and historic buildings first, then Overture places by rank and confidence, at most
 // labels at least 70 m apart (more on large sites), 18 to 24 in all.
 function placeList(OV, WD, o, half) {
@@ -1502,5 +1504,62 @@ $('filesClear').addEventListener('click', () => {
   if (M) { M.parcel = null; repaint(); report(); } filesUi(); requestRender();
 });
 
+// ---------- Project file (.atools-terrain): the site, size, settings and your parcel and underlay ----------
+const SETTINGS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'xCrs', 'xVec', 'xTree', 'xStl', 'pPaper', 'pScale',
+  'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
+const SEGS = ['size', 'detail', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
+function projectJson() {
+  const P = { format: 'atools-terrain', version: 1, saved: new Date().toISOString(), site: { ...site }, settings: {}, segs: {} };
+  SETTINGS.forEach(id => { const e = $(id); if (e) P.settings[id] = e.type === 'checkbox' ? e.checked : e.value; });
+  SEGS.forEach(id => { P.segs[id] = segVal(id); });
+  if (M) {
+    P.site = { ...M.site }; P.segs.size = String(2 * M.half);
+    P.data = { s2: M.s2 && M.s2.id, s2w: M.s2w && M.s2w.id, overture: M.overture || null, windYear: M.wind ? M.wind.year : null, dem: M.T.src, built: M.built.toISOString() };
+    P.camera = { position: camera.position.toArray(), target: controls.target.toArray(), zoom: camera.zoom };
+  }
+  if (PARCEL) P.parcel = PARCEL;
+  if (UNDER) P.underlay = { name: UNDER.name, image: UNDER.canvas.toDataURL('image/jpeg', 0.85) };
+  if (REF) P.reference = { name: REF.name, note: 'Open the model file again under Your files: models are not stored in the project.' };
+  return JSON.stringify(P, null, 1);
+}
+async function openProject(text) {
+  const P = JSON.parse(text);
+  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This is not an a_tools Terrain Model project.' });
+  setSite(P.site); pick.fitBounds(square.getBounds(), { padding: [12, 12] });
+  const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
+  press('size', P.segs.size); press('detail', P.segs.detail);
+  Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
+  $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
+  PARCEL = P.parcel || null;
+  UNDER = null;
+  if (P.underlay && P.underlay.image) { const img = new Image(); img.src = P.underlay.image; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); UNDER = { canvas: c, w: c.width, h: c.height, name: P.underlay.name }; }
+  filesUi();
+  $('parcelNote').textContent = PARCEL ? `${PARCEL.name} (from the project).` : $('parcelNote').textContent;
+  $('projNote').textContent = `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}. Building it again from the live data${P.data && P.data.s2 ? `, with the same Sentinel-2 scenes (${P.data.s2.split('_')[2] || P.data.s2})` : ''}…` + (P.reference ? ` ${P.reference.note}` : '');
+  PIN = P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null;
+  await build();
+  // After the build: the look, the view, the camera, the sun and the laser scale as saved.
+  const st = P.settings || {};
+  ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; });
+  press('style', P.segs.style); press('sunDay', P.segs.sunDay); press('secDir', P.segs.secDir); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
+  $('satBox').hidden = segVal('style') !== 'sat';
+  ensureExtra($('mapOn').value);
+  if (P.camera && M) { camera.position.fromArray(P.camera.position); controls.target.fromArray(P.camera.target); if (P.camera.zoom) { camera.zoom = P.camera.zoom; camera.updateProjectionMatrix(); } controls.update(); }
+  if ($('sFlow').checked || $('sShade').checked || $('mapOn').value || UNDER || PARCEL) repaint();
+  if (M) { M.parcel = parcelLocal(M.site); report(); }
+  updateSun(); drawRose(); requestRender();
+  $('projNote').textContent = `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}.` + (P.reference ? ` ${P.reference.note}` : '');
+}
+$('projSave').addEventListener('click', () => {
+  const name = M ? base() : `terrain-${ATools.slug(site.name || `${site.lat.toFixed(4)}-${site.lng.toFixed(4)}`)}-${SIZE}m`;
+  saveBlob(name + '.atools-terrain', projectJson(), 'application/json');
+});
+$('projOpen').addEventListener('click', () => $('projFile').click());
+$('projFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  try { await openProject(await f.text()); } catch (err) { console.error(err); $('projNote').textContent = err.why || 'The project could not be opened: ' + err.message; }
+});
+
 $('build').onclick = build;
-window.TM = { loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };

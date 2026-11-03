@@ -112,9 +112,12 @@ function placeOf(p, lon, lat) {
   return { name, kind: m[1].replace(/_/g, ' '), lat, lon, conf: +p.confidence || 0, rank };
 }
 
-async function load(o, half, { themes = ['buildings', 'transportation', 'base'], onStep = () => {} } = {}) {
+async function load(o, half, { themes = ['buildings', 'transportation', 'base'], release: pin = null, onStep = () => {} } = {}) {
   const L = ATUtm.local(o), sw = L.ll(-half - 30, -half - 30), ne = L.ll(half + 30, half + 30);
-  const rel = await release(), elements = [], counts = {}, seaPieces = [], landRings = [], landCover = [], places = []; let bathy = false, id = 1;
+  // A saved project pins its release; Overture keeps recent releases in the bucket for a while, so try it first.
+  let rel = await release();
+  if (pin && pin !== rel) { try { await ATPmtiles.open(`${BUCKET}tiles/${pin}/${themes[0]}.pmtiles`); rel = pin; } catch (e) { /* gone: use the newest */ } }
+  const elements = [], counts = {}, seaPieces = [], landRings = [], landCover = [], places = []; let bathy = false, id = 1;
   for (const theme of themes) {
     const a = await ATPmtiles.open(`${BUCKET}tiles/${rel}/${theme}.pmtiles`), tiles = ATPmtiles.cover(sw.lng, sw.lat, ne.lng, ne.lat, ZOOM[theme]);
     if (tiles.length > 64) throw Object.assign(new Error('too many tiles'), { why: 'The area is too big.' });

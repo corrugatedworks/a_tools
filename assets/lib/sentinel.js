@@ -90,9 +90,17 @@ function indices(s) {
   return s;
 }
 
-async function load(o, half, { res = 10, rgb = true, season = 'leafOn', from = null, to = null, near = null, bands = ALL, maxCloud = 30, tries = 4, onStep = () => {} } = {}) {
+async function load(o, half, { res = 10, rgb = true, season = 'leafOn', from = null, to = null, near = null, bands = ALL, maxCloud = 30, tries = 4, id = null, onStep = () => {} } = {}) {
   const L = ATUtm.local(o), sw = L.ll(-half, -half), ne = L.ll(half, half);
   const bbox = [sw.lng, sw.lat, ne.lng, ne.lat], now = new Date();
+  const n0 = Math.min(600, Math.ceil(2 * half / res));
+  // A saved project names its scene: read that one again when the catalogue still has it.
+  if (id) {
+    try {
+      const j = await ATools.fetchJson(STAC + '/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ collections: ['sentinel-2-l2a'], ids: [id] }) }, 20000);
+      const it = (j.features || []).map(item)[0]; if (it) { const r = await read(it, o, half, n0, 2 * half / n0, bands, rgb, onStep); if (r) return r; }
+    } catch (e) { /* fall back to a fresh search */ }
+  }
   // Without a window: the latest whole season, then the one before (the catalogue returns at most 100 scenes, newest
   // first, so a 400-day window can miss last winter), then the last 400 days.
   let windows;
