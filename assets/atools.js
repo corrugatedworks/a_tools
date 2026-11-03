@@ -230,13 +230,15 @@
     if (panel && !panel.querySelector('.credit')) { const p = document.createElement('p'); p.className = 'credit'; p.innerHTML = `a_tools · ${CREDIT} · <a href="${ROOT}sources.html">Data sources</a>`; panel.appendChild(p); }
   }
   // The tool panel can be widened by dragging its right edge: from 300 px to half the window, remembered.
+  // A tool may start wider: <main class="tool" data-panel-w="384">.
   function panelGrip() {
     const tool = document.querySelector('.tool'), panel = tool && tool.querySelector(':scope > .panel'); if (!panel || tool.querySelector('.panel-grip')) return;
     const KEYW = 'atools.panelW', min = 300, max = () => Math.max(min, Math.round(window.innerWidth / 2));
     const set = w => { w = Math.round(Math.max(min, Math.min(max(), w))); tool.style.setProperty('--panel-w', w + 'px'); grip.style.left = w + 'px'; return w; };
+    const W0 = +tool.dataset.panelW || 360;
     const grip = document.createElement('div'); grip.className = 'panel-grip'; grip.title = 'Drag to widen the panel; double-click to reset';
     tool.appendChild(grip);
-    let w0 = 360; try { w0 = +localStorage.getItem(KEYW) || 360; } catch {}
+    let w0 = W0; try { w0 = +localStorage.getItem(KEYW) || W0; } catch {}
     set(w0);
     const kick = () => window.dispatchEvent(new Event('resize'));   // maps and 3D views fit their new size
     grip.addEventListener('pointerdown', e => {
@@ -246,8 +248,8 @@
       const up = () => { grip.removeEventListener('pointermove', move); grip.classList.remove('on'); document.body.classList.remove('resizing'); try { localStorage.setItem(KEYW, parseInt(tool.style.getPropertyValue('--panel-w'))); } catch {} kick(); };
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up, { once: true }); grip.addEventListener('pointercancel', up, { once: true });
     });
-    grip.addEventListener('dblclick', () => { set(360); try { localStorage.removeItem(KEYW); } catch {} kick(); });
-    window.addEventListener('resize', () => { const w = parseInt(tool.style.getPropertyValue('--panel-w')) || 360; if (w > max()) set(w); });
+    grip.addEventListener('dblclick', () => { set(W0); try { localStorage.removeItem(KEYW); } catch {} kick(); });
+    window.addEventListener('resize', () => { const w = parseInt(tool.style.getPropertyValue('--panel-w')) || W0; if (w > max()) set(w); });
   }
   // ---------- Theme: light or dark, on pages with <html data-themes> ----------
   // The system setting until the top bar switch picks one (remembered). Sheets and prints stay light (atools.css).

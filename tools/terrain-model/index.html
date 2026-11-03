@@ -18,7 +18,7 @@
   <span class="site-pill" id="sitePill" hidden></span>
 </header>
 
-<main class="tool tm">
+<main class="tool tm" data-panel-w="384">
   <aside class="panel staged">
     <div class="panel-body">
       <h1>Terrain Model</h1>
@@ -138,9 +138,12 @@
               <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select>
             <select id="satSrc" hidden><option value="s2">Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select>
             <div id="satBox" hidden></div>
+            <div id="glHome">
             <div class="field" id="slrBox" hidden><label for="slrSel">Sea level</label>
               <select id="slrSel"><option value="2050">2050 · IPCC AR6, three scenarios</option><option value="2100" selected>2100 · IPCC AR6, three scenarios</option><option value="c1">+1 m</option><option value="c2">+2 m</option><option value="c3">+3 m</option><option value="c5">+5 m</option></select></div>
             <div class="legend-col" id="legend"></div>
+            </div>
+            <label class="switch gl-over" title="Keep a map on when you choose an image, and the image when you choose a map"><input type="checkbox" id="glOver">Maps over the imagery</label>
           </div></details>
           <details class="fold" id="fLines" data-fold="tm.lines"><summary>Lines<span class="fold-sum" id="linesSum"></span></summary><div class="fold-body">
             <div class="field"><label for="cInt">Contour interval</label>
@@ -153,7 +156,7 @@
               <label class="switch"><input type="checkbox" id="sTrees" checked>Trees</label>
               <label class="switch"><input type="checkbox" id="sRoads" checked>Roads</label>
               <label class="switch"><input type="checkbox" id="sWater" checked>Water</label>
-              <label class="switch"><input type="checkbox" id="sLabels" checked>Labels</label>
+              <label class="switch"><input type="checkbox" id="sLabels">Labels</label>
               <label class="switch"><input type="checkbox" id="sShadow" checked>Shadows</label>
             </div>
           </div></details>
@@ -161,7 +164,8 @@
 
         <div class="rc-pane" data-tab="view">
           <details class="fold" open><summary>Style</summary><div class="fold-body">
-            <div class="seg" id="style"><button data-v="clay" class="on">Clay</button><button data-v="atlas">Atlas</button><button data-v="ink">Ink</button><button data-v="sat">Satellite</button></div>
+            <div class="seg" id="style"><button data-v="clay" class="on">Clay</button><button data-v="atlas">Atlas</button><button data-v="ink">Ink</button><button data-v="sat" hidden>Satellite</button></div>
+            <p class="hint">Satellite and aerial images are under Layers › Ground layer › Imagery.</p>
           </div></details>
           <details class="fold" open><summary>Heights<span class="fold-sum" id="vxV">×1.0</span></summary><div class="fold-body">
             <div class="field"><label for="vx">Vertical exaggeration</label><input id="vx" type="range" min="1" max="4" step="0.25" value="1"></div>

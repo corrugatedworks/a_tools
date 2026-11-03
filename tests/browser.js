@@ -421,13 +421,22 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       out.img = [document.querySelector('#style button.on').dataset.v, document.getElementById('satSrc').value, document.querySelector('#fGround .fold-sum').textContent];
       document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k=""]').click(); await wait(100);
       out.plain = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
+      // Pressed again, a layer turns off; "Maps over the imagery" keeps both; the legend survives every redraw.
+      const row = k => document.querySelector(`#glList [data-k="${k}"]`), cat = c => document.querySelector(`#glCats [data-cat="${c}"]`).click();
+      cat('water'); row('flood').click(); row('flood').click(); await wait(100); out.toggle = document.getElementById('mapOn').value;
+      row('slr').click(); cat('veg'); cat('water'); row('basins').click(); cat('sun'); cat('water'); await wait(100);
+      document.getElementById('glOver').checked = true; cat('img'); row('img:s2').click(); await wait(100);
+      out.over = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
+      row('img:s2').click(); document.getElementById('glOver').checked = false; await wait(200);
+      out.after = [document.querySelector('#style button.on').dataset.v, !!document.getElementById('legend') && document.getElementById('legend').isConnected, !!document.getElementById('slrBox'), /null/.test(document.getElementById('fGround').textContent)];
+      cat('terrain'); row('').click(); await wait(100);
       const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor];
       ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
       ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
       return out;
     });
     ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Terrain Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
-    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,Flood on EOX cloudless' && ui.plain.join() === ',clay', `Terrain Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery and back to plain ${JSON.stringify(ui)}`);
+    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Terrain Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
     ok(ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Terrain Model viewer: no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
     // Left-drag orbits around the point under the cursor: that point stays put on the screen, the centre moves.
     const orbit = async () => {
@@ -474,6 +483,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Terrain Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
     ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Terrain Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
     ok(!p.errs.length, `Terrain Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    await p.waitForTimeout(2600);
+    ok(await p.evaluate(() => document.getElementById('progress').hidden && !document.getElementById('build').disabled), 'Terrain Model: after a second build the progress card goes away');
     // Sun and wind: the light follows the day and time, the day plays, the sun and wind maps draw and export.
     const sw = await p.evaluate(async () => {
       const out = {}, set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event(e.type === 'range' ? 'input' : 'change')); };

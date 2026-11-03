@@ -183,7 +183,8 @@ async function build() {
   M.interval = autoInterval(rep.relief);
   buildScene();
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
-  report(); legend(); scaleOptions(true); updateSun(); drawRose(); layoutAfterBuild();
+  report(); legend(); scaleOptions(true); updateSun(); drawRose();
+  try { layoutAfterBuild(); } catch (e) { console.error(e); }   // never leave the progress card up
   document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true;
   $('build').disabled = false;
   const osmGone = needOsm && (!jo || jo.failed.length), miss = [j || !needOsm ? '' : 'OpenStreetMap and Overture', S2 || !want.s ? '' : 'Sentinel-2'].filter(Boolean);
@@ -735,7 +736,7 @@ function frame() {
   P.push(-half - d * 0.6, half, zb, -half - d * 0.6, half, (top - M.zRef) * vx);
   for (let h = Math.ceil(T.min / hs) * hs; h <= top; h += hs) { const z = (h - M.zRef) * vx; P.push(-half - d * 0.6, half, z, -half - d, half, z); const s = label(Math.round(h) + ' m', lab * 0.9, frameInk()); s.position.set(-half - d * 2.6, half, z); gr.add(s); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x77736b })));
+  gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: document.documentElement.getAttribute('data-theme') === 'dark' ? 0xa9a69e : 0x77736b })));
   return gr;
 }
 
@@ -1756,29 +1757,37 @@ function glHas(k) {
   return true;
 }
 const glOn = k => k.startsWith('img:') ? segVal('style') === 'sat' && $('satSrc').value === k.slice(4) : k ? $('mapOn').value === k : !$('mapOn').value && segVal('style') !== 'sat';
-let glCat = null;
+let glCat = null, lastStyle = 'clay';
+// The legend and the sea level choice move under the chosen row; they are kept here while the rows are redrawn.
+const LEG = $('legend'), SLRBOX = $('slrBox'), GL_HOME = $('glHome');
 function glDraw() {
   const cur = $('mapOn').value, img = segVal('style') === 'sat' ? 'img:' + $('satSrc').value : null;
   if (!glCat) glCat = (GL_ROWS[cur] || GL_ROWS[img] || GL_ROWS['']).cat;
   $('glCats').innerHTML = GL.map(([cat, name, rows]) => `<button type="button" class="chip${cat === glCat ? ' on' : ''}" data-cat="${cat}">${name}<b>${rows.length}</b></button>`).join('');
-  const rows = GL.find(g => g[0] === glCat)[2], leg = $('legend');
+  GL_HOME.append(SLRBOX, LEG);
+  const rows = GL.find(g => g[0] === glCat)[2];
   $('glList').innerHTML = rows.map(([k, name, desc]) => `<button type="button" class="gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' off'}" data-k="${k}">${glIcon(k)}<span><b>${name}</b><small>${desc}</small></span></button>`).join('');
   const on = $('glList').querySelector(`.gl-row.on[data-k="${cur}"]`) || $('glList').querySelector('.gl-row.on');
-  if (on) { const box = document.createElement('div'); box.className = 'gl-legend'; on.after(box); if ($('slrBox') && cur === 'slr') box.appendChild($('slrBox')); box.appendChild(leg); }
-  else { $('glList').after($('slrBox')); $('slrBox').after(leg); }
+  if (on && !on.dataset.k.startsWith('img:') && on.dataset.k) { const box = document.createElement('div'); box.className = 'gl-legend'; on.after(box); if (cur === 'slr') box.append(SLRBOX); box.append(LEG); }
   const name = cur ? GL_ROWS[cur] && GL_ROWS[cur].name : img ? GL_ROWS[img].name : 'Plain';
   ATools.foldSummary($('fGround'), name + (cur && img ? ' on ' + GL_ROWS[img].name : ''));
 }
 $('glCats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) { glCat = b.dataset.cat; glDraw(); } });
+// A row turns its layer on; pressed again, off. The imagery and the maps take turns, unless "Maps over the imagery" is on.
 $('glList').addEventListener('click', e => {
   const b = e.target.closest('[data-k]'); if (!b) return;
-  const k = b.dataset.k, set = (id, v) => { const el = $(id); el.value = v; el.dispatchEvent(new Event('change')); };
-  if (k.startsWith('img:')) { set('satSrc', k.slice(4)); if (segVal('style') !== 'sat') document.querySelector('#style button[data-v="sat"]').click(); }
-  else { if (k === '' && segVal('style') === 'sat') document.querySelector('#style button[data-v="clay"]').click(); set('mapOn', k); }
+  const k = b.dataset.k, was = glOn(k), over = $('glOver').checked;
+  const set = (id, v) => { const el = $(id); if (el.value === v) return; el.value = v; el.dispatchEvent(new Event('change')); };
+  const style = v => { const s = document.querySelector(`#style button[data-v="${v}"]`); if (s && !s.classList.contains('on')) s.click(); };
+  if (k.startsWith('img:')) {
+    if (was) style(lastStyle);
+    else { set('satSrc', k.slice(4)); if (!over) set('mapOn', ''); style('sat'); }
+  } else if (!k || was) { set('mapOn', ''); if (!k && segVal('style') === 'sat') style(lastStyle); }
+  else { if (segVal('style') === 'sat' && !over) style(lastStyle); set('mapOn', k); }
   glDraw();
 });
 ['mapOn', 'satSrc'].forEach(id => $(id).addEventListener('change', glDraw));
-document.querySelectorAll('#style button').forEach(b => b.addEventListener('click', () => setTimeout(glDraw)));
+document.querySelectorAll('#style button').forEach(b => b.addEventListener('click', () => { if (b.dataset.v !== 'sat') lastStyle = b.dataset.v; setTimeout(glDraw); }));
 // The lines shut show their interval; Show shows how many layers are on.
 function foldSums() {
   const v = $('cInt').value, ci = v === 'auto' ? (M ? M.interval : 'auto') : +v;
