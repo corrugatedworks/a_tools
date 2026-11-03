@@ -113,8 +113,6 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
     await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
     const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
-    const grid = await p.evaluate(() => { const r = document.getElementById('results').getBoundingClientRect(); return [getComputedStyle(document.getElementById('results')).position, Math.round(r.width)]; });
-    ok(grid[0] !== 'absolute' && grid[1] > 800, `Precedents: the result grid fills the view (it shared a class name with the floating results card) ${grid}`);
     const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()) }; });
     ok(/P279\* \?ty/.test(q.typed) && /P166/.test(q.typed) && /P1435/.test(q.typed) && /P279\? \?ty/.test(q.all), 'Precedents: a chosen type takes every subclass; award winners and listed heritage filters reach the query');
     ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);
@@ -645,6 +643,27 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const corners = await p.evaluate(() => document.querySelectorAll('.leaflet-overlay-pane path[stroke="#c8553d"]').length);
     ok(corners >= 1 && !p.errs.length, `Sun Study: while drawing, a click on a neighbour places a corner and does not pick it (${corners} draft marks)`);
     await p.context().close();
+  }
+
+  // 10. Precedents: the map fills the view and the results sit in the card over it; the card's ⤢ makes it cover the
+  //     map (the panel stays); while a search runs the button reads Cancel and stops it.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    await p.route('**/*', r => { const u = r.request().url();
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('query.wikidata.org')) return;   // never answers: the search runs until it is cancelled
+      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+    await p.goto(ROOT + 'tools/precedents/index.html'); await p.waitForTimeout(400);
+    const lay = await p.evaluate(() => { const m = document.getElementById('pmap').getBoundingClientRect(), c = document.getElementById('rcard').getBoundingClientRect(); return { map: Math.round(m.width), card: Math.round(c.width), leaflet: !!document.querySelector('#pmap.leaflet-container'), panel: Math.round(document.querySelector('.panel').getBoundingClientRect().width) }; });
+    await p.click('#rcMax'); const max = await p.evaluate(() => Math.round(document.getElementById('rcard').getBoundingClientRect().width)); await p.click('#rcMax');
+    await p.selectOption('#type', { label: 'Library' }); await p.click('#run'); await p.waitForTimeout(300);
+    const during = await p.evaluate(() => document.getElementById('run').textContent);
+    await p.click('#run'); await p.waitForTimeout(300);
+    const after = await p.evaluate(() => [document.getElementById('run').textContent, document.getElementById('status').textContent]);
+    ok(lay.leaflet && lay.map > 900 && lay.card < 420 && max > 900 && lay.panel >= 300 && /^Cancel/.test(during) && /^Find precedents/.test(after[0]) && /cancelled/.test(after[1]) && !p.errs.length,
+      `Precedents: the map fills the view with the results card on it (${lay.map} / ${lay.card} px), ⤢ widens the card over the map (${max} px) beside the panel, Find turns into Cancel and stops the search ("${after[1]}") ${p.errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
   }
 
   await browser.close();

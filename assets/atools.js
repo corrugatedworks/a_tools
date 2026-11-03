@@ -38,7 +38,9 @@
 
   // fetch() + JSON with a time limit; throws an Error whose .why is a sentence for the user.
   async function fetchJson(url, opts = {}, ms = 30000) {
+    // opts.signal (the caller's) stops it too, e.g. a Cancel button.
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    if (opts.signal) { if (opts.signal.aborted) ctl.abort(); else opts.signal.addEventListener('abort', () => ctl.abort()); }
     try {
       const r = await fetch(url, { ...opts, signal: ctl.signal });
       if (r.status === 429) throw Object.assign(new Error('429'), { why: 'The data server is busy (too many requests).' });
