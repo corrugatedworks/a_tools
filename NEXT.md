@@ -71,8 +71,12 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 
 ## Order of work
 
-1. Design foundation in `assets/atools.css` / `assets/atools.js`: theme tokens and dark mode, switches, folding
-   sections, fixed main action bar, the results card component.
+1. ~~Design foundation~~ **done**: theme tokens and dark mode (opt-in per page with `<html data-themes>`), theme
+   switch, switches, folding sections, fixed main action bar (terracotta, settings inside), results card with title and
+   tabs, file rows, view tool bar / compass / hint line, arranged like the approved mock-up. All pieces in one page:
+   `tests/fixtures/layout.html` (the pattern to copy); helpers `ATools.setTheme / stepDone / foldSummary / resultsCard`.
+   A page that opts in must not hard-code light colours (use the tokens: `--surface`, `--ink`, `--on-ink`, `--map-bg`…);
+   the 3D view listens to the `atools:theme` event to repaint its background.
 2. Terrain Model on the new layout (`tools/terrain-model/index.html`, `app.js`, `terrain-model.css`) and the viewer
    controls (OrbitControls setup in `app.js`, `setView`).
 3. The same pattern for the other tools: Urban Map, Iso Map, Site Section, Sun Study, Zoning, Climate, Walkability,

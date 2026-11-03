@@ -179,6 +179,47 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
+  // 1k. Shared layout (fixtures/layout.html): the theme follows the system until the switch picks one, which is kept;
+  // pages without data-themes stay light; prints are light; switches toggle; only the steps scroll, the main action
+  // stays at the foot; the results card shows one tab, folds to its title and tabs, and a fold shows its summary; a step gets a tick.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    await p.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
+    const bg = () => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await p.goto(ROOT + 'tests/fixtures/layout.html');
+    const sys = await p.evaluate(() => ATools.theme()), sysBg = await bg();
+    await p.click('.theme-btn');
+    const picked = await p.evaluate(() => [ATools.theme(), localStorage.getItem('atools.theme')]), lightBg = await bg();
+    await p.reload();
+    const kept = await p.evaluate(() => ATools.theme());
+    await p.emulateMedia({ media: 'print' }); await p.evaluate(() => ATools.setTheme('dark'));
+    const printBg = await bg(); await p.emulateMedia({ media: 'screen' }); await p.evaluate(() => ATools.setTheme('light'));
+    ok(sys === 'dark' && sysBg === 'rgb(28, 27, 25)' && picked[0] === 'light' && picked[1] === 'light' && lightBg === 'rgb(246, 245, 241)' && kept === 'light' && printBg === 'rgb(255, 255, 255)',
+      `Theme: system dark (${sys}, ${sysBg}), the switch picks light (${picked}) and keeps it (${kept}); print stays white (${printBg})`);
+    const sw = await p.evaluate(() => { const i = document.getElementById('dTrees'); i.parentNode.click(); const s = getComputedStyle(i); return [i.checked, s.width, s.appearance]; });
+    ok(sw[0] && sw[1] === '26px' && sw[2] === 'none', `Switches: a label click turns it on, drawn as a 26 px switch (${sw})`);
+    const fixed = await p.evaluate(() => { const b = document.getElementById('build'), y = b.getBoundingClientRect().top, body = document.querySelector('.panel-body'); body.scrollTop = 600;
+      return [body.scrollTop > 0, Math.round(b.getBoundingClientRect().top) === Math.round(y), b.getBoundingClientRect().bottom <= innerHeight, !!body.querySelector('.credit')]; });
+    ok(fixed.every(Boolean), `Panel: the steps scroll, the main action stays at the foot, the credit is in the steps (${fixed})`);
+    const rcHidden = await p.evaluate(() => document.getElementById('rc').offsetParent === null);
+    await p.click('#build');
+    const rc = await p.evaluate(() => { const el = document.getElementById('rc'), r = el.getBoundingClientRect(), v = el.parentNode.getBoundingClientRect(), panes = [...el.querySelectorAll('.rc-pane')].filter(x => !x.hidden).map(x => x.dataset.tab);
+      return { panes, inside: r.bottom <= v.bottom - 11 && r.right <= v.right - 11, scrolls: el.querySelector('.rc-body').scrollHeight > el.querySelector('.rc-body').clientHeight,
+        sum: getComputedStyle(document.querySelector('#fLines .fold-sum')).display !== 'none' && document.querySelector('#fLines .fold-sum').textContent, tick: document.querySelector('#g1 .step').classList.contains('done') }; });
+    await p.click('.rc-tabs [data-tab="report"]');
+    const tab = await p.evaluate(() => [ATools.resultsCard('#rc').tab(), [...document.querySelectorAll('.rc-pane')].filter(x => !x.hidden).map(x => x.dataset.tab).join()]);
+    await p.click('.rc-tabs [data-tab="layers"]');
+    await p.click('#fLines > summary'); await p.waitForTimeout(100);   // the toggle event comes after the click
+    const opened = await p.evaluate(() => [document.getElementById('fLines').open, localStorage.getItem('atools.fold.test.lines')]);
+    await p.click('.rc-min'); const short = await p.evaluate(() => getComputedStyle(document.querySelector('#rc .rc-body')).display === 'none' ? document.getElementById('rc').getBoundingClientRect().height : 999);
+    ok(rcHidden && rc.panes.join() === 'layers' && rc.inside && rc.scrolls && rc.sum === 'contours 2 m' && rc.tick && tab.join('|') === 'report|report' && opened.join() === 'true,1' && short < 110 && !p.errs.length,
+      `Results card: hidden before the model, one tab at a time (${rc.panes}, then ${tab[1]}), inside the view and scrolling inside, a shut fold says "${rc.sum}", opened it is remembered (${opened}), folds to its title and tabs (${Math.round(short)} px); step 1 ticked ${p.errs.slice(0, 2).join(' ')}`);
+    await p.goto(ROOT + 'tools/zoning/index.html');
+    ok(await p.evaluate(() => !document.documentElement.dataset.theme && !document.querySelector('.theme-btn')) && await bg() === 'rgb(246, 245, 241)', 'Theme: a tool without data-themes stays light and has no switch');
+    await ctx.close();
+  }
+
   // 1j. Site Climate: the climate to 2050 and the air quality cards, with their readings.
   {
     const p = await page(browser, 'tools/climate/index.html');
