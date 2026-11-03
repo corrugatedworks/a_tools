@@ -113,6 +113,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
     await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
     const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
+    const grid = await p.evaluate(() => { const r = document.getElementById('results').getBoundingClientRect(); return [getComputedStyle(document.getElementById('results')).position, Math.round(r.width)]; });
+    ok(grid[0] !== 'absolute' && grid[1] > 800, `Precedents: the result grid fills the view (it shared a class name with the floating results card) ${grid}`);
     const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()) }; });
     ok(/P279\* \?ty/.test(q.typed) && /P166/.test(q.typed) && /P1435/.test(q.typed) && /P279\? \?ty/.test(q.all), 'Precedents: a chosen type takes every subclass; award winners and listed heritage filters reach the query');
     ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);

@@ -86,7 +86,8 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Drawing · Export, Result · Export; the sheet area leaves room for the card), Sun Study (the card follows the mode:
    shadows, sun hours, facades; each mode's main action at the foot), Zoning (figures above the drawings, "Make the
    sheet" fixed), Walkability (Within reach · Network · Export). Climate (key figures above the
-   charts), Site Sheet (the board stays paper in the dark theme). **Left:** Programme, Precedents. Sheets that read figures from the page now read them from the card or the figures row.
+   charts), Site Sheet (the board stays paper in the dark theme). Programme (areas above
+   the diagram), Precedents (the board as step 3; its result grid had the card's class name). **All tools are done.** Sheets that read figures from the page now read them from the card or the figures row.
 4. The hub with real images.
 
 ## Later (open items)
