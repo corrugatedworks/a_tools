@@ -73,6 +73,7 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
+<script src="../../assets/lib/hazards.js"></script>
 <script src="../../assets/lib/climate.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -120,7 +121,12 @@ async function extras() {
   const add = (id, h, sub) => { const c = document.createElement('div'); c.className = 'card wide'; c.id = id; c.innerHTML = `<h3>${h}</h3><p class="sub">${sub}</p><div class="body"><span class="spinner"></span>Loading…</div>`; $('sheet').appendChild(c); return c.querySelector('.body'); };
   const fb = add('cFuture', 'Climate to 2050', `Annual mean temperature (thin line, 11-year mean in red) and days over 30 °C (bars), 1991–2050, model ${'EC-Earth3P-HR'} (CMIP6 HighResMIP, high emissions)`);
   const ab = add('cAir', 'Air quality, last three months', 'Daily means from the Copernicus Atmosphere Monitoring Service (CAMS, about 11 km in Europe, 40 km elsewhere), against the WHO 2021 guidelines');
-  const [F, A] = await Promise.allSettled([ATClimate.fetchFuture(site), ATClimate.fetchAir(site)]);
+  const hb = add('cHaz', 'Ground hazards', 'Earthquakes of magnitude 4.5+ since 1900 (USGS) and active faults (GEM) within 150 km; circles grow with magnitude');
+  const [F, A, Qs, Fs] = await Promise.allSettled([ATClimate.fetchFuture(site), ATClimate.fetchAir(site), ATHazards.quakes(site, 150), ATHazards.faults(site, 150)]);
+  if (Qs.status === 'fulfilled' || Fs.status === 'fulfilled') { const q = Qs.status === 'fulfilled' ? Qs.value : [], f = Fs.status === 'fulfilled' ? Fs.value : [];
+    hb.innerHTML = `<div style="display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:18px;align-items:start">${ATHazards.svg(q, f, 150)}<ul class="notes">${ATHazards.notes(q, f).map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('')}</ul></div>`
+      + (Qs.status !== 'fulfilled' ? `<p class="hint">${ATools.errorText(Qs.reason, 'the earthquake catalogue')}</p>` : '') + (Fs.status !== 'fulfilled' ? `<p class="hint">${ATools.errorText(Fs.reason, 'the fault map')}</p>` : ''); }
+  else hb.textContent = ATools.errorText(Qs.reason, 'earthquake and fault data');
   if (F.status === 'fulfilled') { const f = F.value, d = f.fut.t - f.base.t;
     fb.innerHTML = ATClimate.chartFuture(f) + `<ul class="notes" style="margin-top:10px"><li data-i="1"><span><b>${d >= 0 ? '+' : ''}${r1(d)} °C</b> warmer on average in 2036–2050 than in 1991–2020 (${r1(f.base.t)} → ${r1(f.fut.t)} °C).</span></li>`
       + `<li data-i="2"><span><b>${Math.round(f.base.hot)} → ${Math.round(f.fut.hot)}</b> days a year over 30 °C. ${f.fut.hot - f.base.hot > 10 ? 'Plan for shade, night cooling and heat-safe outdoor space.' : 'Overheating stays a summer question; keep shading in the design.'}</span></li>`
