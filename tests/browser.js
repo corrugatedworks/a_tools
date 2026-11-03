@@ -323,7 +323,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       return r.abort();
     });
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm=https://chm.test/'); await p.waitForTimeout(500);
-    const shown = await p.evaluate(() => !document.getElementById('chmLabel').hidden && ATools.chmProxy());
+    const shown = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && ATools.chmProxy());
     await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
     const ch = await p.evaluate(async () => {
@@ -333,7 +333,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     });
     ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Terrain Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => document.getElementById('chmLabel').hidden && !ATools.chmProxy()) && !p.errs.length, `Terrain Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
+    ok(await p.evaluate(() => document.getElementById('chmLabel').offsetParent === null && !ATools.chmProxy()) && !p.errs.length, `Terrain Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 

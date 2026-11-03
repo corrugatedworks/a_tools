@@ -2,6 +2,7 @@
 #pick { height: 210px; border-radius: var(--radius-sm); border: 1px solid var(--line); overflow: hidden; margin-top: 8px; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.checks label[hidden], #refBox[hidden], #undBox[hidden], #satBox[hidden], #lExpBox[hidden], #filesClear[hidden] { display: none; }
 .tm .seg button { white-space: nowrap; }
 .tm select { width: 100%; }
 .exports { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
