@@ -50,6 +50,7 @@
         <label><input type="checkbox" id="dHist" checked>Water history</label>
         <label title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
         <label title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
+        <label id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, read through your proxy" hidden><input type="checkbox" id="dChm" checked>Measured tree heights</label>
       </div>
       <div class="field" style="margin-top:10px"><span class="label">Ground detail</span>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
@@ -72,7 +73,7 @@
       <div class="grid-2">
         <div class="field"><label for="mapOn">Map on the ground</label>
           <select id="mapOn"><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
-            <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
+            <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="chm">Tree height (Meta / WRI, 1 m)</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
             <optgroup label="Sun and wind"><option value="sunh">Hours of direct sun</option><option value="irr">Solar irradiation</option><option value="wind">Wind exposure</option></optgroup>
             <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
             <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select></div>
@@ -209,7 +210,7 @@
         <div class="field" id="lExpBox" hidden><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0.5"></div>
         <p class="hint">Layers: Cut (red, through), Score (blue: the outline of the next plate for gluing in register, buildings, streets, your parcel), Numbers (black, engraved as lines with a single-stroke font). The PDF has one page per sheet with hairlines in pure RGB, for the Trotec and Epilog print drivers. The block sheet cuts each building footprint with its number and its height at the scale engraved. Check the files before cutting.</p>
       </div>
-      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Trees inside woods and from satellite are placed by rule, not measured.</p>
+      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Tree heights Meta and WRI Global Canopy Height v2 (CC BY 4.0) when a proxy is set. Otherwise trees inside woods and from satellite are placed by rule, not measured.</p>
     </div>
   </aside>
 
@@ -256,6 +257,7 @@
 <script src="../../assets/lib/gisfiles.js"></script>
 <script src="../../assets/lib/laser.js"></script>
 <script src="../../assets/lib/importfiles.js"></script>
+<script src="../../assets/lib/canopy.js"></script>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <script type="module" src="app.js"></script>
 </body>

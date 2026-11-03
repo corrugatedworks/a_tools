@@ -20,4 +20,8 @@ npx playwright install chromium
 npm test
 ```
 
+- Terrain Model with a tree height proxy (`?chm=`): a synthetic 1024 × 1024 canopy GeoTIFF (15 m in the west half, bare in the east) served with range requests and CORS from another origin; trees take 15 m, none stand on the bare half, the *Tree height* map has a legend, GeoJSON marks measured trees, and `?chm=` with no address turns it off.
+
+`netlify/functions/chm.mjs` is the proxy itself; it has no automatic test here (it needs Netlify), but it was checked with a stubbed `fetch`: range passed through with CORS, other paths refused, ranges over 8 MB refused.
+
 GitHub Actions runs the same on every push and pull request (`.github/workflows/tests.yml`).

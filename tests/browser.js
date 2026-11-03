@@ -282,6 +282,61 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await ctx.close();
   }
 
+  // 7. Terrain Model with a tree height proxy (?chm=): a synthetic canopy tile, 15 m in the west half and bare in the
+  //    east, served with range requests and CORS from another origin; trees take its heights.
+  {
+    const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
+    const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
+    const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+    // A 1024 × 1024 tiled 8-bit GeoTIFF in web-mercator metres (1.2 m pixels) around the site.
+    const W = 1024, TS = 512, px = 1.2, R0 = 6378137, mx = lng0 * Math.PI / 180 * R0, my = Math.log(Math.tan((90 + lat0) * Math.PI / 360)) * R0;
+    const x0 = mx - W * px / 2, y0 = my + W * px / 2, tiles = [];
+    for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) { const t = Buffer.alloc(TS * TS); for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) t[y * TS + x] = tx * TS + x < W / 2 ? 15 : 0; tiles.push(t); }
+    const tags = [[256, 3, 1, W], [257, 3, 1, W], [258, 3, 1, 8], [259, 3, 1, 1], [262, 3, 1, 1], [277, 3, 1, 1], [322, 3, 1, TS], [323, 3, 1, TS], [324, 4, 4, 'offs'], [325, 4, 4, 'cnts'], [339, 3, 1, 1], [33550, 12, 3, 'scale'], [33922, 12, 6, 'tie']];
+    const ifdLen = 2 + tags.length * 12 + 4, extra = 8 + ifdLen, offsAt = extra, cntsAt = offsAt + 16, scaleAt = cntsAt + 16, tieAt = scaleAt + 24, dataAt = tieAt + 48;
+    const head = Buffer.alloc(dataAt); head.write('II', 0); head.writeUInt16LE(42, 2); head.writeUInt32LE(8, 4); head.writeUInt16LE(tags.length, 8);
+    tags.forEach(([id, ty, n, v], k) => { const e = 10 + k * 12; head.writeUInt16LE(id, e); head.writeUInt16LE(ty, e + 2); head.writeUInt32LE(n, e + 4);
+      const at = { offs: offsAt, cnts: cntsAt, scale: scaleAt, tie: tieAt }[v]; if (at !== undefined) head.writeUInt32LE(at, e + 8); else if (ty === 3) head.writeUInt16LE(v, e + 8); else head.writeUInt32LE(v, e + 8); });
+    tiles.forEach((t, k) => { head.writeUInt32LE(dataAt + k * TS * TS, offsAt + 4 * k); head.writeUInt32LE(TS * TS, cntsAt + 4 * k); });
+    [px, px, 0].forEach((v, k) => head.writeDoubleLE(v, scaleAt + 8 * k)); [0, 0, 0, x0, y0, 0].forEach((v, k) => head.writeDoubleLE(v, tieAt + 8 * k));
+    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0;
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+    await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
+    const p = await ctx.newPage(); p.errs = [];
+    p.on('pageerror', e => p.errs.push(e.message));
+    p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
+    await p.route('**/*', r => {
+      const u = r.request().url(), q = u.split('?')[0]; let m;
+      if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
+      if (q.startsWith('https://chm.test/chm/')) {
+        chmHits++; const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range' };
+        if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+        const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], tif.length - 1) : tif.length - 1;
+        return r.fulfill({ status: 206, body: tif.subarray(a, b + 1), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/${tif.length}`, 'Content-Type': 'image/tiff' } });
+      }
+      if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
+      if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
+      if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (/overpass|interpreter/.test(u)) return json(r, F.osm());
+      return r.abort();
+    });
+    await p.goto('https://atools.test/tools/terrain-model/index.html?chm=https://chm.test/'); await p.waitForTimeout(500);
+    const shown = await p.evaluate(() => !document.getElementById('chmLabel').hidden && ATools.chmProxy());
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    const ch = await p.evaluate(async () => {
+      const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));
+      const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');
+      return { chm: !!M.chm, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
+    });
+    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Terrain Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => document.getElementById('chmLabel').hidden && !ATools.chmProxy()) && !p.errs.length, `Terrain Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
+  }
+
   await browser.close();
   console.log(fails ? `\n${fails} failed` : '\nall browser checks passed'); process.exit(fails ? 1 : 0);
 })();
