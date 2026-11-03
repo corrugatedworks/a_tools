@@ -64,7 +64,7 @@ function frame(o) {
   const soft = '#6d6a63', faint = '#a8a398';
   const fs = v => +(v * Math.max(0.8, Math.min(1.6, L.k))).toFixed(2);   // type grows a little with the page
   const A = area(w, h, { legend: !!o.legend });
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" font-family="Inter, Helvetica, Arial, sans-serif" fill="${ink}">`;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" data-area="${[A.x, A.y, A.w, A.h].map(v => +v.toFixed(2)).join(' ')}" font-family="Inter, Helvetica, Arial, sans-serif" fill="${ink}">`;
   s += `<rect width="${w}" height="${h}" fill="${paper}"/>`;
   // Frame: a heavy outer line and a hairline inside it, with grid references in the band between.
   s += `<rect x="${m - 4}" y="${m - 4}" width="${w - 2 * m + 8}" height="${h - 2 * m + 8}" fill="none" stroke="${ink}" stroke-width="0.6"/>`;
@@ -101,7 +101,7 @@ function frame(o) {
   const notesCell = (X, y, bw, yMax) => {
     if (!o.notes || !o.notes.length) return y;
     label('Notes', X, y); y += fs(4);
-    for (const n of o.notes) { for (const l of lines(n, per(bw, 2.5))) { if (y > yMax) return y; text(l, X, y, 2.5); y += fs(3.4); } y += fs(1.4); }
+    for (const n of o.notes) { const ls = lines(n, per(bw, 2.5)); if (y + (ls.length - 1) * fs(3.4) > yMax) return y; for (const l of ls) { text(l, X, y, 2.5); y += fs(3.4); } y += fs(1.4); }
     return y;
   };
   const sourcesCell = (X, yBottom, bw, maxLines = 12) => {
@@ -332,7 +332,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   const dl = document.createElement('dialog'); dl.className = 'at-sheet';
   dl.innerHTML = `<div class="sh-in"><div class="sh-side"><div><div class="lab">Sheet</div><h2>${esc(opts.title || 'Drawing sheet')}</h2></div>
     <div><div class="lab">Paper</div><div class="sh-pick"></div></div><div class="sh-meta"></div>${opts.note ? `<p class="hint" style="margin:0">${esc(opts.note)}</p>` : ''}
-    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div><button class="btn sh-close" type="button">Close</button></div></div>
+    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Analysis Sheet">+ Site board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
     <div class="sh-prev"><button class="x sh-close" type="button" aria-label="Close">×</button><div class="pages"></div></div></div>`;
   document.body.appendChild(dl);
   let cur = [], P = null, n = 0;
@@ -353,6 +353,15 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   dl.querySelector('.sh-svg').onclick = () => cur.forEach((x, i) => saveSvg(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.svg`));
   dl.querySelector('.sh-png').onclick = () => cur.forEach((x, i) => png(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.png`, 200));
   dl.querySelectorAll('.sh-close').forEach(b => b.onclick = () => dl.close());
+  const bb = dl.querySelector('.sh-board');
+  if (bb) bb.onclick = async () => {
+    const site = (window.ATools && ATools.getSite()) || {}, tool = (document.querySelector('.crumb b') || {}).textContent || document.title;
+    try {
+      for (const x of cur) { const c = crop(x); await board.add({ title: opts.title || tool, sub: (/<text[^>]*font-weight="650"[^>]*>([^<]*)</.exec(x) || [])[1] || '', tool, site: site.name || '', svg: c.svg, aspect: c.aspect }); }
+      bb.textContent = '✓ On the site board'; bb.disabled = true;
+      window.ATools && ATools.toast && ATools.toast('Added to the board of the Site Analysis Sheet.');
+    } catch (e) { console.error(e); bb.textContent = 'Could not keep it here'; }
+  };
   dl.addEventListener('close', () => dl.remove());
   dl.showModal(); render(pk.get());
   return dl;
@@ -399,10 +408,31 @@ function fromPage(o) {
   } });
 }
 
+// ---------- The board ----------
+// Drawings kept from any tool's sheet window for the Site Analysis Sheet, in IndexedDB (they can be megabytes).
+// Each: { id, title, sub, tool, site, svg (the drawing area of the sheet), aspect, at }.
+const board = (() => {
+  const open = () => new Promise((res, rej) => { const r = indexedDB.open('atools-board', 1); r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('items', mode), st = t.objectStore('items'), out = fn(st); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); }));
+  return {
+    add: it => tx('readwrite', st => st.put({ id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), ...it })),
+    list: () => tx('readonly', st => st.getAll()).then(a => (a || []).sort((x, y) => x.at - y.at)),
+    remove: id => tx('readwrite', st => st.delete(id)),
+    clear: () => tx('readwrite', st => st.clear())
+  };
+})();
+// The drawing area of a sheet as its own svg (the frame stays outside the view).
+function crop(svg) {
+  const m = /data-area="([^"]+)"/.exec(svg); if (!m) return { svg, aspect: 1.4 };
+  const [x, y, w, h] = m[1].split(' ').map(Number);
+  const out = svg.replace(/^([\s\S]*?<svg\b[^>]*?)\swidth="[^"]*mm"\s+height="[^"]*mm"/, '$1').replace(/(<svg\b[^>]*?)viewBox="[^"]*"/, `$1viewBox="${x} ${y} ${w} ${h}"`);
+  return { svg: out, aspect: w / h };
+}
+
 // Today's date and a site's coordinates as the sheets write them.
 const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
 
-const api = { PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, getPaper, setPaper, coords, esc, lines };
+const api = { PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
 if (typeof window !== 'undefined') window.ATSheet = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();

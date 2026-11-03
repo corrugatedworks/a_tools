@@ -1053,6 +1053,7 @@ async function download(kind, btn) {
     if (kind === 'stl') saveBlob(base() + `-1to${$('xStl').value}.stl`, printStl(+$('xStl').value), 'model/stl');
     if (kind === 'svg') saveBlob(base() + '-plan.svg', planSvg(), 'image/svg+xml');
     if (kind === 'pdf') printPlan();
+    if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Terrain Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Site plan added to the board of the Site Analysis Sheet.'); }
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => paint(4096, { trees: true }).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
@@ -1221,7 +1222,7 @@ function kml() {
 const SCALES = [200, 500, 1000, 1250, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
 const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
 function scaleOptions(keepLaser = false) {
-  const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph), room = Math.min(A.w, A.h);
+  const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph, { legend: true }), room = Math.min(A.w, A.h);
   const fit = SCALES.filter(s => SIZE * 1000 / s <= room), cur = +$('pScale').value;
   $('pScale').innerHTML = fit.map(s => `<option value="${s}">1:${s}</option>`).join('');
   $('pScale').value = fit.includes(cur) ? cur : fit[0];
@@ -1238,13 +1239,13 @@ $('pOrient').addEventListener('change', () => scaleOptions(true));
 scaleOptions();
 function planSvg() {
   const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = SIZE * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
-  const PA = ATSheet.area(pw, ph), ox = +(PA.x + (PA.w - side) / 2).toFixed(2), oy = +(PA.y + (PA.h - side) / 2).toFixed(2), X = x => (ox + (x + half) * mm).toFixed(2), Y = y => (oy + (half - y) * mm).toFixed(2);
+  const PA = ATSheet.area(pw, ph, { legend: true }), ox = +(PA.x + (PA.w - side) / 2).toFixed(2), oy = +(PA.y + (PA.h - side) / 2).toFixed(2), X = x => (ox + (x + half) * mm).toFixed(2), Y = y => (oy + (half - y) * mm).toFixed(2);
   const d = r => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('');
   const dp = pg => [pg.outer, ...(pg.holes || [])].map(r => d(r) + 'Z').join('');
   const layerG = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
   const L = M.lay, ci = contourInterval() || M.interval, lines = ATTerrain.contours(M.T, ci);
   const isIdx = z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
-  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" font-family="Inter, Arial, sans-serif">\n`;
+  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" data-area="${ox} ${oy} ${side.toFixed(2)} ${side.toFixed(2)}" font-family="Inter, Arial, sans-serif">\n`;
   s += `<defs><clipPath id="sq"><rect x="${ox}" y="${oy}" width="${side}" height="${side}"/></clipPath></defs>\n`;
   s += layerG('Sheet', titleBlock(pw, ph, scale, ci, st));
   s += `<g clip-path="url(#sq)">\n`;

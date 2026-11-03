@@ -52,7 +52,7 @@ The OSM footpath and street network within a 15-minute walk, coloured by 5 / 10 
 
 ### Site Analysis Sheet
 
-One A3 landscape board for the site: figure-ground, sun path, wind rose, temperature and rain/sun charts, key figures and design notes. Prints to A3 or saves as PDF from the browser.
+A board composer. Pick the site and the paper, press Make sheet: the figure-ground, 3D context, sun path, wind rose, temperature, rain and sun and key figures are drawn, the design notes go into the title block. Any sheet window in the other tools (and the Urban Analysis Map and the Terrain Model plan) has “+ Site board”, which keeps that drawing in the browser (IndexedDB); kept drawings are listed with the built-in panels, each can be switched off, moved up or down, or removed, and the board is laid out on the chosen paper as one drawing sheet (Print · PDF, SVG, PNG).
 
 ### 3D Context
 

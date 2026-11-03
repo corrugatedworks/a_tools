@@ -43,31 +43,21 @@
   .b-notes ul.notes li::before { width: 16px; height: 16px; font-size: 9.5px; }
   .b-foot { font-size: 9px; color: var(--muted); margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
   .wait { display: grid; place-items: center; height: 100%; min-height: 80px; color: var(--muted); font-size: 11.5px; text-align: center; padding: 8px; }
-  @media (max-width: 1100px) {
-    .board { aspect-ratio: auto; grid-template-columns: 1fr 1fr; grid-template-rows: none;
-      grid-template-areas: "head head" "fg fg" "axo axo" "sun wind" "temp rain" "notes notes"; padding: 16px; gap: 18px; }
-    .b-head { flex-direction: column; align-items: flex-start; gap: 10px; }
-    .b-keys { grid-template-columns: repeat(2, auto); }
-    .b-mark { display: none; }
-    .b-cell .fig svg { width: 100%; height: auto; }
-  }
-  @media (max-width: 820px) {
-    .canvas { padding: 12px; }
-    .board { grid-template-columns: 1fr; grid-template-areas: "head" "fg" "axo" "sun" "wind" "temp" "rain" "notes"; }
-  }
-  @media print {
-    @page { size: A3 landscape; margin: 8mm; }
-    .topbar, .panel { display: none !important; }
-    .tool { display: block; height: auto; }
-    .canvas { padding: 0; overflow: visible; }
-    .board { border: 0; border-radius: 0; max-width: none; width: 404mm; height: 281mm; aspect-ratio: auto; padding: 0; gap: 4mm 5mm;
-      grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, .9fr);
-      grid-template-areas: "head head head head head" "fg fg axo axo notes" "fg fg axo axo notes" "sun wind temp rain notes"; }
-    .b-head { flex-direction: row; align-items: flex-end; }
-    .b-keys { grid-template-columns: repeat(4, auto); }
-    .b-mark { display: flex; }
-    .b-cell .fig svg { width: auto; height: 100%; }
-  }
+  /* The board renders the drawings off screen; the sheet shown is the composed drawing sheet. */
+  .board { position: absolute; left: -12000px; top: 0; width: 1500px; }
+  .canvas { padding: 22px; display: grid; place-items: start center; }
+  #view { width: 100%; max-width: 1500px; }
+  #view > svg { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.06), 0 14px 34px rgba(0,0,0,.14); border-radius: 2px; }
+  #view .empty { min-height: 60vh; }
+  .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .plist li { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); font-size: 12.5px; }
+  .plist li.off { opacity: .55; }
+  .plist li .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plist li .nm small { color: var(--muted); margin-left: 4px; }
+  .plist li .acts { display: flex; gap: 2px; }
+  .plist li .acts button { border: 0; background: var(--surface-2); border-radius: 5px; width: 22px; height: 22px; cursor: pointer; font-size: 11px; color: var(--ink-2); }
+  .plist li .acts button:hover { background: var(--line); }
+  .plist li.ext { border-style: dashed; }
 </style>
 </head>
 <body>
@@ -81,7 +71,7 @@
 <main class="tool">
   <aside class="panel">
     <h1>Site Analysis Sheet</h1>
-    <p class="lead">One A3 board with the figure-ground, 3D context, sun path, wind rose, climate charts and design notes for your site.</p>
+    <p class="lead">Compose the site board: the figure-ground, 3D context, sun, wind and climate drawn here, plus any drawing you add from the other tools with “+ Site board”. Choose the panels, their order and the paper.</p>
 
     <div class="group">
       <p class="group-title"><span class="step">1</span>Location</p>
@@ -106,14 +96,22 @@
     </div>
 
     <div class="group">
-      <button id="print" class="btn block" disabled>Print or save as PDF (A3)</button>
-      <p class="hint">In the print dialog choose A3 landscape and turn off headers and footers.</p>
+      <p class="group-title"><span class="step">3</span>Panels</p>
+      <ul class="plist" id="plist"></ul>
+      <p class="hint" id="pHint">Drawings from the other tools appear here when you press “+ Site board” in their sheet window.</p>
+    </div>
+
+    <div class="group">
+      <p class="group-title"><span class="step">4</span>Paper</p>
+      <div id="paper"></div>
+      <div class="row" style="margin-top:10px"><button id="print" class="btn primary" disabled>Print · PDF</button><button id="svg" class="btn" disabled>SVG</button><button id="png" class="btn" disabled>PNG</button></div>
       <p class="hint">Data: OpenStreetMap contributors (buildings, roads), Open-Meteo ERA5 reanalysis (weather). For early design and education.</p>
     </div>
   </aside>
 
   <section class="canvas">
-    <div class="board" id="board">
+    <div id="view"><div class="empty"><div><b>Pick a site and press “Make sheet”.</b>The board is composed here as a drawing sheet.</div></div></div>
+    <div class="board" id="board" aria-hidden="true">
       <div class="b-head">
         <div class="grow"><div class="kicker">Site analysis</div><h2 id="bTitle">Site analysis</h2><div class="meta" id="bMeta">Pick a site and press "Make sheet".</div></div>
         <div class="b-keys" id="bKeys"></div>
@@ -151,6 +149,7 @@
 <script src="../../assets/lib/ghsl.js"></script>
 <script src="../../assets/lib/data.js"></script>
 <script src="../../assets/lib/axo.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const { r1, MONTH_NAMES } = ATClimate;
@@ -242,7 +241,7 @@ async function make() {
   }
 
   // Key figures
-  const keys = [];
+  const keys = []; KEYS = [];
   if (d) {
     const { hot, cold } = ATClimate.extremes(d);
     keys.push(key(r1(d.mean) + ' °C', 'Mean temperature'), key(`${r1(d.months[hot].max)} / ${r1(d.months[cold].min)} °C`, `${MONTH_NAMES[hot]} max / ${MONTH_NAMES[cold]} min`),
@@ -251,6 +250,7 @@ async function make() {
   keys.push(key(`${r1(sun.longDay)} / ${r1(sun.shortDay)} h`, 'Longest / shortest day'), key(`${Math.round(sun.highNoon)}° / ${Math.round(sun.lowNoon)}°`, 'Noon sun summer / winter'));
   if (st) keys.push(key(Math.round(st.coverage * 100) + '%', 'Built coverage'), key(st.grain, `Grain · median ${Math.round(st.median)} m²`));
   $('bKeys').innerHTML = keys.join('');
+  KEYS = keys.map(k => { const m = /<b>(.*?)<\/b>(.*)<\/div>/.exec(k); return m ? [m[2], m[1]] : null; }).filter(Boolean);
 
   // Notes: site fabric and sun first, then climate.
   const notes = [];
@@ -264,11 +264,83 @@ async function make() {
 
   $('status').textContent = geo && d ? 'Sheet ready.' : 'Sheet made with missing parts; see the messages on the board.';
   $('make').disabled = false;
-  $('print').disabled = false;
+  READY = { fg: !!geo, axo: !!geo, sun: true, wind: !!d, temp: !!d, rain: !!d, keys: KEYS.length > 0 }; META = { year, G: !!G };
+  ['print', 'svg', 'png'].forEach(id => $(id).disabled = false);
+  compose();
 }
 
 $('make').onclick = make;
-$('print').onclick = () => window.print();
+
+// ---------- Composer ----------
+// Panels drawn here (off screen, then inlined with their styles) and drawings kept from the other tools (ATSheet.board).
+const BUILT = { fg: 'Figure-ground', axo: '3D context', sun: 'Sun path', wind: 'Wind rose', temp: 'Temperature', rain: 'Rain and sun', keys: 'Key figures' };
+let KEYS = [], READY = {}, META = {}, EXT = [];
+const PKEY = 'atools.sheet.panels';
+let PL = (() => { try { return JSON.parse(localStorage.getItem(PKEY)) || null; } catch { return null; } })() || { order: Object.keys(BUILT), off: [] };
+const savePL = () => { try { localStorage.setItem(PKEY, JSON.stringify(PL)); } catch {} };
+async function loadExt() {
+  try { EXT = await ATSheet.board.list(); } catch { EXT = []; }
+  EXT.forEach(e => { if (!PL.order.includes(e.id)) PL.order.push(e.id); });
+  Object.keys(BUILT).forEach(k => { if (!PL.order.includes(k)) PL.order.push(k); });
+  PL.order = PL.order.filter(k => BUILT[k] || EXT.some(e => e.id === k));
+  drawList();
+}
+function drawList() {
+  $('plist').innerHTML = PL.order.map((k, i) => {
+    const e = EXT.find(x => x.id === k), on = !PL.off.includes(k), name = BUILT[k] || e.title;
+    return `<li class="${on ? '' : 'off'}${e ? ' ext' : ''}" data-k="${k}"><input type="checkbox"${on ? ' checked' : ''} aria-label="Show ${ATSheet.esc(name)}"><span class="nm">${ATSheet.esc(name)}${e ? `<small>${ATSheet.esc([e.tool, e.site].filter(Boolean).join(' · '))}</small>` : ''}</span>`
+      + `<span class="acts"><button data-a="up" title="Move up"${i ? '' : ' disabled'}>▲</button><button data-a="down" title="Move down"${i < PL.order.length - 1 ? '' : ' disabled'}>▼</button>${e ? '<button data-a="rm" title="Remove from the board">×</button>' : ''}</span></li>`;
+  }).join('');
+  $('pHint').hidden = EXT.length > 0;
+}
+$('plist').addEventListener('click', async ev => {
+  const li = ev.target.closest('li'); if (!li) return; const k = li.dataset.k, i = PL.order.indexOf(k), a = ev.target.dataset.a;
+  if (ev.target.type === 'checkbox') PL.off = ev.target.checked ? PL.off.filter(x => x !== k) : PL.off.concat(k);
+  else if (a === 'up' && i > 0) [PL.order[i - 1], PL.order[i]] = [PL.order[i], PL.order[i - 1]];
+  else if (a === 'down' && i < PL.order.length - 1) [PL.order[i + 1], PL.order[i]] = [PL.order[i], PL.order[i + 1]];
+  else if (a === 'rm') { await ATSheet.board.remove(k); PL.order = PL.order.filter(x => x !== k); EXT = EXT.filter(x => x.id !== k); }
+  else return;
+  savePL(); drawList(); compose();
+});
+const svgOf = id => { const el = $(id); const sv = el && (el.tagName.toLowerCase() === 'svg' ? el : el.querySelector('svg')); return sv ? ATSheet.inline(sv) : null; };
+function panelOf(k) {
+  const e = EXT.find(x => x.id === k);
+  if (e) return { title: e.title, sub: [e.sub, e.site].filter(Boolean).join(' · '), body: e.svg, aspect: e.aspect };
+  if (!READY[k]) return null;
+  const sub = id => ($(id) || {}).textContent || '';
+  if (k === 'fg') return { title: BUILT.fg, sub: sub('fgSub'), body: svgOf('fg') };
+  if (k === 'axo') return { title: BUILT.axo, sub: sub('axoSub'), body: svgOf('axo') };
+  if (k === 'sun') return { title: BUILT.sun, sub: '21 Dec, 20 Mar, 21 Jun · rings at 0°, 30°, 60°', body: svgOf('sun') };
+  if (k === 'wind') return { title: BUILT.wind, sub: `Hours by direction and speed (m/s), ${META.year}`, body: svgOf('wind') };
+  if (k === 'temp') return { title: BUILT.temp, sub: 'Daily min–max, monthly mean, comfort 18–26 °C', body: svgOf('temp') };
+  if (k === 'rain') return { title: BUILT.rain, sub: 'Monthly rain (mm), daily solar radiation (kWh/m²)', body: svgOf('rain') };
+  if (k === 'keys') return { title: BUILT.keys, body: ATSheet.table([['Figure', 'Value'], ...KEYS]) };
+}
+const paperPick = ATSheet.picker($('paper'), () => compose());
+function sheet() {
+  const p = paperPick.get(), on = PL.order.filter(k => !PL.off.includes(k)), s = site;
+  const legend = [...(on.includes('fg') && READY.fg ? [['Buildings', '#111'], ['Streets', '#c9c6bd'], ['Green', '#dfe8d6'], ['Water', '#d6e3ee']] : []),
+    ...(on.includes('sun') ? [['Sun 21 Jun', '#c0392b', 'line'], ['Sun 20 Mar', '#5d8a3c', 'line'], ['Sun 21 Dec', '#2f5d8a', 'line']] : []),
+    ...(on.includes('temp') && READY.temp ? [['Temperature min–max', '#f3c9bd'], ['Monthly mean', '#c8553d', 'line'], ['Comfort 18–26 °C', '#e6efe0']] : []),
+    ...(on.includes('rain') && READY.rain ? [['Rain', '#5e8cb8'], ['Solar radiation', '#e0a23a']] : [])];
+  const sw = ATSheet.swatches(legend), notes = [...document.querySelectorAll('#notes li')].map(li => li.textContent.replace(/\s+/g, ' ').trim());
+  return ATSheet.page({ w: p.w, h: p.h, kicker: 'Site analysis', title: $('title').value.trim() || 'Site analysis', subtitle: [$('author').value.trim(), s.name].filter(Boolean).join(' · '),
+    site: s.name || '', coords: ATSheet.coords(s.lat, s.lng), north: false, legend: legend.length ? sw.svg : undefined, legendW: sw.w, legendH: sw.h, notes,
+    sources: `© OpenStreetMap contributors (ODbL)${META.G ? '; GHS-BUILT-H 2018, EC JRC (heights not in OSM)' : ''}; Open-Meteo, ERA5 reanalysis ${META.year || ''}; sun position computed${EXT.some(e => !PL.off.includes(e.id)) ? '; other drawings as credited on their own sheets' : ''}. Early design guidance. Made with a_tools.`,
+    panels: on.map(panelOf).filter(Boolean) });
+}
+function compose() {
+  if (!Object.keys(READY).length && !EXT.some(e => !PL.off.includes(e.id))) return;
+  const sv = sheet(); $('view').innerHTML = sv; const el = $('view').firstElementChild; el.removeAttribute('width'); el.removeAttribute('height');
+  ['print', 'svg', 'png'].forEach(id => $(id).disabled = false);
+}
+const fname = () => 'site-sheet-' + ATools.slug($('title').value.trim() || site.name || 'site');
+$('print').onclick = () => { const p = paperPick.get(); ATSheet.print(sheet(), [p.w, p.h]); ATools.track && ATools.track('site-sheet/print'); };
+$('svg').onclick = () => ATSheet.saveSvg(sheet(), fname() + '.svg');
+$('png').onclick = () => ATSheet.png(sheet(), fname() + '.png', 200);
+['title', 'author'].forEach(id => $(id).addEventListener('change', compose));
+loadExt().then(compose);
+window.addEventListener('focus', () => loadExt().then(compose));
 </script>
 </body>
 </html>

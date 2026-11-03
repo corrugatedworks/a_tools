@@ -83,6 +83,7 @@
       </div>
       <div class="row" style="margin-top:8px">
         <button id="png" class="btn" disabled>Sheet · PNG</button>
+        <button id="toBoard" class="btn" disabled title="Keep this sheet's map for the Site Analysis Sheet">+ Site board</button>
       </div>
       <div class="row" style="margin-top:8px">
         <button id="print1" class="btn" disabled>This sheet · PDF</button>
@@ -157,7 +158,7 @@ function showTab(t) {
   $('map').hidden = t !== 'map'; $('sheet').hidden = t === 'map';
   if (t === 'map') { setTimeout(() => map.invalidateSize(), 0); $('cntGroup').hidden = true; }
   else { $('sheet').innerHTML = sheetSvg(t); counts(t); }
-  ['svg', 'csv', 'print1', 'png'].forEach(id => $(id).disabled = t === 'map' || !data);
+  ['svg', 'csv', 'print1', 'png', 'toBoard'].forEach(id => $(id).disabled = t === 'map' || !data);
   $('fgGroup').hidden = t !== 'figure';
   if (location.hash.slice(1) !== t && t !== 'map') history.replaceState(null, '', '#' + t);
 }
@@ -646,6 +647,7 @@ $('csv').onclick = () => {
   out.push(['density', 'floor area ratio of frame', '', (ds.gfa / (data.w * data.h)).toFixed(3), '']);
   ATools.download(base() + '.csv', out.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
 };
+$('toBoard').onclick = async () => { const c = ATSheet.crop(sheetSvg(tab)); await ATSheet.board.add({ title: TITLES[tab] || 'Analysis atlas', sub: `1:${S}`, tool: 'Urban Analysis Map', site: $('title').value.trim() || data.o.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Added to the board of the Site Analysis Sheet.'); };
 function printSheets(kinds) { ATSheet.print(kinds.map(k => sheetSvg(k)), [PAGE.w, PAGE.h]); ATools.track && ATools.track('urban-map/print'); }
 $('print1').onclick = () => printSheets([tab]);
 $('printAll').onclick = () => printSheets(['atlas', 'landuse', 'transport', 'open', 'landmarks', 'density', 'figure']);
