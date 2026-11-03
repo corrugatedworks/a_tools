@@ -12,6 +12,7 @@ Every network call is mocked, so these run offline. They guard bugs that were fo
   - Site Section cuts all buildings on a long line and keeps the ground under the roofs;
   - Isometric Map on real OpenStreetMap extracts of Çimenlik Kalesi, Süleymaniye Camii and Selimiye Camii (`fixtures/*.json`, © OpenStreetMap contributors, ODbL): city walls, castle area as ground, the dome on the main part, a dome on the türbe, minaret heights, an untagged dome part above the prayer hall, exports;
   - a coastline that ends inside the square still closes the sea;
+  - Walkability on stand-in data: streets with geometry but no node ids (OpenFreeMap, Overture) still form a network that reaches all six needs;
   - Zoning on a real parcel: a TKGM-style GeoJSON pentagon gives its own area (1,444 m²), coverage footprint (578 m²), floor area and floors, drawn in plan and 3D and shared with the other tools;
   - Urban Analysis Map keeps clip ids unique across all the printed sheets, which print at the chosen paper;
   - one sheet language: the Programme sheet window shows the frame with three drawings, and switching to A1 portrait redraws it at 594 × 841 mm; the Zoning sheet carries the plan, the massing and the figures as notes; “+ Site board” keeps the zoning drawing, which the Site Analysis Sheet lists with its seven panels, draws on the board and can remove;

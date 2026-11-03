@@ -262,7 +262,7 @@ async function make() {
   $('notes').innerHTML = notes.map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('');
   $('bFoot').textContent = `Sources: © OpenStreetMap contributors${G ? ' · GHS-BUILT-H 2018, EC JRC (heights not in OSM)' : ''} · Open-Meteo, ERA5 reanalysis ${year} · sun position computed. Early design guidance, not for permits or engineering. Made with a_tools.`;
 
-  $('status').textContent = geo && d ? 'Sheet ready.' : 'Sheet made with missing parts; see the messages on the board.';
+  $('status').textContent = geo && d ? 'Sheet ready.' : 'Sheet made without ' + [geo ? '' : `the buildings (${ATools.errorText(fab.reason, 'buildings')})`, d ? '' : `the wind and climate panels (${ATools.errorText(cli.reason, 'weather data')})`].filter(Boolean).join(' and ') + '. Press "Make sheet" again to retry.';
   $('make').disabled = false;
   READY = { fg: !!geo, axo: !!geo, sun: true, wind: !!d, temp: !!d, rain: !!d, keys: KEYS.length > 0 }; META = { year, G: !!G };
   ['print', 'svg', 'png'].forEach(id => $(id).disabled = false);
