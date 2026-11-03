@@ -123,18 +123,23 @@ async function load() {
 async function extras() {
   const add = (id, h, sub) => { const c = document.createElement('div'); c.className = 'card wide'; c.id = id; c.innerHTML = `<h3>${h}</h3><p class="sub">${sub}</p><div class="body"><span class="spinner"></span>Loading…</div>`; $('sheet').appendChild(c); return c.querySelector('.body'); };
   const hb = add('cHaz', 'Ground hazards', 'Earthquakes of magnitude 4.5+ since 1900 (USGS) and active faults (GEM) within 150 km; circles grow with magnitude');
-  const fb = add('cFuture', 'Climate to 2050', `Annual mean temperature (thin line, 11-year mean in red) and days over 30 °C (bars), 1991–2050, model ${'EC-Earth3P-HR'} (CMIP6 HighResMIP, high emissions)`);
+  const fb = add('cFuture', 'Climate to 2050', 'Annual mean temperature (thin line, the mean of each ten years in red) and days over 30 °C (bars), 2005–2014 against 2041–2050, model EC-Earth3P-HR (CMIP6 HighResMIP, high emissions)');
   const ab = add('cAir', 'Air quality, last three months', 'Daily means from the Copernicus Atmosphere Monitoring Service (CAMS, about 11 km in Europe, 40 km elsewhere), against the WHO 2021 guidelines');
-  const [F, A, Qs, Fs] = await Promise.allSettled([ATClimate.fetchFuture(site), ATClimate.fetchAir(site), ATHazards.quakes(site, 150), ATHazards.faults(site, 150)]);
+  const [A, Qs, Fs] = await Promise.allSettled([ATClimate.fetchAir(site), ATHazards.quakes(site, 150), ATHazards.faults(site, 150)]);
+  // The projection is a heavy request for the weather server: only on demand.
+  fb.innerHTML = '<button class="btn" type="button" id="futLoad">Load the projection</button> <span class="hint">A large download; the weather server allows only a few an hour.</span>';
+  $('futLoad').onclick = async () => { fb.innerHTML = '<span class="spinner"></span>Loading…'; future(await ATClimate.fetchFuture(site).then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }))); };
   if (Qs.status === 'fulfilled' || Fs.status === 'fulfilled') { const q = Qs.status === 'fulfilled' ? Qs.value : [], f = Fs.status === 'fulfilled' ? Fs.value : [];
     hb.innerHTML = `<div style="display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:18px;align-items:start">${ATHazards.svg(q, f, 150)}<ul class="notes">${ATHazards.notes(q, f).map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('')}</ul></div>`
       + (Qs.status !== 'fulfilled' ? `<p class="hint">${ATools.errorText(Qs.reason, 'the earthquake catalogue')}</p>` : '') + (Fs.status !== 'fulfilled' ? `<p class="hint">${ATools.errorText(Fs.reason, 'the fault map')}</p>` : ''); }
   else hb.textContent = ATools.errorText(Qs.reason, 'earthquake and fault data');
+  const future = F => {
   if (F.status === 'fulfilled') { const f = F.value, d = f.fut.t - f.base.t;
-    fb.innerHTML = ATClimate.chartFuture(f) + `<ul class="notes" style="margin-top:10px"><li data-i="1"><span><b>${d >= 0 ? '+' : ''}${r1(d)} °C</b> warmer on average in 2036–2050 than in 1991–2020 (${r1(f.base.t)} → ${r1(f.fut.t)} °C).</span></li>`
+    fb.innerHTML = ATClimate.chartFuture(f) + `<ul class="notes" style="margin-top:10px"><li data-i="1"><span><b>${d >= 0 ? '+' : ''}${r1(d)} °C</b> warmer on average in 2041–2050 than in 2005–2014 (${r1(f.base.t)} → ${r1(f.fut.t)} °C).</span></li>`
       + `<li data-i="2"><span><b>${Math.round(f.base.hot)} → ${Math.round(f.fut.hot)}</b> days a year over 30 °C. ${f.fut.hot - f.base.hot > 10 ? 'Plan for shade, night cooling and heat-safe outdoor space.' : 'Overheating stays a summer question; keep shading in the design.'}</span></li>`
       + `<li data-i="3"><span>Rain ${Math.round(f.base.rain)} → ${Math.round(f.fut.rain)} mm a year. One model and one scenario: read it as a direction, not a forecast.</span></li></ul>`; }
   else fb.textContent = ATools.errorText(F.reason, 'the climate projection');
+  };
   if (A.status === 'fulfilled' && A.value.length) { const a = A.value, worst = a.slice().sort((x, y) => y.mean / y.year - x.mean / x.year)[0];
     ab.innerHTML = ATClimate.chartAir(a) + `<p class="hint">${worst.mean > worst.year ? `${worst.name} is the main concern here (${Math.round(worst.mean)} µg/m³, WHO annual guideline ${worst.year}). Keep air intakes and bedrooms away from the busiest road; consider filtered ventilation.` : 'All four pollutants are within the WHO annual guidelines on average.'} Three months of one season: the yearly picture can differ.</p>`; }
   else ab.textContent = ATools.errorText(A.reason, 'air quality data');

@@ -27,7 +27,7 @@ async function page(browser, file, { osm = F.osm(), elev = F.elevation, site = {
     if (/overpass|interpreter/.test(u)) return osm ? json(r, osm) : r.abort();
     if (u.includes('/v1/elevation')) return elev ? json(r, elev(u)) : r.abort();
     if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2024));
-    if (u.includes('climate-api.open-meteo')) return json(r, FUT);
+    if (u.includes('climate-api.open-meteo')) { const q = new URL(u).searchParams, a = q.get('start_date'), b = q.get('end_date'), D = FUT.daily, ix = D.time.map((t, i) => t >= a && t <= b ? i : -1).filter(i => i >= 0); return json(r, { daily: Object.fromEntries(Object.entries(D).map(([k, v]) => [k, ix.map(i => v[i])])) }); }
     if (u.includes('air-quality-api.open-meteo')) return json(r, AIR);
     if (u.includes('earthquake.usgs.gov')) return json(r, { type: 'FeatureCollection', features: [[7.4, 1999, 0.6, 0.4], [6.1, 1963, 0.3, -0.2], [4.8, 2019, -0.1, 0.1]].map(([mag, y, dlng, dlat]) => ({ type: 'Feature', properties: { mag, time: Date.UTC(y, 7, 17), place: 'test' }, geometry: { type: 'Point', coordinates: [lng0 + dlng, lat0 + dlat, 10] } })) });
     if (u.includes('gem-global-active-faults')) return json(r, { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'Test Fault', slip_type: 'Dextral', net_slip_rate: '(20,,)' }, geometry: { type: 'LineString', coordinates: [[lng0 - 1, lat0 - 0.15], [lng0 + 1, lat0 - 0.15]] } }] });
@@ -108,7 +108,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
-    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 8 && sp.items >= 22 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups ${JSON.stringify(cr.link)}`);
+    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 8 && sp.items >= 23 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups ${JSON.stringify(cr.link)}`);
     await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
     const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
     await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
@@ -182,7 +182,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   // 1j. Site Climate: the climate to 2050 and the air quality cards, with their readings.
   {
     const p = await page(browser, 'tools/climate/index.html');
-    await runBtn(p, 'load'); await p.waitForFunction(() => document.querySelector('#cFuture svg') && document.querySelector('#cAir svg'), null, { timeout: 15000 });
+    await runBtn(p, 'load'); await p.waitForSelector('#futLoad'); await p.click('#futLoad'); await p.waitForFunction(() => document.querySelector('#cFuture svg') && document.querySelector('#cAir svg'), null, { timeout: 15000 });
     await p.waitForFunction(() => document.querySelector('#cHaz .notes'), null, { timeout: 15000 });
     const hz = await p.evaluate(() => document.querySelector('#cHaz .notes').textContent);
     ok(/3 earthquakes/.test(hz) && /M7\.4 in 1999/.test(hz) && /Nearest active fault 16\.\d km away: Test Fault \(dextral\), slipping about 20 mm/.test(hz) && /AFAD/.test(hz), `Site Climate: ground hazards read the earthquakes and the nearest fault (${hz.slice(0, 120)}…)`);
