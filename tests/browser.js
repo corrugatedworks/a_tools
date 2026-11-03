@@ -156,6 +156,19 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
+  // 1i. The tool panel widens by dragging its edge, between 300 px and half the window, and remembers its width.
+  {
+    const p = await page(browser, 'tools/zoning/index.html');
+    const g = await (await p.$('.panel-grip')).boundingBox();
+    await p.mouse.move(g.x + 5, 400); await p.mouse.down(); await p.mouse.move(1300, 400, { steps: 6 }); await p.mouse.up();
+    const wide = await p.evaluate(() => document.querySelector('.panel').getBoundingClientRect().width);
+    await p.mouse.move(wide, 400); await p.mouse.down(); await p.mouse.move(20, 400, { steps: 6 }); await p.mouse.up();
+    const narrow = await p.evaluate(() => document.querySelector('.panel').getBoundingClientRect().width);
+    const kept = await p.evaluate(() => +localStorage.getItem('atools.panelW'));
+    ok(wide === 683 && narrow === 300 && kept === 300 && !p.errs.length, `Panel: drag widens it up to half the window (${wide} px), not below 300 px (${narrow}), remembered (${kept})`);
+    await p.context().close();
+  }
+
   // 2. Site Section: a 580 m line through 14 buildings cuts all 14 (buildings near B were dropped before),
   //    and the ground does not ride over the roofs (the elevation model includes +12 m building bumps).
   {
