@@ -1,0 +1,88 @@
+# NEXT: where the work stands and what comes next
+
+A handover note for the next working session (a person or Claude). Read this first, then `README.md` and
+`tests/README.md`.
+
+## How to work in this repo
+
+- Static site, no build step. GitHub Pages serves **`main`** (Settings → Pages). A merged PR is live in 1–2 minutes;
+  if the "pages build and deployment" run fails at *deploy* (a GitHub-side timeout), re-run it from Actions.
+- Work on a branch, open a PR to `main`; the owner merges. Say before pushing more to a branch whose PR may be
+  merged at that moment (commits pushed after a merge are left out and need a new PR).
+- Tests: `node tests/unit.js` (seconds) and `node tests/browser.js` (3–4 minutes, Playwright with Chromium, needs
+  `npm install --no-save earcut@2.2.4 leaflet@1.9.4 rhino3dm@8.17.0 three@0.170.0` in `tests/`). Run the tool's own
+  checks while working and the full suite once before a PR. Keep `README.md` and `tests/README.md` up to date.
+- Site language is English; the owner speaks Turkish (answer in Turkish, short and plain).
+- Rules: everything is read live in the browser (no server, no stored data); no non-commercial data
+  (GlobalBuildingAtlas, FABDEM, MERIT, EOX cloudless 2017+); nothing drawn from Esri, Google or Mapbox imagery; check
+  CORS before adding a source; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
+- Credit line on every page and sheet: "© 2026 Utku Coşkuner" (`ATools.CREDIT`, `ATSheet` CREDIT). Visits are counted
+  with GoatCounter (`corrugatedcardboard`).
+- Test sites: Çanakkale (40.1467, 26.4086), Şirince (37.944, 27.428), Kadıköy (40.9875, 29.0263), Kars Kalesi
+  (40.6098, 43.0930: castle walls and bridges).
+
+## Live-service facts worth knowing
+
+- Overpass (OpenStreetMap) is often busy. `ATools.overpass` then falls back to OpenFreeMap, then Overture, and shows
+  a toast. The stand-ins have **no castle walls, towers or bridge flags and no node ids**. Terrain Model asks for
+  walls and bridges in a small direct query (`{ direct: true }`), and Walkability builds its network from geometry.
+- Open-Meteo weighs requests by data size and limits per minute and per day. Keep requests small; answers are kept in
+  `sessionStorage` (`ATClimate` `cached`). The climate projection loads only on demand (two decades).
+- GHSL files (heights 32-bit, population 64-bit) are read by range requests in `assets/lib/ghsl.js`.
+
+## Decided UI / UX direction (approved by the owner, not built yet)
+
+Static mock-ups were shown; the owner approved this direction. It applies to every tool, with Terrain Model first.
+
+1. **Themes:** light and dark, both. Default from the system setting, a switch in the top bar. Sheets and prints stay
+   light. One accent colour (terracotta). Fonts: Inter and JetBrains Mono.
+2. **Left panel = setup only**, in numbered steps (Site, Data, Shape the ground, Your files). Done steps get a ✓.
+   - Toggles are switches in a plain two-column grid, **without frames** around each one, aligned.
+   - **The main action (e.g. "Build model") sits fixed at the bottom-left of the panel**; only the list above it
+     scrolls. It shows the chosen settings ("1 km · standard"); Save / Open project under it.
+   - "Your files" (parcel, reference model, underlay) belongs to setup.
+3. **Results card on the right**, only after the model exists, floating over the view.
+   - Tabs: **Layers · View · Analysis · Report · Export**.
+   - The card is as tall as its content (no empty space). Sections fold with ▾ / ▸; when shut they show a summary
+     ("Lines · contours 2 m", "Show · 5 of 6"). The card grows down and scrolls inside when it reaches the bottom.
+   - Sun and wind go to Analysis, the site report to Report, downloads to Export.
+4. **Words:** "Look" becomes **View**; "Map on the ground" becomes **Ground layer**; contours are a separate
+   **Lines** section ("Contour interval"). The ground layer is the most important choice and must be prominent.
+5. **Ground layer picker (25 maps + 3 imagery textures):** not a grid of tiles.
+   - Category chips on top: Terrain (7) · Water (4) · Vegetation (8) · Change (2) · Sun & wind (3) · Imagery (3).
+   - Below, the maps of that category as compact rows: icon, name, one-line description. The chosen row opens to show
+     its legend.
+   - **Icons are the maps' real legends** (the owner liked the aspect wheel): ramps as a strip for continuous maps,
+     class squares for classified ones, the compass wheel for aspect, a water-level section for flood and sea level.
+   - The card header always shows the current layer ("Ground layer · Slope ▾"). Layers with no data for the site are
+     dimmed.
+   - Approved by the owner.
+6. **3D viewer:**
+   - No right-button use: Opera's mouse gestures (right-hold + drag) go back or reload the page.
+   - Left-drag orbits **around the point clicked** (not the middle of the square: on a 5 km site it always orbited the
+     centre). Shift+drag or the middle button pans; two fingers pan on a trackpad.
+   - The wheel zooms to the cursor; double-click focuses.
+   - Add a compass / view cube, Reset, and preset views. A short hint line at the bottom of the view.
+7. **Hub:** keep the structure of the approved mock (big title, site search, workflow strip 01–05, numbered tool
+   cards), but **no illustrative drawings** (they read as AI-made). Use real outputs as card images: e.g. Kars terrain
+   model, a Kadıköy urban analysis sheet, a Şirince isometric, rendered with the tools and saved as static images.
+
+Mock-ups were made as static HTML (not in the repo). Rebuild them from this description if needed.
+
+## Order of work
+
+1. Design foundation in `assets/atools.css` / `assets/atools.js`: theme tokens and dark mode, switches, folding
+   sections, fixed main action bar, the results card component.
+2. Terrain Model on the new layout (`tools/terrain-model/index.html`, `app.js`, `terrain-model.css`) and the viewer
+   controls (OrbitControls setup in `app.js`, `setView`).
+3. The same pattern for the other tools: Urban Map, Iso Map, Site Section, Sun Study, Zoning, Climate, Walkability,
+   Site Sheet, Programme, Precedents.
+4. The hub with real images.
+
+## Later (open items)
+
+- New data sources still to add: CORINE land cover (EEA ArcGIS, CORS echoes origin), annual land cover 2017–2023
+  (Planetary Computer: token, STAC, COG; partly overlaps the Sentinel-2 maps, lowest priority).
+- OpenAerialMap needs the Netlify proxy (its API allows only map.openaerialmap.org); see `netlify/README.md`, and set
+  `chmProxy` in `assets/atools.js` once the proxy is deployed.
+- Iso Map: bridges are still draped on the ground there (Terrain Model has bridge decks).
