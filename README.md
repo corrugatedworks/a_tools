@@ -7,15 +7,13 @@ Free, browser-based design tools for architects and architecture students.
 | Tool | Status | Path |
 | --- | --- | --- |
 | Hub | Prototype | [`index.html`](index.html) |
-| Sun & Shadow Study | Prototype | [`tools/sun-shadow/`](tools/sun-shadow/index.html) |
+| Sun Study (shadows, sun hours, facades) | Prototype | [`tools/sun-study/`](tools/sun-study/index.html) |
 | Site Climate | Prototype | [`tools/climate/`](tools/climate/index.html) |
 | Zoning Envelope | Prototype | [`tools/zoning/`](tools/zoning/index.html) |
 | Figure-Ground | Prototype | [`tools/figure-ground/`](tools/figure-ground/index.html) |
 | Walkability | Prototype | [`tools/walkability/`](tools/walkability/index.html) |
 | Site Analysis Sheet | Prototype | [`tools/site-sheet/`](tools/site-sheet/index.html) |
 | 3D Context | Prototype | [`tools/context-3d/`](tools/context-3d/index.html) |
-| Sun Hours | Prototype | [`tools/sun-hours/`](tools/sun-hours/index.html) |
-| Facade Sun | Prototype | [`tools/facade-sun/`](tools/facade-sun/index.html) |
 | Precedent Finder | Prototype | [`tools/precedents/`](tools/precedents/index.html) |
 | Site Section | Prototype | [`tools/site-section/`](tools/site-section/index.html) |
 | Urban Analysis Map | Prototype | [`tools/urban-map/`](tools/urban-map/index.html) |
@@ -23,7 +21,12 @@ Free, browser-based design tools for architects and architecture students.
 | Terrain Model | Prototype | [`tools/terrain-model/`](tools/terrain-model/index.html) |
 | Programme & Adjacency | Experimental, not linked from the hub | [`tools/programme/`](tools/programme/index.html) |
 
-### Sun & Shadow Study
+### Sun Study
+
+One page for the three sun tools (the old addresses open the matching tab): your building, drawn or picked from the map, its height and the neighbouring buildings within 300 m are loaded once with the shared heights; a height set by hand on a neighbour counts in every tab.
+
+#### Shadows (was Sun & Shadow Study)
+
 
 Pick a site on the map, draw a building footprint, set its height, and see:
 
@@ -57,11 +60,11 @@ One A3 landscape board for the site: figure-ground, sun path, wind rose, tempera
 
 OSM buildings (heights from `height`, `building:levels` or an editable default; courtyards kept) and an optional 10 × 10 Copernicus DEM elevation grid from Open-Meteo, previewed as an axonometric from four directions and exported as closed solids in OBJ (Y up), DXF (3DFACE on Buildings / Terrain / Streets layers) or binary STL. Metres, origin at the site point. Roofs are flat. Uses [earcut](https://github.com/mapbox/earcut) for roof triangulation.
 
-### Sun Hours
+#### Sun hours (was Sun Hours)
 
 Hours of direct sun on the ground (1 m grid, sun every 10 minutes) for any day, in a 150, 200 or 300 m square. Shadows come from OSM buildings up to 120 m outside the square and from an optional footprint you draw. Reports mean sun on open ground, the share in shade all day, and a pass / fail check against a sunlight rule (UK BRE preset: 2 h on 50% of open ground on 20 March, or custom numbers). Shadows are rasterised on a canvas, one pass per sun position.
 
-### Facade Sun
+#### Facades (was Facade Sun)
 
 Draw a footprint or pick a mapped building. Each facade (footprint edge, near-straight edges merged) gets six sample points (both ends and the middle, ground and top floor). For each point a 1° horizon profile is ray-cast against OSM neighbours within 200 m and the building itself; then every hour of a year is checked: the sun must be up, in front of the facade and above that horizon. Solar radiation on the vertical surface comes from Open-Meteo ERA5 hourly direct and diffuse radiation (direct × cos incidence, half the diffuse sky reduced by obstructions, ground reflection 0.2). Outputs: sun hours and kWh/m² per facade and month, share taken by neighbours, orientation-based shading notes (overhang depth for the equator-facing side), SVG plan diagram and CSV.
 
@@ -145,7 +148,7 @@ An editable space list (area, number, zone) from templates (house, primary schoo
 
 **Shared data layer** (`assets/lib/data.js`, loaded on demand by `ATools.overpass`): every OpenStreetMap query goes to Overpass and its mirrors first. When the first server fails, the same area is read in the background from **OpenFreeMap** (OpenStreetMap vector tiles in the OpenMapTiles schema, rebuilt weekly; buildings with heights, roads, water, land cover, parks, points of interest), then from **Overture Maps** if that fails too; whichever answers is used when every mirror is down, and a short message says where the map came from. Tools that draw buildings ask for a merge: Overture adds the footprints OpenStreetMap lacks (Microsoft, Google and Esri footprints traced from imagery).
 
-**Shared building heights** (`ATFabric.masses` with `ATData.context`): OSM height or levels first; else GHSL (GHS-BUILT-H, the average built height of each ~90 m cell, from satellite data) spread over the footprint, with a ±1 floor jitter tied to the building's position so every tool and source gives the same height; landmarks take their Wikidata height (P2048) or a rule for their kind (castles 14 m, clock towers 18 m, towers 20 m, mosques and churches from the span of the hall, tombs and baths 7 m). Terrain Model, Site Section, Site Sheet, Sun Hours, Facade Sun and 3D Context use the same call.
+**Shared building heights** (`ATFabric.masses` with `ATData.context`): OSM height or levels first; else GHSL (GHS-BUILT-H, the average built height of each ~90 m cell, from satellite data) spread over the footprint, with a ±1 floor jitter tied to the building's position so every tool and source gives the same height; landmarks take their Wikidata height (P2048) or a rule for their kind (castles 14 m, clock towers 18 m, towers 20 m, mosques and churches from the span of the hall, tombs and baths 7 m). Terrain Model, Site Section, Site Sheet, Sun Study and 3D Context use the same call.
 
 All tools share `assets/atools.css` and `assets/atools.js`. Calculations used by more than one tool live in `assets/lib/`: `sun.js` (sun position, sun path), `climate.js` (Open-Meteo download, climate summary, charts, design notes) `fabric.js` (OSM buildings, figure-ground drawing, building masses with heights, roof stripping for the elevation model) and `model.js` (3D meshes and OBJ / DXF / STL writers). Also, the site set on the hub (or in any tool) is stored in the browser and reused by the others.
 

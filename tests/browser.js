@@ -35,7 +35,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   const browser = await chromium.launch();
 
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
-  for (const t of ['index.html', 'sun-shadow', 'climate', 'zoning', 'figure-ground', 'walkability', 'site-sheet', 'context-3d', 'sun-hours', 'facade-sun', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
+  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'figure-ground', 'walkability', 'site-sheet', 'context-3d', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
     const p = await page(browser, t.endsWith('.html') ? t : `tools/${t}/index.html`);
     for (const id of ['load', 'run']) if (await p.$(`#${id}:not([disabled])`)) { await runBtn(p, id).catch(e => p.errs.push('run: ' + e.message)); break; }
     ok(!p.errs.length, `${t} opens and runs without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
@@ -55,6 +55,32 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const fg = await p.evaluate(() => ({ st: document.getElementById('status').textContent, toast: (document.getElementById('atToast') || {}).textContent || '', paths: document.querySelectorAll('#out svg path, svg path').length }));
     ok(/buildings loaded/.test(fg.st) && /OpenFreeMap/.test(fg.toast) && !p.errs.length, `Overpass down: Figure-Ground draws from the fallback and says where the data came from (${fg.st} · "${fg.toast.slice(0, 60)}…")`);
     await ctx.close();
+  }
+
+  // 1c. Sun Study: the three old sun tools in one; a footprint, then shadows, sun hours and facades on the same
+  //     neighbours; the old addresses open the right tab.
+  {
+    const p = await page(browser, 'tools/sun-study/index.html');
+    await p.waitForFunction(() => window.SS && SS.nb.list.length > 0, null, { timeout: 30000 }).catch(e => p.errs.push('neighbours: ' + e.message));
+    const ss = await p.evaluate(async () => {
+      const c = ATools.getSite(), d = 12 / 110540, e = 12 / (111320 * Math.cos(c.lat * Math.PI / 180)), out = {};
+      SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]]);
+      await new Promise(r => setTimeout(r, 400));
+      document.getElementById('t').value = 720; document.getElementById('t').dispatchEvent(new Event('input')); out.shadows = SS.shadowCount();
+      out.nb = SS.nb.list.length;
+      SS.setMode('hours'); await SS.runHours(); out.rule = document.getElementById('sRule').textContent; out.legend = !document.getElementById('legend').hidden; out.overlay = !!SS.H.overlay;
+      document.getElementById('year').value = ''; SS.setMode('facades'); await SS.runFacades(); out.rows = document.querySelectorAll('#tbody tr').length; out.notes = document.querySelectorAll('#notes li').length;
+      SS.setMode('shadows'); out.backToShadows = SS.shadowCount() > 0 && document.getElementById('legend').hidden;
+      return out;
+    });
+    ok(ss.nb > 20 && ss.shadows > 20 && /Passes|Fails/.test(ss.rule) && ss.legend && ss.overlay && ss.rows === 4 && ss.notes >= 2 && ss.backToShadows, `Sun Study: one footprint and the same neighbours give shadows, sun hours and four facades ${JSON.stringify(ss)}`);
+    ok(!p.errs.length, `Sun Study without errors ${p.errs.slice(0, 2).join(' ')}`);
+    for (const [old, tab] of [['sun-shadow', 'shadows'], ['sun-hours', 'hours'], ['facade-sun', 'facades']]) {
+      await p.goto(ROOT + `tools/${old}/index.html`); await p.waitForTimeout(600);
+      const at = await p.evaluate(() => [location.pathname.split('/').slice(-2).join('/'), location.hash, document.querySelector('#modeSeg button.on').dataset.v]);
+      ok(at[0] === 'sun-study/index.html' && at[1] === '#' + tab && at[2] === tab, `Sun Study: the old ${old} address opens the ${tab} tab`);
+    }
+    await p.context().close();
   }
 
   // 2. Site Section: a 580 m line through 14 buildings cuts all 14 (buildings near B were dropped before),

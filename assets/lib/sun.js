@@ -1,5 +1,5 @@
 // a_tools sun library: solar position and the polar sun path diagram.
-// Used by tools/sun-shadow and tools/site-sheet.
+// Used by tools/sun-study, tools/site-sheet and tools/terrain-model.
 (function () {
 // ---------- Sun position (after SunCalc / Astronomy Answers formulas) ----------
 const Sun = (() => {
