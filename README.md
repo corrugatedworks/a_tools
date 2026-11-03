@@ -142,6 +142,8 @@ Data credits: Mapterhorn (see its attribution page; Copernicus DEM © DLR/Airbus
 
 An editable space list (area, number, zone) from templates (house, primary school, library, office floor, student housing), net / gross / floor-plate totals, an adjacency matrix (must / near / apart) and a force-laid bubble diagram with circle area proportional to floor area. Draggable; kept in the browser; CSV schedule and SVG diagram export.
 
+**Site picker at full size**: in Terrain Model, Site Sheet and Site Climate the site map opens over the whole drawing area at the start ("Use this place" or the main button folds it back into the panel); every small map in a panel has a ⤢ button to open it full size.
+
 **Wider panel**: drag the right edge of any tool's panel to widen it (300 px up to half the window, remembered; double-click resets).
 
 **Data sources page** (`sources.html`, linked from the top bar of every page): every source in plain words, grouped as maps and buildings, building heights, ground and sea floor, satellite and vegetation, sun, weather and climate, people and heritage; what each gives, where it is read from, its licence and the tools that use it; what happens to your own files; and the sources left out for licence reasons. Every page and every sheet carries © 2026 Utku Coşkuner.

@@ -82,7 +82,7 @@ let data = null, windSeason = 'year';
 // ---------- Location ----------
 const saved = ATools.getSite();
 let site = saved || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
-const pick = ATools.baseMap('pick', [site.lat, site.lng], saved ? 12 : 10);
+const pick = ATools.baseMap('pick', [site.lat, site.lng], saved ? 12 : 10, { start: true });
 const marker = L.circleMarker([site.lat, site.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
 function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]);
@@ -154,7 +154,7 @@ function drawRose() {
   $('rose').innerHTML = ATClimate.rose(data, windSeason);
 }
 
-$('load').onclick = load;
+$('load').onclick = () => { pick.atFull && pick.atFull(false); load(); };
 $('print').onclick = () => ATSheet.fromPage({ title: 'Site climate', kicker: 'Site climate', name: 'climate-sheet', root: $('sheet'), statsRoot: document.querySelector('.panel'),
   sources: 'Weather: Open-Meteo historical archive (ERA5 reanalysis, ECMWF / Copernicus). Comfort band 18–26 °C is a rule of thumb. Made with a_tools.' });
 </script>

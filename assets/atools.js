@@ -120,7 +120,7 @@
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
 
   // Standard light basemap for all map tools.
-  function baseMap(id, center, zoom) {
+  function baseMap(id, center, zoom, opts = {}) {
     const map = L.map(id).setView(center, zoom);
     // OpenStreetMap standard tiles (no key needed), greyed in CSS for a calm base.
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -128,6 +128,20 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     L.control.scale({ metric: true, imperial: false }).addTo(map);
+    // A small map in the tool panel opens full size over the drawing area: at the start (opts.start) and from its ⤢ button.
+    const box = map.getContainer();
+    if (box.closest('.panel')) {
+      const bar = document.createElement('div'); bar.className = 'map-full-bar';
+      bar.innerHTML = '<span>Tap the map to place the site, or search in the panel.</span><button type="button" class="btn primary">Use this place</button>';
+      const fit = () => setTimeout(() => map.invalidateSize(), 50);
+      const open = on => { box.classList.toggle('map-full', on); bar.hidden = !on; fit(); };
+      bar.querySelector('button').onclick = () => open(false);
+      box.parentNode.insertBefore(bar, box.nextSibling); bar.hidden = true;
+      const Ex = L.Control.extend({ onAdd: () => { const b = L.DomUtil.create('a', 'leaflet-bar map-expand'); b.href = '#'; b.title = 'Full size'; b.textContent = '⤢'; L.DomEvent.on(b, 'click', e => { L.DomEvent.stop(e); open(!box.classList.contains('map-full')); }); return b; } });
+      map.addControl(new Ex({ position: 'topright' }));
+      if (opts.start) open(true);
+      map.atFull = open;
+    }
     return map;
   }
 

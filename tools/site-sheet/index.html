@@ -158,7 +158,7 @@ let R = 500;
 // ---------- Location ----------
 const saved = ATools.getSite();
 let site = saved || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
-const pick = ATools.baseMap('pick', [site.lat, site.lng], saved ? 14 : 11);
+const pick = ATools.baseMap('pick', [site.lat, site.lng], saved ? 14 : 11, { start: true });
 const marker = L.circleMarker([site.lat, site.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
 function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]);
@@ -269,7 +269,7 @@ async function make() {
   compose();
 }
 
-$('make').onclick = make;
+$('make').onclick = () => { pick.atFull && pick.atFull(false); make(); };
 
 // ---------- Composer ----------
 // Panels drawn here (off screen, then inlined with their styles) and drawings kept from the other tools (ATSheet.board).

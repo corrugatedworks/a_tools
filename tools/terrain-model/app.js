@@ -9,7 +9,7 @@ let SIZE = 1000, DETAIL = 401;
 let M = null;   // the built model
 
 // ---------- Site picker ----------
-const pick = ATools.baseMap('pick', [site.lat, site.lng], 14);
+const pick = ATools.baseMap('pick', [site.lat, site.lng], 14, { start: true });
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
 const square = L.rectangle([[0, 0], [0, 0]], { color: '#1b1b19', weight: 1.2, fill: true, fillOpacity: 0.04, dashArray: '5 4' }).addTo(pick);
 function drawSquare() {
@@ -1625,5 +1625,5 @@ $('projFile').addEventListener('change', async e => {
   try { await openProject(await f.text()); } catch (err) { console.error(err); $('projNote').textContent = err.why || 'The project could not be opened: ' + err.message; }
 });
 
-$('build').onclick = build;
+$('build').onclick = () => { pick.atFull && pick.atFull(false); build(); };
 window.TM = { get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
