@@ -77,8 +77,9 @@
         if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark))
           throw Object.assign(new Error(j.remark), { why: 'The area is too big or the server too busy for this query.' });
         return opts.merge ? merged(j, q) : j;
-      } catch (e) { last = e; startBackup(); }
+      } catch (e) { last = e; if (!opts.direct) startBackup(); }
     }
+    if (opts.direct) throw last;   // the caller wants OpenStreetMap itself, not a stand-in
     try {
       const j = await backup;
       toast(j.fallback === 'openfreemap' ? 'The OpenStreetMap servers are busy, so this map uses OpenFreeMap (OpenStreetMap data, updated weekly).' : 'OpenStreetMap could not be reached, so this map uses Overture Maps data.');
