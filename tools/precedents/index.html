@@ -120,6 +120,8 @@
       <div class="field"><label><input type="checkbox" id="near">Within <input id="km" type="number" min="1" max="500" value="10" style="width:64px;height:28px;display:inline-block"> km of my site</label></div>
       <div class="field"><label><input type="checkbox" id="photo" checked>Only with a photo</label></div>
       <div class="field"><label><input type="checkbox" id="needArch" checked>Only with a known architect</label></div>
+      <div class="field"><label><input type="checkbox" id="award">Only award winners <span class="unit">(Wikidata P166)</span></label></div>
+      <div class="field"><label><input type="checkbox" id="listed">Only listed heritage <span class="unit">(P1435)</span></label></div>
       <button id="run" class="btn primary block">Find precedents</button>
       <p class="hint" id="status"></p>
     </div>
@@ -164,7 +166,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const WDQS = 'https://query.wikidata.org/sparql', WDAPI = 'https://www.wikidata.org/w/api.php';
-const BKEY = 'atools.board', LIMIT = 150;
+const BKEY = 'atools.board', LIMIT = 300;
 let site = ATools.getSite(), items = [], view = 'grid', pmap = null, mLayer = null;
 const picked = { arch: null, style: null, country: null };
 
@@ -212,7 +214,7 @@ function filters() {
     type: $('type').value ? $('type').value.split(' ') : null,
     from: $('from').value === '' ? null : +$('from').value, to: $('to').value === '' ? null : +$('to').value,
     near: $('near').checked && site ? { lat: site.lat, lng: site.lng, km: Math.max(1, Math.min(500, +$('km').value || 10)) } : null,
-    photo: $('photo').checked, needArch: $('needArch').checked
+    photo: $('photo').checked, needArch: $('needArch').checked, award: $('award').checked, listed: $('listed').checked
   };
 }
 const ALL_TYPES = [...$('type').options].filter(o => o.value).flatMap(o => o.value.split(' '));
@@ -221,7 +223,10 @@ function sparql(f) {
   if (f.arch) w.push(`?b wdt:P84 wd:${f.arch.id} .`);
   else if (f.needArch) w.push('?b wdt:P84 ?anyArch .');
   const types = f.type || (!f.arch && !f.needArch && !f.style ? ALL_TYPES : null);   // keep it to buildings
-  if (types) w.push(`VALUES ?ty { ${types.map(q => 'wd:' + q).join(' ')} } ?b wdt:P31/wdt:P279? ?ty .`);
+  // A chosen type takes every subclass (a "concert hall" is a "music venue"); the default list one level, so it stays fast.
+  if (types) w.push(`VALUES ?ty { ${types.map(q => 'wd:' + q).join(' ')} } ?b wdt:P31/wdt:P279${f.type ? '*' : '?'} ?ty .`);
+  if (f.award) w.push('?b wdt:P166 ?anyAward .');
+  if (f.listed) w.push('?b wdt:P1435 ?anyListing .');
   if (f.style) w.push(`?b wdt:P149 wd:${f.style.id} .`);
   if (f.country) w.push(`?b wdt:P17 wd:${f.country.id} .`);
   if (f.near) w.push(`SERVICE wikibase:around { ?b wdt:P625 ?loc . bd:serviceParam wikibase:center "Point(${f.near.lng.toFixed(5)} ${f.near.lat.toFixed(5)})"^^geo:wktLiteral . bd:serviceParam wikibase:radius "${f.near.km}" . }`);

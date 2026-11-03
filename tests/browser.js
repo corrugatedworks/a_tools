@@ -9,6 +9,10 @@ const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
 const json = (r, o) => r.fulfill({ body: JSON.stringify(o), contentType: 'application/json' });
 
+// Climate projection 1991–2050 warming 0.04 °C a year, and three months of air quality (PM2.5 over the WHO guideline).
+const FUT = (() => { const time = [], tm = [], tx = [], pr = []; for (let d = Date.UTC(1991, 0, 1); d <= Date.UTC(2050, 11, 31); d += 864e5) { const t = new Date(d), y = t.getUTCFullYear(), doy = (d - Date.UTC(y, 0, 1)) / 864e5, base = 15 + 0.04 * (y - 1991) - 10 * Math.cos(2 * Math.PI * doy / 365);
+  time.push(t.toISOString().slice(0, 10)); tm.push(+base.toFixed(1)); tx.push(+(base + 7).toFixed(1)); pr.push(doy % 7 ? 0 : 12); } return { daily: { time, temperature_2m_mean: tm, temperature_2m_max: tx, precipitation_sum: pr } }; })();
+const AIR = (() => { const time = [], h = { pm2_5: [], pm10: [], nitrogen_dioxide: [], ozone: [] }; for (let i = 0; i < 93 * 24; i++) { time.push(new Date(Date.UTC(2026, 7, 1) + i * 36e5).toISOString().slice(0, 16)); h.pm2_5.push(18 + (i % 24 < 8 ? 6 : 0)); h.pm10.push(30); h.nitrogen_dioxide.push(20); h.ozone.push(50 + (i % 24)); } return { hourly: { time, ...h } }; })();
 async function page(browser, file, { osm = F.osm(), elev = F.elevation, site = { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' } } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
   await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), site);
@@ -23,6 +27,8 @@ async function page(browser, file, { osm = F.osm(), elev = F.elevation, site = {
     if (/overpass|interpreter/.test(u)) return osm ? json(r, osm) : r.abort();
     if (u.includes('/v1/elevation')) return elev ? json(r, elev(u)) : r.abort();
     if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2024));
+    if (u.includes('climate-api.open-meteo')) return json(r, FUT);
+    if (u.includes('air-quality-api.open-meteo')) return json(r, AIR);
     if (u.startsWith('file:')) return r.continue();
     return r.abort();   // tiles, GHSL, Wikidata, fonts: offline
   });
@@ -100,11 +106,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
-    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 8 && sp.items >= 18 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups ${JSON.stringify(cr.link)}`);
+    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 8 && sp.items >= 20 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups ${JSON.stringify(cr.link)}`);
     await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
     const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
     await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
     const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
+    const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()) }; });
+    ok(/P279\* \?ty/.test(q.typed) && /P166/.test(q.typed) && /P1435/.test(q.typed) && /P279\? \?ty/.test(q.all), 'Precedents: a chosen type takes every subclass; award winners and listed heritage filters reach the query');
     ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);
     await p.context().close();
   }
@@ -166,6 +174,15 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const narrow = await p.evaluate(() => document.querySelector('.panel').getBoundingClientRect().width);
     const kept = await p.evaluate(() => +localStorage.getItem('atools.panelW'));
     ok(wide === 683 && narrow === 300 && kept === 300 && !p.errs.length, `Panel: drag widens it up to half the window (${wide} px), not below 300 px (${narrow}), remembered (${kept})`);
+    await p.context().close();
+  }
+
+  // 1j. Site Climate: the climate to 2050 and the air quality cards, with their readings.
+  {
+    const p = await page(browser, 'tools/climate/index.html');
+    await runBtn(p, 'load'); await p.waitForFunction(() => document.querySelector('#cFuture svg') && document.querySelector('#cAir svg'), null, { timeout: 15000 });
+    const c = await p.evaluate(() => ({ fut: document.querySelector('#cFuture .notes').textContent, air: document.querySelector('#cAir .hint').textContent, bars: document.querySelectorAll('#cAir svg rect[rx]').length }));
+    ok(/\+1\.\d °C warmer/.test(c.fut) && /PM2\.5 is the main concern/.test(c.air) && c.bars === 4 && !p.errs.length, `Site Climate: ${c.fut.slice(0, 60)}… · ${c.air.slice(0, 50)}… (${c.bars} pollutants)`);
     await p.context().close();
   }
 
@@ -334,6 +351,11 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const again = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="3dm"]').click())]).then(([d]) => d.path()).then(f => fs.statSync(f).size).catch(() => 0);
     ok(again === sizes['3dm'], `Terrain Model: a second .3dm export matches the first (${again} bytes; rhino3dm used to corrupt its heap on block definitions)`);
     ok(Object.values(sizes).every(v => v > 500), `Terrain Model: every download is made (${Object.entries(sizes).map(([k, v]) => k + ' ' + (v / 1e3).toFixed(0) + ' kB').join(', ')}) ${p.errs.join(' ')}`);
+    // NURBS: the .3dm holds one ground surface and the buildings as extrusions instead of meshes.
+    const nb = await p.evaluate(async () => { const bytes = await ATExport.write3dm(TM.exportScene({ nurbs: true })), rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(bytes), out = { surf: 0, ext: 0, mesh: 0 };
+      for (let i = 0; i < doc.objects().count; i++) { const g = doc.objects().get(i).geometry(), t = g.constructor.name; if (/NurbsSurface/.test(t)) out.surf++; else if (/Extrusion/.test(t)) out.ext++; else if (/Mesh/.test(t)) out.mesh++; }
+      out.b = TM.M.buildings.length; return out; });
+    ok(nb.surf === 1 && nb.ext === nb.b && nb.b > 10, `Terrain Model: NURBS .3dm has the ground as one surface and ${nb.ext} buildings as extrusions (${JSON.stringify(nb)})`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Terrain Model: analysis maps draw with legends ${JSON.stringify(maps)}`);

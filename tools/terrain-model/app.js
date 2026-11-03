@@ -9,7 +9,7 @@ let SIZE = 1000, DETAIL = 401;
 let M = null;   // the built model
 
 // ---------- Site picker ----------
-const pick = ATools.baseMap('pick', [site.lat, site.lng], 14);
+const pick = ATools.baseMap('pick', [site.lat, site.lng], 14, { start: true });
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
 const square = L.rectangle([[0, 0], [0, 0]], { color: '#1b1b19', weight: 1.2, fill: true, fillOpacity: 0.04, dashArray: '5 4' }).addTo(pick);
 function drawSquare() {
@@ -927,20 +927,22 @@ function report() {
 }
 
 // ---------- Export scene ----------
-function exportScene({ trees = $('xTree').value } = {}) {
+function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
   const P = utm ? (x, y, z) => { const ll = Lc.ll(x, y), u = ATUtm.toUtm(ll.lat, ll.lng, zone, south); return [u.e, u.n, z]; } : (x, y, z) => [x, y, z];
   const ground = (x, y) => ATTerrain.at(T, x, y);
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
   const X = { note: `a_tools Terrain Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level. Elevation ${T.src}; (c) OpenStreetMap contributors; GHS-BUILT-H (EC JRC).`,
-    P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [] };
+    P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
   const layer = (p, c) => { if (!X.layers.some(l => l[0] === p)) X.layers.push([p, c]); return p; };
   // Ground mesh.
   const pos = new Float64Array(n * n * 3), idx = new Uint32Array((n - 1) * (n - 1) * 6);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; pos[3 * k] = -half + i * T.step; pos[3 * k + 1] = -half + j * T.step; pos[3 * k + 2] = T.z[k]; }
   let q = 0; for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; idx[q++] = a; idx[q++] = a + 1; idx[q++] = a + n + 1; idx[q++] = a; idx[q++] = a + n + 1; idx[q++] = a + n; }
-  X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), pos, idx });
+  // NURBS (Rhino only): the ground as one cubic surface through the grid, buildings as extrusions.
+  if (nurbs) X.surfaces.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), n, half, step: T.step, z: T.z });
+  else X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), pos, idx });
   // Contours.
   const ci = contourInterval() || M.interval, cl = ATTerrain.contours(T, ci);
   cl.forEach(l => { const ix = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; X.lines.push({ layer: layer(ix ? 'Terrain::Contours index' : 'Terrain::Contours', ix ? [90, 84, 74] : [150, 144, 132]), pts: l.pts.map(p => [p[0], p[1], flat ? 0 : l.z]), closed: l.closed, name: Math.round(l.z * 100) / 100 + ' m' }); });
@@ -986,6 +988,7 @@ function exportScene({ trees = $('xTree').value } = {}) {
   const bl = layer('Buildings', [235, 232, 225]), many = M.buildings.length > 4000, wl = () => layer('Buildings::Walls and towers', [205, 190, 165]), brl = () => layer('Bridges', [150, 150, 150]);
   const mergeP = [], mergeI = [];
   M.buildings.forEach((b, k) => {
+    if (nurbs) { X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 - 0.3, z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${Math.round(b.z1 - b.z0)} m` }); return; }
     let tris; try { tris = [...ATModel.walls([b.outer, ...b.holes], b.z0 - 0.3, b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 - 0.3, false)]; } catch (e) { return; }
     if (many && !b.wall && !b.bridge) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
     const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3);
@@ -995,7 +998,7 @@ function exportScene({ trees = $('xTree').value } = {}) {
     if (b.wall) { X.meshes.push({ name: `${b.landmark || (b.tags.historic === 'tower' ? 'tower' : 'wall')} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix }); return; }
     X.meshes.push({ name: `${nm} · ${Math.round(b.z1 - b.z0)} m${b.known ? '' : ' (estimated)'}`, layer: bl, pos: p, idx: ix });
   });
-  if (many) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
+  if (many && mergeP.length) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
   // Trees: above 30 000 (large sites), the ones placed by rule are thinned evenly for the files; mapped ones stay.
   const keepT = M.trees.length > 30000 ? Math.max(0, (30000 - M.trees.filter(t => t.src === 'osm').length) / M.trees.filter(t => t.src !== 'osm').length) : 1;
   const treeList = keepT >= 1 ? M.trees : M.trees.filter(t => t.src === 'osm' || ATLand.hash(t.x, t.y, 11) < keepT);
@@ -1054,7 +1057,7 @@ async function download(kind, btn) {
   if (!M) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
   try {
-    if (kind === '3dm') saveBlob(base() + '.3dm', await ATExport.write3dm(exportScene()), 'application/octet-stream');
+    if (kind === '3dm') saveBlob(base() + '.3dm', await ATExport.write3dm(exportScene({ nurbs: $('xGeom').value === 'nurbs' })), 'application/octet-stream');
     if (kind === 'dxf') saveBlob(base() + '.dxf', ATExport.writeDxf(exportScene()), 'application/dxf');
     if (kind === 'obj') saveBlob(base() + '.obj', ATExport.writeObj(exportScene()), 'text/plain');
     if (kind === 'stl') saveBlob(base() + `-1to${$('xStl').value}.stl`, printStl(+$('xStl').value), 'model/stl');
@@ -1570,7 +1573,7 @@ $('filesClear').addEventListener('click', () => {
 
 // ---------- Project file (.atools-terrain): the site, size, settings and your parcel and underlay ----------
 const SETTINGS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'pPaper', 'pOrient', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
 function projectJson() {
@@ -1625,5 +1628,5 @@ $('projFile').addEventListener('change', async e => {
   try { await openProject(await f.text()); } catch (err) { console.error(err); $('projNote').textContent = err.why || 'The project could not be opened: ' + err.message; }
 });
 
-$('build').onclick = build;
+$('build').onclick = () => { pick.atFull && pick.atFull(false); build(); };
 window.TM = { get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };

@@ -36,7 +36,7 @@ Pick a site on the map, draw a building footprint, set its height, and see:
 
 ### Site Climate
 
-One year of hourly ERA5 weather (Open-Meteo) for the site: monthly temperature band with comfort zone, comfort hours, wind rose by season, hourly temperature heatmap, rain and solar radiation, and rule-based design notes.
+One year of hourly ERA5 weather (Open-Meteo) for the site: monthly temperature band with comfort zone, comfort hours, wind rose by season, hourly temperature heatmap, rain and solar radiation, and rule-based design notes. Climate to 2050: daily values 1991–2050 from the CMIP6 HighResMIP model EC-Earth3P-HR (high emissions) through Open-Meteo's climate API: annual mean temperature with an 11-year mean, days over 30 °C, and the change from 1991–2020 to 2036–2050. Air quality: the last three months of PM2.5, PM10, NO₂ and ozone from CAMS (Open-Meteo) as daily means against the WHO 2021 guidelines.
 
 ### Zoning Envelope
 
@@ -62,7 +62,7 @@ Now part of the Terrain Model (the old address opens it): buildings and ground a
 
 ### Precedent Finder
 
-Searches Wikidata (SPARQL at query.wikidata.org) for buildings by architect (P84), building type (P31, one subclass level), style (P149), country (P17), inception year (P571) and distance from the site (`wikibase:around` on P625). By default only items with a photo (P18) and a known architect. The best known 150 (by sitelink count) come back as cards with Commons thumbnails, a map view and a detail view with the English Wikipedia summary and the photo's author and licence from the Commons API. Starred items form a board kept in the browser, printed as one drawing sheet (up to 12, photos fetched from Commons so SVG and PNG keep them, each photo credited) or exported as CSV. Architect, style and country fields use `wbsearchentities` suggestions.
+Searches Wikidata (SPARQL at query.wikidata.org) for buildings by architect (P84), building type (P31, one subclass level), style (P149), country (P17), inception year (P571) and distance from the site (`wikibase:around` on P625). By default only items with a photo (P18) and a known architect. A chosen building type takes all its subclasses (P279*), and two more filters keep award winners (P166) or listed heritage (P1435). The best known 300 (by sitelink count) come back as cards with Commons thumbnails, a map view and a detail view with the English Wikipedia summary and the photo's author and licence from the Commons API. Starred items form a board kept in the browser, printed as one drawing sheet (up to 12, photos fetched from Commons so SVG and PNG keep them, each photo credited) or exported as CSV. Architect, style and country fields use `wbsearchentities` suggestions.
 
 ### Site Section
 
@@ -125,7 +125,7 @@ Trees: mapped trees and rows from OSM, woods, orchards, parks and scrub filled a
 View: perspective, axonometric, plan and a moving section (N–S or E–W) with a cut face; four looks (Clay, Atlas, Ink, Satellite) and analysis maps (elevation, slope, aspect, wetness, water history, vegetation, land cover, evergreen and deciduous, moisture, water and built-up indices, change since 2017, burn scars) draped on the ground; vertical exaggeration 1–4×; sun shadows. Built with three.js.
 
 Downloads:
-- **3D**: Rhino `.3dm` (rhino3dm.js, metres, layers and sub-layers, trees as block instances), DXF R12 (polyface meshes, layers, tree blocks), OBJ, and a closed STL for 3D printing at a chosen scale. Local coordinates or UTM; lines draped or flat; trees as 3D blocks, points, or left out.
+- **3D**: Rhino `.3dm` (rhino3dm.js, metres, layers and sub-layers, trees as block instances; as meshes, or NURBS: the ground as one cubic surface through the elevation grid and buildings, walls and bridges as capped extrusions), DXF R12 (polyface meshes, layers, tree blocks), OBJ, and a closed STL for 3D printing at a chosen scale. Local coordinates or UTM; lines draped or flat; trees as 3D blocks, points, or left out.
 - **Drawing**: layered plan SVG (contours with labels, roads, water, buildings, trees, title block), A-size PDF at a true scale, view PNG and a 4096 px plan PNG.
 - **GIS**: GeoTIFF elevation, slope and height above water, and of whichever map is shown (float32, EPSG:4326); GeoJSON of all layers; zipped ESRI shapefiles of every layer (WGS 84, UTF-8 attributes; `assets/lib/gisfiles.js`), including flood bands (1, 2, 5 m above water), catchments and sea level rise; Google Earth KMZ with the plan as a ground overlay, buildings extruded to their heights and the analysis outlines; KML outline. The 3D files carry the 2 m flood band, catchments and 2100 sea level rise as closed curves on Analysis layers.
 - **Laser** (`assets/lib/laser.js`): contour plates at the chosen scale, sheet thickness and height exaggeration (at most 150), packed onto sheets, in three layers: Cut (red), Score (blue: where the next plate sits, building outlines, street edges or centre lines split where they cross from one plate to the next, your parcel) and Numbers (black, a single-stroke font engraved as lines, so no font is needed on the laser computer). Buildings can also be cut as holes for blocks. Files: SVG, DXF (mm), LightBurn `.lbrn2` (layers Cut, Score, Numbers with placeholder power and speed; numbers and scores run before cuts) and a vector PDF with one page per sheet and pure RGB hairlines for the Trotec and Epilog print drivers. A building block sheet (PDF) cuts every footprint with its number and its height at the scale engraved beside it, numbered from the north-west row by row like the numbers on the plates; a CSV lists number, name, height, height at the scale, sheets needed, base and height source. An exploded 3D preview spreads the plates apart with the buildings on them.
@@ -141,6 +141,8 @@ Data credits: Mapterhorn (see its attribution page; Copernicus DEM © DLR/Airbus
 ### Programme & Adjacency
 
 An editable space list (area, number, zone) from templates (house, primary school, library, office floor, student housing), net / gross / floor-plate totals, an adjacency matrix (must / near / apart) and a force-laid bubble diagram with circle area proportional to floor area. Draggable; kept in the browser; CSV schedule and SVG diagram export.
+
+**Site picker at full size**: in Terrain Model, Site Sheet and Site Climate the site map opens over the whole drawing area at the start ("Use this place" or the main button folds it back into the panel); every small map in a panel has a ⤢ button to open it full size.
 
 **Wider panel**: drag the right edge of any tool's panel to widen it (300 px up to half the window, remembered; double-click resets).
 
