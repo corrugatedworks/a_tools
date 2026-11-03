@@ -11,7 +11,10 @@ let M = null;   // the built model
 // ---------- Site picker ----------
 const pick = ATools.baseMap('pick', [site.lat, site.lng], 14, { start: true });
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
-const square = L.rectangle([[0, 0], [0, 0]], { color: '#1b1b19', weight: 1.2, fill: true, fillOpacity: 0.04, dashArray: '5 4' }).addTo(pick);
+// The site square: dark ink on the light map, light ink on the dark one.
+const squareInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#ecebe6' : '#1b1b19';
+const square = L.rectangle([[0, 0], [0, 0]], { color: squareInk(), weight: 1.4, fill: true, fillOpacity: 0.06, dashArray: '5 4' }).addTo(pick);
+window.addEventListener('atools:theme', () => square.setStyle({ color: squareInk() }));
 function drawSquare() {
   const h = SIZE / 2, Lc = ATUtm.local(site), a = Lc.ll(-h, -h), b = Lc.ll(h, h);
   square.setBounds([[a.lat, a.lng], [b.lat, b.lng]]);
