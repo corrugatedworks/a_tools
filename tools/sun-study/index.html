@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,8 +10,16 @@
 <link rel="stylesheet" href="../../assets/atools.css">
 <style>
   .canvas.map { display: flex; flex-direction: column; }
-  .ss-bar { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; z-index: 2; }
-  .ss-bar .seg { width: auto; }
+  .ss-bar { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--map-bg); flex-wrap: wrap; z-index: 2; }
+  .ss-bar .seg { width: auto; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .ss-bar .seg button.on { background: var(--surface-2); box-shadow: none; font-weight: 600; }
+  .rc-h { margin: 14px 0 6px; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+  .rc-body > .mode > .stats { margin-top: 12px; }
+  .rc-block[hidden] { display: none; }
+  .rc-block:not([hidden]) ~ .rc-none { display: none; }
+  .action-bar .mode .hint { margin: 0 0 8px; font-size: 11.5px; }
+  .action-bar .mode .hint:empty { display: none; }
+  #sunpath { background: #fff; border-radius: 6px; }
   .ss-bar .seg button { padding: 0 16px; white-space: nowrap; }
   .ss-bar .what { color: var(--ink-2); font-size: 12.5px; }
   .ss-stage { position: relative; flex: 1; min-height: 360px; }
@@ -21,7 +29,7 @@
   #sunpath { width: 100%; height: auto; display: block; }
   .ramp { height: 10px; border-radius: 3px; background: linear-gradient(90deg, #26344f, #2f5d8a, #9fbcd6, #f3d27a, #e0a23a); }
   .ramp-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .map-legend { position: absolute; right: 12px; bottom: 24px; z-index: 500; background: rgba(255,255,255,.94); border: 1px solid var(--line);
+  .map-legend { position: absolute; left: 12px; bottom: 24px; z-index: 500; background: var(--surface); border: 1px solid var(--line);
     border-radius: var(--radius-sm); padding: 8px 10px; width: 220px; font-size: 11.5px; }
   .map-legend b { display: block; margin-bottom: 5px; font-size: 12px; }
   .map-legend[hidden] { display: none; }
@@ -37,6 +45,7 @@
   .pick-on .leaflet-interactive { cursor: pointer; }
   .print-only { display: none; }
   @media print { .print-only { display: block; } .ss-bar { display: none; } }
+  .flabel { border-color: #fff; }
 </style>
 </head>
 <body>
@@ -48,11 +57,11 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Sun Study</h1>
-    <p class="lead">Your building among its neighbours: shadows at any hour, hours of sun on the ground around it, and sun and solar heat on every facade through the year.</p>
-
-    <div class="group noprint">
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Sun Study</h1>
+      <p class="lead">Your building among its neighbours: shadows at any hour, hours of sun on the ground around it, and sun and solar heat on every facade through the year.</p>
+    <div class="group noprint" id="gSite">
       <p class="group-title"><span class="step">1</span>Site and building</p>
       <div class="row">
         <input id="q" type="text" placeholder="Search a place, e.g. Kadıköy, Istanbul">
@@ -68,14 +77,13 @@
         <div class="field"><label for="h">Height <span class="unit">m</span></label><input id="h" type="number" min="1" max="500" step="0.5" value="15"></div>
         <div class="field"><label for="defH">Others, if unknown <span class="unit">m</span></label><input id="defH" type="number" min="2" max="200" step="0.5" value="9"></div>
       </div>
-      <label class="check"><input id="oGhsl" type="checkbox" checked>Estimate unknown heights (GHSL, Wikidata landmarks)</label>
+      <div class="switches one" style="margin:2px 0 6px"><label class="switch"><input id="oGhsl" type="checkbox" checked>Estimate unknown heights (GHSL, Wikidata landmarks)</label></div>
       <p class="hint" id="nbInfo"></p>
     </div>
 
-    <!-- Shadows -->
-    <div class="mode" data-mode="shadows">
-      <div class="group">
-        <p class="group-title noprint"><span class="step">2</span>Date and time</p>
+      <div class="mode" data-mode="shadows">
+        <div class="group" id="gWhen">
+          <p class="group-title noprint"><span class="step">2</span>Date and time</p>
         <div class="print-only" id="printInfo"></div>
         <div class="noprint">
           <div class="chips" id="sPresets">
@@ -91,46 +99,20 @@
             <button id="play" class="btn">▶ Animate day</button><button id="multi" class="btn">9 · 12 · 15</button>
           </div>
         </div>
-        <div class="stats">
-          <div class="stat"><b id="alt">–</b><span>Sun altitude</span></div><div class="stat"><b id="az">–</b><span>Sun azimuth</span></div>
-          <div class="stat"><b id="rise">–</b><span>Sunrise</span></div><div class="stat"><b id="set">–</b><span>Sunset</span></div>
-          <div class="stat"><b id="len">–</b><span>Shadow length</span></div><div class="stat"><b id="dayl">–</b><span>Daylight</span></div>
         </div>
       </div>
-      <div class="group">
-        <p class="group-title">Sun path</p>
-        <svg id="sunpath" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg"></svg>
-        <div class="legend"><span><i style="background:#2f5d8a"></i>21 Dec</span><span><i style="background:#5d8a3c"></i>Equinox</span><span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:var(--accent);border-radius:50%"></i>Now</span></div>
-      </div>
-      <div class="group noprint">
-        <div class="row"><button id="pathSvg" class="btn">Sun path · SVG</button><button id="sPrint" class="btn primary">Sheet · PDF</button></div>
-      </div>
-    </div>
 
-    <!-- Sun hours -->
-    <div class="mode" data-mode="hours" hidden>
-      <div class="group">
-        <p class="group-title"><span class="step">2</span>Area and day</p>
+      <div class="mode" data-mode="hours" hidden>
+        <div class="group" id="gArea">
+          <p class="group-title"><span class="step">2</span>Area and day</p>
         <div class="field"><span class="label">Size of the square</span>
           <div class="seg" id="radius"><button data-r="75">150 m</button><button data-r="100" class="on">200 m</button><button data-r="150">300 m</button></div>
         </div>
         <div class="chips" id="hPresets"><button class="chip" data-d="12-21">21 Dec</button><button class="chip on" data-d="03-20">20 Mar</button><button class="chip" data-d="06-21">21 Jun</button></div>
         <div class="field"><label for="hDate">Date</label><input id="hDate" type="date"></div>
-        <button id="runHours" class="btn primary block">Calculate sun hours</button>
-        <p class="hint" id="hStatus"></p>
-      </div>
-      <div class="group">
-        <p class="group-title">Result</p>
-        <div class="stats">
-          <div class="stat"><b id="sDay">–</b><span>Daylight that day</span></div>
-          <div class="stat"><b id="sMean">–</b><span>Mean sun on open ground</span></div>
-          <div class="stat"><b id="s2h">–</b><span id="s2hL">Open ground with 2 h+ sun</span></div>
-          <div class="stat"><b id="s0h">–</b><span>Open ground in shade all day</span></div>
-          <div class="stat hero" id="ruleBox"><b id="sRule">–</b><span id="sRuleL">Rule check</span></div>
         </div>
-      </div>
       <div class="group">
-        <p class="group-title">Sunlight rule</p>
+        <p class="group-title"><span class="step">3</span>Sunlight rule</p>
         <div class="chips" id="rules"><button class="chip on" data-h="2" data-p="50" data-d="03-20">UK BRE</button><button class="chip" data-custom="1">Custom</button></div>
         <div class="grid-2">
           <div class="field"><label for="ruleH">At least <span class="unit">hours of sun</span></label><input id="ruleH" type="number" min="0.5" max="12" step="0.5" value="2"></div>
@@ -138,33 +120,33 @@
         </div>
         <p class="hint">UK BRE guide: at least half of a garden or open space should get 2 hours of sun on 20 March. Set your own numbers for local rules.</p>
       </div>
-      <div class="group noprint"><div class="row"><button id="png" class="btn" disabled>Map · PNG</button><button id="hPrint" class="btn primary">Sheet · PDF</button></div></div>
-    </div>
+      </div>
 
-    <!-- Facades -->
-    <div class="mode" data-mode="facades" hidden>
-      <div class="group">
-        <p class="group-title"><span class="step">2</span>Weather year</p>
+      <div class="mode" data-mode="facades" hidden>
+        <div class="group" id="gYear">
+          <p class="group-title"><span class="step">2</span>Weather year</p>
         <div class="field"><label for="year">Solar radiation from</label><select id="year"></select></div>
-        <button id="runFacades" class="btn primary block" disabled>Analyse facades</button>
-        <p class="hint" id="fStatus">Draw or pick a building first.</p>
-      </div>
-      <div class="group" id="resGroup" hidden>
-        <p class="group-title">Result</p>
-        <div class="stats">
-          <div class="stat"><b id="sBest">–</b><span>Sunniest facade</span></div><div class="stat"><b id="sHot">–</b><span>Most summer heat</span></div>
-          <div class="stat"><b id="sShade">–</b><span>Sun taken by neighbours</span></div><div class="stat"><b id="sArea">–</b><span>Facade area</span></div>
         </div>
-        <table class="fs" style="margin-top:12px"><thead><tr><th>Facade</th><th>Faces</th><th>Length</th><th>Sun h/yr</th><th>kWh/m²·yr</th><th>Shaded</th></tr></thead><tbody id="tbody"></tbody></table>
-        <p class="hint">Mean of six points on each facade: ground floor and top floor, at both ends and the middle.</p>
       </div>
-      <div class="group" id="monthGroup" hidden><p class="group-title" id="monthTitle">Solar radiation by month</p><div id="heat"></div></div>
-      <div class="group" id="notesGroup" hidden><p class="group-title">Design notes</p><ul class="notes" id="notes"></ul></div>
-      <div class="group noprint"><div class="row"><button id="fSvg" class="btn" disabled>Diagram · SVG</button><button id="fCsv" class="btn" disabled>Table · CSV</button></div><button id="fPrint" class="btn primary block" style="margin-top:8px" disabled>Sheet · PDF</button></div>
-    </div>
-
-    <div class="group">
+    <div class="group noprint">
       <p class="hint">Buildings and heights © OpenStreetMap contributors (or OpenFreeMap / Overture when OpenStreetMap is busy); heights are often missing and are estimated from GHS-BUILT-H (EC JRC, CC BY 4.0) and Wikidata landmarks, else the default. Tap a grey building to set its real height. Radiation: Open-Meteo, ERA5. Flat roofs, no trees. Early design guidance.</p>
+    </div>
+    </div>
+    <div class="action-bar noprint">
+      <div class="mode" data-mode="shadows">
+        <button id="sPrint" class="btn primary main">Make the sheet<span class="action-sum">shadows · sun path</span></button>
+        <div class="action-more" style="margin-top:8px"><button type="button" id="pathSvg">Sun path · SVG</button></div>
+      </div>
+      <div class="mode" data-mode="hours" hidden>
+        <p class="hint" id="hStatus"></p>
+        <button id="runHours" class="btn primary main">Calculate sun hours</button>
+        <div class="action-more" style="margin-top:8px"><button type="button" id="png" disabled>Map · PNG</button><button type="button" id="hPrint">Sheet · PDF</button></div>
+      </div>
+      <div class="mode" data-mode="facades" hidden>
+        <p class="hint" id="fStatus">Draw or pick a building first.</p>
+        <button id="runFacades" class="btn primary main" disabled>Analyse facades</button>
+        <div class="action-more" style="margin-top:8px"><button type="button" id="fSvg" disabled>Diagram · SVG</button><button type="button" id="fCsv" disabled>Table · CSV</button><button type="button" id="fPrint" disabled>Sheet · PDF</button></div>
+      </div>
     </div>
   </aside>
 
@@ -177,6 +159,45 @@
       <div id="map" class="fill"></div>
       <div class="map-legend" id="legend" hidden><b id="legTitle">Hours of direct sun</b><div class="ramp"></div>
         <div class="ramp-labels"><span id="lMin">0</span><span id="lMid"></span><span id="lMax"></span></div></div>
+      <section class="results" id="results">
+        <div class="rc-head"><div class="rc-top"><b id="rcTitle">Shadows</b><span class="rc-meta" id="rcMeta"></span></div></div>
+        <div class="rc-body">
+          <div class="mode" data-mode="shadows">
+        <div class="stats">
+          <div class="stat"><b id="alt">–</b><span>Sun altitude</span></div><div class="stat"><b id="az">–</b><span>Sun azimuth</span></div>
+          <div class="stat"><b id="rise">–</b><span>Sunrise</span></div><div class="stat"><b id="set">–</b><span>Sunset</span></div>
+          <div class="stat"><b id="len">–</b><span>Shadow length</span></div><div class="stat"><b id="dayl">–</b><span>Daylight</span></div>
+        </div>
+            <p class="label rc-h">Sun path</p>
+        <svg id="sunpath" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="legend"><span><i style="background:#2f5d8a"></i>21 Dec</span><span><i style="background:#5d8a3c"></i>Equinox</span><span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:var(--accent);border-radius:50%"></i>Now</span></div>
+          </div>
+          <div class="mode" data-mode="hours" hidden>
+        <div class="stats">
+          <div class="stat"><b id="sDay">–</b><span>Daylight that day</span></div>
+          <div class="stat"><b id="sMean">–</b><span>Mean sun on open ground</span></div>
+          <div class="stat"><b id="s2h">–</b><span id="s2hL">Open ground with 2 h+ sun</span></div>
+          <div class="stat"><b id="s0h">–</b><span>Open ground in shade all day</span></div>
+          <div class="stat hero" id="ruleBox"><b id="sRule">–</b><span id="sRuleL">Rule check</span></div>
+        </div>
+            <p class="hint">Calculated for the chosen square and day; the map shows the hours of sun.</p>
+          </div>
+          <div class="mode" data-mode="facades" hidden>
+      <div class="rc-block" id="resGroup" hidden>
+        <p class="label rc-h">Result</p>
+        <div class="stats">
+          <div class="stat"><b id="sBest">–</b><span>Sunniest facade</span></div><div class="stat"><b id="sHot">–</b><span>Most summer heat</span></div>
+          <div class="stat"><b id="sShade">–</b><span>Sun taken by neighbours</span></div><div class="stat"><b id="sArea">–</b><span>Facade area</span></div>
+        </div>
+        <table class="fs" style="margin-top:12px"><thead><tr><th>Facade</th><th>Faces</th><th>Length</th><th>Sun h/yr</th><th>kWh/m²·yr</th><th>Shaded</th></tr></thead><tbody id="tbody"></tbody></table>
+        <p class="hint">Mean of six points on each facade: ground floor and top floor, at both ends and the middle.</p>
+      </div>
+      <div class="rc-block" id="monthGroup" hidden><p class="label rc-h" id="monthTitle">Solar radiation by month</p><div id="heat"></div></div>
+      <div class="rc-block" id="notesGroup" hidden><p class="label rc-h">Design notes</p><ul class="notes" id="notes"></ul></div>
+            <p class="hint rc-none">Analyse the facades to see their sun, heat and design notes.</p>
+          </div>
+        </div>
+      </section>
     </div>
   </section>
 </main>
@@ -225,6 +246,7 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click()
 function setMode(m) {
   mode = m;
   document.querySelectorAll('.mode').forEach(d => d.hidden = d.dataset.mode !== m);
+  $('rcTitle').textContent = { shadows: 'Shadows', hours: 'Sun hours', facades: 'Facades' }[m] || '';
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === m));
   $('modeWhat').textContent = WHAT[m];
   shadowLayer.clearLayers(); resLayer.clearLayers(); $('legend').hidden = true;
@@ -716,7 +738,7 @@ function sunSheet() {
       const r = F.result; sub = `${r.H} m tall · ${r.year != null ? 'solar radiation ' + r.year + ', kWh/m² a year' : 'direct sun, hours a year'}.`;
       panels = [{ title: 'Facades', sub: 'Each facade coloured by the sun it gets', body: facadeSvg(true) }, path];
     }
-    const notes = ATSheet.stats(document.querySelector('.panel'));
+    const notes = ATSheet.stats(document.getElementById('results'));
     if (mode === 'facades') document.querySelectorAll('#notesGroup li, #fNotes li').forEach(li => notes.push(li.textContent.trim()));
     return ATSheet.page({ w: p.w, h: p.h, kicker: 'Sun study', title: ttl, subtitle: sub, site: nm, coords: ATSheet.coords(c.lat, c.lng), north: mode !== 'facades', legend: legend || undefined, legendW: 60, legendH,
       notes, sources: `Buildings © OpenStreetMap contributors (ODbL); unknown heights from GHS-BUILT-H 2018, EC JRC (CC BY 4.0)${mode === 'facades' && F.result && F.result.year != null ? '; radiation Open-Meteo (ERA5)' : ''}. Sun positions NOAA. Early design guidance. Made with a_tools.`, panels });

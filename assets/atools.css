@@ -328,7 +328,7 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
      <div class="rc-body"><div class="rc-pane" data-tab="layers"> folds </div> ... </div></section>
    ATools.resultsCard(el) wires the tabs and the fold button. As tall as its content; it scrolls inside once it
    reaches the bottom of the view. */
-.results { position: absolute; top: 14px; right: 14px; z-index: 20; width: min(var(--rc-w, 348px), calc(100% - 28px)); max-height: calc(100% - 28px);
+.results { position: absolute; top: 14px; right: 14px; z-index: 800;   /* above Leaflet panes (400–700), below its controls and the top bar */ width: min(var(--rc-w, 348px), calc(100% - 28px)); max-height: calc(100% - 28px);
   display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--float); color: var(--ink); }
 .results[hidden] { display: none; }
 .rc-head { flex: none; padding: 12px 14px 0; border-bottom: 1px solid var(--line); }

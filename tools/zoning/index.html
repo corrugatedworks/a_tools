@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,6 +24,13 @@
   #pmap.drawing { cursor: crosshair; outline: 2px solid var(--accent); }
   .filebtn { position: relative; overflow: hidden; }
   .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  /* The results on top of the view, then the drawings; the drawings stay on white in the dark theme. */
+  .zres { padding: 22px 22px 0; }
+  .zres .stats { grid-template-columns: 2fr repeat(4, 1fr); }
+  .zres .stat.hero { grid-column: auto; }
+  .zon .card svg { background: #fff; border-radius: 6px; }
+  .gov { background: var(--note-bg); }
+  @media (max-width: 1100px) { .zres .stats { grid-template-columns: 1fr 1fr; } .zres .stat.hero { grid-column: span 2; } }
 </style>
 </head>
 <body>
@@ -35,20 +42,15 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Zoning Envelope</h1>
-    <p class="lead">Turn plot size and zoning rules into the buildable footprint, floor area and height.</p>
-
-    <div class="group noprint">
-      <p class="group-title">Terminology</p>
-      <div class="seg" id="lang">
-        <button data-l="intl" class="on">International</button>
-        <button data-l="tr">Türkiye (TAKS / KAKS)</button>
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Zoning Envelope</h1>
+      <p class="lead">Turn plot size and zoning rules into the buildable footprint, floor area and height.</p>
+      <div class="field noprint"><span class="label">Terminology</span>
+        <div class="seg" id="lang"><button data-l="intl" class="on">International</button><button data-l="tr">Türkiye (TAKS / KAKS)</button></div>
       </div>
-    </div>
-
-    <div class="group">
-      <p class="group-title"><span class="step">1</span>Plot</p>
+      <div class="group" id="gPlot">
+        <p class="group-title"><span class="step">1</span>Plot</p>
       <div class="seg" id="plotMode" style="margin-bottom:10px"><button data-m="rect" class="on">Rectangle</button><button data-m="parcel">Real parcel</button></div>
       <div id="rectBox">
         <div class="grid-2">
@@ -64,19 +66,17 @@
         <div class="field"><label for="front">Street edge <span class="unit">front setback</span></label><select id="front"></select></div>
       </div>
       <p class="hint">Area: <b id="plotA">–</b></p>
-    </div>
-
-    <div class="group">
-      <p class="group-title"><span class="step">2</span>Setbacks</p>
+      </div>
+      <div class="group" id="gSet">
+        <p class="group-title"><span class="step">2</span>Setbacks</p>
       <div class="grid-3">
         <div class="field"><label for="sf">Front <span class="unit">m</span></label><input id="sf" type="number" min="0" step="0.5" value="5"></div>
         <div class="field"><label for="ss">Sides <span class="unit">m</span></label><input id="ss" type="number" min="0" step="0.5" value="3"></div>
         <div class="field"><label for="sr">Rear <span class="unit">m</span></label><input id="sr" type="number" min="0" step="0.5" value="3"></div>
       </div>
-    </div>
-
-    <div class="group">
-      <p class="group-title"><span class="step">3</span>Zoning rules</p>
+      </div>
+      <div class="group" id="gRules">
+        <p class="group-title"><span class="step">3</span>Zoning rules</p>
       <div class="grid-2">
         <div class="field"><label for="cov"><span data-t="cov">Site coverage</span> <span class="unit">ratio</span></label><input id="cov" type="number" min="0" max="1" step="0.05" value="0.40"></div>
         <div class="field"><label for="far"><span data-t="far">FAR</span> <span class="unit">ratio</span></label><input id="far" type="number" min="0" step="0.05" value="2.00"></div>
@@ -84,24 +84,28 @@
         <div class="field"><label for="ex"><span data-t="ex">FAR-exempt area</span> <span class="unit">% of FAR</span></label><input id="ex" type="number" min="0" max="100" step="1" value="0"></div>
       </div>
       <p class="hint" id="exHint">Area allowed on top of FAR (stairs, shafts, parking, etc.) where local rules permit. Leave 0 if unsure.</p>
-    </div>
-
-    <div class="group">
-      <p class="group-title"><span class="step">4</span>Floors</p>
+      </div>
+      <div class="group" id="gFloors">
+        <p class="group-title"><span class="step">4</span>Floors</p>
       <div class="grid-2">
         <div class="field"><label for="gf">Ground floor height <span class="unit">m</span></label><input id="gf" type="number" min="2" step="0.1" value="4.0"></div>
         <div class="field"><label for="fh">Typical floor height <span class="unit">m</span></label><input id="fh" type="number" min="2" step="0.1" value="3.2"></div>
       </div>
+      </div>
+      <div class="group" id="ctxGroup" hidden>
+        <p class="group-title"><span class="step">5</span>Site in 3D <span class="opt">· optional</span></p>
+        <button id="ctxLoad" class="btn block">Load the terrain and the buildings around</button>
+        <p class="hint" id="ctxNote">The envelope is then drawn on the real ground with its neighbours (OpenStreetMap, heights as in the other tools).</p>
+      </div>
     </div>
-
-    <div class="group" id="ctxGroup" hidden>
-      <p class="group-title">Site in 3D</p>
-      <button id="ctxLoad" class="btn block">Load the terrain and the buildings around</button>
-      <p class="hint" id="ctxNote">The envelope is then drawn on the real ground with its neighbours (OpenStreetMap, heights as in the other tools).</p>
+    <div class="action-bar noprint">
+      <button id="print" class="btn primary main">Make the sheet<span class="action-sum" id="printSum"></span></button>
+      <div class="action-more"><button type="button" id="svgPlan">Plan · SVG</button><button type="button" id="svgAxo">Massing · SVG</button></div>
     </div>
+  </aside>
 
-    <div class="group">
-      <p class="group-title">Result</p>
+  <section class="canvas zon">
+    <div class="zres">
       <div class="stats">
         <div class="stat hero"><b id="rGFA">–</b><span id="rGFAl">Achievable floor area</span></div>
         <div class="stat"><b id="rFoot">–</b><span>Footprint</span></div>
@@ -109,19 +113,8 @@
         <div class="stat"><b id="rH">–</b><span>Building height</span></div>
         <div class="stat"><b id="rUse">–</b><span id="rUsel">FAR used</span></div>
       </div>
-      <p class="note">Pre-check only. Real limits depend on the local plan notes, use and authority; always confirm with the zoning certificate.</p>
+      <p class="hint" style="margin:8px 0 0">Pre-check only. Real limits depend on the local plan notes, use and authority; always confirm with the zoning certificate.</p>
     </div>
-
-    <div class="group noprint">
-      <div class="row">
-        <button id="svgPlan" class="btn">Plan · SVG</button>
-        <button id="svgAxo" class="btn">Massing · SVG</button>
-      </div>
-      <button id="print" class="btn primary block" style="margin-top:8px">Sheet · PDF</button>
-    </div>
-  </aside>
-
-  <section class="canvas">
     <div class="sheet">
       <div class="card">
         <h3>Plan</h3><p class="sub">Plot, setback line and buildable footprint</p>
@@ -430,7 +423,7 @@ document.querySelectorAll('#lang button').forEach(b => b.onclick = () => {
 let rT = 0; document.querySelectorAll('input:not([type=file])').forEach(i => i.addEventListener('input', () => { clearTimeout(rT); rT = setTimeout(render, mode === 'parcel' ? 120 : 0); }));
 $('svgPlan').onclick = () => ATools.downloadSvg($('plan'), 'zoning-plan.svg');
 $('svgAxo').onclick = () => ATools.downloadSvg($('axo'), 'zoning-massing.svg');
-$('print').onclick = () => ATSheet.fromPage({ title: 'Zoning envelope', kicker: 'Zoning', name: 'zoning-sheet', statsRoot: document.querySelector('.panel'),
+$('print').onclick = () => ATSheet.fromPage({ title: 'Zoning envelope', kicker: 'Zoning', name: 'zoning-sheet', statsRoot: document.querySelector('.zres'),
   sources: 'Rules as entered. Check the plan notes and the local regulation before design. Made with a_tools.' });
 const s = ATools.getSite();
 if (s && s.lat > 35.8 && s.lat < 42.2 && s.lng > 25.6 && s.lng < 44.9) $('lang').children[1].click();
