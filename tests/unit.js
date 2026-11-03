@@ -3,8 +3,8 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
 ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
 ctx.ATSentinel = S2; ctx.ATTerrain = TR;
@@ -177,6 +177,27 @@ const laserChecks = (async () => {
   const zz = await GIS.zip([{ name: 'doc.kml', data: kml }, { name: 'files/a.txt', data: 'x'.repeat(500) }]), un = await GIS.unzip(zz);
   ok(un.length === 2 && new TextDecoder().decode(un[0].data) === kml && un[1].data.length === 500, 'KMZ: the ZIP reader gets back what the writer stored and deflated');
 })();
+// Shared heights: the same building gets the same height whatever the radius of the call, the source (ids differ
+// between Overpass, OpenFreeMap and Overture) and the tool; a Wikidata item lifts the building it stands in.
+{
+  const site = { lat: 40.99, lng: 29.03 }, mL = 1 / 110540, mG = 1 / (111320 * Math.cos(40.99 * Math.PI / 180));
+  const sq = (x, y, w, id, tags = { building: 'yes' }) => ({ type: 'way', id, tags, geometry: [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => ({ lat: site.lat + b * mL, lon: site.lng + a * mG })) });
+  const els = k => [sq(0, 0, 20, 1 + k), sq(40, 10, 15, 2 + k), sq(-60, 30, 12, 3 + k, { building: 'mosque', name: 'Test Camii' }), sq(100, -80, 30, 4 + k, { building: 'yes', 'building:levels': '5' }), sq(-120, -40, 18, 5 + k)];
+  const gh = { at: (x, y) => 9 + (x > 0 ? 3 : 0) }, her = [{ name: 'Test Camii', kind: 'mosque', lat: site.lat + 36 * mL, lng: site.lng - 54 * mG, height: 31 }];
+  const A = F.masses({ elements: els(0) }, site, 150, { ghsl: gh, heritage: her }), B = F.masses({ elements: els(1000) }, site, 500, { ghsl: gh, heritage: her });
+  const hs = ms => ms.map(m => +(m.z1 - m.z0).toFixed(2)).join(',');
+  ok(hs(A) === hs(B), `heights: radius 150 m and 500 m, and other ids, give the same heights (${hs(A)})`);
+  const cami = A.find(m => m.tags.name === 'Test Camii'), five = A.find(m => m.tags['building:levels'] === '5');
+  ok(cami.est === 'wikidata' && cami.height === 31 && cami.landmark === 'Test Camii' && five.known && five.height === 15, 'heights: the Wikidata item gives the mosque 31 m; OSM levels stay as tagged');
+  const C = F.masses({ elements: els(0) }, site, 150, { ghsl: gh, heritage: [{ ...her[0], height: null }] });
+  ok(C.find(m => m.landmark).est === 'landmark rule' && Math.abs(C.find(m => m.landmark).height - 10) < 0.01, 'heights: without a Wikidata height, a small mosque takes the rule (10 m)');
+  ok(DA.areaOf('[out:json][bbox:40.98,29.02,41.00,29.04];way["building"];out geom;').half > 800 && Math.round(DA.areaOf('way(around:300,40.99,29.03)').half) === 300 && DA.themesOf('nwr["amenity"="cafe"];way["highway"]').join() === 'transportation,places',
+    'data layer: query area from a bbox or around:, themes from the OSM keys');
+  const T = (l, p, ty) => DA.ofmTags(l, p, ty);
+  ok(T('building', { render_height: 12 }, 3).height === '12' && !T('building', { render_height: 5 }, 3).height && T('transportation', { class: 'minor', brunnel: 'bridge' }, 2).highway === 'residential' && T('transportation', { class: 'path', subclass: 'steps' }, 2).highway === 'steps' &&
+    T('poi', { subclass: 'cafe', name: 'X' }, 1).amenity === 'cafe' && T('poi', { class: 'shop', subclass: 'supermarket' }, 1).shop === 'supermarket' && T('water', { class: 'ocean' }, 3).water === 'sea',
+    'data layer: OpenFreeMap features read as OSM tags (5 m is the unknown-height default, so it is dropped)');
+}
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -228,4 +249,44 @@ const cr = OV.clipRing([[-5, 2], [5, 2], [5, 8], [-5, 8], [-5, 2]], b9);
 ok(cr.length === 5 && near(Math.abs(OV.area(cr)), 30, 1e-9), 'Overture pieces clipped to their own tile, so neighbours meet without overlap');
 const cl2 = OV.clipLine([[-5, 5], [5, 5], [5, 15], [8, 5], [15, 5]], b9);
 ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length - 1][0], 10, 1e-9), `a line leaving and re-entering a tile splits into ${cl2.length} pieces`);
+
+// Drawing sheets: paper sizes, the drawing area in both orientations, the smallest paper for a scale, layout.
+{
+  const SH = ctx.window.ATSheet;
+  const [lw, lh] = SH.size('A3', 'landscape'), [pw, ph] = SH.size('A1', 'portrait'), La = SH.area(lw, lh), Pa = SH.area(pw, ph), Pl = SH.area(pw, ph, { legend: true });
+  ok(lw === 420 && lh === 297 && pw === 594 && ph === 841 && La.w < 300 && La.h > 260 && Pa.w > 540 && Pa.h < 780 && Pl.w < Pa.w - 60, `sheets: A3 landscape keeps a title column (${La.w.toFixed(0)} × ${La.h.toFixed(0)} mm drawing), A1 portrait a title strip (${Pa.w.toFixed(0)} × ${Pa.h.toFixed(0)} mm) and a legend column`);
+  ok(SH.paperFor(250, 250, 1000) === 'A3' && SH.paperFor(500, 500, 1000) === 'A1' && SH.paperFor(250, 250, 500) === 'A1' && SH.paperFor(5000, 5000, 1000) === null, 'sheets: a 250 m square at 1:1000 fits A3, 500 m needs A1, nothing holds 5 km');
+  const pf = SH.pageFor({ paper: 'auto', orient: 'landscape' }, 580, 120); ok(pf.w === 841 && pf.fits, `sheets: Auto picks the smallest paper for a 580 mm section (${pf.w} mm wide)`);
+  const fr = SH.frame({ w: 297, h: 420, title: 'Test', sheet: '03', of: '07', scale: 500, scaleBar: { scale: 500 }, sources: 'OSM', notes: ['One'] });
+  ok(/viewBox="0 0 297 420"/.test(fr.svg) && /a_t<\/text>/.test(fr.svg) && />03<tspan/.test(fr.svg) && /1:500/.test(fr.svg), 'sheets: the frame carries the stamp, the sheet number and the scale');
+  const t = SH.table([['Space', 'Area'], ['Hall', '120 m²'], [], ['Total', '300 m²']]);
+  ok(/data-table/.test(t) && /text-anchor="end">120 m²/.test(t), 'sheets: tables right-align numbers');
+  const pn = SH.panels([{ title: 'A', body: '<svg viewBox="0 0 200 100"></svg>' }, { title: 'B', body: '<svg viewBox="0 0 100 100"></svg>' }, { title: 'C', body: '<svg viewBox="0 0 100 300"></svg>' }], { x: 10, y: 10, w: 300, h: 200 });
+  const boxes = [...pn.matchAll(/<svg viewBox="[^"]*" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+  ok(boxes.length === 3 && boxes.every(([x, y, w, h]) => x >= 9.9 && y >= 9.9 && x + w <= 310.1 && y + h <= 210.1) && boxes.every((b, i) => boxes.every((c, j) => i === j || b[0] + b[2] <= c[0] + 0.1 || c[0] + c[2] <= b[0] + 0.1 || b[1] + b[3] <= c[1] + 0.1 || c[1] + c[3] <= b[1] + 0.1)), `sheets: drawings laid out in rows inside the area without overlapping ${JSON.stringify(boxes.map(b => b.map(v => Math.round(v))))}`);
+}
+
+// Parcels: setbacks per edge (front on the street edge, rear opposite, sides between), the buildable area of a
+// rectangle and of an L-shaped plot, and the even inset that meets site coverage.
+{
+  const PC = ctx.window.ATParcel, rect = [[0, 0], [24, 0], [24, 32], [0, 32]];
+  const sb = PC.setbacks(rect, 0, { front: 5, side: 3, rear: 3 }), B = PC.buildable(rect, sb), I = PC.inset(B, 0.4 * 768);
+  ok(sb.join() === '5,3,3,3' && near(B.area, 432, 2) && near(I.area, 307.2, 1.5), `parcel: a 24 × 32 m plot with 5 / 3 / 3 m setbacks leaves ${B.area.toFixed(1)} m² (18 × 24 = 432), coverage 0.4 trims it to ${I.area.toFixed(1)} m²`);
+  const L = [[0, 0], [30, 0], [30, 12], [12, 12], [12, 30], [0, 30]], B2 = PC.buildable(L, L.map(() => 2));
+  ok(near(B2.area, 352, 3) && B2.regions.length === 1, `parcel: an L-shaped plot keeps both arms inside 2 m setbacks (${B2.area.toFixed(1)} m², exact 352)`);
+  const geo = { rings: [[[40.0, 29.0], [40.0, 29.0003], [40.0002, 29.0003], [40.0002, 29.0], [40.0, 29.0]]] }, lp = PC.local(geo, PC.middle(geo));
+  ok(lp.length === 4 && near(Math.abs(PC.area(lp)), 25.57 * 22.11, 6) && PC.area(lp) > 0, `parcel: a lat/lng ring becomes a counter-clockwise polygon in metres around its middle (${Math.abs(PC.area(lp)).toFixed(0)} m²)`);
+}
+
+// Castles and bridges: a castle drawn as a closed wall stands as wall pieces with merlons and corner towers on
+// the slope; a bridge deck spans straight between its ends over a valley instead of following the ground.
+{
+  const LA = ctx.window.ATLand, sq = [[0, 0], [60, 0], [60, 40], [0, 40], [0, 0]];
+  const W = LA.wallSolids([{ pts: sq, closed: true, kind: LA.wallKind({ barrier: 'wall', historic: 'castle' }), h: 8, w: 2.5, known: false, name: 'Test Kalesi' }], [], (x, y) => 100 + x * 0.1);
+  const pieces = W.filter(b => !b.merlon && b.tags.historic === 'wall'), mer = W.filter(b => b.merlon), tw = W.filter(b => b.tags.historic === 'tower');
+  ok(pieces.length >= 26 && mer.length > 50 && tw.length === 4 && pieces.every(b => b.z1 - b.z0 >= 8 && b.z1 - b.z0 < 9.5) && Math.max(...pieces.map(b => b.z0)) - Math.min(...pieces.map(b => b.z0)) > 5,
+    `castle walls: ${pieces.length} pieces 8 m high following a 6 m slope, ${mer.length} merlons, ${tw.length} corner towers`);
+  const D = LA.bridgeSolids([{ pts: [[0, 0], [40, 0]], width: 7, bridge: true }], (x, y) => x < 5 || x > 35 ? 50 : 38);
+  ok(D.length >= 7 && D.every(b => b.z1 >= 50.2 && b.z1 < 51) && D.every(b => b.z1 - b.z0 > 1), `bridges: a 40 m deck stays at the level of its banks (${Math.min(...D.map(b => b.z1)).toFixed(1)}–${Math.max(...D.map(b => b.z1)).toFixed(1)} m) over a 12 m deep valley`);
+}
 

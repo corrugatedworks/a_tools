@@ -32,7 +32,7 @@
       <div id="pick"></div>
       <p class="hint" id="where">Tap the map to move the square.</p>
       <div class="field" style="margin-top:10px"><span class="label">Size</span>
-        <div class="seg" id="size"><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
+        <div class="seg" id="size"><button data-v="250">250 m</button><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
       </div>
       <div class="row" style="margin-top:10px;gap:8px"><button id="projSave" class="btn">Save project</button><button id="projOpen" class="btn">Open project</button></div>
       <input type="file" id="projFile" accept=".atools-terrain,.json" hidden>
@@ -54,6 +54,10 @@
       </div>
       <div class="field" style="margin-top:10px"><span class="label">Ground detail</span>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
+      </div>
+      <div class="grid-2" style="margin-top:10px">
+        <div class="field"><label for="bDefH">Buildings with no height <span class="unit">m</span></label><input id="bDefH" type="number" min="2" max="200" step="0.5" value="9"></div>
+        <div class="field"><label for="bFloorH">Height per floor <span class="unit">m</span></label><input id="bFloorH" type="number" min="2" max="6" step="0.1" value="3"></div>
       </div>
       <p class="label" style="margin:10px 0 4px">Shape the ground for a site model</p>
       <div class="checks">
@@ -169,13 +173,16 @@
       <div class="dl" data-tab="draw" hidden>
         <div class="grid-2">
           <div class="field"><label for="pScale">Scale</label><select id="pScale"></select></div>
-          <div class="field"><label for="pPaper">Paper</label><select id="pPaper"><option>A3</option><option selected>A2</option><option>A1</option><option>A0</option></select></div>
+          <div class="field"><label for="pPaper">Paper</label><select id="pPaper"><option>A4</option><option>A3</option><option selected>A2</option><option>A1</option><option>A0</option></select></div>
         </div>
+        <div class="field"><label for="pOrient">Orientation</label><select id="pOrient"><option value="landscape" selected>Landscape</option><option value="portrait">Portrait</option></select></div>
         <div class="exports">
           <button class="btn" data-x="svg" disabled>Plan .svg</button><button class="btn" data-x="pdf" disabled>Plan .pdf</button>
-          <button class="btn" data-x="png" disabled>View .png</button><button class="btn" data-x="pngplan" disabled>Plan .png</button>
+          <button class="btn" data-x="png" disabled>View .png</button><button class="btn" data-x="pngplan" disabled>Plan .png</button><button class="btn" data-x="board" disabled title="Keep the plan for the Site Analysis Sheet">+ Site board</button>
         </div>
-        <p class="hint">The plan is drawn to scale with named layers for Illustrator or Inkscape. PDF opens the print dialog: choose "Save as PDF" and the paper size shown.</p>
+        <p class="hint">The plan is drawn to scale with named layers for Illustrator or Inkscape. PDF opens the print dialog at the paper size chosen here: choose "Save as PDF".</p>
+        <a class="btn block" id="isoLink" href="../iso-map/index.html" style="margin-top:8px;text-align:center">Isometric drawing of this site ↗</a>
+        <p class="hint">A vector diorama on the same ground (true, exaggerated or stepped like a contour model), with shadows, domes, minarets and labels, for boards.</p>
       </div>
 
       <div class="dl" data-tab="gis" hidden>
@@ -233,7 +240,6 @@
   </section>
 </main>
 
-<div id="printArea"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js"></script>
@@ -247,8 +253,10 @@
 <script src="../../assets/lib/land.js"></script>
 <script src="../../assets/lib/sentinel.js"></script>
 <script src="../../assets/lib/landcover.js"></script>
+<script src="../../assets/lib/data.js"></script>
 <script src="../../assets/lib/opendata.js"></script>
 <script src="../../assets/lib/sun.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/climate.js"></script>
 <script src="../../assets/lib/sunwind.js"></script>
 <script src="../../assets/lib/pmtiles.js"></script>

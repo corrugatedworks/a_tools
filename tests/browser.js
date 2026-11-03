@@ -35,10 +35,124 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   const browser = await chromium.launch();
 
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
-  for (const t of ['index.html', 'sun-shadow', 'climate', 'zoning', 'figure-ground', 'walkability', 'site-sheet', 'context-3d', 'sun-hours', 'facade-sun', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
+  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
     const p = await page(browser, t.endsWith('.html') ? t : `tools/${t}/index.html`);
     for (const id of ['load', 'run']) if (await p.$(`#${id}:not([disabled])`)) { await runBtn(p, id).catch(e => p.errs.push('run: ' + e.message)); break; }
     ok(!p.errs.length, `${t} opens and runs without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    await p.context().close();
+  }
+
+  // 1b. Overpass down: a tool still draws, from the shared data layer's fallback (stand-in here), and says so.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addInitScript(([s, els]) => { localStorage.setItem('atools.site', JSON.stringify(s)); window.ATData = { fallback: async () => ({ elements: els, fallback: 'openfreemap' }), mergeBuildings: async j => (j.merged = true, j) }; }, [{ lat: lat0, lng: lng0, name: 'Kadıköy' }, F.osm().elements]);
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    await p.route('**/*', r => { const u = r.request().url();
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+    await p.goto(ROOT + 'tools/figure-ground/index.html'); await p.waitForTimeout(600);
+    await runBtn(p, 'run').catch(e => p.errs.push(e.message));
+    const fg = await p.evaluate(() => ({ url: location.pathname.split('/').slice(-2).join('/') + location.hash, st: document.getElementById('status').textContent, toast: (document.getElementById('atToast') || {}).textContent || '', tab: document.querySelector('#tabs button.on').dataset.t }));
+    ok(fg.url === 'urban-map/index.html#figure' && fg.tab === 'figure' && /\d+ buildings/.test(fg.st) && /OpenFreeMap/.test(fg.toast) && !p.errs.length, `Overpass down: the old Figure-Ground address opens the Urban Map's figure-ground sheet, drawn from the fallback, which it names (${fg.st} · "${fg.toast.slice(0, 50)}…")`);
+    const fv = await p.evaluate(async () => { const out = {}; for (const v of ['figure', 'inverse', 'context']) { document.querySelector(`#fgVar button[data-v="${v}"]`).click(); await new Promise(r => setTimeout(r, 100)); const svg = document.querySelector('#sheet svg'); out[v] = svg.querySelector('g[clip-path] > rect').getAttribute('fill'); } document.getElementById('fgRoads').checked = true; document.getElementById('fgRoads').dispatchEvent(new Event('change')); out.png = !document.getElementById('png').disabled; out.opts = !document.getElementById('fgGroup').hidden; return out; });
+    ok(fv.figure !== fv.inverse && fv.opts && fv.png, `Urban Map figure-ground: black on white, inverse and context drawings, with its options and a PNG export ${JSON.stringify(fv)}`);
+    await ctx.close();
+  }
+
+  // 1c. Sun Study: the three old sun tools in one; a footprint, then shadows, sun hours and facades on the same
+  //     neighbours; the old addresses open the right tab.
+  {
+    const p = await page(browser, 'tools/sun-study/index.html');
+    await p.waitForFunction(() => window.SS && SS.nb.list.length > 0, null, { timeout: 30000 }).catch(e => p.errs.push('neighbours: ' + e.message));
+    const ss = await p.evaluate(async () => {
+      const c = ATools.getSite(), d = 12 / 110540, e = 12 / (111320 * Math.cos(c.lat * Math.PI / 180)), out = {};
+      SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]]);
+      await new Promise(r => setTimeout(r, 400));
+      document.getElementById('t').value = 720; document.getElementById('t').dispatchEvent(new Event('input')); out.shadows = SS.shadowCount();
+      out.nb = SS.nb.list.length;
+      SS.setMode('hours'); await SS.runHours(); out.rule = document.getElementById('sRule').textContent; out.legend = !document.getElementById('legend').hidden; out.overlay = !!SS.H.overlay;
+      document.getElementById('year').value = ''; SS.setMode('facades'); await SS.runFacades(); out.rows = document.querySelectorAll('#tbody tr').length; out.notes = document.querySelectorAll('#notes li').length;
+      SS.setMode('shadows'); out.backToShadows = SS.shadowCount() > 0 && document.getElementById('legend').hidden;
+      return out;
+    });
+    ok(ss.nb > 20 && ss.shadows > 20 && /Passes|Fails/.test(ss.rule) && ss.legend && ss.overlay && ss.rows === 4 && ss.notes >= 2 && ss.backToShadows, `Sun Study: one footprint and the same neighbours give shadows, sun hours and four facades ${JSON.stringify(ss)}`);
+    ok(!p.errs.length, `Sun Study without errors ${p.errs.slice(0, 2).join(' ')}`);
+    for (const [old, tab] of [['sun-shadow', 'shadows'], ['sun-hours', 'hours'], ['facade-sun', 'facades']]) {
+      await p.goto(ROOT + `tools/${old}/index.html`); await p.waitForTimeout(600);
+      const at = await p.evaluate(() => [location.pathname.split('/').slice(-2).join('/'), location.hash, document.querySelector('#modeSeg button.on').dataset.v]);
+      ok(at[0] === 'sun-study/index.html' && at[1] === '#' + tab && at[2] === tab, `Sun Study: the old ${old} address opens the ${tab} tab`);
+    }
+    await p.context().close();
+  }
+
+  // 1d. 3D Context now opens the Terrain Model; the Terrain Model links to the isometric drawing of the same size.
+  {
+    const p = await page(browser, 'tools/context-3d/index.html'); await p.waitForTimeout(600);
+    ok(/terrain-model\/index\.html$/.test(p.url()), `3D Context opens the Terrain Model (${p.url().split('/').slice(-2).join('/')})`);
+    await p.context().close();
+  }
+
+  // 1e. The hub in the order of a project, Brief linked: a programme template opens the precedent search for that type.
+  {
+    const p = await page(browser, 'index.html');
+    const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.group-h')].map(h => h.childNodes[1].textContent.trim()), cards: [...document.querySelectorAll('a.tcard')].map(a => a.getAttribute('href').split('/')[1]), live: document.querySelectorAll('.tag.live').length }));
+    ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 11 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live, `Hub: five steps of a project, eleven tools, no New/Live badges ${JSON.stringify(hub)}`);
+    const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
+    await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
+    const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
+    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 8 && sp.items >= 18 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups ${JSON.stringify(cr.link)}`);
+    await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
+    const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
+    await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
+    const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
+    ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);
+    await p.context().close();
+  }
+
+  // 1f. One sheet language: the sheet window in the Brief and design tools draws the a_tools frame around the
+  //     tool's drawings, and changing the paper redraws it at that size.
+  {
+    const p = await page(browser, 'tools/programme/index.html');
+    await p.click('#print'); await p.waitForSelector('dialog.at-sheet .pages svg', { timeout: 10000 });
+    const a = await p.evaluate(() => { const sv = document.querySelector('dialog.at-sheet .pages svg'); return { vb: sv.getAttribute('viewBox'), stamp: /a_t</.test(sv.outerHTML), panels: sv.querySelectorAll(':scope > svg').length, meta: document.querySelector('.at-sheet .sh-meta').textContent }; });
+    await p.click('dialog.at-sheet [data-p="A1"]'); await p.click('dialog.at-sheet [data-o="portrait"]'); await p.waitForTimeout(400);
+    const b = await p.evaluate(() => ({ vb: document.querySelector('dialog.at-sheet .pages svg').getAttribute('viewBox'), meta: document.querySelector('.at-sheet .sh-meta').textContent }));
+    const credit = await p.evaluate(() => ({ panel: /© 2026 Utku Coşkuner/.test((document.querySelector('.panel .credit') || {}).textContent || ''), sheet: /© 2026 Utku Coşkuner/.test(document.querySelector('dialog.at-sheet .pages svg').outerHTML) }));
+    ok(credit.panel && credit.sheet, `Credit on the tool panel and on the sheet ${JSON.stringify(credit)}`);
+    ok(a.stamp && a.panels === 3 && /A3 landscape/.test(a.meta) && b.vb === '0 0 594 841' && /A1 portrait/.test(b.meta) && !p.errs.length, `Sheets: the programme sheet has the frame and three drawings (bubbles, schedule, matrix), A3 then A1 portrait ${JSON.stringify([a, b])}`);
+    await p.goto(ROOT + 'tools/zoning/index.html'); await p.waitForTimeout(300);
+    await p.click('#print'); await p.waitForSelector('dialog.at-sheet .pages svg', { timeout: 10000 });
+    const z = await p.evaluate(() => { const sv = document.querySelector('dialog.at-sheet .pages svg'); return { panels: sv.querySelectorAll(':scope > svg').length, notes: /FOOTPRINT|Footprint/.test(sv.outerHTML) }; });
+    ok(z.panels === 2 && z.notes && !p.errs.length, `Sheets: zoning plan and massing on the sheet with the figures as notes ${JSON.stringify(z)}`);
+    // The board: "+ Site board" keeps the drawing; the Site Analysis Sheet lists it and composes a sheet with it.
+    await p.click('dialog.at-sheet .sh-board'); await p.waitForFunction(() => /On the site board/.test(document.querySelector('.sh-board').textContent), null, { timeout: 5000 });
+    await p.goto(ROOT + 'tools/site-sheet/index.html'); await p.waitForFunction(() => document.querySelectorAll('#plist li.ext').length === 1 && document.querySelector('#view > svg'), null, { timeout: 10000 });
+    const bd = await p.evaluate(() => ({ items: [...document.querySelectorAll('#plist li')].length, ext: document.querySelector('#plist li.ext .nm').textContent, drawn: document.querySelectorAll('#view > svg > svg').length }));
+    await p.click('#plist li.ext [data-a="rm"]'); await p.waitForTimeout(300);
+    const left = await p.evaluate(() => document.querySelectorAll('#plist li.ext').length);
+    ok(bd.items === 8 && /Zoning/.test(bd.ext) && bd.drawn === 1 && left === 0 && !p.errs.length, `Site Analysis Sheet: a drawing kept from Zoning is listed with the seven built-in panels, drawn on the board, and can be removed ${JSON.stringify({ ...bd, left })}`);
+    await p.context().close();
+  }
+
+  // 1g. Zoning on a real parcel: a GeoJSON as TKGM gives it is read, shared with the other tools, and the setbacks,
+  //     coverage and FAR work on its outline (a pentagon of 1,444 m²: coverage 0.40 → 578 m², FAR 2 → 2,888 m²).
+  {
+    const p = await page(browser, 'tools/zoning/index.html');
+    await p.click('#plotMode [data-m=parcel]'); await p.setInputFiles('#fParcel', path.join(__dirname, 'fixtures', 'parcel.geojson')); await p.waitForTimeout(1200);
+    const z = await p.evaluate(() => ({ area: $('plotA').textContent, foot: $('rFoot').textContent, gfa: $('rGFA').textContent, floors: $('rFloors').textContent, edges: $('front').options.length, shared: !!ATools.getParcel(), plan: document.querySelectorAll('#plan path').length, axo: /c8553d|rgb\(2/.test($('axo').innerHTML) }));
+    ok(z.area === '1,444 m²' && z.foot === '578 m²' && z.gfa === '2,888 m²' && z.floors === '5' && z.edges === 5 && z.shared && z.plan >= 3 && z.axo && !p.errs.length, `Zoning: a TKGM-style parcel file gives its own area, footprint, floor area and 5 floors, in plan and 3D, and is shared ${JSON.stringify(z)}`);
+    await p.context().close();
+  }
+
+  // 1h. Walkability on stand-in data: ways with geometry but no node ids (OpenFreeMap, Overture) still make a network.
+  {
+    const mLat = 110540, mLng = 111320 * Math.cos(lat0 * Math.PI / 180), g = (x, y) => ({ lat: lat0 + y / mLat, lon: lng0 + x / mLng }), els = [];
+    for (let k = -6; k <= 6; k++) { els.push({ type: 'way', id: 7000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(x => g(x, k * 100)) }); els.push({ type: 'way', id: 8000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(y => g(k * 100, y)) }); }
+    [[50, 50, { amenity: 'cafe' }], [-120, 80, { shop: 'supermarket' }], [200, -150, { amenity: 'school' }], [-250, -60, { amenity: 'pharmacy' }], [30, -220, { highway: 'bus_stop' }], [400, 300, { leisure: 'park' }]].forEach(([x, y, t], i) => els.push({ type: 'node', id: 9000 + i, ...g(x, y), lat: g(x, y).lat, lon: g(x, y).lon, tags: t }));
+    const p = await page(browser, 'tools/walkability/index.html', { osm: { elements: els } });
+    await runBtn(p, 'load');
+    const w = await p.evaluate(() => ({ st: document.getElementById('status').textContent, score: document.getElementById('score').textContent }));
+    ok(/street segments/.test(w.st) && w.score === '6/6' && !p.errs.length, `Walkability: streets without node ids (stand-in sources) still form a network that reaches all six needs (${w.st} · ${w.score})`);
     await p.context().close();
   }
 
@@ -129,14 +243,16 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(u.park && u.wiki && !u.generic && !u.hotel, `Urban Analysis Map: named parks count, Wikidata lifts a historic place but not a hotel or a strait, "feribot" is dropped (${JSON.stringify(u)})`);
     ok(u.sea > 0, `Urban Analysis Map: sea drawn from the coastline (${u.sea} areas)`);
     ok(u.theatre, 'Urban Analysis Map: a named theatre counts as a landmark');
-    await p.evaluate(() => { window.print = () => {}; }); await p.click('#printAll');
-    const dup = await p.evaluate(() => { const ids = [...document.querySelectorAll('clipPath[id], pattern[id]')].map(e => e.id); return ids.length - new Set(ids).size; });
-    ok(dup === 0, `Urban Analysis Map: clip and pattern ids unique after print (${dup} duplicates)`);
+    await p.evaluate(() => { window.__printed = null; ATSheet.print = (svgs, wh) => { window.__printed = { svgs, wh }; }; }); await p.click('#printAll');
+    const dup = await p.evaluate(() => { const d = new DOMParser().parseFromString('<div>' + window.__printed.svgs.join('') + '</div>', 'text/html'), ids = [...d.querySelectorAll('clipPath[id], pattern[id]')].map(e => e.id); return ids.length - new Set(ids).size; });
+    ok(dup === 0, `Urban Analysis Map: clip and pattern ids unique across the printed sheets (${dup} duplicates)`);
     // Each building used to be its own hatched path; Chrome re-encodes the hatch per path and the ink density PDF reached 260 MB.
     const np = await p.evaluate(() => { style = 'ink'; return (sheetSvg('density').match(/<path/g) || []).length; });
     // Ink sheets reached 30–90 MB as PDF (pattern fills re-tiled, every dash turned into geometry).
-    await p.evaluate(() => { style = 'ink'; window.print = () => {}; printSheets(['atlas', 'landuse', 'transport', 'open', 'landmarks', 'density', 'figure']); }); await p.emulateMedia({ media: 'print' });
-    const pdf = await p.pdf({ preferCSSPageSize: true, printBackground: true }); await p.emulateMedia({ media: 'screen' });
+    const pr = await p.evaluate(() => { style = 'ink'; printSheets(['atlas', 'landuse', 'transport', 'open', 'landmarks', 'density', 'figure']); return { html: ATSheet.printHtml(window.__printed.svgs, window.__printed.wh), wh: window.__printed.wh }; });
+    const pp = await p.context().newPage(); await pp.route(/fonts\.g/, r => r.abort()); await pp.setContent(pr.html);
+    const pdf = await pp.pdf({ preferCSSPageSize: true, printBackground: true }); await pp.close();
+    ok(pr.wh[0] === 420 && pr.wh[1] === 297, `Urban Analysis Map: sheets print at the chosen paper (${pr.wh.join(' × ')} mm)`);
     ok(pdf.length < 4e6, `Urban Analysis Map: all seven Ink sheets print to ${(pdf.length / 1e6).toFixed(1)} MB (limit 4 MB)`);
     ok(np < 120, `Urban Analysis Map: buildings drawn as one path per class (${np} paths for 170 buildings)`);
     ok(!p.errs.length, 'urban map: no errors');

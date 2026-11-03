@@ -153,6 +153,14 @@ ul.notes li::before { content: attr(data-i); display: grid; place-items: center;
   .card { break-inside: avoid; }
 }
 
+/* ---------- Credit and sources ---------- */
+.src-link { font-size: 12px; font-weight: 600; color: var(--ink-2); text-decoration: none; padding: 6px 10px; border-radius: 999px; flex: none; }
+.src-link:hover { background: var(--surface-2); color: var(--ink); }
+.panel .credit { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.panel .credit a { color: inherit; }
+@media (max-width: 520px) { .src-link { display: none; } }
+@media print { .src-link, .panel .credit { display: none !important; } }
+
 /* ---------- Feedback ---------- */
 .fb-open { order: 0; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
   color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; flex: none; }
@@ -177,3 +185,8 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 .fb-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 @media print { .fb-open, dialog.fb { display: none !important; } }
 @media (max-width: 520px) { .site-pill { max-width: 34vw; } .fb-open { padding: 0 10px; } }
+
+/* Toast: a short message at the bottom of the window */
+.at-toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); max-width: min(560px, calc(100% - 32px)); background: var(--ink); color: #fff;
+  font-size: 13px; line-height: 1.45; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 1000; }
+.at-toast.on { opacity: 1; transform: translate(-50%, 0); }

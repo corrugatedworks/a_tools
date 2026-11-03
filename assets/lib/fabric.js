@@ -12,7 +12,7 @@ async function load(site, R) {
     way["highway"]["highway"!~"^(proposed|construction|platform|corridor|elevator|steps)$"]; out geom;
     (way["natural"="water"];relation["natural"="water"];way["waterway"="riverbank"];way["natural"="coastline"];)->.w; .w out geom;
     (way["leisure"~"^(park|garden|playground|pitch)$"];way["landuse"~"^(grass|forest|recreation_ground|cemetery|meadow)$"];relation["leisure"="park"];)->.g; .g out geom;`;
-  const j = await ATools.overpass(q), geo = parse(j, site, R);
+  const j = await ATools.overpass(q, 60000, { merge: true }), geo = parse(j, site, R);
   geo.raw = j;   // kept so callers can build masses from the same download
   return geo;
 }
@@ -129,45 +129,76 @@ async function fetchMasses(site, R, { roads = false } = {}) {
   const q = `[out:json][timeout:60][bbox:${bb}];
     (way["building"];relation["building"]["type"="multipolygon"];); out geom;
     ${roads ? 'way["highway"]["highway"!~"^(proposed|construction|platform|corridor|elevator|steps)$"]; out geom;' : ''}`;
-  return ATools.overpass(q);
+  return ATools.overpass(q, 60000, { merge: true });
 }
 
-// Overpass JSON → [{ outer, holes, z0, z1, known, est }] in local metres; ground(x, y) gives the terrain height;
-// ghsl (from ATGhsl.load) estimates unknown heights, est says which source was used ('ghsl' or 'default').
-function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = null } = {}) {
-  const out = [], P = g => xy(g.lat, g.lon, site);
+// Landmarks: a building with no height of its own that holds a Wikidata item (ATData.heritage) takes the item's
+// height (P2048), else a rule for its kind: castles and fortresses 14 m, mosques and churches from the span of the
+// hall (a dome rises with it), clock towers 18 m, towers 20 m, tombs and baths 7 m. Shared by every tool.
+const LANDMARK = [
+  [/castle|fortress|fort\b|citadel|kale/i, () => 14], [/clock tower|saat kulesi/i, () => 18], [/lighthouse|fener/i, () => 16], [/water tower|su terazisi/i, () => 14], [/tower|kule/i, () => 20],
+  [/mosque|cami|mescit/i, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/cathedral|basilica|church|kilise|chapel|synagogue|monastery/i, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
+  [/türbe|tomb|mausoleum|bath|hammam|hamam|kiosk|köşk|fountain|çeşme/i, () => 7], [/madrasa|medrese|caravanserai|han\b|inn/i, () => 9], [/theatre|opera|palace|saray/i, a => Math.min(24, Math.max(12, 6 + Math.sqrt(a) * 0.25))]];
+const landmarkRule = (w, a) => { const r = LANDMARK.find(([re]) => re.test(w.kind + ' ' + w.name)); return r ? r[1](a) : null; };
+// A position key (about 10 m) for the ±1 floor jitter, so a building gets the same height whichever source and tool
+// it comes from.
+const posKey = (lat, lng) => Math.abs(Math.round(lat * 1e4) * 7919 + Math.round(lng * 1e4) * 104729) % 1000003;
+
+// Overpass JSON → [{ outer, holes, z0, z1, known, est, landmark }] in local metres; ground(x, y) gives the terrain height;
+// ghsl (from ATGhsl.load) estimates unknown heights, est says which source was used: 'ghsl', 'default', 'wikidata' or
+// 'landmark rule'; heritage (from ATData.heritage, items in the same local metres or with lat/lng) lifts landmarks.
+// ATData.context(site, R) gives { ghsl, heritage } for one call.
+function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = null, heritage = null } = {}) {
+  const P = g => xy(g.lat, g.lon, site), polys = [];
   const inBox = r => r.some(([x, y]) => Math.abs(x) <= R && Math.abs(y) <= R);
   j.elements.forEach(el => {
     const t = el.tags || {};
     if (!t.building) return;
-    let polys = [];
-    if (el.type === 'way' && el.geometry && el.geometry.length > 3) polys = [{ outer: el.geometry.map(P), holes: [] }];
+    let ps = [];
+    if (el.type === 'way' && el.geometry && el.geometry.length > 3) ps = [{ outer: el.geometry.map(P), holes: [] }];
     else if (el.type === 'relation') {
       const ms = (el.members || []).filter(m => m.geometry && m.geometry.length > 3);
-      polys = ms.filter(m => m.role !== 'inner').map(m => ({ outer: m.geometry.map(P), holes: [] }));
+      ps = ms.filter(m => m.role !== 'inner').map(m => ({ outer: m.geometry.map(P), holes: [] }));
       ms.filter(m => m.role === 'inner').forEach(m => {
-        const hole = m.geometry.map(P), p = polys.find(p => inside(hole[0], p.outer));
+        const hole = m.geometry.map(P), p = ps.find(p => inside(hole[0], p.outer));
         if (p) p.holes.push(hole);
       });
     }
-    const oh = osmHeight(t, defH, floorH);
-    const minH = num(t.min_height) || 0;
-    polys.forEach(p => {
+    ps.forEach(p => {
       const outer = clean(p.outer, true);
       if (outer.length < 3 || !inBox(outer) || Math.abs(signedArea(outer)) < 2) return;
-      const holes = p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3);
-      // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
-      const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
-      let h = oh.h, est = null;
-      if (!oh.known) {
-        const a = Math.abs(signedArea(outer)), cx = outer.reduce((s, q) => s + q[0], 0) / outer.length, cy = outer.reduce((s, q) => s + q[1], 0) / outer.length;
-        const g = ghsl ? ghsl.at(cx, cy) : 0;
-        h = estimate(t, a, el.id, g, defH, floorH); est = g > 0 ? 'ghsl' : 'default';
-      }
-      out.push({ outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), known: oh.known, est, tags: t });
+      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a: Math.abs(signedArea(outer)) });
     });
   });
-  return out;
+  // Each landmark item goes to the building it stands in, else the nearest within 15 m, among those with no height.
+  const claim = new Map();
+  (heritage || []).forEach(w => {
+    const [wx, wy] = w.lat != null ? xy(w.lat, w.lng, site) : [w.x, w.y];
+    let best = null, bd = 15;
+    polys.forEach(pg => {
+      if (osmHeight(pg.t, defH, floorH).known || claim.has(pg)) return;
+      if (inside([wx, wy], pg.outer)) { best = pg; bd = -1; return; }
+      if (bd < 0) return;
+      const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; }
+    });
+    if (best && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
+  });
+  return polys.map(pg => {
+    const { outer, holes, t, a } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;
+    // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
+    const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
+    let h = oh.h, est = null, landmark = null;
+    if (!oh.known) {
+      const cx = outer.reduce((s, q) => s + q[0], 0) / outer.length, cy = outer.reduce((s, q) => s + q[1], 0) / outer.length;
+      const w = claim.get(pg);
+      if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name; }
+      else {
+        const g = ghsl ? ghsl.at(cx, cy) : 0;
+        h = estimate(t, a, posKey(site.lat + cy / 110540, site.lng + cx / (111320 * Math.cos(site.lat * rad))), g, defH, floorH); est = g > 0 ? 'ghsl' : 'default';
+      }
+    }
+    return { outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark };
+  });
 }
 
 // The Open-Meteo elevation model (Copernicus GLO-90) is a surface model: in dense blocks it rides over the roofs.
@@ -283,5 +314,5 @@ function seaRings(ways, R) {   // ways in local metres; R = half-size of the squ
   return rings;
 }
 
-window.ATFabric = { seaRings, estimate, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { LANDMARK, landmarkRule, posKey, seaRings, estimate, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

@@ -29,7 +29,9 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
      way["natural"~"^(wood|scrub|heath|grassland)$"];relation["natural"~"^(wood|scrub|heath|grassland)$"];
      way["landuse"~"^(forest|orchard|vineyard|grass|meadow|cemetery|farmland|allotments|recreation_ground|village_green|plant_nursery)$"];
      relation["landuse"~"^(forest|orchard|vineyard|meadow|farmland|grass)$"];
-     way["leisure"~"^(park|garden|pitch|golf_course|nature_reserve|playground)$"];relation["leisure"~"^(park|garden|golf_course)$"];)->.g; .g out geom;`;
+     way["leisure"~"^(park|garden|pitch|golf_course|nature_reserve|playground)$"];relation["leisure"~"^(park|garden|golf_course)$"];)->.g; .g out geom;
+    (way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];
+     node["man_made"="tower"]["tower:type"="defensive"];node["historic"="tower"];)->.f; .f out geom;`;
   if (part === 'buildings') return head + B;
   if (part === 'rest') return head + rest;
   return head + (buildings ? B : '') + rest;
@@ -69,6 +71,13 @@ function assemble(ways) {
   return rings.map(r => key(r[0]) === key(r[r.length - 1]) ? r.slice(0, -1) : r);
 }
 const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+// Walls of castles and cities: [kind, height m, thickness m].
+const WALL = { city: [10, 3], castle: [8, 2.5], wall: [4, 1] };
+function wallKind(t) {
+  if (t.barrier === 'city_wall' || t.historic === 'citywalls') return 'city';
+  if (t.historic === 'castle_wall' || /^(castle|fort|fortress|citadel)$/.test(t.historic || '') || t.castle_type) return 'castle';
+  return t.barrier === 'wall' && t.historic ? 'wall' : null;
+}
 const area = r => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 // Overpass element → polygons [{ outer, holes }] in local metres.
 function polygons(el, P) {
@@ -97,11 +106,15 @@ function coverClass(t) {
 
 // Overpass JSON → layers. half: half-size of the square (to keep only what touches it).
 function parse(j, o, half) {
-  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [] };
+  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], towers: [] };
   const near = pts => pts.some(([x, y]) => Math.abs(x) <= half + 50 && Math.abs(y) <= half + 50);
   j.elements.forEach(el => {
     const t = el.tags || {};
     if (t.building) return;   // buildings go through ATFabric.masses
+    // Castle and city walls (a castle drawn as a closed wall stays a wall), and defensive towers.
+    const wk = el.type === 'way' && el.geometry ? wallKind(t) : null;
+    if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: num(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!num(t.height), name: t.name || '' }); return; }
+    if (el.type === 'node' && (t['tower:type'] === 'defensive' || t.historic === 'tower')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.towers.push({ p, h: num(t.height) || 14, r: (num(t.diameter) || 9) / 2, name: t.name || '' }); return; }
     if (el.type === 'node') { if (t.natural === 'tree') { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.trees.push({ p, h: num(t.height), crown: num(t.diameter_crown), leaf: t.leaf_type, src: 'osm' }); } return; }
     if (t.highway && el.geometry) {
       const pts = el.geometry.map(P); if (!near(pts) || pts.length < 2) return;
@@ -217,5 +230,65 @@ function trees(layers, cover, half, { s2 = null, lc = null, max = 50000, satelli
   return out.slice(0, Math.max(max, layers.trees.length));
 }
 
-window.ATLand = { COVER, COVER_NAMES, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+// Solids that stand on the ground like buildings ({ outer, holes, z0, z1 } in local metres): walls cut into pieces
+// of at most 8 m so their foot and top follow the slope, each piece lengthened by half its thickness so corners
+// close; defensive towers as octagons. ground(x, y) gives the terrain height.
+function wallSolids(walls, towers0, ground) {
+  const out = [], towers = towers0.slice(), ccw = r => (area(r) < 0 ? r.slice().reverse() : r);
+  walls.forEach(wl => {
+    const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.01, open = wl.closed && same(wl.pts[0], wl.pts[wl.pts.length - 1]) ? wl.pts.slice(0, -1) : wl.pts;
+    const pts = wl.closed ? open.concat([open[0]]) : open, hw = wl.w / 2;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], L0 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L0 < 0.2) continue;
+      const ux = (b[0] - a[0]) / L0, uy = (b[1] - a[1]) / L0, nx = -uy, ny = ux, n = Math.max(1, Math.ceil(L0 / 8));
+      for (let k = 0; k < n; k++) {
+        const s0 = L0 * k / n - (k ? 0 : hw), s1 = L0 * (k + 1) / n + (k === n - 1 ? hw : 0.05), p = s => [a[0] + ux * s, a[1] + uy * s];
+        const A = p(s0), B = p(s1), ring = ccw([[A[0] - nx * hw, A[1] - ny * hw], [B[0] - nx * hw, B[1] - ny * hw], [B[0] + nx * hw, B[1] + ny * hw], [A[0] + nx * hw, A[1] + ny * hw]]);
+        const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), top = (Math.max(...gs) + z0) / 2 + wl.h;
+        out.push({ outer: ring, holes: [], z0, z1: top, height: wl.h, known: wl.known, est: 'wall rule', wall: true, tags: { name: wl.name, historic: 'wall' }, landmark: wl.name || '' });
+        // Merlons along castle and city walls: 1.4 m teeth every 3.2 m, 1 m high.
+        if (wl.kind !== 'wall') for (let m = s0 + 1.2; m + 1.4 <= s1 - 0.4; m += 3.2) {
+          const M0 = p(m), M1 = p(m + 1.4), mr = ccw([[M0[0] - nx * hw, M0[1] - ny * hw], [M1[0] - nx * hw, M1[1] - ny * hw], [M1[0] + nx * hw, M1[1] + ny * hw], [M0[0] + nx * hw, M0[1] + ny * hw]]);
+          out.push({ outer: mr, holes: [], z0: top - 0.1, z1: top + 1, height: 1.1, known: false, est: 'wall rule', wall: true, merlon: true, tags: { historic: 'wall' } });
+        }
+      }
+      // A tower where a castle or city wall turns by more than 30°, and at the ends of an open wall.
+      if (wl.kind !== 'wall') {
+        const prev = i ? pts[i - 1] : wl.closed ? pts[pts.length - 2] : null, turn = prev ? Math.abs(((Math.atan2(uy, ux) - Math.atan2(a[1] - prev[1], a[0] - prev[0])) * 180 / Math.PI + 540) % 360 - 180) : 180;
+        if (turn > 30) towers.push({ p: a, h: wl.h + 3, r: Math.max(2.5, wl.w * 1.4), name: '', auto: true });
+        if (!wl.closed && i + 2 === pts.length) towers.push({ p: b, h: wl.h + 3, r: Math.max(2.5, wl.w * 1.4), name: '', auto: true });
+      }
+    }
+  });
+  towers.forEach(tw => {
+    const ring = [...Array(8)].map((_, i) => [tw.p[0] + tw.r * Math.cos(i * Math.PI / 4 + Math.PI / 8), tw.p[1] + tw.r * Math.sin(i * Math.PI / 4 + Math.PI / 8)]);
+    const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs);
+    out.push({ outer: ring, holes: [], z0, z1: (Math.max(...gs) + z0) / 2 + tw.h, height: tw.h, known: false, est: 'tower rule', wall: true, tags: { name: tw.name, historic: 'tower' }, landmark: tw.name || '' });
+  });
+  return out;
+}
+// Bridge decks: a bridge spans straight from where it leaves the ground to where it lands, never dipping under the
+// banks; cut into pieces of at most 6 m, each a 1.2 m slab at the deck level of its middle.
+function bridgeSolids(roads, ground) {
+  const out = [];
+  roads.filter(r => r.bridge && !r.tunnel).forEach(r => {
+    const P = r.pts, cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    const Lt = cum[cum.length - 1]; if (Lt < 1) return;
+    const zA = ground(P[0][0], P[0][1]), zB = ground(P[P.length - 1][0], P[P.length - 1][1]), hw = Math.max(1, r.width / 2);
+    for (let i = 0; i + 1 < P.length; i++) {
+      const a = P[i], b = P[i + 1], L0 = cum[i + 1] - cum[i]; if (L0 < 0.2) continue;
+      const ux = (b[0] - a[0]) / L0, uy = (b[1] - a[1]) / L0, nx = -uy, ny = ux, n = Math.max(1, Math.ceil(L0 / 6));
+      for (let k = 0; k < n; k++) {
+        const s0 = L0 * k / n, s1 = L0 * (k + 1) / n + (k === n - 1 ? 0 : 0.05), sm = cum[i] + (s0 + s1) / 2, p = s => [a[0] + ux * s, a[1] + uy * s];
+        const A = p(s0), B = p(s1), m = p((s0 + s1) / 2), deck = Math.max(zA + (zB - zA) * sm / Lt, ground(m[0], m[1]) + 0.4) + 0.3;
+        let ring = [[A[0] - nx * hw, A[1] - ny * hw], [B[0] - nx * hw, B[1] - ny * hw], [B[0] + nx * hw, B[1] + ny * hw], [A[0] + nx * hw, A[1] + ny * hw]];
+        if (area(ring) < 0) ring = ring.reverse();
+        out.push({ outer: ring, holes: [], z0: deck - 1.2, z1: deck, height: 1.2, known: true, est: 'bridge', bridge: true, tags: { name: r.name, bridge: 'yes' } });
+      }
+    }
+  });
+  return out;
+}
+
+window.ATLand = { wallSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

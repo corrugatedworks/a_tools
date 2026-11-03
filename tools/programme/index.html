@@ -58,6 +58,7 @@
         <tbody id="rooms"></tbody>
       </table>
       <button id="add" class="btn block" style="margin-top:8px">+ Add space</button>
+      <a class="btn block" id="precLink" href="../precedents/index.html" style="margin-top:8px;text-align:center">Built precedents of this type ↗</a>
     </div>
 
     <div class="group">
@@ -80,7 +81,7 @@
       <div class="row">
         <button id="csv" class="btn">Schedule · CSV</button>
         <button id="svg" class="btn">Diagram · SVG</button>
-        <button id="print" class="btn">PDF</button>
+        <button id="print" class="btn primary">Sheet · PDF</button>
       </div>
     </div>
   </aside>
@@ -106,6 +107,7 @@
 </main>
 
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const ZONES = {
@@ -170,6 +172,9 @@ function load() {
 
 // ---------- Panel ----------
 Object.entries(TEMPLATES).forEach(([k, t]) => $('template').add(new Option(t.name, k)));
+// The Precedent Finder searches buildings of the template's type (student housing reads as housing).
+function precLink() { const k = $('template').value; $('precLink').href = '../precedents/index.html' + (k && k !== 'blank' ? '?type=' + k : ''); }
+$('template').addEventListener('change', precLink); setTimeout(precLink);
 $('template').onchange = () => {
   if (!confirm('Replace your current list with this template?')) { $('template').value = P.template || 'blank'; return; }
   P = fromTemplate($('template').value); renderAll(true);
@@ -329,7 +334,21 @@ $('csv').onclick = () => {
   ATools.download('programme.csv', rows.map(r => r.map(q).join(',')).join('\n') + '\n', 'text/csv');
 };
 $('svg').onclick = () => ATools.downloadSvg($('bubbles'), 'bubble-diagram.svg');
-$('print').onclick = () => window.print();
+// The brief sheet: the bubble diagram, the schedule of spaces and the adjacency matrix.
+$('print').onclick = () => ATSheet.fromPage({ title: 'Programme', kicker: 'Brief · programme', name: 'programme-sheet', root: document.createElement('div'), statsRoot: document.querySelector('.panel'),
+  sheetTitle: () => (TEMPLATES[$('template').value] || {}).name || 'Programme',
+  subtitle: () => `${P.rooms.length} spaces on ${P.floors} floor${P.floors > 1 ? 's' : ''}; circulation and walls ${P.ntg}% of net.`,
+  legend: () => ATSheet.swatches(Object.values(ZONES).map(z => [z.label, z.color])).svg, legendW: 70, legendH: Object.keys(ZONES).length * 5,
+  panels: () => {
+    const net = P.rooms.reduce((a, r) => a + r.area * r.n, 0), f = v => Math.round(v).toLocaleString('en-GB');
+    const sched = [['Space', 'Area', 'No.', 'Total'], ...P.rooms.map(r => [r.name, f(r.area) + ' m²', r.n, f(r.area * r.n) + ' m²']), [], ['Net area', '', '', f(net) + ' m²'], [`Circulation ${P.ntg}%`, '', '', f(net * P.ntg / 100) + ' m²'], ['Gross area', '', '', f(net * (1 + P.ntg / 100)) + ' m²']];
+    const sym = { m: '●', n: '○', a: '×' }, R = P.rooms;
+    const mat = [['', ...R.map((_, i) => String(i + 1))], ...R.map((a, i) => [`${i + 1}  ${a.name}`, ...R.map((b, j) => i === j ? '·' : sym[P.links[pair(a.id, b.id)]] || '')])];
+    return [{ title: 'Bubble diagram', sub: 'Area to scale; lines show adjacencies', body: ATSheet.inline($('bubbles')), wide: true },
+      { title: 'Schedule of spaces', body: ATSheet.table(sched, { swatch: i => i <= R.length ? (ZONES[R[i - 1].zone] || {}).color : null, bold: i => i === sched.length - 1 }) },
+      { title: 'Adjacency', sub: '● must touch · ○ near · × apart', body: ATSheet.table(mat, { swatch: i => i <= R.length ? (ZONES[R[i - 1].zone] || {}).color : null }) }];
+  },
+  sources: 'Areas are typical starting values for an early brief; check them against the client brief and local standards. Made with a_tools.' });
 
 load();
 renderAll();

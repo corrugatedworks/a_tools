@@ -7,15 +7,11 @@ Free, browser-based design tools for architects and architecture students.
 | Tool | Status | Path |
 | --- | --- | --- |
 | Hub | Prototype | [`index.html`](index.html) |
-| Sun & Shadow Study | Prototype | [`tools/sun-shadow/`](tools/sun-shadow/index.html) |
+| Sun Study (shadows, sun hours, facades) | Prototype | [`tools/sun-study/`](tools/sun-study/index.html) |
 | Site Climate | Prototype | [`tools/climate/`](tools/climate/index.html) |
 | Zoning Envelope | Prototype | [`tools/zoning/`](tools/zoning/index.html) |
-| Figure-Ground | Prototype | [`tools/figure-ground/`](tools/figure-ground/index.html) |
 | Walkability | Prototype | [`tools/walkability/`](tools/walkability/index.html) |
 | Site Analysis Sheet | Prototype | [`tools/site-sheet/`](tools/site-sheet/index.html) |
-| 3D Context | Prototype | [`tools/context-3d/`](tools/context-3d/index.html) |
-| Sun Hours | Prototype | [`tools/sun-hours/`](tools/sun-hours/index.html) |
-| Facade Sun | Prototype | [`tools/facade-sun/`](tools/facade-sun/index.html) |
 | Precedent Finder | Prototype | [`tools/precedents/`](tools/precedents/index.html) |
 | Site Section | Prototype | [`tools/site-section/`](tools/site-section/index.html) |
 | Urban Analysis Map | Prototype | [`tools/urban-map/`](tools/urban-map/index.html) |
@@ -23,7 +19,12 @@ Free, browser-based design tools for architects and architecture students.
 | Terrain Model | Prototype | [`tools/terrain-model/`](tools/terrain-model/index.html) |
 | Programme & Adjacency | Experimental, not linked from the hub | [`tools/programme/`](tools/programme/index.html) |
 
-### Sun & Shadow Study
+### Sun Study
+
+One page for the three sun tools (the old addresses open the matching tab): your building, drawn or picked from the map, its height and the neighbouring buildings within 300 m are loaded once with the shared heights; a height set by hand on a neighbour counts in every tab.
+
+#### Shadows (was Sun & Shadow Study)
+
 
 Pick a site on the map, draw a building footprint, set its height, and see:
 
@@ -39,11 +40,13 @@ One year of hourly ERA5 weather (Open-Meteo) for the site: monthly temperature b
 
 ### Zoning Envelope
 
-Plot size, setbacks, site coverage, FAR, height limit and floor heights in; buildable footprint, floors, floor area, governing rule, plan and massing SVG out. Türkiye mode uses TAKS / KAKS (emsal) / Hmax terms. Pre-check only.
+Plot size, setbacks, site coverage, FAR, height limit and floor heights in; buildable footprint, floors, floor area, governing rule, plan and massing out. Türkiye mode uses TAKS / KAKS (emsal) / Hmax terms. Pre-check only.
+
+**Real parcel** (`assets/lib/parcel.js`): open the plot as KML, KMZ, GeoJSON or DXF (in Türkiye, download it from parselsorgu.tkgm.gov.tr by ada / parsel; the tool does not query TKGM itself), or tap its corners on the map. The street edge (longest by default, or chosen) takes the front setback, the edges facing away from it the rear one, the rest the side one; the buildable area is traced from a distance field, so concave plots work too, and site coverage shrinks it evenly. "Load the terrain and the buildings around" puts the envelope on the real ground (terrain engine) among its neighbours (shared data layer and heights), with the most the setbacks and height limit allow dashed. The parcel is shared: the Terrain Model draws and exports it, the Site Section marks where the line crosses it.
 
 ### Figure-Ground
 
-Buildings, roads, water and green areas from OpenStreetMap (Overpass) around the site at 500 m, 1 km or 2 km, drawn as figure-ground, inverse or context. Built coverage, median footprint and grain. SVG (layered) and 3000 px PNG export.
+Now a sheet of the Urban Analysis Map (the old address opens it): black on white, inverse, or context (buildings in grey, the site's block in the accent colour), with road centrelines, water, parks and green and the site ring as options, and a 300 dpi PNG of any sheet.
 
 ### Walkability
 
@@ -51,35 +54,29 @@ The OSM footpath and street network within a 15-minute walk, coloured by 5 / 10 
 
 ### Site Analysis Sheet
 
-One A3 landscape board for the site: figure-ground, sun path, wind rose, temperature and rain/sun charts, key figures and design notes. Prints to A3 or saves as PDF from the browser.
+A board composer. Pick the site and the paper, press Make sheet: the figure-ground, 3D context, sun path, wind rose, temperature, rain and sun and key figures are drawn, the design notes go into the title block. Any sheet window in the other tools (and the Urban Analysis Map and the Terrain Model plan) has “+ Site board”, which keeps that drawing in the browser (IndexedDB); kept drawings are listed with the built-in panels, each can be switched off, moved up or down, or removed, and the board is laid out on the chosen paper as one drawing sheet (Print · PDF, SVG, PNG).
 
 ### 3D Context
 
-OSM buildings (heights from `height`, `building:levels` or an editable default; courtyards kept) and an optional 10 × 10 Copernicus DEM elevation grid from Open-Meteo, previewed as an axonometric from four directions and exported as closed solids in OBJ (Y up), DXF (3DFACE on Buildings / Terrain / Streets layers) or binary STL. Metres, origin at the site point. Roofs are flat. Uses [earcut](https://github.com/mapbox/earcut) for roof triangulation.
-
-### Sun Hours
-
-Hours of direct sun on the ground (1 m grid, sun every 10 minutes) for any day, in a 150, 200 or 300 m square. Shadows come from OSM buildings up to 120 m outside the square and from an optional footprint you draw. Reports mean sun on open ground, the share in shade all day, and a pass / fail check against a sunlight rule (UK BRE preset: 2 h on 50% of open ground on 20 March, or custom numbers). Shadows are rasterised on a canvas, one pass per sun position.
-
-### Facade Sun
-
-Draw a footprint or pick a mapped building. Each facade (footprint edge, near-straight edges merged) gets six sample points (both ends and the middle, ground and top floor). For each point a 1° horizon profile is ray-cast against OSM neighbours within 200 m and the building itself; then every hour of a year is checked: the sun must be up, in front of the facade and above that horizon. Solar radiation on the vertical surface comes from Open-Meteo ERA5 hourly direct and diffuse radiation (direct × cos incidence, half the diffuse sky reduced by obstructions, ground reflection 0.2). Outputs: sun hours and kWh/m² per facade and month, share taken by neighbours, orientation-based shading notes (overhang depth for the equator-facing side), SVG plan diagram and CSV.
+Now part of the Terrain Model (the old address opens it): buildings and ground as OBJ, DXF, STL or Rhino from 250 m to 5 km, with the default height for buildings with none and the height per floor as settings.
 
 ### Precedent Finder
 
-Searches Wikidata (SPARQL at query.wikidata.org) for buildings by architect (P84), building type (P31, one subclass level), style (P149), country (P17), inception year (P571) and distance from the site (`wikibase:around` on P625). By default only items with a photo (P18) and a known architect. The best known 150 (by sitelink count) come back as cards with Commons thumbnails, a map view and a detail view with the English Wikipedia summary and the photo's author and licence from the Commons API. Starred items form a board kept in the browser, printed as one A3 sheet (up to 9, each photo credited) or exported as CSV. Architect, style and country fields use `wbsearchentities` suggestions.
+Searches Wikidata (SPARQL at query.wikidata.org) for buildings by architect (P84), building type (P31, one subclass level), style (P149), country (P17), inception year (P571) and distance from the site (`wikibase:around` on P625). By default only items with a photo (P18) and a known architect. The best known 150 (by sitelink count) come back as cards with Commons thumbnails, a map view and a detail view with the English Wikipedia summary and the photo's author and licence from the Commons API. Starred items form a board kept in the browser, printed as one drawing sheet (up to 12, photos fetched from Commons so SVG and PNG keep them, each photo credited) or exported as CSV. Architect, style and country fields use `wbsearchentities` suggestions.
 
 ### Site Section
 
-Draw a line A–B (up to 1 km) on the map. Terrain: 100 samples along the line from Copernicus DEM (90 m) via the Open-Meteo elevation API. Buildings and streets: Overpass around the line. Buildings the line crosses are cut (even-odd intervals of the line against each footprint, holes included) and drawn in black; buildings on the chosen side within a set depth are projected onto the section plane and drawn as a lighter elevation, far to near, standing on the ground level at their own centre. Streets crossed are marked with their width (`width` tag, else lanes or a default per road class). For the widest street crossed, W is the distance between the first cut buildings either side and H their mean height. Spot levels every 5–250 m and at building bases. Exports: SVG, DXF (R12 polylines and text in metres, x from A, y above sea level) and an A3 print at a true scale (1:100 to 1:5000) with optional vertical exaggeration.
+Draw a line A–B (up to 1 km) on the map. Terrain: the Terrain Model's engine (Mapterhorn or AWS terrain tiles, 30 m or finer, one sample every 4 m), falling back to Copernicus DEM (90 m) via the Open-Meteo elevation API. Buildings and streets: Overpass around the line. Buildings the line crosses are cut (even-odd intervals of the line against each footprint, holes included) and drawn in black; buildings on the chosen side within a set depth are projected onto the section plane and drawn as a lighter elevation, far to near, standing on the ground level at their own centre. Streets crossed are marked with their width (`width` tag, else lanes or a default per road class). For the widest street crossed, W is the distance between the first cut buildings either side and H their mean height. Spot levels every 5–250 m and at building bases. Exports: SVG, DXF (R12 polylines and text in metres, x from A, y above sea level) and a drawing sheet at a true scale (1:100 to 1:5000, each listed with the smallest paper that holds it; Auto picks that paper) with optional vertical exaggeration.
 
 ### Urban Analysis Map
 
-Pick a frame (the A3 map area of 300 × 256 mm at 1:1000, 1:2000 or 1:5000) and load everything in it from Overpass in one query. Four sheets share the frame. Land use: buildings coloured by use from their own tags (`building`, `amenity`, `shop`, `office`, `tourism`); a residential building with shops or cafés mapped inside it becomes "residential with shops"; untagged buildings take the use of the `landuse` area around them, else stay "not tagged"; counts and footprint share per use. Transport: streets drawn by OSM road class (the usual proxy for traffic) with km per class in the frame, rail, tram and metro lines, and stops by mode (bus, dolmuş, tram, metro, rail, ferry; duplicates of the same stop within 40 m merged). Open space: parks, playgrounds, woods, cemeteries, beaches, squares and water with their area inside the frame, and mapped trees. Landmarks: named historic, listed (`heritage`), museum, attraction and tower features, numbered from the top. Three graphic styles: Atlas (muted flat colour on a pale ground, white party walls, one red accent), Riso (three overprinted inks, yellow, blue and pink, with multiply blending and a slight misregistration; mixed uses read as mixed inks) and Ink (black and white hatches and dot screens that photocopy cleanly). Exports: SVG per sheet, CSV of all counts, and a print of one sheet or all four as A3 landscape pages.
+Pick a scale (1:500 to 1:5000) and a paper (A4 to A0, landscape or portrait); the frame is the drawing area of that sheet at that scale and load everything in it from Overpass in one query. Four sheets share the frame. Land use: buildings coloured by use from their own tags (`building`, `amenity`, `shop`, `office`, `tourism`); a residential building with shops or cafés mapped inside it becomes "residential with shops"; untagged buildings take the use of the `landuse` area around them, else stay "not tagged"; counts and footprint share per use. Transport: streets drawn by OSM road class (the usual proxy for traffic) with km per class in the frame, rail, tram and metro lines, and stops by mode (bus, dolmuş, tram, metro, rail, ferry; duplicates of the same stop within 40 m merged). Open space: parks, playgrounds, woods, cemeteries, beaches, squares and water with their area inside the frame, and mapped trees. Landmarks: named historic, listed (`heritage`), museum, attraction and tower features, numbered from the top. Three graphic styles: Atlas (muted flat colour on a pale ground, white party walls, one red accent), Riso (three overprinted inks, yellow, blue and pink, with multiply blending and a slight misregistration; mixed uses read as mixed inks) and Ink (black and white hatches and dot screens that photocopy cleanly). Exports: SVG and 300 dpi PNG per sheet, CSV of all counts, and a print of one sheet or all of them at the chosen paper size.
 
 ### Isometric Map
 
-A 300 m to 1 km square around the site drawn as an isometric A3 sheet from eight directions, in three styles (Warm, Clay, Ink). One Overpass query brings buildings, building parts, streets, coastline, water, green, squares, trees, city walls, towers and minarets; terrain is a 12 × 12 grid from the Open-Meteo elevation API with building bumps removed by a morphological opening (the same as Site Section and 3D Context), drawn true or ×2. The sea is built from `natural=coastline` (land on the left), clipped to the square. Heights: OSM `height`, else `building:levels` × 3.2 m, else type defaults for monuments (minaret 45 m, mosque body scaled to its footprint with a dome on the main part, keep 20 m, defensive tower 14 m, city wall 10 m × 4 m, tomb with a dome), else an estimate: the GHSL built-height layer (GHS-BUILT-H 2018, average building height per 90 m cell, CC BY 4.0, read from its cloud-optimised GeoTIFF with range requests through `assets/lib/ghsl.js`) scaled by footprint size with ±1 floor of jitter, falling back to footprint size alone, or a fixed floor count. A large `historic=castle` area is ground, not a building; walls get crenellations; `roof:shape=pyramidal|cone` and `dome` are drawn. Exports: SVG, PNG (4200 × 2970 px), A3 print, and the same scene as a 3D model (OBJ, DXF with 3D faces plus street, green, water and tree layers, and binary STL with a closed base for 3D printing) through `assets/lib/model.js`.
+A 300 m to 1 km square around the site drawn as an isometric A3 sheet from eight directions, in three styles (Warm, Clay, Ink). One Overpass query brings buildings, building parts, streets, coastline, water, green, squares, trees, city walls, towers and minarets; terrain comes from the Terrain Model engine (see below). The sea is built from `natural=coastline` (land on the left), clipped to the square. Heights: OSM `height`, else `building:levels` × 3.2 m, else a Wikidata landmark height, else type defaults for monuments (minaret 45 m, mosque body scaled to its footprint with a dome on the main part, keep 20 m, defensive tower 14 m, city wall 10 m × 4 m, tomb with a dome), else an estimate: the GHSL built-height layer (GHS-BUILT-H 2018, average building height per 90 m cell, CC BY 4.0, read from its cloud-optimised GeoTIFF with range requests through `assets/lib/ghsl.js`) scaled by footprint size with ±1 floor of jitter, falling back to footprint size alone, or a fixed floor count. A large `historic=castle` area is ground, not a building; walls get crenellations; `roof:shape=pyramidal|cone` and `dome` are drawn. Exports: SVG and PNG (4200 × 2970 px) of the poster, a drawing sheet on any paper (the diorama in the a_tools frame with its legend and notes), and the same scene as a 3D model (OBJ, DXF with 3D faces plus street, green, water and tree layers, and binary STL with a closed base for 3D printing) through `assets/lib/model.js`.
+
+The ground comes from the Terrain Model engine (Mapterhorn: Copernicus GLO-30 or national lidar; AWS Terrain Tiles as the fallback), about 10 m apart, with roofs stripped by an opening, instead of a 12 × 12 grid of 90 m points: hills read as hills. Terrain can be flat, true, exaggerated × 2 or **stepped like a contour model** (plates of 1–50 m, about a dozen over the site, cut with `ATTerrain.plateRegions`, stacked with their walls and alternating tones). Buildings use the shared heights (Wikidata landmarks, GHSL with the position jitter). The Terrain Model's Drawing tab opens the isometric drawing of the same site and size, and the Isometric Map links back for the 3D files.
 
 ### Terrain Model
 
@@ -97,6 +94,8 @@ A 500 m to 5 km square around the site turned into a 3D model in the browser, fr
 - **Place names**: Wikidata items in the square that are listed (P1435) or are castles, mosques, churches, towers, museums and the like (SPARQL, CC0), then Overture places (landmarks, culture, parks, civic buildings); 18–24 labels, spaced out. In 3D, the plan SVG, GeoJSON, KMZ and the 3D files.
 - **ESA WorldCover 2021** (CC BY 4.0) as the simplified `land_cover` polygons of Overture's base theme (the WorldCover COGs on AWS send no CORS header): shown as a map and compared with the rule-based land cover (agreement and the main differences in the legend).
 - **OpenAerialMap**: a texture option. The newest openly licensed drone or aerial image (CC BY, CC0, ODbL; no NC/ND) covering at least 30% of the square, read from its cloud-optimised GeoTIFF (JPEG tiles, overviews, EPSG:4326, 3857 or UTM) and credited per image.
+
+**Castles, city walls and bridges**: castle and city walls (`barrier=city_wall`, `historic=castle_wall | citywalls`, a castle drawn as a closed `barrier=wall`) stand on the slope as 8–10 m walls (or their `height` / `width` tags) in pieces of at most 8 m, with merlons and a tower wherever the wall turns by more than 30°; mapped defensive towers stand as octagons. Bridges (`bridge=yes`) span straight between where they leave and land on the ground, never dipping into the valley, as 1.2 m decks. In the 3D files they are the layers Buildings::Walls and towers and Bridges. Tested on Kars Kalesi and the bridges over the Kars Çayı.
 
 The ground is then shaped like a site model: roads get level benches across the slope (a running mean along the centre line), mapped streams get beds that never rise downstream, and each building sits on a pad at the median ground under its footprint. On the natural ground (sea flattened to 0 m) the tool computes:
 
@@ -142,6 +141,16 @@ Data credits: Mapterhorn (see its attribution page; Copernicus DEM © DLR/Airbus
 ### Programme & Adjacency
 
 An editable space list (area, number, zone) from templates (house, primary school, library, office floor, student housing), net / gross / floor-plate totals, an adjacency matrix (must / near / apart) and a force-laid bubble diagram with circle area proportional to floor area. Draggable; kept in the browser; CSV schedule and SVG diagram export.
+
+**Data sources page** (`sources.html`, linked from the top bar of every page): every source in plain words, grouped as maps and buildings, building heights, ground and sea floor, satellite and vegetation, sun, weather and climate, people and heritage; what each gives, where it is read from, its licence and the tools that use it; what happens to your own files; and the sources left out for licence reasons. Every page and every sheet carries © 2026 Utku Coşkuner.
+
+**One sheet language** (`assets/lib/sheet.js`): every printed output is a drafting sheet: a double frame with grid references (1, 2, 3… across, A, B, C… down), register marks, a ruled title block (kicker, title, site and coordinates, legend, notes, sources, scale bar and north point, scale and date cells, the a_t stamp and the sheet number), Inter and JetBrains Mono on warm paper, one accent colour. Any ISO paper from A4 to A0, landscape (title block as a column on the right) or portrait (title strip along the foot, legend in a column). Drawings made to a scale choose the smallest paper that holds them (Auto) or tell you when they would be shrunk. The sheet window (paper, orientation, live preview, Print · PDF, SVG, PNG) is the same in every tool: Urban Analysis Map, Isometric Map, Site Section, Terrain Model (plan), Sun Study (shadows, sun hours, facades), Zoning Envelope, Site Climate, Walkability, Programme (bubble diagram, schedule, adjacency matrix) and the Precedent board. Several drawings on one sheet are laid out in justified rows; tables keep their type size.
+
+**Shared data layer** (`assets/lib/data.js`, loaded on demand by `ATools.overpass`): every OpenStreetMap query goes to Overpass and its mirrors first. When the first server fails, the same area is read in the background from **OpenFreeMap** (OpenStreetMap vector tiles in the OpenMapTiles schema, rebuilt weekly; buildings with heights, roads, water, land cover, parks, points of interest), then from **Overture Maps** if that fails too; whichever answers is used when every mirror is down, and a short message says where the map came from. Tools that draw buildings ask for a merge: Overture adds the footprints OpenStreetMap lacks (Microsoft, Google and Esri footprints traced from imagery).
+
+**Shared building heights** (`ATFabric.masses` with `ATData.context`): OSM height or levels first; else GHSL (GHS-BUILT-H, the average built height of each ~90 m cell, from satellite data) spread over the footprint, with a ±1 floor jitter tied to the building's position so every tool and source gives the same height; landmarks take their Wikidata height (P2048) or a rule for their kind (castles 14 m, clock towers 18 m, towers 20 m, mosques and churches from the span of the hall, tombs and baths 7 m). Terrain Model, Isometric Map, Site Section, Site Sheet and Sun Study use the same call.
+
+The hub lists the tools in the order of a project: 01 Understand the site (Urban Analysis Map, Site Climate, Walkability), 02 Model the site (Terrain Model, Isometric Map), 03 Test the design (Zoning Envelope, Sun Study, Site Section), 04 Present (Site Analysis Sheet), 05 Brief (Programme & Adjacency, Precedent Finder). The Programme links each template to the Precedent Finder (`?type=library`, `school`, `house`, `office`, `housing`, …), which starts that search.
 
 All tools share `assets/atools.css` and `assets/atools.js`. Calculations used by more than one tool live in `assets/lib/`: `sun.js` (sun position, sun path), `climate.js` (Open-Meteo download, climate summary, charts, design notes) `fabric.js` (OSM buildings, figure-ground drawing, building masses with heights, roof stripping for the elevation model) and `model.js` (3D meshes and OBJ / DXF / STL writers). Also, the site set on the hub (or in any tool) is stored in the browser and reused by the others.
 
