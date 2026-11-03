@@ -1,5 +1,7 @@
 # a_tools
 
+
+Work in progress and the approved next steps (UI/UX redesign): see [`NEXT.md`](NEXT.md).
 Free, browser-based design tools for architects and architecture students.
 
 ## Tools
