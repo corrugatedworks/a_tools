@@ -5,7 +5,7 @@
   // Pilot settings. Both keys are public by design (they only allow sending, not reading).
   // feedbackKey: Web3Forms access key; feedback arrives by e-mail. Empty = open a GitHub issue instead.
   // goatcounter: GoatCounter site code (cookie-free visit counter). Empty = no counting.
-  const CONFIG = { feedbackKey: '', goatcounter: '', repo: 'jerkovjerkinov/a_tools' };
+  const CONFIG = { feedbackKey: '', goatcounter: '', repo: 'corrugatedworks/a_tools' };
 
   function getSite() {
     try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; }

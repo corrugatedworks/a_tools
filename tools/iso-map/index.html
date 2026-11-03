@@ -746,7 +746,7 @@ function drawing() {
     'Data © OpenStreetMap contributors (ODbL).', ...(D.ghsl && mode === 'est' ? ['Heights: GHS-BUILT-H 2018, EC JRC (CC BY 4.0).'] : []), `Drawn with a_tools, ${new Date().toISOString().slice(0, 10)}.`].filter((x, i) => x !== '' || i === 5);
   o += `<text x="${PX}" y="${yy}" font-size="12" letter-spacing="2" font-weight="700" fill="${C.ink}">NOTES</text>`;
   notes.forEach((n, i) => o += `<text x="${PX}" y="${yy + 24 + i * 19}" font-size="12.5" fill="${/^(Data|Heights:|Drawn)/.test(n) ? C.mute : C.ink}">${esc(n)}</text>`);
-  o += `<text x="${PX}" y="${H - 52}" font-size="12" fill="${C.mute}">jerkovjerkinov.github.io/a_tools</text>`;
+  o += `<text x="${PX}" y="${H - 52}" font-size="12" fill="${C.mute}">corrugatedworks.github.io/a_tools</text>`;
   return o + '</svg>';
 }
 
