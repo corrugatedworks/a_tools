@@ -17,6 +17,10 @@ const num = v => { const n = parseFloat(String(v || '').replace(',', '.')); retu
 
 // Two Overpass queries run side by side: buildings, and everything else. Smaller queries get through busy servers
 // more often, and one failing still leaves the other.
+// Walls, towers and bridges: also asked on their own when the main answer came from a stand-in without them.
+const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];
+     node["man_made"="tower"]["tower:type"="defensive"];node["historic"="tower"];)->.f; .f out geom;`;
+const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} way["highway"]["bridge"~"^(yes|viaduct|aqueduct)$"]; out geom;`;
 function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
   const B = '(way["building"];relation["building"]["type"="multipolygon"];)->.b; .b out geom;';
@@ -30,8 +34,7 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
      way["landuse"~"^(forest|orchard|vineyard|grass|meadow|cemetery|farmland|allotments|recreation_ground|village_green|plant_nursery)$"];
      relation["landuse"~"^(forest|orchard|vineyard|meadow|farmland|grass)$"];
      way["leisure"~"^(park|garden|pitch|golf_course|nature_reserve|playground)$"];relation["leisure"~"^(park|garden|golf_course)$"];)->.g; .g out geom;
-    (way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];
-     node["man_made"="tower"]["tower:type"="defensive"];node["historic"="tower"];)->.f; .f out geom;`;
+    ${FORTS}`;
   if (part === 'buildings') return head + B;
   if (part === 'rest') return head + rest;
   return head + (buildings ? B : '') + rest;
@@ -44,7 +47,15 @@ async function load(o, half, opts = {}) {
   const res = await Promise.allSettled(parts.map(part => ATools.overpass(query(bb, { part }), 60000)));
   const ok = res.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!ok.length) throw res[0].reason;
-  return { elements: ok.flatMap(j => j.elements || []), osm3s: ok[0].osm3s, failed: parts.filter((_, i) => res[i].status !== 'fulfilled') };
+  const out = { elements: ok.flatMap(j => j.elements || []), osm3s: ok[0].osm3s, failed: parts.filter((_, i) => res[i].status !== 'fulfilled') };
+  // The stand-ins (OpenFreeMap, Overture) have no castle walls and no bridge flags: ask OpenStreetMap for just those.
+  const restJ = res[parts.indexOf('rest')], fb = restJ && restJ.status === 'fulfilled' && restJ.value.fallback;
+  if (fb) {
+    out.fallback = fb;
+    try { const f = await ATools.overpass(FORTS_Q(bb), 30000, { direct: true }); const seen = new Set(out.elements.map(e => e.type + e.id)); (f.elements || []).forEach(e => { if (!seen.has(e.type + e.id)) out.elements.push(e); }); out.forts = 'osm'; }
+    catch (e) { out.forts = 'missing'; }
+  }
+  return out;
 }
 
 // Join member ways of a multipolygon into closed rings (members are often split into several ways).
