@@ -48,6 +48,7 @@
   }
   .group-h { font-size: 15px; font-weight: 650; margin: 28px 0 12px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
   .group-h span { font-size: 13px; font-weight: 400; color: var(--muted); }
+  .group-h .no { font: 600 12px var(--mono, ui-monospace, monospace); color: var(--accent); letter-spacing: .04em; }
 </style>
 </head>
 <body>
@@ -85,80 +86,90 @@
     </div>
   </section>
 
-  <h2 class="section">Tools</h2>
-  <h3 class="group-h">Sheets and drawings<span>Ready-to-print boards and drawings of the site and its surroundings.</span></h3>
+  <h2 class="section">Tools, in the order of a project</h2>
+  <h3 class="group-h"><span class="no">01</span>Understand the site<span>The place, its climate and how people move through it.</span></h3>
   <div class="tools">
-    <a class="tcard" href="tools/site-sheet/index.html">
-      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1b1b19" stroke-width="1.6"><rect x="2" y="4" width="20" height="16" rx="1.5"/><rect x="4.5" y="7" width="7" height="10" fill="#1b1b19" stroke="none"/><circle cx="16" cy="9.5" r="2.5" stroke="#c8553d"/><path d="M13.5 16h6" stroke="#2f5d8a"/></svg></div>
-      <h3>Site Analysis Sheet</h3>
-      <p>One click, one A3 board: figure-ground, sun path, wind rose, temperature, rain and sun, key figures and design notes. Print it or save as PDF.</p>
-      <div class="meta"><span class="tag live">New</span><span class="tag">A3 board</span><span class="tag">PDF</span></div>
-    </a>
     <a class="tcard" href="tools/urban-map/index.html">
       <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" stroke="#1b1b19"/><rect x="5" y="5" width="5" height="5" fill="#f3d27a" stroke="none"/><rect x="12" y="5" width="7" height="5" fill="#d9604c" stroke="none"/><rect x="5" y="12" width="5" height="7" fill="#b7d6a0" stroke="none"/><path d="M11 3v18M3 11h18" stroke="#c8553d"/><circle cx="16" cy="16" r="2" fill="#2f5d8a" stroke="none"/></svg></div>
       <h3>Urban Analysis Map</h3>
       <p>Analysis sheets for the same frame at a true scale: land use, transport, open space, landmarks, density and the figure-ground (black on white, inverse or context), with legends and counts.</p>
-      <div class="meta"><span class="tag live">New</span><span class="tag">OSM</span><span class="tag">PDF · SVG · CSV</span></div>
-    </a>
-    <a class="tcard" href="tools/iso-map/index.html">
-      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linejoin="round"><path d="M2 15l10 5 10-5-10-5z" stroke="#1b1b19"/><path d="M7 13.5V8l3-1.5 3 1.5v5.5" stroke="#1b1b19"/><path d="M13 11l3-1.5 3 1.5v3.5" stroke="#c8553d"/><path d="M10 6.5V4" stroke="#c8553d"/></svg></div>
-      <h3>Isometric Map</h3>
-      <p>A drawn diorama of your site on its real ground (true, exaggerated or stepped like a contour model): buildings with shadows, domes and minarets, streets, green, water, trees and the main places labelled. A3 sheet, plus the 3D model.</p>
-      <div class="meta"><span class="tag live">New</span><span class="tag">Drawing</span><span class="tag">SVG · PNG · PDF · OBJ · STL</span></div>
-    </a>
-    <a class="tcard" href="tools/site-section/index.html">
-      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6"><path d="M2 19l6-3 6 1 8-4" stroke="#1b1b19"/><rect x="5" y="8" width="5" height="9" fill="#1b1b19" stroke="none"/><rect x="13" y="6" width="5" height="8" stroke="#8a8882"/><path d="M2 4h20" stroke="#c8553d" stroke-dasharray="2 2"/></svg></div>
-      <h3>Site Section</h3>
-      <p>Draw a line to cut a section: terrain with spot levels, cut buildings in black, the buildings behind as an elevation, street H/W. True-scale A3, SVG and DXF.</p>
-      <div class="meta"><span class="tag live">New</span><span class="tag">Section</span><span class="tag">DXF · SVG · PDF</span></div>
-    </a>
-  </div>
-
-  <h3 class="group-h">Sun and climate<span>Sun, shadow, daylight and weather for early design decisions.</span></h3>
-  <div class="tools">
-    <a class="tcard" href="tools/sun-study/index.html">
-      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c8553d" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></div>
-      <h3>Sun Study</h3>
-      <p>Your building among its neighbours: shadows at any hour, hours of sun on the ground around it with the 2-hour rule, and sun and solar heat on every facade through the year.</p>
-      <div class="meta"><span class="tag live">Live</span><span class="tag">Map</span><span class="tag">SVG · PNG · CSV · PDF</span></div>
+      <div class="meta"><span class="tag">OSM</span><span class="tag">PDF · SVG · CSV</span></div>
     </a>
     <a class="tcard" href="tools/climate/index.html">
       <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2f5d8a" stroke-width="1.8"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/></svg></div>
       <h3>Site Climate</h3>
       <p>A year of hourly weather as temperature, comfort, wind rose, rain and sun charts, plus plain-language design clues.</p>
-      <div class="meta"><span class="tag live">Live</span><span class="tag">Wind rose</span><span class="tag">PDF</span></div>
-    </a>
-  </div>
-
-  <h3 class="group-h">Massing and context<span>What you can build, what is around it, and how far people walk.</span></h3>
-  <div class="tools">
-    <a class="tcard" href="tools/zoning/index.html">
-      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1b1b19" stroke-width="1.8"><path d="M4 20V9l8-5 8 5v11z"/><path d="M9 20v-6h6v6" /><path d="M2 20h20" stroke-dasharray="2 2"/></svg></div>
-      <h3>Zoning Envelope</h3>
-      <p>Plot size, setbacks, coverage, FAR and height limit in; buildable footprint, floors and floor area out. TAKS / KAKS mode for Türkiye.</p>
-      <div class="meta"><span class="tag live">Live</span><span class="tag">FAR · Emsal</span><span class="tag">SVG · PDF</span></div>
-    </a>
-    <a class="tcard" href="tools/terrain-model/index.html">
-      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linejoin="round"><path d="M2 16l10 5 10-5" stroke="#1b1b19"/><path d="M2 16l5-6 3 2 4-6 8 10" stroke="#1b1b19"/><path d="M6 15.5c3-1 5 1 8-.5" stroke="#2f5d8a"/><circle cx="17" cy="12" r="1.3" fill="#5f7f4f" stroke="none"/><circle cx="19.3" cy="13.6" r="1" fill="#5f7f4f" stroke="none"/></svg></div>
-      <h3>Terrain Model</h3>
-      <p>A 250 m to 5 km site model from open data: ground and sea floor, roads, water, trees and buildings, satellite land cover, sun, wind and flood analyses. Rhino, CAD, GIS, 3D print and laser files.</p>
-      <div class="meta"><span class="tag live">New</span><span class="tag">3D</span><span class="tag">3DM · DXF · STL · GeoTIFF · laser</span></div>
+      <div class="meta"><span class="tag">Wind rose</span><span class="tag">PDF</span></div>
     </a>
     <a class="tcard" href="tools/walkability/index.html">
       <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="9" stroke="#c8553d"/><circle cx="12" cy="12" r="5.5" stroke="#e0a23a"/><circle cx="12" cy="12" r="2" fill="#2f8a5d" stroke="#2f8a5d"/></svg></div>
       <h3>Walkability</h3>
       <p>Streets reachable on foot in 5, 10 and 15 minutes, the daily needs within reach, and a 15-minute neighbourhood score.</p>
-      <div class="meta"><span class="tag live">Live</span><span class="tag">Map</span><span class="tag">PDF</span></div>
+      <div class="meta"><span class="tag">Map</span><span class="tag">PDF</span></div>
     </a>
   </div>
 
-  <h3 class="group-h">Research<span>Built precedents to learn from.</span></h3>
+  <h3 class="group-h"><span class="no">02</span>Model the site<span>The ground, buildings, trees and water as a 3D model and as a drawing.</span></h3>
   <div class="tools">
+    <a class="tcard" href="tools/terrain-model/index.html">
+      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linejoin="round"><path d="M2 16l10 5 10-5" stroke="#1b1b19"/><path d="M2 16l5-6 3 2 4-6 8 10" stroke="#1b1b19"/><path d="M6 15.5c3-1 5 1 8-.5" stroke="#2f5d8a"/><circle cx="17" cy="12" r="1.3" fill="#5f7f4f" stroke="none"/><circle cx="19.3" cy="13.6" r="1" fill="#5f7f4f" stroke="none"/></svg></div>
+      <h3>Terrain Model</h3>
+      <p>A 250 m to 5 km site model from open data: ground and sea floor, roads, water, trees and buildings, satellite land cover, sun, wind and flood analyses. Rhino, CAD, GIS, 3D print and laser files.</p>
+      <div class="meta"><span class="tag">3D</span><span class="tag">3DM · DXF · STL · GeoTIFF · laser</span></div>
+    </a>
+    <a class="tcard" href="tools/iso-map/index.html">
+      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linejoin="round"><path d="M2 15l10 5 10-5-10-5z" stroke="#1b1b19"/><path d="M7 13.5V8l3-1.5 3 1.5v5.5" stroke="#1b1b19"/><path d="M13 11l3-1.5 3 1.5v3.5" stroke="#c8553d"/><path d="M10 6.5V4" stroke="#c8553d"/></svg></div>
+      <h3>Isometric Map</h3>
+      <p>A drawn diorama of your site on its real ground (true, exaggerated or stepped like a contour model): buildings with shadows, domes and minarets, streets, green, water, trees and the main places labelled. A3 sheet, plus the 3D model.</p>
+      <div class="meta"><span class="tag">Drawing</span><span class="tag">SVG · PNG · PDF · OBJ · STL</span></div>
+    </a>
+  </div>
+
+  <h3 class="group-h"><span class="no">03</span>Test the design<span>What you may build, the sun it gets and gives, and how it sits in section.</span></h3>
+  <div class="tools">
+    <a class="tcard" href="tools/zoning/index.html">
+      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1b1b19" stroke-width="1.8"><path d="M4 20V9l8-5 8 5v11z"/><path d="M9 20v-6h6v6" /><path d="M2 20h20" stroke-dasharray="2 2"/></svg></div>
+      <h3>Zoning Envelope</h3>
+      <p>Plot size, setbacks, coverage, FAR and height limit in; buildable footprint, floors and floor area out. TAKS / KAKS mode for Türkiye.</p>
+      <div class="meta"><span class="tag">FAR · Emsal</span><span class="tag">SVG · PDF</span></div>
+    </a>
+    <a class="tcard" href="tools/sun-study/index.html">
+      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c8553d" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></div>
+      <h3>Sun Study</h3>
+      <p>Your building among its neighbours: shadows at any hour, hours of sun on the ground around it with the 2-hour rule, and sun and solar heat on every facade through the year.</p>
+      <div class="meta"><span class="tag">Map</span><span class="tag">SVG · PNG · CSV · PDF</span></div>
+    </a>
+    <a class="tcard" href="tools/site-section/index.html">
+      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6"><path d="M2 19l6-3 6 1 8-4" stroke="#1b1b19"/><rect x="5" y="8" width="5" height="9" fill="#1b1b19" stroke="none"/><rect x="13" y="6" width="5" height="8" stroke="#8a8882"/><path d="M2 4h20" stroke="#c8553d" stroke-dasharray="2 2"/></svg></div>
+      <h3>Site Section</h3>
+      <p>Draw a line to cut a section: terrain with spot levels, cut buildings in black, the buildings behind as an elevation, street H/W. True-scale A3, SVG and DXF.</p>
+      <div class="meta"><span class="tag">Section</span><span class="tag">DXF · SVG · PDF</span></div>
+    </a>
+  </div>
+
+  <h3 class="group-h"><span class="no">04</span>Present<span>One board that brings the analysis together.</span></h3>
+  <div class="tools">
+    <a class="tcard" href="tools/site-sheet/index.html">
+      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1b1b19" stroke-width="1.6"><rect x="2" y="4" width="20" height="16" rx="1.5"/><rect x="4.5" y="7" width="7" height="10" fill="#1b1b19" stroke="none"/><circle cx="16" cy="9.5" r="2.5" stroke="#c8553d"/><path d="M13.5 16h6" stroke="#2f5d8a"/></svg></div>
+      <h3>Site Analysis Sheet</h3>
+      <p>One click, one A3 board: figure-ground, sun path, wind rose, temperature, rain and sun, key figures and design notes. Print it or save as PDF.</p>
+      <div class="meta"><span class="tag">A3 board</span><span class="tag">PDF</span></div>
+    </a>
+  </div>
+
+  <h3 class="group-h"><span class="no">05</span>Brief<span>What the building holds, and what others have built.</span></h3>
+  <div class="tools">
+    <a class="tcard" href="tools/programme/index.html">
+      <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6"><circle cx="8" cy="9" r="5" stroke="#1b1b19"/><circle cx="17" cy="8" r="3" stroke="#c8553d"/><circle cx="15.5" cy="17" r="4" stroke="#2f5d8a"/><path d="M12.6 10.5l1.6 2.6M12.9 8.4l1.2-.2" stroke="#1b1b19"/></svg></div>
+      <h3>Programme &amp; Adjacency</h3>
+      <p>List the spaces from a template (house, school, library, office, student housing), set which belong together, and get the area schedule and a bubble diagram you can drag into shape. Links to built precedents of the same type.</p>
+      <div class="meta"><span class="tag">Brief</span><span class="tag">CSV · SVG · PDF</span></div>
+    </a>
     <a class="tcard" href="tools/precedents/index.html">
       <div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.6"><rect x="3" y="4" width="8" height="7" rx="1" stroke="#1b1b19"/><rect x="13" y="4" width="8" height="7" rx="1" stroke="#1b1b19"/><rect x="3" y="13" width="8" height="7" rx="1" stroke="#1b1b19"/><circle cx="17" cy="16.5" r="3" stroke="#c8553d"/><path d="M19.2 18.7L21 20.5" stroke="#c8553d"/></svg></div>
       <h3>Precedent Finder</h3>
       <p>Search built work by architect, type, period, style, country or distance from your site, with photos. Collect favourites on a printable A3 board.</p>
-      <div class="meta"><span class="tag live">New</span><span class="tag">Wikidata</span><span class="tag">PDF · CSV</span></div>
+      <div class="meta"><span class="tag">Wikidata</span><span class="tag">PDF · CSV</span></div>
     </a>
   </div>
 
@@ -174,7 +185,7 @@
     <button class="btn primary" type="button" data-feedback>Send feedback</button>
   </div>
 
-  <footer>a_tools · open data from OpenStreetMap, Open-Meteo (ERA5, Copernicus DEM). Results are for early design and education, not for permits or engineering.</footer>
+  <footer>a_tools · open data from OpenStreetMap (also through OpenFreeMap), Overture Maps, Copernicus (Sentinel-2, DEM), Open-Meteo (ERA5), GHSL, Wikidata and more; each tool names its sources. Results are for early design and education, not for permits or engineering.</footer>
 </div>
 
 <script src="assets/atools.js"></script>

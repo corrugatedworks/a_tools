@@ -6,7 +6,7 @@ Every network call is mocked, so these run offline. They guard bugs that were fo
 - `unit.js` also checks the shared building heights (the same building gets the same height with a 150 m or 500 m call and with other ids; a Wikidata height lifts a mosque to 31 m, the rule gives a small one 10 m; OSM levels stay) and the data layer (query area from a bbox or `around:`, themes from OSM keys, OpenFreeMap features read as OSM tags).
 - `browser.js` (Playwright + Chromium):
   - Sun Study: one footprint and the same neighbours give shadows, sun hours (with the rule check and the map legend) and four facades with design notes; the old Sun & Shadow, Sun Hours and Facade Sun addresses open the matching tab;
-  - 3D Context opens the Terrain Model;
+  - 3D Context opens the Terrain Model; the hub shows five steps of a project and eleven tools without badges; the library programme links to a library precedent search;
   - with Overpass down, the old Figure-Ground address opens the Urban Map's figure-ground sheet, drawn from the data layer's fallback (a stand-in here), which it names; the black on white, inverse and context drawings differ and the PNG export is on;
   - every tool opens and runs its main action on a dense synthetic scene (`fixtures/dense.js`) without page errors;
   - Site Section cuts all buildings on a long line and keeps the ground under the roofs;

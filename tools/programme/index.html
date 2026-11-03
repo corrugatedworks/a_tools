@@ -58,6 +58,7 @@
         <tbody id="rooms"></tbody>
       </table>
       <button id="add" class="btn block" style="margin-top:8px">+ Add space</button>
+      <a class="btn block" id="precLink" href="../precedents/index.html" style="margin-top:8px;text-align:center">Built precedents of this type ↗</a>
     </div>
 
     <div class="group">
@@ -170,6 +171,9 @@ function load() {
 
 // ---------- Panel ----------
 Object.entries(TEMPLATES).forEach(([k, t]) => $('template').add(new Option(t.name, k)));
+// The Precedent Finder searches buildings of the template's type (student housing reads as housing).
+function precLink() { const k = $('template').value; $('precLink').href = '../precedents/index.html' + (k && k !== 'blank' ? '?type=' + k : ''); }
+$('template').addEventListener('change', precLink); setTimeout(precLink);
 $('template').onchange = () => {
   if (!confirm('Replace your current list with this template?')) { $('template').value = P.template || 'blank'; return; }
   P = fromTemplate($('template').value); renderAll(true);

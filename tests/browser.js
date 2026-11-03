@@ -92,6 +92,19 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
+  // 1e. The hub in the order of a project, Brief linked: a programme template opens the precedent search for that type.
+  {
+    const p = await page(browser, 'index.html');
+    const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.group-h')].map(h => h.childNodes[1].textContent.trim()), cards: [...document.querySelectorAll('a.tcard')].map(a => a.getAttribute('href').split('/')[1]), live: document.querySelectorAll('.tag.live').length }));
+    ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 11 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live, `Hub: five steps of a project, eleven tools, no New/Live badges ${JSON.stringify(hub)}`);
+    await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
+    const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
+    await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
+    const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
+    ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);
+    await p.context().close();
+  }
+
   // 2. Site Section: a 580 m line through 14 buildings cuts all 14 (buildings near B were dropped before),
   //    and the ground does not ride over the roofs (the elevation model includes +12 m building bumps).
   {

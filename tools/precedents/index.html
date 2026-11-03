@@ -452,6 +452,12 @@ document.querySelectorAll('#presets .chip').forEach(c => c.onclick = () => {
 });
 $('run').onclick = run;
 if (!site) $('near').disabled = true;
+// From the Programme: ?type=library (school, house, office, housing, museum) starts a search for that kind of building.
+{
+  const T = { library: 'Q7075 Q856584', school: 'Q1244442 Q3914', house: 'Q3947 Q3950', office: 'Q1021645', housing: 'Q13402009 Q11755880', museum: 'Q33506', theatre: 'Q24354 Q153562 Q1060829', hospital: 'Q16917', hotel: 'Q27686' };
+  const t = new URLSearchParams(location.search).get('type');
+  if (T[t]) { reset(); $('type').value = T[t]; run(); }
+}
 </script>
 </body>
 </html>
