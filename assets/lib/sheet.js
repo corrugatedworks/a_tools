@@ -20,7 +20,10 @@
 // ATSheet.picker(el, onChange) draws paper and orientation buttons into el and remembers the choice.
 (function () {
 const PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
-const SCALES = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 25000];
+// Drawing scales: 1, 2, 5 in every decade (1:1 … 1:50 000).
+const SCALES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+// The first of those scales at which a drawing needing 1:s fits (s itself when it is one of them).
+const nice = s => SCALES.find(v => v >= s - 1e-6) || Math.ceil(s);
 const CREDIT = '© 2026 Utku Coşkuner';
 const MONO = 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace';
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -35,11 +38,22 @@ function layout(w, h) {
   return { m, portrait, gutter: m * 0.7, tb: portrait ? Math.min(78, Math.max(40, 46 * k)) : Math.min(110, Math.max(70, w * 0.2)), lg: Math.min(110, Math.max(46, w * 0.22)), k };
 }
 // The drawing area of a page, to size a drawing before making it; opts.legend reserves the legend column in portrait.
+// opts.overlay: the drawing fills the whole frame, in the proportions of the paper, and the title block (and the
+// legend column in portrait) lie over it (frame({ overlay }) returns them apart, as .over, to draw last).
 function area(w, h, opts = {}) {
   const L = layout(w, h), x = L.m + 4, y = L.m + 4;
+  if (opts.overlay) return { x: L.m, y: L.m, w: w - 2 * L.m, h: h - 2 * L.m };
   if (!L.portrait) return { x, y, w: w - 2 * L.m - 8 - L.tb - L.gutter, h: h - 2 * L.m - 8 };
   const lg = opts.legend ? L.lg + L.gutter : 0;
   return { x, y, w: w - 2 * L.m - 8 - lg, h: h - 2 * L.m - 8 - L.tb - L.gutter };
+}
+// Where the title block (and the legend column in portrait) sit on the page, in mm: [{ x, y, w, h }].
+function blocks(w, h, opts = {}) {
+  const L = layout(w, h), m = L.m;
+  if (!L.portrait) return [{ x: w - m - L.tb, y: m, w: L.tb, h: h - 2 * m }];
+  const out = [{ x: m, y: h - m - L.tb, w: w - 2 * m, h: L.tb }];
+  if (opts.legend) out.push({ x: w - m - L.lg, y: m, w: L.lg, h: h - 2 * m - L.tb - L.gutter });
+  return out;
 }
 // Scales (from a list) at which an extent of extentM metres fits the drawing area of the paper.
 function fit(extentM, scales = SCALES, paper = 'A3', orient = 'landscape') { const [w, h] = size(paper, orient), A = area(w, h), room = Math.min(A.w, A.h); return scales.filter(s => extentM * 1000 / s <= room); }
@@ -64,7 +78,7 @@ function frame(o) {
   const w = o.w || 420, h = o.h || 297, L = layout(w, h), m = L.m, ink = o.ink || '#1b1b19', paper = o.paper || '#f6f3ec', acc = o.accent || '#c8553d';
   const soft = '#6d6a63', faint = '#a8a398';
   const fs = v => +(v * Math.max(0.8, Math.min(1.6, L.k))).toFixed(2);   // type grows a little with the page
-  const A = area(w, h, { legend: !!o.legend });
+  const A = area(w, h, { legend: !!o.legend, overlay: !!o.overlay });
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" data-area="${[A.x, A.y, A.w, A.h].map(v => +v.toFixed(2)).join(' ')}" font-family="Inter, Helvetica, Arial, sans-serif" fill="${ink}">`;
   s += `<rect width="${w}" height="${h}" fill="${paper}"/>`;
   // Frame: a heavy outer line and a hairline inside it, with grid references in the band between.
@@ -139,7 +153,7 @@ function frame(o) {
     const lw = o.legendW || 80, lh = o.legendH || 30, k = Math.max(0.3, Math.min(fs(1), bw / lw, bh / lh));
     s += `<g transform="translate(${X.toFixed(1)} ${y.toFixed(1)}) scale(${k.toFixed(3)})">${o.legend}</g>`; return y + lh * k;
   };
-  const p = 4;
+  const p = 4, cut = s.length;
   if (!L.portrait) {
     // Column on the right, from the top down: head, site, legend, notes; from the foot up: cells, scale bar and north, sources.
     const tw = L.tb, tx = w - m - tw, ty = m, th = h - 2 * m, X = tx + p, bw = tw - 2 * p, fy = ty + th, cellH = fs(12);
@@ -169,7 +183,8 @@ function frame(o) {
     }
     s += '</g>';
   }
-  return { svg: s, area: A, page: [w, h] };
+  if (o.overlay) return { svg: s.slice(0, cut), over: s.slice(cut), area: A, page: [w, h] };
+  return { svg: s, over: '', area: A, page: [w, h] };
 }
 
 // ---------- Drawings on the sheet ----------
@@ -432,7 +447,7 @@ function crop(svg) {
 // Today's date and a site's coordinates as the sheets write them.
 const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
 
-const api = { PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
+const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
 if (typeof window !== 'undefined') window.ATSheet = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();

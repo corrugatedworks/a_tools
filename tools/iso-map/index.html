@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,16 +9,18 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="../../assets/atools.css">
 <style>
-  .canvas.iso { display: flex; flex-direction: column; overflow: hidden; }
-  .isobar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
-  .isobar .seg { width: 260px; }
+  .canvas.iso { display: flex; flex-direction: column; overflow: hidden; background: var(--map-bg); }
+  .isobar { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+  .isobar .seg { width: 220px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .isobar .seg button.on { background: var(--surface-2); box-shadow: none; font-weight: 600; }
+  .iso-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .iso-stage.with-card .drawwrap { padding-right: 376px; }
+  @media (max-width: 820px) { .iso-stage.with-card .drawwrap { padding-right: 16px; } }
   .isobar .seg button[disabled] { opacity: .45; cursor: default; }
   #map { flex: 1; min-height: 300px; }
-  .drawwrap { flex: 1; overflow: auto; padding: 16px; background: var(--bg); }
+  .drawwrap { flex: 1; overflow: auto; padding: 4px 16px 16px; }
   .drawwrap[hidden], #map[hidden] { display: none; }
   .drawwrap svg { display: block; width: 100%; max-width: 1500px; height: auto; margin: 0 auto; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
-  .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
-  .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   select { width: 100%; }
 </style>
 </head>
@@ -31,63 +33,34 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Isometric Map</h1>
-    <p class="lead">A diorama of your site from open map data: buildings in 3D with sun shadows, streets, green, water and trees, with the main places labelled. Prints as a drawing sheet on any paper size.</p>
-
-    <div class="group">
-      <p class="group-title"><span class="step">1</span>Area</p>
-      <div class="row">
-        <input id="q" type="text" placeholder="Search a place">
-        <button id="go" class="btn" style="flex:0 0 auto">Go</button>
-      </div>
-      <p class="hint">The dashed square is the area drawn. Tap the map to move it.</p>
-      <div class="field" style="margin-top:10px"><span class="label">Size</span>
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Isometric Map</h1>
+      <p class="lead">A diorama of your site from open map data: buildings in 3D with sun shadows, streets, green, water and trees, with the main places labelled. Prints as a drawing sheet on any paper size.</p>
+      <div class="group" id="gArea">
+        <p class="group-title"><span class="step">1</span>Area</p>
+        <div class="row">
+          <input id="q" type="text" placeholder="Search a place">
+          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+        </div>
+        <p class="hint">The dashed square is the area drawn. Tap the map to move it.</p>
+        <p class="label" style="margin:12px 0 6px">Size</p>
         <div class="seg" id="size"><button data-v="300">300 m</button><button data-v="500" class="on">500 m</button><button data-v="700">700 m</button><button data-v="1000">1 km</button></div>
       </div>
-      <button id="run" class="btn primary block">Draw the map</button>
-      <a class="hint" id="tmLink" href="../terrain-model/index.html" style="display:block;margin-top:8px">The same site as a 3D model, CAD, GIS and laser files: Terrain Model ↗</a>
-      <p class="hint" id="status"></p>
+      <div class="group" id="gHeights">
+        <p class="group-title"><span class="step">2</span>Heights</p>
+        <div class="field"><label for="hmode">Heights not in OSM</label>
+          <select id="hmode"><option value="est" selected>Estimate (local built height + footprint)</option><option value="2">2 floors</option><option value="4">4 floors</option><option value="6">6 floors</option></select>
+        </div>
+        <div class="field"><label for="terr">Terrain</label>
+          <select id="terr"><option value="0">Flat</option><option value="1" selected>True heights</option><option value="2">Exaggerated × 2</option><option value="step">Stepped, like a contour model</option></select>
+        </div>
+      </div>
+      <a class="hint" id="tmLink" href="../terrain-model/index.html" style="display:block">The same site as a 3D model, CAD, GIS and laser files: Terrain Model ↗</a>
     </div>
-
-    <div class="group">
-      <p class="group-title"><span class="step">2</span>Drawing</p>
-      <div class="field"><label for="view">Seen from</label>
-        <select id="view"><option value="225" selected>South-west</option><option value="180">South</option><option value="135">South-east</option><option value="90">East</option><option value="45">North-east</option><option value="0">North</option><option value="315">North-west</option><option value="270">West</option></select>
-      </div>
-      <div class="field"><span class="label">Style</span>
-        <div class="seg" id="style"><button data-v="warm" class="on">Warm</button><button data-v="clay">Clay</button><button data-v="ink">Ink</button></div>
-      </div>
-      <div class="field"><label for="terr">Terrain</label>
-        <select id="terr"><option value="0">Flat</option><option value="1" selected>True heights</option><option value="2">Exaggerated × 2</option><option value="step">Stepped, like a contour model</option></select>
-      </div>
-      <div class="field"><label for="hmode">Heights not in OSM</label>
-        <select id="hmode"><option value="est" selected>Estimate (local built height + footprint)</option><option value="2">2 floors</option><option value="4">4 floors</option><option value="6">6 floors</option></select>
-      </div>
-      <div class="checks">
-        <label><input type="checkbox" id="optShadow" checked> Shadows</label>
-        <label><input type="checkbox" id="optTrees" checked> Trees</label>
-        <label><input type="checkbox" id="optLabels" checked> Labels</label>
-        <label><input type="checkbox" id="optFloors" checked> Floor lines</label>
-      </div>
-      <div class="field" style="margin-top:10px"><label for="title">Title</label><input id="title" type="text" placeholder="Place name"></div>
-      <div class="field"><label for="sub">Subtitle</label><input id="sub" type="text" placeholder="e.g. City centre and waterfront"></div>
-    </div>
-
-    <div class="group">
-      <div class="row">
-        <button id="svg" class="btn" disabled>SVG</button>
-        <button id="png" class="btn" disabled>PNG</button>
-        <button id="print" class="btn primary" disabled>Sheet · PDF</button>
-      </div>
-      <p class="label" style="margin:12px 0 6px">3D model</p>
-      <div class="row">
-        <button id="xObj" class="btn" disabled>OBJ</button>
-        <button id="xDxf" class="btn" disabled>DXF</button>
-        <button id="xStl" class="btn" disabled>STL</button>
-      </div>
-      <p class="hint">The same scene as the drawing, in metres: ground, a base you can 3D-print, buildings with domes, roofs and minarets. The site point is at 0, 0 and north is +Y (OBJ is Y-up, so north is −Z there). <b>OBJ</b> Rhino, Blender, SketchUp. <b>DXF</b> 3D faces on layers, plus streets, green, water and trees as lines and points, for AutoCAD and Rhino. <b>STL</b> 3D printing.</p>
-      <p class="hint">Data © OpenStreetMap contributors. Heights come from OSM tags where they exist; the rest are estimated, so treat this as an illustration, not a survey. Click a label in the drawing to hide it.</p>
+    <div class="action-bar">
+      <p class="hint" id="status" aria-live="polite"></p>
+      <button id="run" class="btn primary main">Draw the map<span class="action-sum" id="runSum">500 × 500 m</span></button>
     </div>
   </aside>
 
@@ -95,8 +68,46 @@
     <div class="isobar">
       <div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="draw" disabled>Drawing</button></div>
     </div>
-    <div id="map"></div>
-    <div class="drawwrap" id="draw" hidden></div>
+    <div class="iso-stage" id="isoStage">
+      <div id="map"></div>
+      <div class="drawwrap" id="draw" hidden></div>
+      <section class="results" id="results" hidden>
+        <div class="rc-head">
+          <div class="rc-top"><b id="rcTitle">Drawing</b><span class="rc-meta" id="rcMeta"></span></div>
+          <div class="rc-tabs"><button data-tab="drawing">Drawing</button><button data-tab="export">Export</button></div>
+        </div>
+        <div class="rc-body">
+          <div class="rc-pane" data-tab="drawing">
+            <details class="fold" open><summary>Seen from</summary><div class="fold-body">
+              <select id="view"><option value="225" selected>South-west</option><option value="180">South</option><option value="135">South-east</option><option value="90">East</option><option value="45">North-east</option><option value="0">North</option><option value="315">North-west</option><option value="270">West</option></select>
+              <p class="label" style="margin:12px 0 6px">Style</p>
+              <div class="seg" id="style"><button data-v="warm" class="on">Warm</button><button data-v="clay">Clay</button><button data-v="ink">Ink</button></div>
+            </div></details>
+            <details class="fold" open><summary>Show</summary><div class="fold-body">
+              <div class="switches">
+                <label class="switch"><input type="checkbox" id="optShadow" checked>Shadows</label>
+                <label class="switch"><input type="checkbox" id="optTrees" checked>Trees</label>
+                <label class="switch"><input type="checkbox" id="optLabels" checked>Labels</label>
+                <label class="switch"><input type="checkbox" id="optFloors" checked>Floor lines</label>
+              </div>
+              <p class="hint">Click a label in the drawing to hide it.</p>
+            </div></details>
+            <details class="fold" open><summary>Title</summary><div class="fold-body">
+              <div class="field"><label for="title">Title</label><input id="title" type="text" placeholder="Place name"></div>
+              <div class="field"><label for="sub">Subtitle</label><input id="sub" type="text" placeholder="e.g. City centre and waterfront"></div>
+            </div></details>
+          </div>
+          <div class="rc-pane" data-tab="export">
+            <p class="label" style="margin:12px 0 6px">Drawing</p>
+            <div class="exports"><button id="print" class="btn" disabled>Sheet · PDF</button><button id="svg" class="btn" disabled>SVG</button><button id="png" class="btn" disabled>PNG</button></div>
+            <p class="label" style="margin:12px 0 6px">3D model</p>
+            <div class="exports"><button id="xObj" class="btn" disabled>OBJ</button><button id="xDxf" class="btn" disabled>DXF</button><button id="xStl" class="btn" disabled>STL</button></div>
+            <p class="hint">The same scene as the drawing, in metres: ground, a base you can 3D-print, buildings with domes, roofs and minarets. The site point is at 0, 0 and north is +Y (OBJ is Y-up, so north is −Z there). <b>OBJ</b> Rhino, Blender, SketchUp. <b>DXF</b> 3D faces on layers, plus streets, green, water and trees as lines and points, for AutoCAD and Rhino. <b>STL</b> 3D printing.</p>
+            <p class="hint">Data © OpenStreetMap contributors. Heights come from OSM tags where they exist; the rest are estimated, so treat this as an illustration, not a survey. Click a label in the drawing to hide it.</p>
+          </div>
+        </div>
+      </section>
+    </div>
   </section>
 </main>
 
@@ -122,7 +133,10 @@ const num = v => { const x = parseFloat(String(v == null ? '' : v).replace(',', 
 
 // ---------- Area on the map ----------
 const map = ATools.baseMap('map', [site.lat, site.lng], 16);
-const frame = L.rectangle([[0, 0], [0, 0]], { color: '#1b1b19', weight: 1.5, fill: false, dashArray: '6 5', interactive: false }).addTo(map);
+const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#ecebe6' : '#1b1b19';
+const frame = L.rectangle([[0, 0], [0, 0]], { color: frameInk(), weight: 1.5, fill: false, dashArray: '6 5', interactive: false }).addTo(map);
+window.addEventListener('atools:theme', () => frame.setStyle({ color: frameInk() }));
+const card = ATools.resultsCard('#results');
 function drawFrame(fit) {
   const h = SIZE / 2, dLat = h / 110540, dLng = h / (111320 * Math.cos(site.lat * rad));
   const b = [[site.lat - dLat, site.lng - dLng], [site.lat + dLat, site.lng + dLng]];
@@ -139,7 +153,7 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click()
 const seg = (id, fn) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
   if (b.disabled) return; document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v || b.dataset.t);
 });
-seg('size', v => { SIZE = +v; drawFrame(true); });
+seg('size', v => { SIZE = +v; drawFrame(true); $('runSum').textContent = SIZE >= 1000 ? '1 × 1 km' : `${SIZE} × ${SIZE} m`; });
 seg('style', v => { style = v; redraw(); });
 seg('tabs', t => showTab(t));
 ['view', 'terr', 'hmode', 'optShadow', 'optTrees', 'optLabels', 'optFloors'].forEach(id => $(id).onchange = () => redraw());
@@ -184,6 +198,9 @@ async function run() {
       $('title').placeholder = o.name || 'Place name';
       document.querySelector('#tabs button[data-t="draw"]').disabled = false;
       ['svg', 'png', 'print', 'xObj', 'xDxf', 'xStl'].forEach(id => $(id).disabled = false);
+      $('rcTitle').textContent = o.name || 'Drawing'; $('rcMeta').textContent = `${SIZE >= 1000 ? '1 km' : SIZE + ' m'} · ${bl.length.toLocaleString('en-GB')} bldgs`;
+      const first = $('results').hidden; card.open(true); $('isoStage').classList.add('with-card'); if (first) card.show('drawing');
+      ATools.stepDone($('gArea')); ATools.stepDone($('gHeights'));
       ATools.track && ATools.track('iso-map/draw');
       document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'draw'));
       showTab('draw');

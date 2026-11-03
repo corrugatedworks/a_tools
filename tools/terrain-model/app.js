@@ -1321,7 +1321,7 @@ function kml() {
 
 // ---------- Plan drawing to scale ----------
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
-const SCALES = [200, 500, 1000, 1250, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
+const SCALES = [200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2, 5 in every decade
 const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
 function scaleOptions(keepLaser = false) {
   const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph, { legend: true }), room = Math.min(A.w, A.h);
