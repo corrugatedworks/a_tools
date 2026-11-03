@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,12 +9,18 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="../../assets/atools.css">
 <style>
-  .canvas.um { display: flex; flex-direction: column; overflow: hidden; }
-  .umbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
-  .umbar .seg { flex: 1; min-width: 280px; max-width: 640px; }
+  .canvas.um { display: flex; flex-direction: column; overflow: hidden; background: var(--map-bg); }
+  .umbar { display: flex; align-items: center; gap: 10px; padding: 12px 14px; flex-wrap: wrap; }
+  .umbar .seg { flex: 0 1 auto; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.06); padding: 3px; }
+  .umbar .seg button { flex: none; padding: 0 11px; }
+  .umbar .seg button.on { background: var(--surface-2); box-shadow: none; font-weight: 600; }
+  .um-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .um-stage.with-card .sheetwrap { padding-right: 376px; }
+  .rc-pane > div:not([hidden]) ~ .rc-none { display: none; }
   .umbar .seg button[disabled] { opacity: .45; cursor: default; }
   #map { flex: 1; min-height: 300px; }
-  .sheetwrap { flex: 1; overflow: auto; padding: 16px; background: var(--bg); }
+  @media (max-width: 820px) { .um-stage.with-card .sheetwrap { padding-right: 16px; } }
+  .sheetwrap { flex: 1; overflow: auto; padding: 4px 16px 16px; }
   .sheetwrap[hidden], #map[hidden] { display: none; }
   .sheetwrap svg { display: block; width: 100%; max-width: 1400px; height: auto; margin: 0 auto; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
   table.cnt { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -33,63 +39,32 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Urban Analysis Map</h1>
-    <p class="lead">Four analysis sheets for the same frame: land use, transport, open space and landmarks. Each prints at a true scale on the paper you choose, with a legend and counts.</p>
-
-    <div class="group">
-      <p class="group-title"><span class="step">1</span>Frame</p>
-      <div class="row">
-        <input id="q" type="text" placeholder="Search a place">
-        <button id="go" class="btn" style="flex:0 0 auto">Go</button>
-      </div>
-      <p class="hint">The dashed rectangle is what the sheet shows. Tap the map to move it.</p>
-      <div class="field" style="margin-top:10px"><span class="label">Scale</span>
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Urban Analysis Map</h1>
+      <p class="lead">Analysis sheets for the same frame: land use, transport, open space, landmarks, density and figure-ground. Each prints at a true scale on the paper you choose, with a legend and counts.</p>
+      <div class="group" id="gFrame">
+        <p class="group-title"><span class="step">1</span>Frame</p>
+        <div class="row">
+          <input id="q" type="text" placeholder="Search a place">
+          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+        </div>
+        <p class="hint">The dashed rectangle is what the sheet shows. Tap the map to move it.</p>
+        <p class="label" style="margin:12px 0 6px">Scale</p>
         <div class="seg" id="scale"><button data-s="500">1:500</button><button data-s="1000" class="on">1:1000</button><button data-s="2000">1:2000</button><button data-s="5000">1:5000</button></div>
+        <p class="label" style="margin:12px 0 6px">Paper <span class="unit" id="extentNote"></span></p>
+        <div id="paper"></div>
       </div>
-      <div class="field"><span class="label">Paper <span class="unit" id="extentNote"></span></span><div id="paper"></div></div>
-      <div class="field"><span class="label">Graphic style</span>
+      <div class="group" id="gDraw">
+        <p class="group-title"><span class="step">2</span>Drawing</p>
         <div class="seg" id="style"><button data-v="atlas">Atlas</button><button data-v="riso">Riso</button><button data-v="ink">Ink</button></div>
         <p class="hint" id="styleHint"></p>
+        <div class="field" style="margin-top:10px"><label for="title">Sheet title</label><input id="title" type="text" placeholder="e.g. Kadıköy waterfront"></div>
       </div>
-      <div class="field"><label for="title">Sheet title</label><input id="title" type="text" placeholder="e.g. Kadıköy waterfront"></div>
-      <button id="run" class="btn primary block">Make the sheets</button>
-      <p class="hint" id="status"></p>
     </div>
-
-    <div class="group" id="fgGroup" hidden>
-      <p class="group-title">Figure-ground</p>
-      <div class="field"><span class="label">Drawing</span>
-        <div class="seg" id="fgVar"><button data-v="figure" class="on">Black on white</button><button data-v="inverse">Inverse</button><button data-v="context">Context</button></div>
-      </div>
-      <div class="checks">
-        <label><input type="checkbox" id="fgRoads">Road centrelines</label>
-        <label><input type="checkbox" id="fgWater" checked>Water</label>
-        <label><input type="checkbox" id="fgGreen">Parks and green</label>
-        <label><input type="checkbox" id="fgSite" checked>Mark the site</label>
-      </div>
-      <p class="hint">Context: the buildings in grey and the site's own block picked out, for a location plan.</p>
-    </div>
-
-    <div class="group" id="cntGroup" hidden>
-      <p class="group-title" id="cntTitle">Counts</p>
-      <table class="cnt" id="cnt"></table>
-    </div>
-
-    <div class="group">
-      <div class="row">
-        <button id="svg" class="btn" disabled>Sheet · SVG</button>
-        <button id="csv" class="btn" disabled>Counts · CSV</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button id="png" class="btn" disabled>Sheet · PNG</button>
-        <button id="toBoard" class="btn" disabled title="Keep this sheet's map for the Site Analysis Sheet">+ Site board</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button id="print1" class="btn" disabled>This sheet · PDF</button>
-        <button id="printAll" class="btn" disabled>All sheets · PDF</button>
-      </div>
-      <p class="hint">Data © OpenStreetMap contributors. What is not mapped in OSM is missing here, so walk the site and correct the drawing. Road class stands in for traffic: count traffic on site for real numbers. The print dialog takes the paper size from the sheet; no margins, 100% scale.</p>
+    <div class="action-bar">
+      <p class="hint" id="status" aria-live="polite"></p>
+      <button id="run" class="btn primary main">Make the sheets<span class="action-sum" id="runSum"></span></button>
     </div>
   </aside>
 
@@ -106,8 +81,50 @@
         <button data-t="atlas" disabled>Atlas</button>
       </div>
     </div>
-    <div id="map"></div>
-    <div class="sheetwrap" id="sheet" hidden></div>
+    <div class="um-stage" id="um">
+      <div id="map"></div>
+      <div class="sheetwrap" id="sheet" hidden></div>
+      <section class="results" id="results" hidden>
+        <div class="rc-head">
+          <div class="rc-top"><b id="rcTitle">Sheets</b><span class="rc-meta" id="rcMeta"></span></div>
+          <div class="rc-tabs"><button data-tab="counts">Counts</button><button data-tab="drawing">Drawing</button><button data-tab="export">Export</button></div>
+        </div>
+        <div class="rc-body">
+          <div class="rc-pane" data-tab="counts">
+            <div id="cntGroup" hidden>
+              <p class="label" id="cntTitle" style="margin:12px 0 6px">Counts</p>
+              <table class="cnt" id="cnt"></table>
+            </div>
+            <p class="hint rc-none">Open one of the sheets to see its counts.</p>
+          </div>
+          <div class="rc-pane" data-tab="drawing">
+            <div id="fgGroup" hidden>
+              <p class="label" style="margin:12px 0 6px">Figure-ground</p>
+              <div class="seg" id="fgVar"><button data-v="figure" class="on">Black on white</button><button data-v="inverse">Inverse</button><button data-v="context">Context</button></div>
+              <div class="switches" style="margin-top:12px">
+                <label class="switch"><input type="checkbox" id="fgRoads">Road centrelines</label>
+                <label class="switch"><input type="checkbox" id="fgWater" checked>Water</label>
+                <label class="switch"><input type="checkbox" id="fgGreen">Parks and green</label>
+                <label class="switch"><input type="checkbox" id="fgSite" checked>Mark the site</label>
+              </div>
+              <p class="hint">Context: the buildings in grey and the site's own block picked out, for a location plan.</p>
+            </div>
+            <p class="hint rc-none">The figure-ground sheet has its own drawing options; the style and title of every sheet are in the panel.</p>
+          </div>
+          <div class="rc-pane" data-tab="export">
+            <div class="exports" style="margin-top:12px">
+              <button id="svg" class="btn" disabled>Sheet · SVG</button>
+              <button id="csv" class="btn" disabled>Counts · CSV</button>
+              <button id="png" class="btn" disabled>Sheet · PNG</button>
+              <button id="toBoard" class="btn" disabled title="Keep this sheet's map for the Site Analysis Sheet">+ Site board</button>
+              <button id="print1" class="btn" disabled>This sheet · PDF</button>
+              <button id="printAll" class="btn" disabled>All sheets · PDF</button>
+            </div>
+            <p class="hint">Data © OpenStreetMap contributors. What is not mapped in OSM is missing here, so walk the site and correct the drawing. Road class stands in for traffic: count traffic on site for real numbers. The print dialog takes the paper size from the sheet; no margins, 100% scale.</p>
+          </div>
+        </div>
+      </section>
+    </div>
   </section>
 </main>
 
@@ -126,18 +143,22 @@ const paperPick = ATSheet.picker(document.getElementById('paper'), p => { setPag
 setPage(paperPick.get());
 let site = ATools.getSite() || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
 let S = 1000, data = null, tab = 'map';
+const card = ATools.resultsCard('#results');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const fmt = (x, d = 0) => Number(x).toLocaleString('en-GB', { maximumFractionDigits: d, minimumFractionDigits: d });
 
 // ---------- Frame on the map ----------
 const map = ATools.baseMap('map', [site.lat, site.lng], 16);
-const frame = L.rectangle([[0, 0], [0, 0]], { color: '#1b1b19', weight: 1.5, fill: false, dashArray: '6 5', interactive: false }).addTo(map);
+const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#ecebe6' : '#1b1b19';
+const frame = L.rectangle([[0, 0], [0, 0]], { color: frameInk(), weight: 1.5, fill: false, dashArray: '6 5', interactive: false }).addTo(map);
+window.addEventListener('atools:theme', () => frame.setStyle({ color: frameInk() }));
 const extent = () => ({ w: PAGE.mapW * S / 1000, h: PAGE.mapH * S / 1000 });   // metres
 function drawFrame(fit) {
   const { w, h } = extent(), dLat = h / 2 / 110540, dLng = w / 2 / (111320 * Math.cos(site.lat * rad));
   const b = [[site.lat - dLat, site.lng - dLng], [site.lat + dLat, site.lng + dLng]];
   frame.setBounds(b); if (fit) map.fitBounds(b, { padding: [30, 30] });
   const n = $('extentNote'); if (n) n.textContent = `· frame ${Math.round(w)} × ${Math.round(h)} m`;
+  if ($('runSum')) $('runSum').textContent = `1:${S} · ${PAGE.paper} ${PAGE.orient === 'portrait' ? 'portrait' : 'landscape'}`;
 }
 drawFrame(true);
 map.on('click', e => { if (tab !== 'map') return; site = { lat: e.latlng.lat, lng: e.latlng.lng, name: site.name }; ATools.setSite(site); drawFrame(); });
@@ -211,10 +232,13 @@ async function run() {
     $('status').innerHTML = '<span class="spinner"></span>Classifying…';
     await new Promise(r => setTimeout(r, 20));
     data = build(j, o, w, h, gh); data.fallback = j.fallback;
-    if (!data.buildings.length && !data.roads.length) { data = null; showTab('map'); document.querySelectorAll('#tabs button').forEach(b => b.disabled = b.dataset.t !== 'map'); $('printAll').disabled = true; $('status').textContent = 'Nothing is mapped in OpenStreetMap inside this frame. Move the frame or pick a larger scale.'; $('run').disabled = false; return; }
+    if (!data.buildings.length && !data.roads.length) { data = null; card.open(false); $('um').classList.remove('with-card'); showTab('map'); document.querySelectorAll('#tabs button').forEach(b => b.disabled = b.dataset.t !== 'map'); $('printAll').disabled = true; $('status').textContent = 'Nothing is mapped in OpenStreetMap inside this frame. Move the frame or pick a larger scale.'; $('run').disabled = false; return; }
     $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.`;
     document.querySelectorAll('#tabs button').forEach(b => b.disabled = false);
     $('printAll').disabled = false;
+    $('rcTitle').textContent = $('title').value.trim() || o.name || 'Sheets'; $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`;
+    const first = $('results').hidden; card.open(true); $('um').classList.add('with-card'); if (first) card.show('counts');
+    ATools.stepDone($('gFrame')); ATools.stepDone($('gDraw'));
     ATools.track && ATools.track('urban-map/make');
     const want = location.hash.slice(1); showTab(['landuse', 'transport', 'open', 'landmarks', 'density', 'figure', 'atlas'].includes(want) ? want : 'landuse');
   } catch (e) {

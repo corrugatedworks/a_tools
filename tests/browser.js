@@ -285,6 +285,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       ok(s.minarets.length === 4 && s.minarets.every(([h, c]) => h + c === 55), `Süleymaniye: 4 minarets, 55 m with cone (${JSON.stringify(s.minarets)})`);
     }
     ok(s.tris > 1000, `${name}: 3D model has ${s.tris} triangles`);
+    await p.evaluate(() => ATools.resultsCard('#results').show('export'));
     for (const id of ['svg', 'xObj', 'xDxf', 'xStl']) { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), p.click('#' + id)]); ok(fs.statSync(await d.path()).size > 10000, `${name}: ${d.suggestedFilename()} downloads`); }
     ok(!p.errs.length, `${name}: no errors ${JSON.stringify(p.errs.slice(0, 2))}`);
     await p.context().close();
@@ -319,7 +320,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(u.park && u.wiki && !u.generic && !u.hotel, `Urban Analysis Map: named parks count, Wikidata lifts a historic place but not a hotel or a strait, "feribot" is dropped (${JSON.stringify(u)})`);
     ok(u.sea > 0, `Urban Analysis Map: sea drawn from the coastline (${u.sea} areas)`);
     ok(u.theatre, 'Urban Analysis Map: a named theatre counts as a landmark');
-    await p.evaluate(() => { window.__printed = null; ATSheet.print = (svgs, wh) => { window.__printed = { svgs, wh }; }; }); await p.click('#printAll');
+    await p.evaluate(() => { window.__printed = null; ATSheet.print = (svgs, wh) => { window.__printed = { svgs, wh }; }; }); await p.evaluate(() => document.getElementById('printAll').click());
     const dup = await p.evaluate(() => { const d = new DOMParser().parseFromString('<div>' + window.__printed.svgs.join('') + '</div>', 'text/html'), ids = [...d.querySelectorAll('clipPath[id], pattern[id]')].map(e => e.id); return ids.length - new Set(ids).size; });
     ok(dup === 0, `Urban Analysis Map: clip and pattern ids unique across the printed sheets (${dup} duplicates)`);
     // Each building used to be its own hatched path; Chrome re-encodes the hatch per path and the ink density PDF reached 260 MB.

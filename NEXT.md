@@ -82,8 +82,9 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    trackpad pan, zoom to cursor, double-click focus, no right button), Reset, heights button, compass, hint line,
    dark view. Open: in the dark theme the model itself keeps its light style colours (a dark clay style would need
    the plan and PNG exports to keep using the light one); a view cube was left out (the compass turns north up).
-3. The same pattern for the other tools: Urban Map, Iso Map, Site Section, Sun Study, Zoning, Climate, Walkability,
-   Site Sheet, Programme, Precedents.
+3. The same pattern for the other tools. **Done:** Urban Map, Iso Map, Site Section (card: Counts · Drawing · Export,
+   Drawing · Export, Result · Export; the sheet area leaves room for the card). **Left:** Sun Study, Zoning, Walkability,
+   then Climate, Site Sheet, then Programme, Precedents.
 4. The hub with real images.
 
 ## Later (open items)
