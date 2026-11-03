@@ -55,24 +55,6 @@
   .blist li { display: flex; gap: 6px; align-items: center; }
   .blist span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .blist button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; }
-  #board { display: none; }
-  @media print {
-    @page { size: A3 landscape; margin: 10mm; }
-    html, body { background: #fff !important; }
-    body > *:not(#board) { display: none !important; }
-    #board { display: block; font-family: Inter, sans-serif; color: #1b1b19; }
-    #board .bh { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.5px solid #1b1b19; padding-bottom: 4mm; margin-bottom: 5mm; }
-    #board h1 { margin: 0; font-size: 22pt; }
-    #board .bh p { margin: 0; font-size: 9pt; color: #4a4945; }
-    #board .bg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
-    #board figure { margin: 0; break-inside: avoid; }
-    #board figure img { width: 100%; height: 62mm; object-fit: cover; display: block; background: #eee; }
-    #board figcaption { font-size: 8.5pt; padding-top: 2mm; line-height: 1.35; }
-    #board figcaption b { font-size: 10pt; display: block; }
-    #board .cr { font-size: 6.5pt; color: #8a8882; }
-    #board .bf { margin-top: 5mm; font-size: 7pt; color: #8a8882; }
-  }
-  @media (max-width: 820px) { .canvas.res { min-height: 70vh; } .resbar .seg { width: 130px; } }
 </style>
 </head>
 <body>
@@ -148,7 +130,7 @@
       <ul class="blist" id="blist"></ul>
       <div class="field" style="margin-top:10px"><label for="bTitle">Board title</label><input id="bTitle" type="text" placeholder="Precedents"></div>
       <div class="row">
-        <button id="print" class="btn" disabled>A3 board · PDF</button>
+        <button id="print" class="btn primary" disabled>Board · PDF</button>
         <button id="csv" class="btn" disabled>List · CSV</button>
       </div>
       <p class="hint">Wikidata is written by volunteers: dates and credits can be missing or wrong. Photos keep their own licences; the board prints each credit.</p>
@@ -174,10 +156,10 @@
 </main>
 
 <dialog class="det" id="det"></dialog>
-<div id="board"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -423,19 +405,21 @@ $('csv').onclick = () => {
     [x.name, x.architects, yearText(x.year), x.type, x.country, x.lat, x.lng, 'https://www.wikidata.org/wiki/' + x.id, x.article, x.file ? 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(x.file) : '']));
   ATools.download('precedents.csv', rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
 };
+// The board as a drawing sheet: up to twelve precedents with their photos (fetched as data, so PNG and SVG keep them).
+const asData = url => fetch(url).then(r => r.ok ? r.blob() : null).then(b => b && new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); })).catch(() => null);
+const sizeOf = url => new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalWidth / im.naturalHeight); im.onerror = () => res(1.4); im.src = url; });
 $('print').onclick = async () => {
-  const b = board().slice(0, 9);
+  const b = board().slice(0, 12);
   $('print').disabled = true; $('status').innerHTML = '<span class="spinner"></span>Preparing the board and photo credits…';
   const cr = await Promise.all(b.map(x => x.file ? credit(x.file) : ''));
-  const title = $('bTitle').value.trim() || 'Precedents';
-  $('board').innerHTML = `<div class="bh"><div><h1>${esc(title)}</h1><p>${b.length} precedent${b.length === 1 ? '' : 's'}${site && site.name ? ' · for ' + esc(site.name) : ''}</p></div><p>a_tools · ${new Date().toISOString().slice(0, 10)}</p></div>
-    <div class="bg">${b.map((x, i) => `<figure>${x.file ? `<img src="${thumb(x.file, 900)}" alt="">` : '<div style="height:62mm;background:#eee"></div>'}
-      <figcaption><b>${esc(x.name)}</b>${esc([x.architects, yearText(x.year), x.country].filter(Boolean).join(' · '))}${cr[i] ? `<div class="cr">Photo: ${esc(cr[i])}</div>` : ''}</figcaption></figure>`).join('')}</div>
-    <p class="bf">Data: Wikidata (CC0). Photos: Wikimedia Commons, each under its own licence as credited. Made with a_tools.</p>`;
-  const imgs = [...$('board').querySelectorAll('img')];
-  await Promise.race([Promise.all(imgs.map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; }))), new Promise(r => setTimeout(r, 8000))]);
+  const ph = await Promise.all(b.map(async x => { if (!x.file) return null; const u = await asData(thumb(x.file, 900)); return u ? { u, a: await sizeOf(u) } : null; }));
   $('status').textContent = ''; $('print').disabled = false;
-  window.print();
+  const title = $('bTitle').value.trim() || 'Precedents';
+  ATSheet.dialog({ title: 'Precedent board', name: 'precedents-' + ATools.slug(title), build: p => ATSheet.page({ w: p.w, h: p.h, kicker: 'Brief · precedents', title, subtitle: `${b.length} precedent${b.length === 1 ? '' : 's'}${site && site.name ? ' for ' + site.name : ''}.`,
+    site: site && site.name || '', coords: site && site.lat != null ? ATSheet.coords(site.lat, site.lng) : '', north: false,
+    notes: b.map((x, i) => `${i + 1}. ${x.name}: ${[x.architects, yearText(x.year), x.type, x.country].filter(Boolean).join(', ')}.`),
+    sources: 'Data: Wikidata (CC0). Photos: Wikimedia Commons, each under its own licence: ' + b.map((x, i) => cr[i] ? `${i + 1} ${cr[i]}` : '').filter(Boolean).join('; ') + '. Made with a_tools.',
+    panels: b.map((x, i) => ({ title: x.name, sub: [x.architects, yearText(x.year), x.country].filter(Boolean).join(' · '), body: ph[i] ? ph[i].u : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 100"><rect width="140" height="100" fill="#e9e6de"/><text x="70" y="54" font-size="8" text-anchor="middle" fill="#8a8882">No photo on Commons</text></svg>`, aspect: ph[i] ? ph[i].a : 1.4 })) }) });
 };
 drawBoard();
 

@@ -1217,10 +1217,11 @@ function kml() {
 }
 
 // ---------- Plan drawing to scale ----------
-const PAPER = { A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
-const SCALES = [200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
+// The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
+const SCALES = [200, 500, 1000, 1250, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
+const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
 function scaleOptions(keepLaser = false) {
-  const [pw, ph] = PAPER[$('pPaper').value], room = Math.min(pw - 110, ph - 20);
+  const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph), room = Math.min(A.w, A.h);
   const fit = SCALES.filter(s => SIZE * 1000 / s <= room), cur = +$('pScale').value;
   $('pScale').innerHTML = fit.map(s => `<option value="${s}">1:${s}</option>`).join('');
   $('pScale').value = fit.includes(cur) ? cur : fit[0];
@@ -1233,17 +1234,19 @@ function scaleOptions(keepLaser = false) {
   laserInfo();
 }
 $('pPaper').addEventListener('change', () => scaleOptions(true));
+$('pOrient').addEventListener('change', () => scaleOptions(true));
 scaleOptions();
 function planSvg() {
-  const [pw, ph] = PAPER[$('pPaper').value], scale = +$('pScale').value, mm = 1000 / scale, side = SIZE * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
-  const ox = 15, oy = (ph - side) / 2, X = x => (ox + (x + half) * mm).toFixed(2), Y = y => (oy + (half - y) * mm).toFixed(2);
+  const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = SIZE * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
+  const PA = ATSheet.area(pw, ph), ox = +(PA.x + (PA.w - side) / 2).toFixed(2), oy = +(PA.y + (PA.h - side) / 2).toFixed(2), X = x => (ox + (x + half) * mm).toFixed(2), Y = y => (oy + (half - y) * mm).toFixed(2);
   const d = r => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('');
   const dp = pg => [pg.outer, ...(pg.holes || [])].map(r => d(r) + 'Z').join('');
   const layerG = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
   const L = M.lay, ci = contourInterval() || M.interval, lines = ATTerrain.contours(M.T, ci);
   const isIdx = z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
   let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" font-family="Inter, Arial, sans-serif">\n`;
-  s += `<defs><clipPath id="sq"><rect x="${ox}" y="${oy}" width="${side}" height="${side}"/></clipPath></defs>\n<rect width="${pw}" height="${ph}" fill="#ffffff"/>\n`;
+  s += `<defs><clipPath id="sq"><rect x="${ox}" y="${oy}" width="${side}" height="${side}"/></clipPath></defs>\n`;
+  s += layerG('Sheet', titleBlock(pw, ph, scale, ci, st));
   s += `<g clip-path="url(#sq)">\n`;
   s += layerG('Ground', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="${st.ground}"/>`);
   const kind = $('mapOn').value;
@@ -1291,31 +1294,25 @@ function planSvg() {
     tk.push(`<text x="${p.toFixed(2)}" y="${oy + side + 5}" text-anchor="middle" stroke="none">${v}</text>`);
   }
   s += layerG('Frame', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="none" stroke-width="0.35"/>` + tk.join(''), `stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"`);
-  // Title block on the right.
-  const tx = ox + side + 14, Lc = ATUtm.local(M.site), z = ATUtm.toUtm(M.site.lat, M.site.lng), sw = Lc.ll(-half, -half), ne = Lc.ll(half, half);
-  const bar = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].find(v => v * mm >= 25) || 1000, bw = bar * mm;
-  const date = new Date().toISOString().slice(0, 10);
-  const txt = (y, t, sz = 3, w = 400, c = '#1b1b19') => `<text x="${tx}" y="${y}" font-size="${sz}" font-weight="${w}" fill="${c}">${t}</text>`;
-  let tb = txt(oy + 6, (M.site.name || 'Site').replace(/[<&]/g, ''), 6, 600) + txt(oy + 13, 'Terrain model · site plan', 3.4, 400, '#4a4945');
-  tb += txt(oy + 24, `Scale 1:${scale} on ${$('pPaper').value} · ${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square`, 2.8);
-  tb += txt(oy + 29, `Contours every ${ci} m, every fifth labelled (m above sea level)`, 2.8);
-  tb += txt(oy + 34, `Centre ${M.site.lat.toFixed(5)}°, ${M.site.lng.toFixed(5)}° · UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N`, 2.8);
-  tb += txt(oy + 39, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E`, 2.8);
-  tb += `<g transform="translate(${tx} ${oy + 48})" stroke="#1b1b19" stroke-width="0.25"><rect width="${bw}" height="2" fill="#1b1b19"/><rect x="${bw / 2}" width="${bw / 2}" height="2" fill="#ffffff"/></g>` +
-    `<text x="${tx}" y="${oy + 54}" font-size="2.6">0</text><text x="${tx + bw}" y="${oy + 54}" font-size="2.6" text-anchor="end">${bar} m</text>`;
-  tb += `<g transform="translate(${tx + bw + 16} ${oy + 49})"><path d="M0 -6 L3 4 L0 2 L-3 4 Z" fill="#1b1b19"/><text y="9" font-size="3" text-anchor="middle" font-weight="600">N</text></g>`;
-  const legendRows = [['Buildings', '#2b2a27'], ['Trees (mapped or placed by rule)', '#b8c4ad'], ['Water', st.water], ['Woods', st.cover.wood], ['Parks and grass', st.cover.park], ['Fields', st.cover.farmland]];
-  legendRows.forEach(([t, c], i) => { tb += `<rect x="${tx}" y="${oy + 64 + i * 6}" width="6" height="4" fill="${c}" stroke="#8d877b" stroke-width="0.1"/>` + txt(oy + 67.2 + i * 6, t, 2.7).replace(`x="${tx}"`, `x="${tx + 9}"`); });
-  // Sun path diagram and the wind rose of the chosen season, 36 mm each.
-  const dy0 = oy + 64 + legendRows.length * 6 + 8;
-  if (dy0 + 48 < ph - 38) {
-    tb += `<g transform="translate(${tx} ${dy0}) scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g>` + txt(dy0 + 40, 'Sun paths: 21 Jun, equinox, 21 Dec', 2.3, 400, '#4a4945');
-    const rs = $('rose').querySelector('svg'); if (rs) tb += `<g transform="translate(${tx + 42} ${dy0}) scale(${36 / 132})">${rs.innerHTML}</g>` + `<text x="${tx + 42}" y="${dy0 + 40}" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
-  }
-  tb += txt(ph - 34, 'Data', 2.6, 600) + [`Elevation: ${M.T.src}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', 'Heights: OSM, else GHS-BUILT-H R2023A (EC JRC)', M.s2 ? `Vegetation: Copernicus Sentinel-2, ${M.s2.date}` : '', `Made with a_tools · ${date}`].filter(Boolean).map((t, i) => txt(ph - 29 + i * 4, t, 2.4, 400, '#4a4945')).join('');
-  s += layerG('Title', tb);
   return s + '</svg>\n';
 }
+// The a_tools sheet around the plan: title, site, legend (with the sun paths and the wind rose), notes and sources.
+function titleBlock(pw, ph, scale, ci, st) {
+  const half = M.half, Lc = ATUtm.local(M.site), z = ATUtm.toUtm(M.site.lat, M.site.lng), sw = Lc.ll(-half, -half), ne = Lc.ll(half, half);
+  const rows = [['Buildings', '#2b2a27'], ['Trees (mapped or placed by rule)', '#b8c4ad'], ['Water', st.water], ['Woods', st.cover.wood], ['Parks and grass', st.cover.park], ['Fields', st.cover.farmland]];
+  let lg = rows.map(([t, c], i) => `<rect x="0" y="${i * 5.4}" width="6" height="3.8" fill="${c}" stroke="#8d877b" stroke-width="0.1"/><text x="9" y="${i * 5.4 + 3}" font-size="2.7">${t}</text>`).join('');
+  let lh = rows.length * 5.4 + 3;
+  lg += `<g transform="translate(0 ${lh})"><g transform="scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g><text y="40" font-size="2.3" fill="#4a4945">Sun paths: 21 Jun, equinox, 21 Dec</text>`;
+  const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 132})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
+  lg += '</g>'; lh += 43;
+  const src = [`Elevation: ${M.T.src}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', 'Heights: OSM, else GHS-BUILT-H R2023A (EC JRC)', M.s2 ? 'Vegetation: Copernicus Sentinel-2' : ''].filter(Boolean).join('; ');
+  const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · site plan', title: M.site.name || 'Site', subtitle: `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square. Contours every ${ci} m, every fifth labelled (m above sea level).`,
+    site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, legend: lg, legendW: 80, legendH: lh, paper: '#ffffff',
+    notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, 'Ticks on the frame: local metres from the south-west corner.'],
+    sources: src + '. Made with a_tools.' });
+  return f.svg.replace(/^<svg[^>]*>/, '');
+}
+
 // The analysis map alone as a PNG data URL (north-up, the square).
 function mapImage(kind) {
   const c = document.createElement('canvas'), T = M.T, n = T.n; c.width = c.height = n;
@@ -1325,13 +1322,7 @@ function mapImage(kind) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const col = mc((n - 1 - j) * n + i); if (!col) continue; const [r, gg, b] = hex(col); im.data.set([r, gg, b, 255], 4 * (j * n + i)); }
   g.putImageData(im, 0, 0); return c.toDataURL('image/png');
 }
-function printPlan() {
-  const [pw, ph] = PAPER[$('pPaper').value];
-  let st = document.getElementById('pageSize'); if (!st) { st = document.createElement('style'); st.id = 'pageSize'; document.head.appendChild(st); }
-  st.textContent = `@media print { @page { size: ${pw}mm ${ph}mm; margin: 0; } #printArea svg { width: ${pw}mm; height: ${ph}mm; } }`;
-  $('printArea').innerHTML = planSvg().replace(/^<\?xml[^>]*>\s*/, '');
-  setTimeout(() => window.print(), 100);
-}
+function printPlan() { ATSheet.print(planSvg().replace(/^<\?xml[^>]*>\s*/, ''), paperWH()); }
 
 // ---------- Laser plates ----------
 function laserParams() {
@@ -1567,7 +1558,7 @@ $('filesClear').addEventListener('click', () => {
 
 // ---------- Project file (.atools-terrain): the site, size, settings and your parcel and underlay ----------
 const SETTINGS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'pPaper', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
 function projectJson() {

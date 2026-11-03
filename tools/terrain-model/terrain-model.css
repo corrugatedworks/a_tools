@@ -65,13 +65,6 @@
 #rose { margin-top: 10px; display: grid; grid-template-columns: 132px 1fr; gap: 10px; align-items: center; font-size: 12px; color: var(--ink-2); }
 #rose:empty { display: none; }
 #rose svg { width: 132px; height: 132px; }
-#printArea { display: none; }
-@media print {
-  html, body { background: #fff !important; }
-  body > *:not(#printArea) { display: none !important; }
-  #printArea { display: block; }
-  #printArea svg { display: block; }
-}
 @media (max-width: 820px) {
   .tm-view { height: 62vh; order: -1; }
   .tm-bar .seg button { padding: 0 8px; }

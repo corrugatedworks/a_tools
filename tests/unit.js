@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
 const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
 ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
@@ -249,4 +249,20 @@ const cr = OV.clipRing([[-5, 2], [5, 2], [5, 8], [-5, 8], [-5, 2]], b9);
 ok(cr.length === 5 && near(Math.abs(OV.area(cr)), 30, 1e-9), 'Overture pieces clipped to their own tile, so neighbours meet without overlap');
 const cl2 = OV.clipLine([[-5, 5], [5, 5], [5, 15], [8, 5], [15, 5]], b9);
 ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length - 1][0], 10, 1e-9), `a line leaving and re-entering a tile splits into ${cl2.length} pieces`);
+
+// Drawing sheets: paper sizes, the drawing area in both orientations, the smallest paper for a scale, layout.
+{
+  const SH = ctx.window.ATSheet;
+  const [lw, lh] = SH.size('A3', 'landscape'), [pw, ph] = SH.size('A1', 'portrait'), La = SH.area(lw, lh), Pa = SH.area(pw, ph), Pl = SH.area(pw, ph, { legend: true });
+  ok(lw === 420 && lh === 297 && pw === 594 && ph === 841 && La.w < 300 && La.h > 260 && Pa.w > 540 && Pa.h < 780 && Pl.w < Pa.w - 60, `sheets: A3 landscape keeps a title column (${La.w.toFixed(0)} × ${La.h.toFixed(0)} mm drawing), A1 portrait a title strip (${Pa.w.toFixed(0)} × ${Pa.h.toFixed(0)} mm) and a legend column`);
+  ok(SH.paperFor(250, 250, 1000) === 'A3' && SH.paperFor(500, 500, 1000) === 'A1' && SH.paperFor(250, 250, 500) === 'A1' && SH.paperFor(5000, 5000, 1000) === null, 'sheets: a 250 m square at 1:1000 fits A3, 500 m needs A1, nothing holds 5 km');
+  const pf = SH.pageFor({ paper: 'auto', orient: 'landscape' }, 580, 120); ok(pf.w === 841 && pf.fits, `sheets: Auto picks the smallest paper for a 580 mm section (${pf.w} mm wide)`);
+  const fr = SH.frame({ w: 297, h: 420, title: 'Test', sheet: '03', of: '07', scale: 500, scaleBar: { scale: 500 }, sources: 'OSM', notes: ['One'] });
+  ok(/viewBox="0 0 297 420"/.test(fr.svg) && /a_t<\/text>/.test(fr.svg) && />03<tspan/.test(fr.svg) && /1:500/.test(fr.svg), 'sheets: the frame carries the stamp, the sheet number and the scale');
+  const t = SH.table([['Space', 'Area'], ['Hall', '120 m²'], [], ['Total', '300 m²']]);
+  ok(/data-table/.test(t) && /text-anchor="end">120 m²/.test(t), 'sheets: tables right-align numbers');
+  const pn = SH.panels([{ title: 'A', body: '<svg viewBox="0 0 200 100"></svg>' }, { title: 'B', body: '<svg viewBox="0 0 100 100"></svg>' }, { title: 'C', body: '<svg viewBox="0 0 100 300"></svg>' }], { x: 10, y: 10, w: 300, h: 200 });
+  const boxes = [...pn.matchAll(/<svg viewBox="[^"]*" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+  ok(boxes.length === 3 && boxes.every(([x, y, w, h]) => x >= 9.9 && y >= 9.9 && x + w <= 310.1 && y + h <= 210.1) && boxes.every((b, i) => boxes.every((c, j) => i === j || b[0] + b[2] <= c[0] + 0.1 || c[0] + c[2] <= b[0] + 0.1 || b[1] + b[3] <= c[1] + 0.1 || c[1] + c[3] <= b[1] + 0.1)), `sheets: drawings laid out in rows inside the area without overlapping ${JSON.stringify(boxes.map(b => b.map(v => Math.round(v))))}`);
+}
 

@@ -96,7 +96,7 @@
         <button id="svgPlan" class="btn">Plan · SVG</button>
         <button id="svgAxo" class="btn">Massing · SVG</button>
       </div>
-      <button id="print" class="btn block" style="margin-top:8px">Sheet · PDF</button>
+      <button id="print" class="btn primary block" style="margin-top:8px">Sheet · PDF</button>
     </div>
   </aside>
 
@@ -126,6 +126,7 @@
 </main>
 
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const v = id => Math.max(0, parseFloat($(id).value) || 0);
@@ -277,7 +278,8 @@ document.querySelectorAll('#lang button').forEach(b => b.onclick = () => {
 document.querySelectorAll('input').forEach(i => i.addEventListener('input', render));
 $('svgPlan').onclick = () => ATools.downloadSvg($('plan'), 'zoning-plan.svg');
 $('svgAxo').onclick = () => ATools.downloadSvg($('axo'), 'zoning-massing.svg');
-$('print').onclick = () => window.print();
+$('print').onclick = () => ATSheet.fromPage({ title: 'Zoning envelope', kicker: 'Zoning', name: 'zoning-sheet', statsRoot: document.querySelector('.panel'),
+  sources: 'Rules as entered. Check the plan notes and the local regulation before design. Made with a_tools.' });
 const s = ATools.getSite();
 if (s && s.lat > 35.8 && s.lat < 42.2 && s.lng > 25.6 && s.lng < 44.9) $('lang').children[1].click();
 render();

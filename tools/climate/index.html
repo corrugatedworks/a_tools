@@ -58,7 +58,7 @@
     </div>
 
     <div class="group noprint">
-      <button id="print" class="btn block">Sheet · PDF</button>
+      <button id="print" class="btn primary block">Sheet · PDF</button>
       <p class="hint">Data: Open-Meteo historical weather API (ERA5 reanalysis, about 25 km grid). Good for site analysis, not for engineering design.</p>
     </div>
   </aside>
@@ -72,6 +72,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/climate.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -154,7 +155,8 @@ function drawRose() {
 }
 
 $('load').onclick = load;
-$('print').onclick = () => window.print();
+$('print').onclick = () => ATSheet.fromPage({ title: 'Site climate', kicker: 'Site climate', name: 'climate-sheet', root: $('sheet'), statsRoot: document.querySelector('.panel'),
+  sources: 'Weather: Open-Meteo historical archive (ERA5 reanalysis, ECMWF / Copernicus). Comfort band 18–26 °C is a rule of thumb. Made with a_tools.' });
 </script>
 </body>
 </html>

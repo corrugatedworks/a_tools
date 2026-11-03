@@ -103,7 +103,7 @@
         <div class="legend"><span><i style="background:#2f5d8a"></i>21 Dec</span><span><i style="background:#5d8a3c"></i>Equinox</span><span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:var(--accent);border-radius:50%"></i>Now</span></div>
       </div>
       <div class="group noprint">
-        <div class="row"><button id="pathSvg" class="btn">Sun path · SVG</button><button id="sPrint" class="btn">Sheet · PDF</button></div>
+        <div class="row"><button id="pathSvg" class="btn">Sun path · SVG</button><button id="sPrint" class="btn primary">Sheet · PDF</button></div>
       </div>
     </div>
 
@@ -138,7 +138,7 @@
         </div>
         <p class="hint">UK BRE guide: at least half of a garden or open space should get 2 hours of sun on 20 March. Set your own numbers for local rules.</p>
       </div>
-      <div class="group noprint"><div class="row"><button id="png" class="btn" disabled>Map · PNG</button><button id="hPrint" class="btn">PDF</button></div></div>
+      <div class="group noprint"><div class="row"><button id="png" class="btn" disabled>Map · PNG</button><button id="hPrint" class="btn primary">Sheet · PDF</button></div></div>
     </div>
 
     <!-- Facades -->
@@ -160,7 +160,7 @@
       </div>
       <div class="group" id="monthGroup" hidden><p class="group-title" id="monthTitle">Solar radiation by month</p><div id="heat"></div></div>
       <div class="group" id="notesGroup" hidden><p class="group-title">Design notes</p><ul class="notes" id="notes"></ul></div>
-      <div class="group noprint"><div class="row"><button id="fSvg" class="btn" disabled>Diagram · SVG</button><button id="fCsv" class="btn" disabled>Table · CSV</button></div></div>
+      <div class="group noprint"><div class="row"><button id="fSvg" class="btn" disabled>Diagram · SVG</button><button id="fCsv" class="btn" disabled>Table · CSV</button></div><button id="fPrint" class="btn primary block" style="margin-top:8px" disabled>Sheet · PDF</button></div>
     </div>
 
     <div class="group">
@@ -184,6 +184,7 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sun.js"></script>
+<script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
 <script src="../../assets/lib/data.js"></script>
@@ -372,7 +373,7 @@ $('play').onclick = () => {
   S.playing = setInterval(() => { m += 10; if (m > (t.set ?? 1080)) m = t.rise ?? 360; $('t').value = m; renderShadows(); }, 120);
 };
 $('pathSvg').onclick = () => ATools.downloadSvg($('sunpath'), 'sun-path.svg');
-$('sPrint').onclick = () => window.print();
+$('sPrint').onclick = sunSheet; document.getElementById('fPrint') && ($('fPrint').onclick = sunSheet);
 
 // ---------- Sun hours (the square around the studied point) ----------
 const H = { R: 100, overlay: null, png: null, res: null };
@@ -479,7 +480,7 @@ $('png').onclick = () => {   // the heatmap enlarged, with a caption, colour sca
   };
   img.src = H.png;
 };
-$('hPrint').onclick = () => window.print();
+$('hPrint').onclick = sunSheet;
 
 // ---------- Facades ----------
 const F = { result: null };
@@ -488,7 +489,7 @@ for (let y = y0; y >= y0 - 9; y--) $('year').insertAdjacentHTML('beforeend', `<o
 $('year').insertAdjacentHTML('beforeend', '<option value="">None, sun hours only</option>');
 function clearFacades() {
   F.result = null; if (mode === 'facades') { resLayer.clearLayers(); $('legend').hidden = true; }
-  ['resGroup', 'monthGroup', 'notesGroup'].forEach(id => $(id).hidden = true); $('fSvg').disabled = $('fCsv').disabled = true;
+  ['resGroup', 'monthGroup', 'notesGroup'].forEach(id => $(id).hidden = true); $('fSvg').disabled = $('fCsv').disabled = $('fPrint').disabled = true;
 }
 // Facades: the footprint's edges, counter-clockwise, with near-straight neighbours merged and slivers dropped.
 function facades(ring) {
@@ -614,7 +615,7 @@ function showFacadePanel(r) {
   $('resGroup').hidden = false;
   $('monthTitle').textContent = useK ? 'Solar radiation by month, kWh/m²' : 'Direct sun by month, hours'; $('heat').innerHTML = heatSvg(Fs, useK); $('monthGroup').hidden = false;
   $('notes').innerHTML = designNotes(r).map((n, i) => `<li data-i="${i + 1}"><span>${n}</span></li>`).join(''); $('notesGroup').hidden = false;
-  $('fSvg').disabled = $('fCsv').disabled = false;
+  $('fSvg').disabled = $('fCsv').disabled = $('fPrint').disabled = false;
 }
 function heatSvg(Fs, useK) {
   const cw = 24, rh = 20, lw = 34, W = lw + 12 * cw, Hh = 18 + Fs.length * rh + 4, v = f => useK ? f.kwhM : f.sunM, mx = Math.max(...Fs.flatMap(v), 1);
@@ -654,8 +655,9 @@ $('fCsv').onclick = () => {
   const rows = r.F.map(f => [f.label, compass(f.az), Math.round(f.az), f.len.toFixed(1), f.area.toFixed(0), f.sunYr.toFixed(0), f.possYr.toFixed(0), Math.round(100 * f.shaded), useK ? f.kwhYr.toFixed(0) : '', ...f.sunM.map(x => x.toFixed(0)), ...(useK ? f.kwhM.map(x => x.toFixed(1)) : [])]);
   ATools.download(`facade-sun-${ATools.slug(r.s.name || 'site')}.csv`, [head, ...rows].map(x => x.join(',')).join('\n'), 'text/csv');
 };
-$('fSvg').onclick = () => {
-  const r = F.result; if (!r) return;
+$('fSvg').onclick = () => { const o = facadeSvg(); if (o) ATools.download(`facade-sun-${ATools.slug(F.result.s.name || 'site')}.svg`, o, 'image/svg+xml'); };
+function facadeSvg(bare = false) {
+  const r = F.result; if (!r) return '';
   const useK = r.year != null, val = f => useK ? f.kwhYr : f.sunYr, vmax = Math.max(...r.F.map(val), 1), xs = r.F.flatMap(f => [f.p[0], f.q[0]]), ys = r.F.flatMap(f => [f.p[1], f.q[1]]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), ya = Math.min(...ys), yb = Math.max(...ys), span = Math.max(x1 - x0, yb - ya, 10), Sc = 460 / span, W = 800, Hh = 760, cx = 400, cy = 370;
   const P = ([x, y]) => [(cx + (x - (x0 + x1) / 2) * Sc).toFixed(1), (cy - (y - (ya + yb) / 2) * Sc).toFixed(1)];
@@ -670,9 +672,56 @@ $('fSvg').onclick = () => {
   o += `<g transform="translate(${W - 70} 110)"><circle r="20" fill="#fff" stroke="#e3e0d8"/><path d="M0 -14 L7 8 L0 3 L-7 8Z" fill="#1b1b19"/><text y="-26" font-size="12" font-weight="600" text-anchor="middle">N</text></g>`;
   o += `<defs><linearGradient id="rmp">${STOPS.map((c, i) => `<stop offset="${i / 4}" stop-color="rgb(${c})"/>`).join('')}</linearGradient></defs>`;
   o += `<rect x="40" y="${Hh - 70}" width="240" height="10" rx="3" fill="url(#rmp)"/><text x="40" y="${Hh - 46}" font-size="11" fill="#4a4945">0</text><text x="280" y="${Hh - 46}" font-size="11" fill="#4a4945" text-anchor="end">${fmt(vmax)}</text>`;
-  o += `<text x="40" y="${Hh - 20}" font-size="10" fill="#8a8882">Buildings © OpenStreetMap contributors${useK ? ' · Open-Meteo, ERA5' : ''} · early design guidance · a_tools</text></svg>`;
-  ATools.download(`facade-sun-${ATools.slug(r.s.name || 'site')}.svg`, o, 'image/svg+xml');
-};
+  if (!bare) o += `<text x="40" y="${Hh - 20}" font-size="10" fill="#8a8882">Buildings © OpenStreetMap contributors${useK ? ' · Open-Meteo, ERA5' : ''} · early design guidance · a_tools</text>`;
+  return o + '</svg>';
+}
+
+// ---------- Drawing sheet ----------
+// The shadows of the chosen time(s) as a plan in metres, north up, 240 m square around the site.
+function shadowPlan() {
+  const c = centre(), R = 120, mins = +$('t').value, h = parseFloat($('h').value) || 0;
+  const times = S.multi ? [540, 720, 900] : [mins], cols = S.multi ? ['#4a6fa5', '#26344f', '#6b4a8a'] : ['#26344f'];
+  const P = p => p[0].toFixed(1) + ' ' + (-p[1]).toFixed(1), ring = r => 'M' + r.map(P).join('L') + 'Z';
+  const mine = footprint.length >= 3 ? footprint.map(p => toXY(p, c)) : null, list = nb.at ? others() : [], at = m => m.map(p => toXY(toLL(p, nb.at), c));
+  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-R} ${-R} ${2 * R} ${2 * R}" font-family="Inter, sans-serif"><rect x="${-R}" y="${-R}" width="${2 * R}" height="${2 * R}" fill="#f4f2ed"/>`;
+  times.forEach((tm, i) => {
+    const sn = ATSun.position(sDate(tm), c.lat, c.lng), sh = [];
+    list.forEach(m => prismShadow(at(m.outer), nbHeight(m), sn, c).forEach(q => sh.push(q.map(ll => toXY(ll, c)))));
+    if (mine) prismShadow(mine, h, sn, c).forEach(q => sh.push(q.map(ll => toXY(ll, c))));
+    o += `<path d="${sh.map(ring).join('')}" fill="${cols[i]}" fill-opacity="${S.multi ? 0.38 : 0.62}" fill-rule="nonzero"/>`;
+  });
+  o += `<path d="${list.map(m => ring(at(m.outer))).join('')}" fill="#c9c6bd" stroke="#4a4945" stroke-width=".25"/>`;
+  if (mine) o += `<path d="${ring(mine)}" fill="#c8553d" stroke="#1b1b19" stroke-width=".35"/>`;
+  o += `<g transform="translate(${-R + 8} ${R - 8})"><rect width="25" height="1.6" fill="#1b1b19"/><rect x="25" width="25" height="1.6" fill="#fff" stroke="#1b1b19" stroke-width=".2"/><text y="-2" font-size="4">0</text><text x="50" y="-2" font-size="4" text-anchor="middle">50 m</text></g>`;
+  if (S.multi) o += times.map((tm, i) => `<g transform="translate(${-R + 8} ${-R + 10 + i * 7})"><rect width="6" height="4" fill="${cols[i]}" fill-opacity=".6"/><text x="9" y="3.4" font-size="4">${hm(tm)}</text></g>`).join('');
+  return o + '</svg>';
+}
+const RAMP = (lo, hi) => `<defs><linearGradient id="ssr">${STOPS.map((c, i) => `<stop offset="${i / 4}" stop-color="rgb(${c})"/>`).join('')}</linearGradient></defs><rect width="60" height="4" fill="url(#ssr)"/><text y="9" font-size="2.6">${lo}</text><text x="60" y="9" font-size="2.6" text-anchor="end">${hi}</text>`;
+function sunSheet() {
+  const c = centre(), site0 = ATools.getSite() || site, nm = site0.name || '', ttl = { shadows: 'Shadows', hours: 'Hours of direct sun', facades: 'Facade sun' }[mode];
+  ATSheet.dialog({ title: 'Sun study · ' + ttl, name: `sun-${mode}-${ATools.slug(nm || 'site')}`, build: p => {
+    let panels = [], legend = '', legendH = 0, sub = '';
+    const path = { title: 'Sun path', sub: `${$('sDate').value || ''} · rings at 0°, 30°, 60°`, body: $('sunpath').outerHTML };
+    if (mode === 'shadows') {
+      sub = `${$('sDate').value}, ${S.multi ? '09:00 · 12:00 · 15:00' : hm(+$('t').value)} (${tzLabel()}). Building ${$('h').value} m.`;
+      panels = [{ title: 'Shadows', sub: '240 m square, north up', body: shadowPlan() }, path];
+      legend = `<rect width="6" height="4" fill="#c8553d"/><text x="9" y="3.3" font-size="2.8">Your building</text><rect y="6" width="6" height="4" fill="#c9c6bd" stroke="#4a4945" stroke-width=".2"/><text x="9" y="9.3" font-size="2.8">Neighbours (OSM)</text><rect y="12" width="6" height="4" fill="#26344f" fill-opacity=".62"/><text x="9" y="15.3" font-size="2.8">Shadow</text>`; legendH = 17;
+    } else if (mode === 'hours') {
+      if (!H.png) throw new Error('Calculate the sun hours first.');
+      sub = `${H.res.date} · ${2 * H.res.R} m square, north up.`;
+      panels = [{ title: 'Hours of direct sun', sub: `${H.res.date} · your building in red`, body: H.png, aspect: 1, pixel: true }];
+      legend = RAMP('0 h', H.res.f1(H.res.dayH) + ' h'); legendH = 10;
+    } else {
+      if (!F.result) throw new Error('Analyse the facades first.');
+      const r = F.result; sub = `${r.H} m tall · ${r.year != null ? 'solar radiation ' + r.year + ', kWh/m² a year' : 'direct sun, hours a year'}.`;
+      panels = [{ title: 'Facades', sub: 'Each facade coloured by the sun it gets', body: facadeSvg(true) }, path];
+    }
+    const notes = ATSheet.stats(document.querySelector('.panel'));
+    if (mode === 'facades') document.querySelectorAll('#notesGroup li, #fNotes li').forEach(li => notes.push(li.textContent.trim()));
+    return ATSheet.page({ w: p.w, h: p.h, kicker: 'Sun study', title: ttl, subtitle: sub, site: nm, coords: ATSheet.coords(c.lat, c.lng), north: mode !== 'facades', legend: legend || undefined, legendW: 60, legendH,
+      notes, sources: `Buildings © OpenStreetMap contributors (ODbL); unknown heights from GHS-BUILT-H 2018, EC JRC (CC BY 4.0)${mode === 'facades' && F.result && F.result.year != null ? '; radiation Open-Meteo (ERA5)' : ''}. Sun positions NOAA. Early design guidance. Made with a_tools.`, panels });
+  } });
+}
 
 // ---------- Start ----------
 $('sDate').value = new Date().getFullYear() + '-12-21';

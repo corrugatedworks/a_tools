@@ -44,13 +44,13 @@ function area(w, h, opts = {}) {
 function fit(extentM, scales = SCALES, paper = 'A3', orient = 'landscape') { const [w, h] = size(paper, orient), A = area(w, h), room = Math.min(A.w, A.h); return scales.filter(s => extentM * 1000 / s <= room); }
 // The smallest ISO paper whose drawing area holds wM × hM metres at 1:scale.
 function paperFor(wM, hM, scale, orient = 'landscape', opts = {}) {
-  return Object.keys(PAPER).reverse().find(p => { const [w, h] = size(p, orient), A = area(w, h, opts); return wM * 1000 / scale <= A.w + 0.01 && hM * 1000 / scale <= A.h + 0.01; }) || null;
+  return Object.keys(PAPER).find(p => { const [w, h] = size(p, orient), A = area(w, h, opts); return wM * 1000 / scale <= A.w + 0.01 && hM * 1000 / scale <= A.h + 0.01; }) || null;
 }
 const smallest = (extentM, scale, orient = 'landscape') => paperFor(extentM, extentM, scale, orient) || 'A0';
 // The page for a drawing of dw × dh mm at true scale: the chosen paper, or with 'auto' the smallest that holds it.
 function pageFor(p, dw, dh, opts = {}) {
   let w = p.w, h = p.h;
-  if (p.paper === 'auto') { const pa = Object.keys(PAPER).reverse().find(n => { const [a, b] = size(n, p.orient), A = area(a, b, opts); return dw <= A.w + 0.01 && dh <= A.h + 0.01; }) || 'A0'; [w, h] = size(pa, p.orient); }
+  if (p.paper === 'auto') { const pa = Object.keys(PAPER).find(n => { const [a, b] = size(n, p.orient), A = area(a, b, opts); return dw <= A.w + 0.01 && dh <= A.h + 0.01; }) || 'A0'; [w, h] = size(pa, p.orient); }
   const A = area(w, h, opts); return { w, h, A, fits: dw <= A.w + 0.01 && dh <= A.h + 0.01 };
 }
 // A drawing made at true size (mm) on the area: centred if it fits, else shrunk to fit.
@@ -182,45 +182,80 @@ function body(b, aspect) {
   let str = typeof b === 'string' ? b : new XMLSerializer().serializeToString(b);
   if (typeof b !== 'string' && !/viewBox=/.test(str.slice(0, 400))) { const r = b.getBoundingClientRect(); str = str.replace('<svg', `<svg viewBox="0 0 ${r.width} ${r.height}"`); }
   const vb = /viewBox="\s*([-\d.e]+)[\s,]+([-\d.e]+)[\s,]+([-\d.e]+)[\s,]+([-\d.e]+)/.exec(str);
-  return { svg: str, aspect: aspect || (vb ? +vb[3] / +vb[4] : 1.4) };
+  // A table keeps its type size: it may grow a little, not to poster size.
+  return { svg: str, aspect: aspect || (vb ? +vb[3] / +vb[4] : 1.4), maxH: vb && /data-table/.test(str.slice(0, 300)) ? +vb[4] * 1.3 : 0 };
 }
 // Place a drawing in a box, kept in proportion and centred.
 function place(d, x, y, w, h) {
-  const k = Math.min(w / d.aspect, h), dw = k * d.aspect, dh = k, px = x + (w - dw) / 2, py = y + (h - dh) / 2;
-  if (d.url) return `<image href="${esc(d.url)}" x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${dw.toFixed(2)}" height="${dh.toFixed(2)}" preserveAspectRatio="xMidYMid meet"/>`;
+  const k = Math.min(w / d.aspect, h, d.maxH || Infinity), dw = k * d.aspect, dh = k, px = x + (w - dw) / 2, py = y + (h - dh) / 2;
+  if (d.url) return `<image href="${esc(d.url)}" x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${dw.toFixed(2)}" height="${dh.toFixed(2)}" preserveAspectRatio="xMidYMid meet"${d.pixel ? ' style="image-rendering:pixelated"' : ''}/>`;
   if (!d.svg) return '';
   // Nested svg: strip the outer size so the box decides it.
   return d.svg.replace(/^[\s\S]*?<svg\b([^>]*)>/, (all, attrs) => `<svg${attrs.replace(/\s(width|height|x|y|style|class)="[^"]*"/g, '')} x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${dw.toFixed(2)}" height="${dh.toFixed(2)}" preserveAspectRatio="xMidYMid meet">`);
 }
-// The grid (columns × rows) that gives drawings of these proportions the most room in a box.
-function grid(aspects, W, H, cap) {
-  let best = null; const n = aspects.length;
-  for (let c = 1; c <= n; c++) {
-    const r = Math.ceil(n / c), cw = W / c, rh = H / r - cap; if (rh <= 0) continue;
-    const used = aspects.reduce((a, as) => { const k = Math.min(cw * 0.94 / as, rh); return a + k * k * as; }, 0);
-    if (!best || used > best.used) best = { c, r, used };
+// Drawings in justified rows, in order: each row as tall as fills the width, the rows shrunk together to fit the
+// height; the number of rows is the one that gives the drawings the most paper.
+function rows(aspects, W, H, cap, gap) {
+  const n = aspects.length, tot = aspects.reduce((a, b) => a + b, 0); let best = null;
+  for (let r = 1; r <= n; r++) {
+    const rs = []; let cur = [], acc = 0, done = 0;
+    aspects.forEach((a, i) => { cur.push(i); acc += a; done += a; const left = r - rs.length - 1; if ((acc >= tot / r * 0.92 && left > 0 && n - i - 1 >= left) || n - i - 1 < left + 0) { rs.push(cur); cur = []; acc = 0; } });
+    if (cur.length) rs.push(cur);
+    const hs = rs.map(row => (W - gap * (row.length - 1)) / row.reduce((a, i) => a + aspects[i], 0));
+    const room = H - rs.length * cap - gap * (rs.length - 1); if (room <= 0) continue;
+    const f = Math.min(1, room / hs.reduce((a, b) => a + b, 0)), used = rs.reduce((a, row, k) => a + row.reduce((b, i) => b + (hs[k] * f) ** 2 * aspects[i], 0), 0);
+    if (!best || used > best.used) best = { rs, hs: hs.map(h => h * f), used };
   }
-  return best || { c: n, r: 1 };
+  return best || { rs: [aspects.map((_, i) => i)], hs: [H / 2] };
 }
 function panels(list, A, opts = {}) {
-  const ink = opts.ink || '#1b1b19', soft = '#6d6a63', acc = opts.accent || '#c8553d', K = opts.k || 1, items = list.filter(Boolean).map(p => ({ ...p, d: body(p.body, p.aspect) }));
+  const ink = opts.ink || '#1b1b19', soft = '#6d6a63', acc = opts.accent || '#c8553d', K = opts.k || 1, items = list.filter(Boolean).map(p => ({ ...p, d: { ...body(p.body, p.aspect), pixel: !!p.pixel } }));
   if (!items.length) return '';
-  const capH = items.some(p => p.title) ? 9 * K : 0, gap = 6 * K, g = grid(items.map(p => p.d.aspect), A.w + gap, A.h + gap, capH + gap);
-  let s = '';
-  items.forEach((p, i) => {
-    const span = p.wide && g.c > 1 ? Math.min(g.c, 2) : 1;
-    const ci = i % g.c, ri = Math.floor(i / g.c), cw = (A.w + gap) / g.c - gap, rh = (A.h + gap) / g.r - gap;
-    const x = A.x + ci * (cw + gap), y = A.y + ri * (rh + gap), bw = cw * span + gap * (span - 1);
-    if (p.title) {
-      s += `<text x="${x.toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-family="${MONO}" font-size="${(2.4 * K).toFixed(2)}" font-weight="600" fill="${acc}">${String(p.no || i + 1).padStart(2, '0')}</text>`
-        + `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-size="${(3.2 * K).toFixed(2)}" font-weight="650" fill="${ink}">${esc(p.title)}</text>`;
-      if (p.sub) s += `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" fill="${soft}">${esc(String(p.sub).slice(0, Math.floor(bw / (1.25 * K))))}</text>`;
-      s += `<path d="M${x.toFixed(1)} ${(y + capH - 0.8).toFixed(1)}H${(x + bw).toFixed(1)}" stroke="${ink}" stroke-width="0.12"/>`;
-    }
-    s += place(p.d, x, y + capH, bw, rh - capH);
+  const capH = items.some(p => p.title) ? 9 * K : 0, gap = 7 * K, L = rows(items.map(p => Math.max(0.2, Math.min(6, p.d.aspect))), A.w, A.h, capH, gap);
+  const totalH = L.hs.reduce((a, b) => a + b, 0) + L.rs.length * capH + gap * (L.rs.length - 1);
+  let s = '', y = A.y + (A.h - totalH) / 2;
+  L.rs.forEach((row, k) => {
+    const h = L.hs[k], rowW = row.reduce((a, i) => a + h * Math.max(0.2, Math.min(6, items[i].d.aspect)), 0) + gap * (row.length - 1);
+    let x = A.x + (A.w - rowW) / 2;
+    row.forEach(i => {
+      const p = items[i], bw = h * Math.max(0.2, Math.min(6, p.d.aspect));
+      if (p.title) {
+        s += `<text x="${x.toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-family="${MONO}" font-size="${(2.4 * K).toFixed(2)}" font-weight="600" fill="${acc}">${String(p.no || i + 1).padStart(2, '0')}</text>`
+          + `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-size="${(3.2 * K).toFixed(2)}" font-weight="650" fill="${ink}">${esc(String(p.title).slice(0, Math.max(12, Math.floor((bw - 6 * K) / (1.75 * K)))))}</text>`;
+        if (p.sub) s += `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" fill="${soft}">${esc(String(p.sub).slice(0, Math.max(10, Math.floor((bw - 6 * K) / (1.25 * K)))))}</text>`;
+        s += `<path d="M${x.toFixed(1)} ${(y + capH - 0.8).toFixed(1)}H${(x + bw).toFixed(1)}" stroke="${ink}" stroke-width="0.12"/>`;
+      }
+      s += place(p.d, x, y + capH, bw, h);
+      x += bw + gap;
+    });
+    y += h + capH + gap;
   });
   return s;
 }
+// An on-screen svg as a standalone string, with the styles the page's CSS gives it written onto each element.
+const PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'font-size', 'font-weight', 'font-family', 'text-anchor', 'dominant-baseline', 'letter-spacing', 'display', 'visibility'];
+function inline(el) {
+  const c = el.cloneNode(true), a = [el, ...el.querySelectorAll('*')], b = [c, ...c.querySelectorAll('*')];
+  if (a.length < 8000) a.forEach((n, i) => { if (!(n instanceof SVGElement)) return; const cs = getComputedStyle(n); b[i].setAttribute('style', PROPS.map(k => { const v = cs.getPropertyValue(k); return v ? `${k}:${v}` : ''; }).filter(Boolean).join(';')); });
+  if (!c.getAttribute('viewBox')) { const r = el.getBoundingClientRect(); c.setAttribute('viewBox', `0 0 ${Math.round(r.width) || 400} ${Math.round(r.height) || 300}`); }
+  c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  return new XMLSerializer().serializeToString(c);
+}
+// Panels from the cards of a tool's page (.card with an h3, a .sub and an svg or canvas); cards without a drawing
+// give their text to the notes. Returns { panels, notes }.
+function cards(root, opts = {}) {
+  const panels = [], notes = [];
+  [...root.querySelectorAll(opts.selector || '.card')].filter(c => c.offsetParent !== null && !c.closest('[hidden]')).forEach(c => {
+    const h = c.querySelector('h3'), sub = c.querySelector('.sub'), d = c.querySelector('svg:not(.sw):not([width="15"]), canvas');
+    const title = h ? h.textContent.trim() : '';
+    if (d && (d.tagName.toLowerCase() === 'canvas' ? d.width > 40 : d.getBoundingClientRect().width > 60)) panels.push({ title, sub: sub ? sub.textContent.trim() : '', body: d.tagName.toLowerCase() === 'canvas' ? d : inline(d), wide: c.classList.contains('wide') });
+    else { const t = [...c.querySelectorAll('li, p:not(.sub), .stat, tr, .checklist > div')].map(x => x.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 8); if (t.length) notes.push((title ? title + ': ' : '') + t.join('; ')); }
+  });
+  return { panels, notes };
+}
+// The key figures of a panel of .stat boxes, as note lines ("Footprint 420 m²").
+const stats = root => [...(root ? root.querySelectorAll('.stat') : [])].filter(x => x.offsetParent !== null).map(x => { const b = x.querySelector('b'), sp = x.querySelector('span'); return b && sp && b.textContent.trim() !== '–' ? `${sp.textContent.trim()}: ${b.textContent.trim()}` : ''; }).filter(Boolean);
+
 // A whole sheet: frame plus panels, or a drawing made for the area.
 function page(o) {
   const f = frame(o); let inner = '';
@@ -263,7 +298,7 @@ function getPaper() { try { return Object.assign({ paper: 'A3', orient: 'landsca
 function setPaper(p) { try { localStorage.setItem(PKEY, JSON.stringify(p)); } catch {} }
 // Paper and orientation buttons in el; onChange({ paper, orient, w, h }). opts.auto adds 'Auto' (smallest that holds the drawing).
 function picker(el, onChange, opts = {}) {
-  const st = getPaper(), names = (opts.auto ? ['auto'] : []).concat(Object.keys(PAPER).reverse());
+  const st = getPaper(), names = (opts.auto ? ['auto'] : []).concat(Object.keys(PAPER));
   if (!opts.auto && st.paper === 'auto') st.paper = 'A3';
   el.innerHTML = `<div class="seg at-paper">${names.map(n => `<button type="button" data-p="${n}"${n === st.paper ? ' class="on"' : ''}>${n === 'auto' ? 'Auto' : n}</button>`).join('')}</div>`
     + `<div class="seg at-orient" style="margin-top:6px"><button type="button" data-o="landscape"${st.orient === 'landscape' ? ' class="on"' : ''}>Landscape</button><button type="button" data-o="portrait"${st.orient === 'portrait' ? ' class="on"' : ''}>Portrait</button></div>`;
@@ -323,10 +358,51 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   return dl;
 }
 
+// A table as a drawing: rows of cells (the first is the header; a row of [] is a rule), numbers right-aligned.
+// opts.swatch(i) → a colour drawn before the first cell of row i.
+function table(rows, opts = {}) {
+  const fsz = 2.8, rh = 5, pad = 3, n = Math.max(...rows.map(r => r.length)), sw = opts.swatch ? 5 : 0;
+  const wid = [...Array(n)].map((_, j) => Math.max(...rows.map(r => String(r[j] == null ? '' : r[j]).length)) * fsz * 0.52 + pad * 2 + (j ? 0 : sw));
+  const short = [...Array(n)].map((_, j) => j > 0 && rows.slice(1).every(r => String(r[j] == null ? '' : r[j]).length <= 2));
+  const W = wid.reduce((a, b) => a + b, 0), num = v => /^[-+−]?[\d.,\s]+(\s?(m²|m|%|h|km|mm|°C|ha))?$/.test(String(v).trim());
+  let y = 0, o = '';
+  rows.forEach((r, i) => {
+    if (!r.length) { o += `<path d="M0 ${y + 1}H${W.toFixed(1)}" stroke="#1b1b19" stroke-width=".25"/>`; y += 2; return; }
+    if (i === 0) o += `<path d="M0 ${y + rh + 0.6}H${W.toFixed(1)}" stroke="#1b1b19" stroke-width=".3"/>`;
+    else o += `<path d="M0 ${(y + rh + 0.6).toFixed(1)}H${W.toFixed(1)}" stroke="#d8d3c8" stroke-width=".12"/>`;
+    let x = 0;
+    r.forEach((c, j) => {
+      const t = esc(c == null ? '' : c), right = i > 0 && j > 0 && num(c), head = i === 0;
+      if (j === 0 && i > 0 && opts.swatch && opts.swatch(i)) o += `<rect x="0" y="${(y + 1.6).toFixed(1)}" width="3" height="3" fill="${opts.swatch(i)}"/>`;
+      const mid = short[j], tx = mid ? x + wid[j] / 2 : right ? x + wid[j] - pad : x + (j ? pad : sw);
+      o += `<text x="${tx.toFixed(1)}" y="${(y + rh - 0.9).toFixed(1)}" font-size="${head ? 2.3 : fsz}"${head ? ` font-family="${MONO}" letter-spacing=".2" fill="#6d6a63"` : ''}${mid ? ' text-anchor="middle"' : right ? ' text-anchor="end"' : ''}${opts.bold && opts.bold(i) ? ' font-weight="650"' : ''}>${head ? t.toUpperCase() : t}</text>`;
+      x += wid[j];
+    });
+    y += rh + 1.2;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-table="1" viewBox="0 -1 ${W.toFixed(1)} ${(y + 2).toFixed(1)}" font-family="Inter, Helvetica, Arial, sans-serif" fill="#1b1b19">${o}</svg>`;
+}
+// A legend of swatches: rows [label, colour, kind ('box' | 'line' | 'dot')] → { svg, w, h } for frame({ legend }).
+function swatches(rows) {
+  const svg = rows.map(([t, c, k], i) => { const y = i * 5; return (k === 'line' ? `<rect y="${y + 1.4}" width="6" height="1.2" fill="${c}"/>` : k === 'dot' ? `<circle cx="3" cy="${y + 2}" r="1.6" fill="${c}"/>` : `<rect y="${y}" width="6" height="3.8" fill="${c}"/>`) + `<text x="9" y="${y + 3}" font-size="2.8">${esc(t)}</text>`; }).join('');
+  return { svg, w: 70, h: rows.length * 5 };
+}
+// The sheet window for a page of cards: its drawings as panels, its figures and text as notes.
+// o: { title, kicker, name, root (element holding the cards), statsRoot, notes(), panels(), subtitle(), sources, selector }
+function fromPage(o) {
+  return dialog({ title: o.title, name: o.name || 'sheet', build: p => {
+    const site = (window.ATools && ATools.getSite()) || {}, c = cards(o.root || document.querySelector('.canvas') || document.body, o);
+    const notes = [...(o.notes ? [].concat(o.notes()) : []), ...stats(o.statsRoot), ...c.notes].filter(Boolean);
+    return page({ w: p.w, h: p.h, kicker: o.kicker || 'a_tools', title: typeof o.sheetTitle === 'function' ? o.sheetTitle() : o.sheetTitle || o.title, subtitle: o.subtitle ? o.subtitle() : '',
+      site: site.name || '', coords: site.lat != null ? coords(site.lat, site.lng) : '', notes, sources: typeof o.sources === 'function' ? o.sources() : o.sources, north: !!o.north,
+      legend: typeof o.legend === 'function' ? o.legend() : o.legend, legendW: o.legendW, legendH: o.legendH, sheet: o.sheet, of: o.of, panels: (o.panels ? o.panels() : []).concat(c.panels) });
+  } });
+}
+
 // Today's date and a site's coordinates as the sheets write them.
 const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
 
-const api = { PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, place, print, printHtml, png, saveSvg, picker, dialog, getPaper, setPaper, coords, esc, lines };
+const api = { PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, getPaper, setPaper, coords, esc, lines };
 if (typeof window !== 'undefined') window.ATSheet = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();
