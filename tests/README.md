@@ -14,7 +14,7 @@ Every network call is mocked, so these run offline. They guard bugs that were fo
   - a coastline that ends inside the square still closes the sea;
   - the tool panel widens by dragging its edge, up to half the window and not below 300 px, and remembers its width;
   - Terrain Model NURBS export: the .3dm holds the ground as one NURBS surface and every building as an extrusion;
-  - Site Climate: the climate to 2050 card reads a +1.x °C warming from a 0.04 °C/year projection, and the air quality card names PM2.5 as the main concern;
+  - Site Climate: the climate to 2050 card reads a +1.x °C warming from a 0.04 °C/year projection, and the air quality card names PM2.5 as the main concern; the ground hazards card counts the earthquakes, names the largest and the nearest active fault with its slip;
   - Precedents: a chosen type takes every subclass, and the award and listed heritage filters reach the Wikidata query;
   - Walkability on stand-in data: streets with geometry but no node ids (OpenFreeMap, Overture) still form a network that reaches all six needs;
   - Zoning on a real parcel: a TKGM-style GeoJSON pentagon gives its own area (1,444 m²), coverage footprint (578 m²), floor area and floors, drawn in plan and 3D and shared with the other tools;
