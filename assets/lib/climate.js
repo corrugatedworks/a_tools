@@ -239,7 +239,7 @@ function future(D) {
 function chartFuture(F) {
   const W = 640, H = 230, L = 40, R = 40, T = 16, B = 28, ys = F.years, t0 = Math.floor(Math.min(...ys.map(r => r.t)) - 0.5), t1 = Math.ceil(Math.max(...ys.map(r => r.t)) + 0.5), hmax = Math.max(10, ...ys.map(r => r.hot));
   const X = y => L + (y - 1991) / (2050 - 1991) * (W - L - R), Y = t => T + (t1 - t) / (t1 - t0) * (H - T - B), Yh = h => H - B - h / hmax * (H - T - B) * 0.45;
-  let o = `<svg viewBox="0 0 ${W} ${H}" font-family="Inter, sans-serif" font-size="10" fill="#4a4945"><rect width="${W}" height="${H}" fill="#fff"/>`;
+  let o = `<svg viewBox="0 0 ${W} ${H}" style="max-width:820px" font-family="Inter, sans-serif" font-size="10" fill="#4a4945"><rect width="${W}" height="${H}" fill="#fff"/>`;
   o += `<rect x="${X(2021)}" y="${T}" width="${X(2050) - X(2021)}" height="${H - T - B}" fill="#f6efe9"/><text x="${X(2021) + 4}" y="${T + 11}" fill="#a5402d">projection</text>`;
   ys.forEach(r => o += `<rect x="${(X(r.y) - 3).toFixed(1)}" y="${Yh(r.hot).toFixed(1)}" width="6" height="${(H - B - Yh(r.hot)).toFixed(1)}" fill="#e0a23a" opacity=".55"/>`);
   for (let t = t0; t <= t1; t++) o += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="#eee"/><text x="${L - 6}" y="${Y(t) + 3}" text-anchor="end">${t}°</text>`;
@@ -268,12 +268,12 @@ function air(Hr) {
   }).filter(r => r.days);
 }
 function chartAir(A) {
-  const W = 640, rh = 34, H = A.length * rh + 30, L = 110, R = 150, vmax = Math.max(...A.map(r => Math.max(r.mean, r.day))) * 1.1, X = v => L + v / vmax * (W - L - R);
-  let o = `<svg viewBox="0 0 ${W} ${H}" font-family="Inter, sans-serif" font-size="11" fill="#1b1b19"><rect width="${W}" height="${H}" fill="#fff"/>`;
+  const W = 640, rh = 34, H = A.length * rh + 30, L = 110, R = 175, vmax = Math.max(...A.map(r => Math.max(r.mean, r.day))) * 1.1, X = v => L + v / vmax * (W - L - R);
+  let o = `<svg viewBox="0 0 ${W} ${H}" style="max-width:820px" font-family="Inter, sans-serif" font-size="11" fill="#1b1b19"><rect width="${W}" height="${H}" fill="#fff"/>`;
   A.forEach((r, i) => { const y = 10 + i * rh, bad = r.mean > r.day ? '#a5402d' : r.mean > r.year ? '#e0a23a' : '#5d8a3c';
     o += `<text x="${L - 10}" y="${y + 15}" text-anchor="end" font-weight="600">${r.name}</text><rect x="${L}" y="${y + 4}" width="${(X(r.mean) - L).toFixed(1)}" height="16" rx="3" fill="${bad}"/>`
       + `<line x1="${X(r.year)}" x2="${X(r.year)}" y1="${y}" y2="${y + 24}" stroke="#1b1b19" stroke-dasharray="2 2"/><line x1="${X(r.day)}" x2="${X(r.day)}" y1="${y}" y2="${y + 24}" stroke="#1b1b19"/>`
-      + `<text x="${W - R + 10}" y="${y + 15}" fill="#4a4945">${Math.round(r.mean)} µg/m³ · ${r.over} of ${r.days} days over</text>`; });
+      + `<text x="${W - R + 10}" y="${y + 15}" fill="#4a4945">${Math.round(r.mean)} µg/m³ · ${r.over}/${r.days} days over</text>`; });
   o += `<text x="${L}" y="${H - 6}" fill="#8a8882" font-size="10">Bars: mean daily value. Dashed line: WHO annual guideline. Solid line: WHO 24-hour guideline (ozone: 8-hour peak season).</text>`;
   return o + '</svg>';
 }

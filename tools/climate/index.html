@@ -109,19 +109,22 @@ async function load() {
   try {
     data = await ATClimate.fetchYear(site, y);
     $('status').textContent = `Loaded ${data.n.toLocaleString('en-US')} hours for ${y}.`;
-    render(); extras();
+    render();
   } catch (e) {
-    $('status').textContent = ATools.errorText(e, 'weather data');
+    // The other cards (hazards, climate to 2050, air quality) come from other servers: show them anyway.
+    $('status').textContent = ATools.errorText(e, 'weather data') + ' The cards below come from other sources.';
+    $('sheet').innerHTML = '';
   }
+  extras();
   $('load').disabled = false;
 }
 
 // Future climate and air quality: two more cards, loaded after the year's weather.
 async function extras() {
   const add = (id, h, sub) => { const c = document.createElement('div'); c.className = 'card wide'; c.id = id; c.innerHTML = `<h3>${h}</h3><p class="sub">${sub}</p><div class="body"><span class="spinner"></span>Loading…</div>`; $('sheet').appendChild(c); return c.querySelector('.body'); };
+  const hb = add('cHaz', 'Ground hazards', 'Earthquakes of magnitude 4.5+ since 1900 (USGS) and active faults (GEM) within 150 km; circles grow with magnitude');
   const fb = add('cFuture', 'Climate to 2050', `Annual mean temperature (thin line, 11-year mean in red) and days over 30 °C (bars), 1991–2050, model ${'EC-Earth3P-HR'} (CMIP6 HighResMIP, high emissions)`);
   const ab = add('cAir', 'Air quality, last three months', 'Daily means from the Copernicus Atmosphere Monitoring Service (CAMS, about 11 km in Europe, 40 km elsewhere), against the WHO 2021 guidelines');
-  const hb = add('cHaz', 'Ground hazards', 'Earthquakes of magnitude 4.5+ since 1900 (USGS) and active faults (GEM) within 150 km; circles grow with magnitude');
   const [F, A, Qs, Fs] = await Promise.allSettled([ATClimate.fetchFuture(site), ATClimate.fetchAir(site), ATHazards.quakes(site, 150), ATHazards.faults(site, 150)]);
   if (Qs.status === 'fulfilled' || Fs.status === 'fulfilled') { const q = Qs.status === 'fulfilled' ? Qs.value : [], f = Fs.status === 'fulfilled' ? Fs.value : [];
     hb.innerHTML = `<div style="display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:18px;align-items:start">${ATHazards.svg(q, f, 150)}<ul class="notes">${ATHazards.notes(q, f).map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('')}</ul></div>`
