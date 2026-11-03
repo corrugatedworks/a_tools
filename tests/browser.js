@@ -35,7 +35,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   const browser = await chromium.launch();
 
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
-  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'figure-ground', 'walkability', 'site-sheet', 'context-3d', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
+  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'figure-ground', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
     const p = await page(browser, t.endsWith('.html') ? t : `tools/${t}/index.html`);
     for (const id of ['load', 'run']) if (await p.$(`#${id}:not([disabled])`)) { await runBtn(p, id).catch(e => p.errs.push('run: ' + e.message)); break; }
     ok(!p.errs.length, `${t} opens and runs without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
@@ -80,6 +80,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const at = await p.evaluate(() => [location.pathname.split('/').slice(-2).join('/'), location.hash, document.querySelector('#modeSeg button.on').dataset.v]);
       ok(at[0] === 'sun-study/index.html' && at[1] === '#' + tab && at[2] === tab, `Sun Study: the old ${old} address opens the ${tab} tab`);
     }
+    await p.context().close();
+  }
+
+  // 1d. 3D Context now opens the Terrain Model; the Terrain Model links to the isometric drawing of the same size.
+  {
+    const p = await page(browser, 'tools/context-3d/index.html'); await p.waitForTimeout(600);
+    ok(/terrain-model\/index\.html$/.test(p.url()), `3D Context opens the Terrain Model (${p.url().split('/').slice(-2).join('/')})`);
     await p.context().close();
   }
 

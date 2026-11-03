@@ -39,7 +39,10 @@ function seg(id, fn) {
   }));
 }
 const segVal = id => (document.querySelector(`#${id} button.on`) || {}).dataset?.v;
-seg('size', v => { SIZE = +v; drawSquare(); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); scaleOptions(); });
+seg('size', v => { SIZE = +v; drawSquare(); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); scaleOptions(); isoLink(); });
+// The isometric drawing (tools/iso-map) of the same site and about the same size.
+function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/index.html?size=${[300, 500, 700, 1000].find(v => v >= Math.min(SIZE, 1000)) || 1000}`; }
+isoLink();
 seg('detail', v => { DETAIL = +v; });
 seg('dlTab', v => document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v));
 
@@ -141,7 +144,7 @@ async function build() {
   const shaped = [];
   if ($('rBench').checked && lay.roads.length) { ATTerrain.benches(T, lay.roads.filter(r => r.car && !r.bridge && !r.tunnel && !r.area).map(r => ({ pts: r.pts, width: r.width }))); shaped.push('road benches'); }
   if ($('rChan').checked && lay.waterways.length) { ATTerrain.channels(T, lay.waterways.filter(w => !w.tunnel)); shaped.push('stream beds'); }
-  const massOpts = () => ({ defH: 9, floorH: 3, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
+  const massOpts = () => ({ defH: +$('bDefH').value || 9, floorH: +$('bFloorH').value || 3, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
   // Buildings cut to the square, so the model has a clean edge.
   const cut = bs => bs.map(b => ({ ...b, outer: clipSquare(b.outer, half), holes: b.holes.map(h => clipSquare(h, half)).filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > 2);
@@ -1564,7 +1567,7 @@ $('filesClear').addEventListener('click', () => {
 
 // ---------- Project file (.atools-terrain): the site, size, settings and your parcel and underlay ----------
 const SETTINGS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'xCrs', 'xVec', 'xTree', 'xStl', 'pPaper', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'pPaper', 'pScale',
   'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
 function projectJson() {

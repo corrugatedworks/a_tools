@@ -54,6 +54,7 @@
         <div class="seg" id="size"><button data-v="300">300 m</button><button data-v="500" class="on">500 m</button><button data-v="700">700 m</button><button data-v="1000">1 km</button></div>
       </div>
       <button id="run" class="btn primary block">Draw the map</button>
+      <a class="hint" id="tmLink" href="../terrain-model/index.html" style="display:block;margin-top:8px">The same site as a 3D model, CAD, GIS and laser files: Terrain Model ↗</a>
       <p class="hint" id="status"></p>
     </div>
 
@@ -66,7 +67,7 @@
         <div class="seg" id="style"><button data-v="warm" class="on">Warm</button><button data-v="clay">Clay</button><button data-v="ink">Ink</button></div>
       </div>
       <div class="field"><label for="terr">Terrain</label>
-        <select id="terr"><option value="0">Flat</option><option value="1" selected>True heights</option><option value="2">Exaggerated × 2</option></select>
+        <select id="terr"><option value="0">Flat</option><option value="1" selected>True heights</option><option value="2">Exaggerated × 2</option><option value="step">Stepped, like a contour model</option></select>
       </div>
       <div class="field"><label for="hmode">Heights not in OSM</label>
         <select id="hmode"><option value="est" selected>Estimate (local built height + footprint)</option><option value="2">2 floors</option><option value="4">4 floors</option><option value="6">6 floors</option></select>
@@ -114,11 +115,15 @@
 <script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js"></script>
 <script src="../../assets/lib/model.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
+<script src="../../assets/lib/data.js"></script>
+<script src="../../assets/lib/utm.js"></script>
+<script src="../../assets/lib/terrain.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const rad = Math.PI / 180;
 let site = ATools.getSite() || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
-let SIZE = 500, data = null, tab = 'map', style = 'warm';
+let SIZE = [300, 500, 700, 1000].includes(+new URLSearchParams(location.search).get('size')) ? +new URLSearchParams(location.search).get('size') : 500, data = null, tab = 'map', style = 'warm';
+document.querySelectorAll('#size button').forEach(b => b.classList.toggle('on', +b.dataset.v === SIZE));
 const hidden = new Set();   // labels the user clicked away
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const num = v => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(x) ? x : null; };
@@ -171,18 +176,19 @@ async function run() {
      nwr["historic"]["name"];nwr["tourism"~"^(attraction|museum|viewpoint|gallery)$"]["name"];nwr["man_made"~"^(tower|lighthouse|pier|minaret)$"];way["building:part"];way["barrier"="city_wall"];way["historic"="citywalls"];); out geom;`;
   $('run').disabled = true; $('status').innerHTML = '<span class="spinner"></span>Loading OpenStreetMap data…';
   try {
-    const [osm, ter, gh] = await Promise.allSettled([ATools.overpass(q, 120000, { merge: true }), terrainGrid(o, R), ATGhsl.load(o, R)]);
+    const [osm, ter, gh] = await Promise.allSettled([ATools.overpass(q, 120000, { merge: true }), terrainGrid(o, R), ATData.context(o, R)]);
     if (osm.status !== 'fulfilled') throw osm.reason;
     data = build(osm.value, o, R);
     data.terr = ter.status === 'fulfilled' ? ter.value : null;
-    data.ghsl = gh.status === 'fulfilled' && gh.value.cells ? gh.value : null;
+    const C = gh.status === 'fulfilled' ? gh.value : null;
+    data.ghsl = C && C.ghsl; claimLandmarks(data, (C && C.heritage) || [], o);
     if (!data.blds.length && !data.roads.length) { data = null; $('status').textContent = 'Nothing is mapped in OpenStreetMap here. Move the square or make it larger.'; }
     else {
       hidden.clear(); data.blds.forEach(b => Object.assign(b, heightOf(b, $('hmode').value)));
       const bl = data.blds.filter(b => !b.wall), est = bl.filter(b => !b.known).length;
       $('status').textContent = `${bl.length.toLocaleString('en-GB')} buildings (${Math.round(100 * est / Math.max(1, bl.length))}% without a height in OSM), ${data.labels.length} named places. `
         + (data.ghsl ? `Local average building height ${data.ghsl.median.toFixed(0)} m (GHSL). ` : '')
-        + (data.terr ? `Ground ${Math.round(data.terr.min)}–${Math.round(data.terr.min + data.terr.range)} m.` : 'Terrain could not be loaded, so the ground is flat.');
+        + (data.terr ? `Ground ${Math.round(data.terr.min)}–${Math.round(data.terr.min + data.terr.range)} m (${data.terr.src.split(' (')[0]}).` : 'Terrain could not be loaded, so the ground is flat.');
       $('title').placeholder = o.name || 'Place name';
       document.querySelector('#tabs button[data-t="draw"]').disabled = false;
       ['svg', 'png', 'print', 'xObj', 'xDxf', 'xStl'].forEach(id => $(id).disabled = false);
@@ -195,20 +201,13 @@ async function run() {
 }
 $('run').onclick = run;
 
-// Elevation grid (12 × 12) over the square, from Copernicus GLO-90 via Open-Meteo. It is a surface model, so an
-// opening strips the roofs of dense blocks; heights are relative to the lowest point.
+// Elevation grid over the square from the Terrain Model engine (Mapterhorn: Copernicus GLO-30 or national lidar;
+// AWS Terrain Tiles as the fallback), about 10 m apart; the 30 m surface model carries roofs, so an opening (running
+// minimum, then maximum over about 60 m) strips them in dense blocks. Heights are relative to the lowest point.
 async function terrainGrid(o, R) {
-  const n = 12, step = 2 * R / (n - 1), pts = [];
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = -R + i * step, y = -R + j * step; pts.push([o.lat + y / 110540, o.lng + x / (111320 * Math.cos(o.lat * rad))]); }
-  const e = [];
-  for (let k = 0; k < pts.length; k += 72) {
-    const ch = pts.slice(k, k + 72);
-    const jj = await ATools.fetchJson(`https://api.open-meteo.com/v1/elevation?latitude=${ch.map(p => p[0].toFixed(5)).join(',')}&longitude=${ch.map(p => p[1].toFixed(5)).join(',')}`, {}, 20000);
-    if (!jj.elevation || jj.elevation.length !== ch.length) throw new Error('elevation');
-    e.push(...jj.elevation);
-  }
-  const g = ATFabric.openGrid(e, n, step, Math.max(100, 2 * step)), min = Math.min(...g);
-  return { n, R, step, min, range: Math.max(...g) - min, e: g.map(v => v - min) };
+  const n = Math.min(101, Math.max(41, Math.round(2 * R / 10) + 1)), T = await ATTerrain.load(o, R, { n });
+  const g = ATFabric.openGrid(Array.from(T.z), n, T.step, Math.max(60, 2 * T.step)), min = Math.min(...g);
+  return { n, R, step: T.step, min, range: Math.max(...g) - min, e: g.map(v => v - min), src: T.src };
 }
 const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const area = r => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
@@ -407,10 +406,20 @@ const W = 1680, H = 1188, MAPW = 1320;   // A3 landscape at 4 px per mm
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const dirName = az => COMPASS[Math.round(((az % 360) + 360) % 360 / 45) % 8];
 let drawN = 0;
+// Wikidata landmarks (ATData.heritage) give the building they stand in their height or the rule for their kind
+// (ATFabric.landmarkRule), as in every other tool.
+function claimLandmarks(D, items, o) {
+  items.forEach(w => {
+    const p = ATFabric.xy(w.lat, w.lng, o), b = D.blds.filter(b => !b.part && !b.wall && ATFabric.inside(p, b.outer)).sort((x, y) => x.a - y.a)[0];
+    if (!b || num(b.t.height) || num(b.t['building:levels'])) return;
+    const h = w.height || ATFabric.landmarkRule(w, b.a); if (h) { b.wd = { h, name: w.name }; b.lm = true; b.name = b.name || w.name; }
+  });
+}
 function heightOf(b, mode) {
   const t = b.t, h = num(t.height), lv = num(t['building:levels']), m = num(t.min_height) || (num(t['building:min_level']) || 0) * 3.2;
   if (h && h > 0) return { h: Math.min(h, 300), m: Math.min(m, h - 0.5), known: true };
   if (lv && lv > 0) return { h: (lv + (num(t['roof:levels']) || 0)) * 3.2, m, known: true };
+  if (b.wd && !b.part) return { h: b.wd.h, m, known: false };
   // Monuments rarely carry heights in OSM: defaults by type (checked against Çimenlik, Süleymaniye, Selimiye, Galata).
   if (b.court) return { h: 8, m, known: false };   // a mosque outline round its courtyard: the arcades, about 8 m
   const tt = t['tower:type'] || '';
@@ -430,14 +439,15 @@ function heightOf(b, mode) {
   const g = mode === 'est' && data && data.ghsl ? data.ghsl.at(b.c[0], b.c[1]) : 0;
   if (g > 0) {
     // GHSL average building height of the 90 m cell, scaled by footprint (small sheds lower, large blocks higher), ±1 floor of jitter.
-    const r = hash(b.id), k = b.a < 50 ? 0.6 : b.a < 150 ? 0.9 : b.a < 600 ? 1 : 1.1;
+    // ±1 floor tied to the building's position (ATFabric.posKey), so it matches the other tools whatever the source.
+    const r = ATFabric.posKey(D_LAT(b.c), D_LNG(b.c)), k = b.a < 50 ? 0.6 : b.a < 150 ? 0.9 : b.a < 600 ? 1 : 1.1;
     fl = Math.max(b.a >= 80 ? 2 : 1, Math.round(Math.min(12, Math.max(1, g / 3.1 * k))) + (r % 3) - 1);
     // Under 5 m GHSL averages houses with empty ground (Şirince reads 3 m): a house there is two storeys.
     if (g < 5) fl = b.a >= 40 ? 2 : 1;
     if (/^(garage|garages|shed|kiosk|roof|hut|carport)$/.test(t.building || '')) fl = 1;
     if (/^(house|bungalow|detached|semidetached_house)$/.test(t.building || '')) fl = Math.min(fl, 2);
   } else if (mode === 'est') {
-    const r = hash(b.id);
+    const r = ATFabric.posKey(D_LAT(b.c), D_LNG(b.c));
     fl = b.a < 35 ? 1 + r % 2 : b.a < 120 ? 2 + r % 3 : b.a < 600 ? 3 + r % 4 : 3 + r % 3;
     if (/^(school|public|civic|hospital|office|commercial)$/.test(t.building || '')) fl = Math.max(fl, 3);
     if (/^(garage|garages|shed|kiosk|roof|hut|carport)$/.test(t.building || '')) fl = 1;
@@ -445,16 +455,19 @@ function heightOf(b, mode) {
   return { h: fl * 3.2, m: 0, known: false };
 }
 
-// Ground height (relative, metres) at plan x, y from the elevation grid; 0 without terrain.
+const D_LAT = c => data.o.lat + c[1] / 110540, D_LNG = c => data.o.lng + c[0] / (111320 * Math.cos(data.o.lat * rad));
+// Ground height (relative, metres) at plan x, y from the elevation grid; 0 without terrain. ex 'step': true heights
+// in level plates, like a laser-cut contour model (a plate every 1, 2, 5 or 10 m, about a dozen over the site).
 function groundFn(D, ex) {
   const Tg = D.terr;
   if (!Tg || !ex || Tg.range < 1.5) return null;
-  const n = Tg.n;
-  return (x, y) => {
+  const n = Tg.n, plate = ex === 'step' ? [1, 2, 2.5, 5, 10, 20, 25, 50].find(v => Tg.range / v <= 14) || 100 : 0, k = plate ? 1 : +ex;
+  return Object.assign((x, y) => {
     const gx = Math.min(n - 1.0001, Math.max(0, (x + Tg.R) / Tg.step)), gy = Math.min(n - 1.0001, Math.max(0, (y + Tg.R) / Tg.step));
     const i = Math.floor(gx), j = Math.floor(gy), fx = gx - i, fy = gy - j, E = (a, b) => Tg.e[b * n + a];
-    return ex * (E(i, j) * (1 - fx) * (1 - fy) + E(i + 1, j) * fx * (1 - fy) + E(i, j + 1) * (1 - fx) * fy + E(i + 1, j + 1) * fx * fy);
-  };
+    const z = k * (E(i, j) * (1 - fx) * (1 - fy) + E(i + 1, j) * fx * (1 - fy) + E(i, j + 1) * (1 - fx) * fy + E(i + 1, j + 1) * fx * fy);
+    return plate ? Math.floor(z / plate + 1e-6) * plate : z;
+  }, { plate });
 }
 // Split long edges so a draped polygon or line follows the terrain.
 function densify(pts, maxLen, closed) {
@@ -497,7 +510,7 @@ function clipLine(l, R) {
 
 function drawing() {
   const D = data, C = STY[style], R = D.R, P_ = 'iso' + (++drawN) + '-';
-  const view = +$('view').value, mode = $('hmode').value, showSh = $('optShadow').checked, showTr = $('optTrees').checked, showLb = $('optLabels').checked, ex = +$('terr').value;
+  const view = +$('view').value, mode = $('hmode').value, showSh = $('optShadow').checked, showTr = $('optTrees').checked, showLb = $('optLabels').checked, ex = $('terr').value === 'step' ? 'step' : +$('terr').value;
   const f = [Math.sin((view + 180) * rad), Math.cos((view + 180) * rad)], r = [f[1], -f[0]], KY = 0.56, KZ = 0.95;
   const sunAz = view - 75, sunAlt = 38, sd = [-Math.sin(sunAz * rad) / Math.tan(sunAlt * rad), -Math.cos(sunAz * rad) / Math.tan(sunAlt * rad)], sunV = [Math.sin(sunAz * rad), Math.cos(sunAz * rad)];
   const depth = (x, y) => x * f[0] + y * f[1];
@@ -513,7 +526,7 @@ function drawing() {
     const tops = D.blds.filter(b => (b.mosque || (b.parent && (b.parent.t.building === 'mosque' || b.parent.t.religion === 'muslim')) || b.t.building === 'mosque') && Math.hypot(b.c[0] - sp.p[0], b.c[1] - sp.p[1]) < 90).map(b => b.h);
     const H = Math.max(45, 1.6 * Math.max(0, ...tops)); sp.cone = Math.max(4, H * 0.15); sp.h = H - sp.cone;
   });
-  const seaZ = hasT ? Math.max(-6, -D.terr.min * ex) : 0, tMax = hasT ? D.terr.range * ex : 0;
+  const exN = ex === 'step' ? 1 : ex, seaZ = hasT ? Math.max(-6, -D.terr.min * exN) : 0, tMax = hasT ? D.terr.range * exN : 0;
   const topZ = Math.max(tMax + 15, Math.min(tMax + 80, Math.max(20, ...D.blds.map(b => b.z0 + b.h))));
   const T0 = Math.max(10, R * 0.04), zb = Math.min(0, seaZ) - T0;   // slab bottom
   const cs = []; [[-R, -R], [R, -R], [R, R], [-R, R]].forEach(([x, y]) => { cs.push(proj(x, y, zb)); cs.push(proj(x, y, topZ)); });
@@ -583,8 +596,26 @@ function drawing() {
       const nr = [-uz * vy, -ux * vz, ux * vy], nl = Math.hypot(...nr), lit = (nr[0] * L[0] + nr[1] * L[1] + nr[2] * L[2]) / nl;
       cells.push([depth((a[0] + c[0]) / 2, (a[1] + c[1]) / 2), [a, b, c, d], Math.max(0, Math.min(1, (lit - 0.35) / 0.65))]);
     }
-    cells.sort((p, q) => q[0] - p[0]);
-    cells.forEach(([, q, t]) => { const col = mix(mix(C.land, C.base2, 0.55), C.land, t); o += `<path d="M${q.map(p => pt(T(...p))).join('L')}Z" fill="${col}" stroke="${col}" stroke-width=".7" stroke-linejoin="round"/>`; });
+    if (ex === 'step') {
+      // A contour model: the ground cut in level plates (the outline of the ground above each level, ATTerrain.plateRegions),
+      // stacked from the lowest up, each with its walls; plates alternate two tones like laminated board.
+      const plate = gf.plate, Tz = { n, step: Tg.step, half: R, z: Float32Array.from(Tg.e), min: 0 }, top = Math.floor(Tg.range / plate + 1e-6);
+      const toneA = C.land, toneB = mix(C.land, C.base, 0.35), edge = mix(C.line, C.land, 0.55);
+      o += `<path d="${ringZ([[-R, -R], [R, -R], [R, R], [-R, R]], 0)}" fill="${toneA}" stroke="${edge}" stroke-width=".5"/>`;
+      for (let k = 1; k <= top; k++) {
+        const z0 = (k - 1) * plate, z1 = k * plate, regs = ATTerrain.plateRegions(Tz, k * plate), fill = k % 2 ? toneB : toneA, walls = [];
+        regs.forEach(pg => [pg.outer, ...pg.holes].forEach(rg => rg.forEach((a, i) => {
+          const b = rg[(i + 1) % rg.length], nx = b[1] - a[1], ny = -(b[0] - a[0]), L0 = Math.hypot(nx, ny); if (L0 < 1e-6 || (nx * f[0] + ny * f[1]) / L0 >= 0) return;
+          const lit = Math.max(0, (nx * sunV[0] + ny * sunV[1]) / L0);
+          walls.push([depth((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), `<path d="M${pt(T(a[0], a[1], z0))}L${pt(T(b[0], b[1], z0))}L${pt(T(b[0], b[1], z1))}L${pt(T(a[0], a[1], z1))}Z" fill="${mix(C.base2, C.base, lit)}" stroke="${mix(C.base2, C.base, lit)}" stroke-width=".4"/>`]);
+        })));
+        walls.sort((p, q) => q[0] - p[0]).forEach(w => { o += w[1]; });
+        o += `<path d="${regs.map(pg => [pg.outer, ...pg.holes].map(rg => ringZ(rg, z1)).join('')).join('')}" fill="${fill}" fill-rule="evenodd" stroke="${edge}" stroke-width=".5" stroke-linejoin="round"/>`;
+      }
+    } else {
+      cells.sort((p, q) => q[0] - p[0]);
+      cells.forEach(([, q, t]) => { const col = mix(mix(C.land, C.base2, 0.55), C.land, t); o += `<path d="M${q.map(p => pt(T(...p))).join('L')}Z" fill="${col}" stroke="${col}" stroke-width=".7" stroke-linejoin="round"/>`; });
+    }
     if (D.sea.length) { const d = drape(D.sea, () => seaZ); o += `<path d="${d}" fill="${C.sea}" fill-rule="evenodd" stroke="${C.coastLine}" stroke-width="1.1"/><path d="${d}" fill="url(#${P_}wavesS)" fill-rule="evenodd"/>`; }
     if (D.water.length) o += `<path d="${drape(D.water)}" fill="${C.sea}" fill-rule="evenodd"/>`;
     [['school', C.school], ['park', C.park], ['plaza', C.plaza], ['heritage', mix(C.plaza, C.lmRoof, .25)]].forEach(([k, c]) => { if (D[k].length) o += `<path d="${drape(D[k])}" fill="${c}" fill-rule="evenodd"/>`; });
@@ -766,7 +797,7 @@ $('png').onclick = () => {
 // 3D model: rebuilds the drawing first, so heights, terrain and roof shapes match what is on screen.
 function model3d() {
   drawing();
-  const D = data, R = D.R, ex = +$('terr').value, gz = groundFn(D, ex) || (() => 0), M = ATModel;
+  const D = data, R = D.R, ex = $('terr').value === 'step' ? 'step' : +$('terr').value, gz = groundFn(D, ex) || (() => 0), M = ATModel;
   const parts = [], lines = [], points = [];
   const gm = M.ground(gz, R, Math.min(80, Math.max(24, Math.round(2 * R / 12))), Math.max(10, R * 0.04));
   parts.push({ name: 'ground', layer: 'Ground', tris: gm.top }, { name: 'base', layer: 'Base', tris: gm.base });

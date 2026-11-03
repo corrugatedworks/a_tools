@@ -13,7 +13,6 @@ Free, browser-based design tools for architects and architecture students.
 | Figure-Ground | Prototype | [`tools/figure-ground/`](tools/figure-ground/index.html) |
 | Walkability | Prototype | [`tools/walkability/`](tools/walkability/index.html) |
 | Site Analysis Sheet | Prototype | [`tools/site-sheet/`](tools/site-sheet/index.html) |
-| 3D Context | Prototype | [`tools/context-3d/`](tools/context-3d/index.html) |
 | Precedent Finder | Prototype | [`tools/precedents/`](tools/precedents/index.html) |
 | Site Section | Prototype | [`tools/site-section/`](tools/site-section/index.html) |
 | Urban Analysis Map | Prototype | [`tools/urban-map/`](tools/urban-map/index.html) |
@@ -58,15 +57,7 @@ One A3 landscape board for the site: figure-ground, sun path, wind rose, tempera
 
 ### 3D Context
 
-OSM buildings (heights from `height`, `building:levels` or an editable default; courtyards kept) and an optional 10 × 10 Copernicus DEM elevation grid from Open-Meteo, previewed as an axonometric from four directions and exported as closed solids in OBJ (Y up), DXF (3DFACE on Buildings / Terrain / Streets layers) or binary STL. Metres, origin at the site point. Roofs are flat. Uses [earcut](https://github.com/mapbox/earcut) for roof triangulation.
-
-#### Sun hours (was Sun Hours)
-
-Hours of direct sun on the ground (1 m grid, sun every 10 minutes) for any day, in a 150, 200 or 300 m square. Shadows come from OSM buildings up to 120 m outside the square and from an optional footprint you draw. Reports mean sun on open ground, the share in shade all day, and a pass / fail check against a sunlight rule (UK BRE preset: 2 h on 50% of open ground on 20 March, or custom numbers). Shadows are rasterised on a canvas, one pass per sun position.
-
-#### Facades (was Facade Sun)
-
-Draw a footprint or pick a mapped building. Each facade (footprint edge, near-straight edges merged) gets six sample points (both ends and the middle, ground and top floor). For each point a 1° horizon profile is ray-cast against OSM neighbours within 200 m and the building itself; then every hour of a year is checked: the sun must be up, in front of the facade and above that horizon. Solar radiation on the vertical surface comes from Open-Meteo ERA5 hourly direct and diffuse radiation (direct × cos incidence, half the diffuse sky reduced by obstructions, ground reflection 0.2). Outputs: sun hours and kWh/m² per facade and month, share taken by neighbours, orientation-based shading notes (overhang depth for the equator-facing side), SVG plan diagram and CSV.
+Now part of the Terrain Model (the old address opens it): buildings and ground as OBJ, DXF, STL or Rhino from 250 m to 5 km, with the default height for buildings with none and the height per floor as settings.
 
 ### Precedent Finder
 
@@ -83,6 +74,8 @@ Pick a frame (the A3 map area of 300 × 256 mm at 1:1000, 1:2000 or 1:5000) and 
 ### Isometric Map
 
 A 300 m to 1 km square around the site drawn as an isometric A3 sheet from eight directions, in three styles (Warm, Clay, Ink). One Overpass query brings buildings, building parts, streets, coastline, water, green, squares, trees, city walls, towers and minarets; terrain is a 12 × 12 grid from the Open-Meteo elevation API with building bumps removed by a morphological opening (the same as Site Section and 3D Context), drawn true or ×2. The sea is built from `natural=coastline` (land on the left), clipped to the square. Heights: OSM `height`, else `building:levels` × 3.2 m, else type defaults for monuments (minaret 45 m, mosque body scaled to its footprint with a dome on the main part, keep 20 m, defensive tower 14 m, city wall 10 m × 4 m, tomb with a dome), else an estimate: the GHSL built-height layer (GHS-BUILT-H 2018, average building height per 90 m cell, CC BY 4.0, read from its cloud-optimised GeoTIFF with range requests through `assets/lib/ghsl.js`) scaled by footprint size with ±1 floor of jitter, falling back to footprint size alone, or a fixed floor count. A large `historic=castle` area is ground, not a building; walls get crenellations; `roof:shape=pyramidal|cone` and `dome` are drawn. Exports: SVG, PNG (4200 × 2970 px), A3 print, and the same scene as a 3D model (OBJ, DXF with 3D faces plus street, green, water and tree layers, and binary STL with a closed base for 3D printing) through `assets/lib/model.js`.
+
+The ground comes from the Terrain Model engine (Mapterhorn: Copernicus GLO-30 or national lidar; AWS Terrain Tiles as the fallback), about 10 m apart, with roofs stripped by an opening, instead of a 12 × 12 grid of 90 m points: hills read as hills. Terrain can be flat, true, exaggerated × 2 or **stepped like a contour model** (plates of 1–50 m, about a dozen over the site, cut with `ATTerrain.plateRegions`, stacked with their walls and alternating tones). Buildings use the shared heights (Wikidata landmarks, GHSL with the position jitter). The Terrain Model's Drawing tab opens the isometric drawing of the same site and size, and the Isometric Map links back for the 3D files.
 
 ### Terrain Model
 
@@ -148,7 +141,7 @@ An editable space list (area, number, zone) from templates (house, primary schoo
 
 **Shared data layer** (`assets/lib/data.js`, loaded on demand by `ATools.overpass`): every OpenStreetMap query goes to Overpass and its mirrors first. When the first server fails, the same area is read in the background from **OpenFreeMap** (OpenStreetMap vector tiles in the OpenMapTiles schema, rebuilt weekly; buildings with heights, roads, water, land cover, parks, points of interest), then from **Overture Maps** if that fails too; whichever answers is used when every mirror is down, and a short message says where the map came from. Tools that draw buildings ask for a merge: Overture adds the footprints OpenStreetMap lacks (Microsoft, Google and Esri footprints traced from imagery).
 
-**Shared building heights** (`ATFabric.masses` with `ATData.context`): OSM height or levels first; else GHSL (GHS-BUILT-H, the average built height of each ~90 m cell, from satellite data) spread over the footprint, with a ±1 floor jitter tied to the building's position so every tool and source gives the same height; landmarks take their Wikidata height (P2048) or a rule for their kind (castles 14 m, clock towers 18 m, towers 20 m, mosques and churches from the span of the hall, tombs and baths 7 m). Terrain Model, Site Section, Site Sheet, Sun Study and 3D Context use the same call.
+**Shared building heights** (`ATFabric.masses` with `ATData.context`): OSM height or levels first; else GHSL (GHS-BUILT-H, the average built height of each ~90 m cell, from satellite data) spread over the footprint, with a ±1 floor jitter tied to the building's position so every tool and source gives the same height; landmarks take their Wikidata height (P2048) or a rule for their kind (castles 14 m, clock towers 18 m, towers 20 m, mosques and churches from the span of the hall, tombs and baths 7 m). Terrain Model, Isometric Map, Site Section, Site Sheet and Sun Study use the same call.
 
 All tools share `assets/atools.css` and `assets/atools.js`. Calculations used by more than one tool live in `assets/lib/`: `sun.js` (sun position, sun path), `climate.js` (Open-Meteo download, climate summary, charts, design notes) `fabric.js` (OSM buildings, figure-ground drawing, building masses with heights, roof stripping for the elevation model) and `model.js` (3D meshes and OBJ / DXF / STL writers). Also, the site set on the hub (or in any tool) is stored in the browser and reused by the others.
 
