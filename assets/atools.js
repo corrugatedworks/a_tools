@@ -217,7 +217,8 @@
     document.querySelectorAll('[data-feedback]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); feedbackDialog(); }));
   }
 
-  // Credit and the data sources page, on every page: a link in the top bar, a line at the foot of the tool panel.
+  // Credit and the data sources page, on every page: a link in the top bar, a line at the foot of the tool panel
+  // (under the main action when the panel has one, so it does not scroll away).
   const CREDIT = '© 2026 Utku Coşkuner';
   const ROOT = SELF ? SELF.replace(/assets\/atools\.js.*$/, '') : '';
   function addCredit() {
@@ -226,7 +227,7 @@
       const a = document.createElement('a'); a.className = 'src-link'; a.href = ROOT + 'sources.html'; a.textContent = 'Data sources';
       bar.insertBefore(a, bar.querySelector('.fb-open') || document.getElementById('sitePill') || null);
     }
-    const panel = document.querySelector('.tool > .panel > .panel-body') || document.querySelector('.tool > .panel');
+    const panel = document.querySelector('.tool > .panel > .action-bar') || document.querySelector('.tool > .panel');
     if (panel && !panel.querySelector('.credit')) { const p = document.createElement('p'); p.className = 'credit'; p.innerHTML = `a_tools · ${CREDIT} · <a href="${ROOT}sources.html">Data sources</a>`; panel.appendChild(p); }
   }
   // The tool panel can be widened by dragging its right edge: from 300 px to half the window, remembered.

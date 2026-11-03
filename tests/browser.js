@@ -200,8 +200,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const sw = await p.evaluate(() => { const i = document.getElementById('dTrees'); i.parentNode.click(); const s = getComputedStyle(i); return [i.checked, s.width, s.appearance]; });
     ok(sw[0] && sw[1] === '26px' && sw[2] === 'none', `Switches: a label click turns it on, drawn as a 26 px switch (${sw})`);
     const fixed = await p.evaluate(() => { const b = document.getElementById('build'), y = b.getBoundingClientRect().top, body = document.querySelector('.panel-body'); body.scrollTop = 600;
-      return [body.scrollTop > 0, Math.round(b.getBoundingClientRect().top) === Math.round(y), b.getBoundingClientRect().bottom <= innerHeight, !!body.querySelector('.credit')]; });
-    ok(fixed.every(Boolean), `Panel: the steps scroll, the main action stays at the foot, the credit is in the steps (${fixed})`);
+      return [body.scrollTop > 0, Math.round(b.getBoundingClientRect().top) === Math.round(y), b.getBoundingClientRect().bottom <= innerHeight, !!document.querySelector('.action-bar .credit')]; });
+    ok(fixed.every(Boolean), `Panel: the steps scroll, the main action stays at the foot, the credit stays under it (${fixed})`);
     const rcHidden = await p.evaluate(() => document.getElementById('rc').offsetParent === null);
     await p.click('#build');
     const rc = await p.evaluate(() => { const el = document.getElementById('rc'), r = el.getBoundingClientRect(), v = el.parentNode.getBoundingClientRect(), panes = [...el.querySelectorAll('.rc-pane')].filter(x => !x.hidden).map(x => x.dataset.tab);

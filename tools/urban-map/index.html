@@ -49,7 +49,7 @@
           <input id="q" type="text" placeholder="Search a place">
           <button id="go" class="btn" style="flex:0 0 auto">Go</button>
         </div>
-        <p class="hint">The dashed rectangle is what the sheet shows. Tap the map to move it.</p>
+        <p class="hint">The dashed rectangle is the map window of the sheet. Tap the map to move it.</p>
         <p class="label" style="margin:12px 0 6px">Scale</p>
         <div class="seg" id="scale"><button data-s="500">1:500</button><button data-s="1000" class="on">1:1000</button><button data-s="2000">1:2000</button><button data-s="5000">1:5000</button></div>
         <p class="label" style="margin:12px 0 6px">Paper <span class="unit" id="extentNote"></span></p>
@@ -138,7 +138,8 @@ const $ = id => document.getElementById(id);
 const rad = Math.PI / 180;
 // The page in mm (ATSheet: drawing area, title block, legend), from the paper chosen in the panel.
 const PAGE = {};
-function setPage(p) { const A = ATSheet.area(p.w, p.h, { legend: true }); Object.assign(PAGE, { w: p.w, h: p.h, paper: p.paper, orient: p.orient, A, mapW: A.w, mapH: A.h }); }
+// The map fills the frame in the proportions of the paper; the title block and the legend lie over it.
+function setPage(p) { const A = ATSheet.area(p.w, p.h, { overlay: true }); Object.assign(PAGE, { w: p.w, h: p.h, paper: p.paper, orient: p.orient, A, mapW: A.w, mapH: A.h, blocks: ATSheet.blocks(p.w, p.h, { legend: true }) }); }
 const paperPick = ATSheet.picker(document.getElementById('paper'), p => { setPage(p); drawFrame(true); if (data) { $('status').textContent = 'The paper changed: making the sheets again for the new frame…'; run(); } });
 setPage(paperPick.get());
 let site = ATools.getSite() || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
@@ -151,13 +152,20 @@ const fmt = (x, d = 0) => Number(x).toLocaleString('en-GB', { maximumFractionDig
 const map = ATools.baseMap('map', [site.lat, site.lng], 16);
 const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#ecebe6' : '#1b1b19';
 const frame = L.rectangle([[0, 0], [0, 0]], { color: frameInk(), weight: 1.5, fill: false, dashArray: '6 5', interactive: false }).addTo(map);
-window.addEventListener('atools:theme', () => frame.setStyle({ color: frameInk() }));
+// The part of the frame under the title block (and the legend in portrait), shaded.
+const covered = L.layerGroup().addTo(map);
+window.addEventListener('atools:theme', () => { frame.setStyle({ color: frameInk() }); drawFrame(); });
 const extent = () => ({ w: PAGE.mapW * S / 1000, h: PAGE.mapH * S / 1000 });   // metres
 function drawFrame(fit) {
   const { w, h } = extent(), dLat = h / 2 / 110540, dLng = w / 2 / (111320 * Math.cos(site.lat * rad));
   const b = [[site.lat - dLat, site.lng - dLng], [site.lat + dLat, site.lng + dLng]];
   frame.setBounds(b); if (fit) map.fitBounds(b, { padding: [30, 30] });
-  const n = $('extentNote'); if (n) n.textContent = `· frame ${Math.round(w)} × ${Math.round(h)} m`;
+  covered.clearLayers();
+  const mLat = 1 / 110540, mLng = 1 / (111320 * Math.cos(site.lat * rad)), mm = S / 1000, A = PAGE.A;
+  (PAGE.blocks || []).forEach(k => { const x0 = (k.x - A.x) * mm - w / 2, x1 = x0 + k.w * mm, y1 = h / 2 - (k.y - A.y) * mm, y0 = y1 - k.h * mm;
+    L.rectangle([[site.lat + y0 * mLat, site.lng + x0 * mLng], [site.lat + y1 * mLat, site.lng + x1 * mLng]], { color: frameInk(), weight: 0.8, fillColor: frameInk(), fillOpacity: 0.12, dashArray: '2 3', interactive: false }).addTo(covered); });
+  // The frame is the map window of the sheet: the margins and the title and legend column take the rest of the paper.
+  const n = $('extentNote'); if (n) n.textContent = `· ${Math.round(w)} × ${Math.round(h)} m on the sheet`;
   if ($('runSum')) $('runSum').textContent = `1:${S} · ${PAGE.paper} ${PAGE.orient === 'portrait' ? 'portrait' : 'landscape'}`;
 }
 drawFrame(true);
@@ -510,8 +518,8 @@ function sheetSvg(kind) {
   const lg = legend(kind, 0, 0, P);
   const f = ATSheet.frame({ w: PAGE.w, h: PAGE.h, kicker: `${NOS[kind]} — Urban analysis`, title: TITLES[kind], subtitle: NOTE, site: $('title').value.trim() || D.o.name || '', coords: ATSheet.coords(D.o.lat, D.o.lng),
     scale: S, scaleBar: { scale: S }, sheet: NOS[kind], of: '07', sources: sources(D), legend: `<defs>${patterns(P + 'L', st.ink)}</defs>` + lg.replace(new RegExp(P, 'g'), P + 'L'), legendW: 90, legendH: legend.h,
-    accent: st.accent === '#111111' ? '#111111' : st.accent, ink: st.ink, paper: st.paper });
-  return f.svg + `<defs>${patterns(P, st.ink)}</defs>` + mapLayer(kind, A.x, A.y, A.w, A.h, P) + '</svg>';
+    accent: st.accent === '#111111' ? '#111111' : st.accent, ink: st.ink, paper: st.paper, overlay: true });
+  return f.svg + `<defs>${patterns(P, st.ink)}</defs>` + mapLayer(kind, A.x, A.y, A.w, A.h, P) + f.over + '</svg>';
 }
 
 function legend(kind, x, y, P) {
