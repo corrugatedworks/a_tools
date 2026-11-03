@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Programme &amp; Adjacency · a_tools</title>
+<title>Programme · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="../../assets/atools.css">
@@ -38,7 +38,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Programme &amp; Adjacency</b></span>
+  <span class="crumb">/ <b>Programme</b></span>
   <span class="spacer"></span>
   <span class="site-pill" id="sitePill" hidden></span>
 </header>
@@ -46,7 +46,7 @@
 <main class="tool">
   <aside class="panel staged">
     <div class="panel-body">
-    <h1>Programme &amp; Adjacency</h1>
+    <h1>Programme</h1>
     <p class="lead">List the spaces, set which ones belong together, and get the area schedule and a bubble diagram you can drag into shape.</p>
 
     <div class="group" id="gStart">
@@ -176,7 +176,7 @@ function load() {
 
 // ---------- Panel ----------
 Object.entries(TEMPLATES).forEach(([k, t]) => $('template').add(new Option(t.name, k)));
-// The Precedent Finder searches buildings of the template's type (student housing reads as housing).
+// The Precedents searches buildings of the template's type (student housing reads as housing).
 function precLink() { const k = $('template').value; $('precLink').href = '../precedents/index.html' + (k && k !== 'blank' ? '?type=' + k : ''); }
 $('template').addEventListener('change', precLink); setTimeout(precLink);
 $('template').onchange = () => {

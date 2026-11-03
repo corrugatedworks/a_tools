@@ -69,7 +69,7 @@
         <div class="where"><b>Read from</b> tiles.openfreemap.org.<div class="tools"><span>every map tool, as a stand-in</span></div></div></div>
       <div class="item"><h3><a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a><span class="lic">CDLA-Permissive 2.0 · ODbL</span></h3>
         <div class="what">Buildings traced from aerial and satellite images by Microsoft, Google, Esri and others, added where OpenStreetMap has none; places (shops, services); roads, water and land cover when OpenStreetMap cannot be reached.</div>
-        <div class="where"><b>Read from</b> Overture's monthly release files on Amazon S3, a small piece at a time.<div class="tools"><span>Terrain Model</span><span>drawings of buildings</span></div></div></div>
+        <div class="where"><b>Read from</b> Overture's monthly release files on Amazon S3, a small piece at a time.<div class="tools"><span>Site Model</span><span>drawings of buildings</span></div></div></div>
       <div class="item"><h3><a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a> and OpenStreetMap map tiles<span class="lic">ODbL · OSMF tile policy</span></h3>
         <div class="what">Finding a place by name, and the grey background map you tap to choose a site.</div>
         <div class="where"><b>Read from</b> nominatim.openstreetmap.org and tile.openstreetmap.org.<div class="tools"><span>every tool</span></div></div></div>
@@ -82,7 +82,7 @@
     <div class="src">
       <div class="item"><h3><a href="https://human-settlement.emergency.copernicus.eu" target="_blank" rel="noopener">GHSL · GHS-BUILT-H</a><span class="lic">CC BY 4.0 · EC JRC</span></h3>
         <div class="what">The average height of buildings in every 90 m square, worked out from satellite data by the European Commission's Joint Research Centre. A building with no height in OpenStreetMap takes the local average, with a floor more or less so a street does not look flat.</div>
-        <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Terrain Model</span><span>Isometric Map</span><span>Urban Analysis Map</span><span>Site Section</span><span>Sun Study</span><span>Zoning</span><span>Site Sheet</span></div></div></div>
+        <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Site Model</span><span>Isometric</span><span>Urban Analysis</span><span>Site Section</span><span>Sun Study</span><span>Zoning</span><span>Site Sheet</span></div></div></div>
       <div class="item"><h3><a href="https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php" target="_blank" rel="noopener">GHSL · GHS-POP</a><span class="lic">CC BY 4.0 · EC JRC</span></h3>
         <div class="what">How many people live in every 90 m square (2025 estimate), so Walkability can say how many people live within a 5, 10 and 15 minute walk.</div>
         <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Walkability</span></div></div></div>
@@ -98,7 +98,7 @@
     <div class="src">
       <div class="item"><h3><a href="https://mapterhorn.com" target="_blank" rel="noopener">Mapterhorn</a><span class="lic">open, per source</span></h3>
         <div class="what">Ground levels as map tiles: the Copernicus 30 m model worldwide, and finer national models where countries publish them.</div>
-        <div class="where"><b>Read from</b> tiles.mapterhorn.com.<div class="tools"><span>Terrain Model</span><span>Isometric Map</span><span>Site Section</span><span>Zoning</span></div></div></div>
+        <div class="where"><b>Read from</b> tiles.mapterhorn.com.<div class="tools"><span>Site Model</span><span>Isometric</span><span>Site Section</span><span>Zoning</span></div></div></div>
       <div class="item"><h3><a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a><span class="lic">open, per source (Mapzen)</span></h3>
         <div class="what">The same kind of ground model, used when Mapterhorn does not answer.</div>
         <div class="where"><b>Read from</b> Amazon S3 (elevation-tiles-prod).<div class="tools"><span>as a stand-in</span></div></div></div>
@@ -107,10 +107,10 @@
         <div class="where"><b>Read from</b> api.open-meteo.com.<div class="tools"><span>Site Section</span></div></div></div>
       <div class="item"><h3><a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> and ETOPO1<span class="lic">CC BY 4.0 · NOAA</span></h3>
         <div class="what">The depth of the sea next to a coastal site (European seas, then the world model).</div>
-        <div class="where"><b>Read from</b> ows.emodnet-bathymetry.eu and NOAA.<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>Read from</b> ows.emodnet-bathymetry.eu and NOAA.<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3>IPCC AR6 sea level projections<span class="lic">IPCC</span></h3>
         <div class="what">How far the sea may rise by 2100, for the sea level rise map.</div>
-        <div class="where"><b>From</b> Fox-Kemper et al. 2021, Table 9.9, built into the tool.<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>From</b> Fox-Kemper et al. 2021, Table 9.9, built into the tool.<div class="tools"><span>Site Model</span></div></div></div>
     </div>
   </section>
 
@@ -120,22 +120,22 @@
     <div class="src">
       <div class="item"><h3><a href="https://sentinel.esa.int/web/sentinel/missions/sentinel-2" target="_blank" rel="noopener">Copernicus Sentinel-2</a><span class="lic">free and open (Copernicus)</span></h3>
         <div class="what">Satellite images every few days at 10 m: land cover, leaf type, moisture, water and built-up maps, change since 2017 and burn severity, worked out in your browser.</div>
-        <div class="where"><b>Read from</b> Earth Search by Element 84 (catalogue) and the Sentinel-2 archive on Amazon S3.<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>Read from</b> Earth Search by Element 84 (catalogue) and the Sentinel-2 archive on Amazon S3.<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3><a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a><span class="lic">CC BY 4.0</span></h3>
         <div class="what">A cloud-free satellite picture for the ground texture of the model (the 2016 edition, the open one).</div>
-        <div class="where"><b>Read from</b> EOX tiles.<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>Read from</b> EOX tiles.<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3><a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover</a><span class="lic">CC BY 4.0</span></h3>
         <div class="what">A 10 m map of land cover classes, through Overture's base theme.</div>
-        <div class="where"><b>Read from</b> Overture Maps.<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>Read from</b> Overture Maps.<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3><a href="https://global-surface-water.appspot.com" target="_blank" rel="noopener">JRC Global Surface Water</a><span class="lic">© EC JRC / Google, free use with credit</span></h3>
         <div class="what">Where water has stood since 1984, for the water history map.</div>
-        <div class="where"><b>Read from</b> the JRC tiles.<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>Read from</b> the JRC tiles.<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3>Meta and WRI Global Canopy Height<span class="lic">CC BY 4.0</span></h3>
         <div class="what">Tree heights at 1 m, so trees in the model stand as tall as they are.</div>
-        <div class="where"><b>Read through</b> a small relay of ours, only when it is set up (the source does not allow browsers to read it directly).<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>Read through</b> a small relay of ours, only when it is set up (the source does not allow browsers to read it directly).<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3><a href="https://openaerialmap.org" target="_blank" rel="noopener">OpenAerialMap</a><span class="lic">licence per image</span></h3>
         <div class="what">Drone and aerial photos shared by their makers, where one covers your site.</div>
-        <div class="where"><b>Read from</b> api.openaerialmap.org.<div class="tools"><span>Terrain Model</span></div></div></div>
+        <div class="where"><b>Read from</b> api.openaerialmap.org.<div class="tools"><span>Site Model</span></div></div></div>
     </div>
   </section>
 
@@ -145,22 +145,22 @@
     <div class="src">
       <div class="item"><h3><a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo · ERA5</a><span class="lic">CC BY 4.0 · ECMWF / Copernicus</span></h3>
         <div class="what">Every hour of a chosen year at your site: temperature, wind speed and direction, rain and sunshine (solar radiation). ERA5 is a 25 km grid, good for site analysis, not for engineering design.</div>
-        <div class="where"><b>Read from</b> archive-api.open-meteo.com.<div class="tools"><span>Site Climate</span><span>Sun Study</span><span>Terrain Model</span><span>Site Sheet</span></div></div></div>
+        <div class="where"><b>Read from</b> archive-api.open-meteo.com.<div class="tools"><span>Climate</span><span>Sun Study</span><span>Site Model</span><span>Site Sheet</span></div></div></div>
       <div class="item"><h3><a href="https://open-meteo.com/en/docs/climate-api" target="_blank" rel="noopener">Open-Meteo climate projections · CMIP6</a><span class="lic">CC BY 4.0</span></h3>
         <div class="what">Daily temperature and rain for 2005–2014 and 2041–2050 from one high-resolution climate model (EC-Earth3P-HR, high emissions): how much warmer the site may get and how many more hot days.</div>
-        <div class="where"><b>Read from</b> climate-api.open-meteo.com.<div class="tools"><span>Site Climate</span></div></div></div>
+        <div class="where"><b>Read from</b> climate-api.open-meteo.com.<div class="tools"><span>Climate</span></div></div></div>
       <div class="item"><h3><a href="https://atmosphere.copernicus.eu" target="_blank" rel="noopener">Copernicus Atmosphere Monitoring Service (CAMS)</a><span class="lic">Copernicus licence, free with credit</span></h3>
         <div class="what">Fine dust (PM2.5, PM10), nitrogen dioxide and ozone at your site over the last three months, compared with the World Health Organization's guidelines.</div>
-        <div class="where"><b>Read from</b> air-quality-api.open-meteo.com.<div class="tools"><span>Site Climate</span></div></div></div>
+        <div class="where"><b>Read from</b> air-quality-api.open-meteo.com.<div class="tools"><span>Climate</span></div></div></div>
       <div class="item"><h3><a href="https://earthquake.usgs.gov/fdsnws/event/1/" target="_blank" rel="noopener">USGS earthquake catalogue</a><span class="lic">public domain</span></h3>
         <div class="what">Every earthquake of magnitude 4.5 or more within 150 km of the site since 1900: where, when and how strong.</div>
-        <div class="where"><b>Read from</b> earthquake.usgs.gov.<div class="tools"><span>Site Climate</span></div></div></div>
+        <div class="where"><b>Read from</b> earthquake.usgs.gov.<div class="tools"><span>Climate</span></div></div></div>
       <div class="item"><h3><a href="https://github.com/GEMScienceTools/gem-global-active-faults" target="_blank" rel="noopener">GEM Global Active Faults</a><span class="lic">CC BY-SA 4.0</span></h3>
         <div class="what">The mapped active faults of the world, with how they move and how fast: the nearest ones to the site.</div>
-        <div class="where"><b>Read from</b> the GEM Foundation's file on GitHub (about 10 MB, once per visit).<div class="tools"><span>Site Climate</span></div></div></div>
+        <div class="where"><b>Read from</b> the GEM Foundation's file on GitHub (about 10 MB, once per visit).<div class="tools"><span>Climate</span></div></div></div>
       <div class="item"><h3>Sun positions<span class="lic">calculated</span></h3>
         <div class="what">Where the sun is at any minute, from the NOAA solar equations, worked out in your browser: shadows, sun hours, sun paths and facade sun.</div>
-        <div class="where"><b>No data is downloaded.</b><div class="tools"><span>Sun Study</span><span>Site Climate</span><span>Terrain Model</span><span>Site Sheet</span></div></div></div>
+        <div class="where"><b>No data is downloaded.</b><div class="tools"><span>Sun Study</span><span>Climate</span><span>Site Model</span><span>Site Sheet</span></div></div></div>
     </div>
   </section>
 
@@ -170,10 +170,10 @@
     <div class="src">
       <div class="item"><h3><a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a><span class="lic">CC0</span></h3>
         <div class="what">Buildings by type, architect, style, country and year, with their location.</div>
-        <div class="where"><b>Read from</b> query.wikidata.org.<div class="tools"><span>Precedent Finder</span><span>Urban Analysis Map</span></div></div></div>
+        <div class="where"><b>Read from</b> query.wikidata.org.<div class="tools"><span>Precedents</span><span>Urban Analysis</span></div></div></div>
       <div class="item"><h3><a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a> and Wikipedia<span class="lic">each photo its own licence · CC BY-SA</span></h3>
         <div class="what">Photos of the precedents, credited to their authors on the board, and a short summary from Wikipedia.</div>
-        <div class="where"><b>Read from</b> commons.wikimedia.org and en.wikipedia.org.<div class="tools"><span>Precedent Finder</span></div></div></div>
+        <div class="where"><b>Read from</b> commons.wikimedia.org and en.wikipedia.org.<div class="tools"><span>Precedents</span></div></div></div>
     </div>
   </section>
 

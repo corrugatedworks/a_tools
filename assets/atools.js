@@ -6,7 +6,7 @@
   // feedbackKey: Web3Forms access key; feedback arrives by e-mail. Empty = open a GitHub issue instead.
   // goatcounter: GoatCounter site code (cookie-free visit counter). Empty = no counting.
   // chmProxy: address of the tree height proxy (netlify/README.md), e.g. 'https://atools-chm.netlify.app'. Empty =
-  // Terrain Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address>.
+  // Site Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address>.
   const CONFIG = { feedbackKey: '', goatcounter: 'corrugatedcardboard', repo: 'corrugatedworks/a_tools', chmProxy: '' };
   function chmProxy() {
     try {

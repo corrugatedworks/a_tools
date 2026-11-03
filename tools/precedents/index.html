@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Precedent Finder · a_tools</title>
+<title>Precedents · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
@@ -78,7 +78,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Precedent Finder</b></span>
+  <span class="crumb">/ <b>Precedents</b></span>
   <span class="spacer"></span>
   <span class="site-pill" id="sitePill" hidden></span>
 </header>
@@ -86,7 +86,7 @@
 <main class="tool">
   <aside class="panel staged">
     <div class="panel-body">
-    <h1>Precedent Finder</h1>
+    <h1>Precedents</h1>
     <p class="lead">Find built work by architect, building type, period, style, country or distance from your site. Data and photos from Wikidata and Wikimedia Commons.</p>
 
     <div class="group">
@@ -138,6 +138,7 @@
         <div class="pick" id="countryPick" hidden><span></span><button type="button" aria-label="Remove">×</button></div></div>
       <div class="switches one">
         <label class="switch"><input type="checkbox" id="near">Within<input id="km" class="km" type="number" min="1" max="500" value="10">km of my site</label>
+        <p class="hint" id="siteNote" style="margin:-4px 0 4px 36px"></p>
         <label class="switch"><input type="checkbox" id="photo" checked>Only with a photo</label>
         <label class="switch"><input type="checkbox" id="needArch" checked>Only with a known architect</label>
         <label class="switch"><input type="checkbox" id="award">Only award winners <span class="unit">(Wikidata P166)</span></label>
@@ -302,9 +303,7 @@ function km(a, b) {
 
 async function run() {
   const f = filters();
-  if (!f.arch && !f.type && !f.style && !f.country && !f.near && f.from == null && f.to == null)
-    return $('status').textContent = 'Pick at least one filter: an architect, a type, a style, a period, a country or your site.';
-  if ($('near').checked && !site) return $('status').textContent = 'Set your site first: open any map tool or the home page and search a place.';
+  if ($('near').checked && !site) return $('status').textContent = 'Set your site first: tap the map.';
   // While it searches the button reads Cancel; pressed, the query stops and the last results stay.
   const ctl = new AbortController(); search = ctl; $('run').firstChild.textContent = 'Cancel'; $('status').innerHTML = '<span class="spinner"></span>Searching Wikidata…';
   try {
@@ -332,7 +331,7 @@ function sorted() {
   return a;
 }
 const meta = it => [yearText(it.year), it.type, it.country].filter(Boolean).join(' · ');
-function render() {
+function render(fit = true) {
   const a = sorted();
   $('count').textContent = items.length ? `${items.length} buildings` : 'No results yet.';
   if (!items.length) {
@@ -344,7 +343,7 @@ function render() {
       <button class="star${inBoard(it.id) ? ' on' : ''}" data-star="${it.id}" aria-label="Add to board" title="Add to board">${inBoard(it.id) ? '★' : '☆'}</button>
     </article>`).join('')}</div>`;
   }
-  drawMap();
+  drawMap(fit);
 }
 $('results').addEventListener('click', e => {
   const st = e.target.closest('[data-star]');
@@ -355,15 +354,23 @@ $('results').addEventListener('keydown', e => { if (e.key === 'Enter' && e.targe
 $('sort').onchange = render;
 // ⤢ on the card: the results cover the map (the panel stays); again, back to the card.
 $('rcMax').onclick = () => { const on = $('rcard').classList.toggle('max'); $('rcMax').textContent = on ? '⤡' : '⤢'; $('rcMax').title = on ? 'Back to the map' : 'Full size'; $('rcMax').setAttribute('aria-pressed', String(on)); };
-function drawMap() {
-  if (!pmap) { pmap = ATools.baseMap('pmap', site ? [site.lat, site.lng] : [41, 29], 4); mLayer = L.featureGroup().addTo(pmap); }
+// The map: your site in red (tap the map to set it), the results in black.
+function drawMap(fit = true) {
+  if (!pmap) {
+    pmap = ATools.baseMap('pmap', site ? [site.lat, site.lng] : [41, 29], site ? 10 : 4); mLayer = L.featureGroup().addTo(pmap);
+    pmap.on('click', e => {
+      site = { lat: e.latlng.lat, lng: e.latlng.lng }; ATools.setSite(site);
+      items.forEach(it => it.dist = km(site, it)); siteNote(); render(false);
+    });
+  }
   setTimeout(() => pmap.invalidateSize(), 0);
   mLayer.clearLayers();
   if (site) L.circleMarker([site.lat, site.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).bindTooltip('Your site').addTo(mLayer);
   items.filter(i => i.lat != null).forEach(it => L.circleMarker([it.lat, it.lng], { radius: 6, color: '#fff', weight: 1.5, fillColor: '#1b1b19', fillOpacity: .9 })
-    .bindTooltip(esc(it.name)).on('click', () => detail(it)).addTo(mLayer));
-  if (mLayer.getLayers().length) pmap.fitBounds(mLayer.getBounds().pad(0.15), { maxZoom: 14 });
+    .bindTooltip(esc(it.name)).on('click', ev => { L.DomEvent.stopPropagation(ev); detail(it); }).addTo(mLayer));
+  if (fit && items.some(i => i.lat != null)) pmap.fitBounds(mLayer.getBounds().pad(0.15), { maxZoom: 14 });
 }
+function siteNote() { $('siteNote').textContent = site ? `Your site: ${site.name ? site.name + ' · ' : ''}${site.lat.toFixed(4)}, ${site.lng.toFixed(4)}. Tap the map to move it.` : 'Tap the map to set your site.'; }
 
 // ---------- Detail ----------
 async function detail(it) {
@@ -464,7 +471,7 @@ document.querySelectorAll('#presets .chip').forEach(c => c.onclick = () => {
   run();
 });
 $('run').onclick = () => search ? search.abort() : run();
-drawMap();
+drawMap(); siteNote();
 if (!site) $('near').disabled = true;
 // From the Programme: ?type=library (school, house, office, housing, museum) starts a search for that kind of building.
 {

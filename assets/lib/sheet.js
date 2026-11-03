@@ -347,7 +347,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   const dl = document.createElement('dialog'); dl.className = 'at-sheet';
   dl.innerHTML = `<div class="sh-in"><div class="sh-side"><div><div class="lab">Sheet</div><h2>${esc(opts.title || 'Drawing sheet')}</h2></div>
     <div><div class="lab">Paper</div><div class="sh-pick"></div></div><div class="sh-meta"></div>${opts.note ? `<p class="hint" style="margin:0">${esc(opts.note)}</p>` : ''}
-    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Analysis Sheet">+ Site board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
+    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Board">+ Site board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
     <div class="sh-prev"><button class="x sh-close" type="button" aria-label="Close">×</button><div class="pages"></div></div></div>`;
   document.body.appendChild(dl);
   let cur = [], P = null, n = 0;
@@ -374,7 +374,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
     try {
       for (const x of cur) { const c = crop(x); await board.add({ title: opts.title || tool, sub: (/<text[^>]*font-weight="650"[^>]*>([^<]*)</.exec(x) || [])[1] || '', tool, site: site.name || '', svg: c.svg, aspect: c.aspect }); }
       bb.textContent = '✓ On the site board'; bb.disabled = true;
-      window.ATools && ATools.toast && ATools.toast('Added to the board of the Site Analysis Sheet.');
+      window.ATools && ATools.toast && ATools.toast('Added to the board of the Site Board.');
     } catch (e) { console.error(e); bb.textContent = 'Could not keep it here'; }
   };
   dl.addEventListener('close', () => dl.remove());
@@ -424,7 +424,7 @@ function fromPage(o) {
 }
 
 // ---------- The board ----------
-// Drawings kept from any tool's sheet window for the Site Analysis Sheet, in IndexedDB (they can be megabytes).
+// Drawings kept from any tool's sheet window for the Site Board, in IndexedDB (they can be megabytes).
 // Each: { id, title, sub, tool, site, svg (the drawing area of the sheet), aspect, at }.
 const board = (() => {
   const open = () => new Promise((res, rej) => { const r = indexedDB.open('atools-board', 1); r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });

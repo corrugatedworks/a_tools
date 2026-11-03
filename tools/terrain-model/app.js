@@ -1,4 +1,4 @@
-// Terrain Model: builds a 3D site model from open data and exports it. See ../../README.md for data sources.
+// Site Model: builds a 3D site model from open data and exports it. See ../../README.md for data sources.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -1023,7 +1023,7 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const P = utm ? (x, y, z) => { const ll = Lc.ll(x, y), u = ATUtm.toUtm(ll.lat, ll.lng, zone, south); return [u.e, u.n, z]; } : (x, y, z) => [x, y, z];
   const ground = (x, y) => ATTerrain.at(T, x, y);
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
-  const X = { note: `a_tools Terrain Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level. Elevation ${T.src}; (c) OpenStreetMap contributors; GHS-BUILT-H (EC JRC).`,
+  const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level. Elevation ${T.src}; (c) OpenStreetMap contributors; GHS-BUILT-H (EC JRC).`,
     P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
   const layer = (p, c) => { if (!X.layers.some(l => l[0] === p)) X.layers.push([p, c]); return p; };
   // Ground mesh.
@@ -1153,7 +1153,7 @@ async function download(kind, btn) {
     if (kind === 'stl') saveBlob(base() + `-1to${$('xStl').value}.stl`, printStl(+$('xStl').value), 'model/stl');
     if (kind === 'svg') saveBlob(base() + '-plan.svg', planSvg(), 'image/svg+xml');
     if (kind === 'pdf') printPlan();
-    if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Terrain Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Site plan added to the board of the Site Analysis Sheet.'); }
+    if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Site plan added to the board of the Site Board.'); }
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => paint(4096, { trees: true }).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
@@ -1276,7 +1276,7 @@ function geoFeatures() {
 // Shapefiles (WGS 84) of every layer, zipped with a note on the sources.
 async function shapeZip() {
   const g = geoFeatures(), files = ATGis.shapefiles(g.features, base() + '_');
-  files.push({ name: 'README.txt', data: `a_tools Terrain Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square.\r\nOne shapefile per layer, WGS 84 (EPSG:4326), attributes in UTF-8.\r\nflood_zone: ground at most hand_max_m above the nearest stream, lake or sea (screening, not an official flood map).\r\nsea_level_rise: IPCC AR6 global mean sea level rise against 1995-2014, land connected to the sea.\r\nData: ${g.attribution}.\r\n` });
+  files.push({ name: 'README.txt', data: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square.\r\nOne shapefile per layer, WGS 84 (EPSG:4326), attributes in UTF-8.\r\nflood_zone: ground at most hand_max_m above the nearest stream, lake or sea (screening, not an official flood map).\r\nsea_level_rise: IPCC AR6 global mean sea level rise against 1995-2014, land connected to the sea.\r\nData: ${g.attribution}.\r\n` });
   return ATGis.zip(files);
 }
 // Google Earth: buildings extruded to their heights, roads, water, flow lines, the flood and catchment outlines and
@@ -1296,7 +1296,7 @@ async function kmz() {
   const png = new Uint8Array(await (await new Promise(r => paint(2048, { trees: true, buildings: false }).toBlob(r, 'image/png'))).arrayBuffer());
   const doc = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(base())}</name><open>1</open>
-<description>a_tools Terrain Model. ${esc(geoFeatures().attribution)}.</description>
+<description>a_tools Site Model. ${esc(geoFeatures().attribution)}.</description>
 ${style('site', ['ff3d55c8', 2])}${style('bld', ['ff6b6b6b', 1], 'ffece8e0')}${style('road', ['ffffffff', 2])}${style('path', ['ffcfd8dc', 1])}${style('water', ['ffc2885a', 1], '99d6b07a')}${style('stream', ['ffc2885a', 2])}${style('flow', ['ffe0b070', 2])}${style('flood', ['ffa06a2f', 1], '66a06a2f')}${style('basin', ['ff5a7a4a', 2])}${style('slr', ['ff90662f', 1], '5590662f')}${lcRamp().map((c, i) => style('lc' + (i + 1), ['ff' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3), 1], '99' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3))).join('')}
 <GroundOverlay><name>Plan (${esc($('mapOn').selectedOptions[0].text)})</name><Icon><href>files/plan.png</href></Icon><LatLonBox><north>${nw.lat.toFixed(7)}</north><south>${se.lat.toFixed(7)}</south><east>${se.lng.toFixed(7)}</east><west>${nw.lng.toFixed(7)}</west></LatLonBox></GroundOverlay>
 ${pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co([[-h, -h], [h, -h], [h, h], [-h, h]])}</coordinates></LineString>`, `Site square ${SIZE} m`)}
@@ -1684,7 +1684,7 @@ function projectJson() {
 }
 async function openProject(text) {
   const P = JSON.parse(text);
-  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This is not an a_tools Terrain Model project.' });
+  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This is not an a_tools Site Model project.' });
   setSite(P.site); pick.fitBounds(square.getBounds(), { padding: [12, 12] });
   const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
   press('size', P.segs.size); press('detail', P.segs.detail);

@@ -59,7 +59,7 @@
         <p class="label" style="margin:0 0 6px">Vertical scale</p>
         <div class="seg" id="vex"><button data-v="1" class="on">True</button><button data-v="2">2 ×</button><button data-v="5">5 ×</button></div>
       </div>
-      <p class="hint">Buildings and streets © OpenStreetMap contributors; heights come from OSM tags (height, levels × 3 m) or the default. Terrain: the terrain engine of the Terrain Model (Mapterhorn or AWS terrain tiles, 30 m or finer; Open-Meteo's 90 m model if they fail), so small level changes and retaining walls do not show. Flat roofs.</p>
+      <p class="hint">Buildings and streets © OpenStreetMap contributors; heights come from OSM tags (height, levels × 3 m) or the default. Terrain: the terrain engine of the Site Model (Mapterhorn or AWS terrain tiles, 30 m or finer; Open-Meteo's 90 m model if they fail), so small level changes and retaining walls do not show. Flat roofs.</p>
     </div>
     <div class="action-bar">
       <p class="hint" id="status" aria-live="polite">Draw a line first.</p>
@@ -300,7 +300,7 @@ async function run() {
     const left = cut.filter(c => c.t1 <= main.t).sort((a, b) => b.t1 - a.t1)[0], right = cut.filter(c => c.t0 >= main.t).sort((a, b) => a.t0 - b.t0)[0];
     if (left && right) { const W = right.t0 - left.t1, H = (left.h + right.h) / 2; if (W > 2 && W < 150) hw = { W, H, a: left.t1, b: right.t0, name: main.name }; }
   }
-  // The shared parcel (Zoning, Terrain Model), where the line crosses it.
+  // The shared parcel (Zoning, Site Model), where the line crosses it.
   let parcel = null; const PAR = ATools.getParcel();
   if (PAR) { const pl = ATParcel.local(PAR, o); if (pl) { const iv = cutIntervals({ outer: pl, holes: [] }, L0, b); if (iv.length) parcel = { name: PAR.name || 'Parcel', iv }; } }
   result = { L0, zs, cut, beyond, roads, hw, notes, parcel, A: { lat: A.lat, lng: A.lng }, B: { lat: B.lat, lng: B.lng }, depth, name: site.name || '' };

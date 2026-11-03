@@ -1,6 +1,6 @@
 # Tree height proxy (Netlify)
 
-The Terrain Model can give trees their measured heights from the **Meta / WRI Global Canopy Height v2** (1 m, CC BY 4.0). The tiles sit in a public AWS bucket (`dataforgood-fb-data`, `forests/v2/global/dinov3_global_chm_v2_ml3/chm/<quadkey>.tif`) that sends no CORS header, so a browser page cannot read them directly. This folder is a tiny Netlify site whose one function (`functions/chm.mjs`) passes byte ranges of those tiles through and adds the CORS header. It reads only that dataset, refuses ranges over 8 MB and stores nothing.
+The Site Model can give trees their measured heights from the **Meta / WRI Global Canopy Height v2** (1 m, CC BY 4.0). The tiles sit in a public AWS bucket (`dataforgood-fb-data`, `forests/v2/global/dinov3_global_chm_v2_ml3/chm/<quadkey>.tif`) that sends no CORS header, so a browser page cannot read them directly. This folder is a tiny Netlify site whose one function (`functions/chm.mjs`) passes byte ranges of those tiles through and adds the CORS header. It reads only that dataset, refuses ranges over 8 MB and stores nothing.
 
 Without the proxy the tool works as before: trees keep their rule-of-thumb heights.
 

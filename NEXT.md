@@ -24,7 +24,7 @@ A handover note for the next working session (a person or Claude). Read this fir
 ## Live-service facts worth knowing
 
 - Overpass (OpenStreetMap) is often busy. `ATools.overpass` then falls back to OpenFreeMap, then Overture, and shows
-  a toast. The stand-ins have **no castle walls, towers or bridge flags and no node ids**. Terrain Model asks for
+  a toast. The stand-ins have **no castle walls, towers or bridge flags and no node ids**. Site Model asks for
   walls and bridges in a small direct query (`{ direct: true }`), and Walkability builds its network from geometry.
 - Open-Meteo weighs requests by data size and limits per minute and per day. Keep requests small; answers are kept in
   `sessionStorage` (`ATClimate` `cached`). The climate projection loads only on demand (two decades).
@@ -32,7 +32,7 @@ A handover note for the next working session (a person or Claude). Read this fir
 
 ## Decided UI / UX direction (approved by the owner, not built yet)
 
-Static mock-ups were shown; the owner approved this direction. It applies to every tool, with Terrain Model first.
+Static mock-ups were shown; the owner approved this direction. It applies to every tool, with Site Model first.
 
 1. **Themes:** light and dark, both. Default from the system setting, a switch in the top bar. Sheets and prints stay
    light. One accent colour (terracotta). Fonts: Inter and JetBrains Mono.
@@ -77,7 +77,7 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    `tests/fixtures/layout.html` (the pattern to copy); helpers `ATools.setTheme / stepDone / foldSummary / resultsCard`.
    A page that opts in must not hard-code light colours (use the tokens: `--surface`, `--ink`, `--on-ink`, `--map-bg`…);
    the 3D view listens to the `atools:theme` event to repaint its background.
-2. ~~Terrain Model on the new layout~~ **done**: steps, fixed Build model, results card (Layers · View · Analysis ·
+2. ~~Site Model on the new layout~~ **done**: steps, fixed Build model, results card (Layers · View · Analysis ·
    Report · Export), ground layer picker with legend icons, viewer (orbit around the point, Shift / middle pan,
    trackpad pan, zoom to cursor, double-click focus, no right button), Reset, heights button, compass, hint line,
    dark view. Open: in the dark theme the model itself keeps its light style colours (a dark clay style would need
@@ -96,4 +96,4 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
   (Planetary Computer: token, STAC, COG; partly overlaps the Sentinel-2 maps, lowest priority).
 - OpenAerialMap needs the Netlify proxy (its API allows only map.openaerialmap.org); see `netlify/README.md`, and set
   `chmProxy` in `assets/atools.js` once the proxy is deployed.
-- Iso Map: bridges are still draped on the ground there (Terrain Model has bridge decks).
+- Iso Map: bridges are still draped on the ground there (Site Model has bridge decks).

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Isometric Map · a_tools</title>
+<title>Isometric · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
@@ -27,7 +27,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Isometric Map</b></span>
+  <span class="crumb">/ <b>Isometric</b></span>
   <span class="spacer"></span>
   <span class="site-pill" id="sitePill" hidden></span>
 </header>
@@ -35,7 +35,7 @@
 <main class="tool">
   <aside class="panel staged">
     <div class="panel-body">
-      <h1>Isometric Map</h1>
+      <h1>Isometric</h1>
       <p class="lead">A diorama of your site from open map data: buildings in 3D with sun shadows, streets, green, water and trees, with the main places labelled. Prints as a drawing sheet on any paper size.</p>
       <div class="group" id="gArea">
         <p class="group-title"><span class="step">1</span>Area</p>
@@ -56,7 +56,7 @@
           <select id="terr"><option value="0">Flat</option><option value="1" selected>True heights</option><option value="2">Exaggerated × 2</option><option value="step">Stepped, like a contour model</option></select>
         </div>
       </div>
-      <a class="hint" id="tmLink" href="../terrain-model/index.html" style="display:block">The same site as a 3D model, CAD, GIS and laser files: Terrain Model ↗</a>
+      <a class="hint" id="tmLink" href="../terrain-model/index.html" style="display:block">The same site as a 3D model, CAD, GIS and laser files: Site Model ↗</a>
     </div>
     <div class="action-bar">
       <p class="hint" id="status" aria-live="polite"></p>
@@ -210,7 +210,7 @@ async function run() {
 }
 $('run').onclick = run;
 
-// Elevation grid over the square from the Terrain Model engine (Mapterhorn: Copernicus GLO-30 or national lidar;
+// Elevation grid over the square from the Site Model engine (Mapterhorn: Copernicus GLO-30 or national lidar;
 // AWS Terrain Tiles as the fallback), about 10 m apart; the 30 m surface model carries roofs, so an opening (running
 // minimum, then maximum over about 60 m) strips them in dense blocks. Heights are relative to the lowest point.
 async function terrainGrid(o, R) {
