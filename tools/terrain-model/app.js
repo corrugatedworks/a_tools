@@ -598,6 +598,7 @@ function buildScene() {
   sun.target.position.set(0, 0, 0);
   const sc = sun.shadow.camera, r = half * 1.6; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = half * 10; sc.updateProjectionMatrix();
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = SIZE / 2000;
+  if (sun.shadow.map && sun.shadow.map.width !== 4096) { sun.shadow.map.dispose(); sun.shadow.map = null; }   // made at 512 px before the first model: make it again at the new size
   renderer.shadowMap.enabled = $('sShadow').checked;
   $('north').hidden = false; $('scaleNote').hidden = false;
   $('scaleNote').textContent = `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square · ${M.T.src} · contours ${contourInterval() || 'off'}${contourInterval() ? ' m' : ''}${vx > 1 ? ' · heights ×' + vx : ''}`;

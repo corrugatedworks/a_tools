@@ -430,14 +430,14 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       row('img:s2').click(); document.getElementById('glOver').checked = false; await wait(200);
       out.after = [document.querySelector('#style button.on').dataset.v, !!document.getElementById('legend') && document.getElementById('legend').isConnected, !!document.getElementById('slrBox'), /null/.test(document.getElementById('fGround').textContent)];
       cat('terrain'); row('').click(); await wait(100);
-      const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor];
+      const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor]; out.shadowMap = TM.sun.shadow.map && TM.sun.shadow.map.width;
       ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
       ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
       return out;
     });
     ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Terrain Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
     ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Terrain Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
-    ok(ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Terrain Model viewer: no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
+    ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Terrain Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
     // Left-drag orbits around the point under the cursor: that point stays put on the screen, the centre moves.
     const orbit = async () => {
       const box = await (await p.$('#stage canvas')).boundingBox(), x = box.x + box.width * 0.35, y = box.y + box.height * 0.6;
