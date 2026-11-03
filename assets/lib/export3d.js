@@ -52,6 +52,22 @@ async function write3dm(X) {
   // leaked attributes and transforms (one per tree) used to exhaust the wasm heap and crash the page on large sites.
   const add = (geo, a) => { doc.objects().add(geo, a); geo.delete(); a.delete(); };
   X.meshes.forEach(m => { if (m.idx.length) add(mesh(m.pos, m.idx, X.P), attr(m.layer, m.name)); });
+  // NURBS: a cubic surface whose control points are the ground grid (thinned to at most 200 a side), clamped at
+  // the edges so it meets the square; buildings as closed extrusions of their footprints (holes as inner profiles).
+  (X.surfaces || []).forEach(sf => {
+    const k = Math.max(1, Math.ceil((sf.n - 1) / 199)), idx = []; for (let i = 0; i < sf.n; i += k) idx.push(i); if (idx[idx.length - 1] !== sf.n - 1) idx.push(sf.n - 1);
+    const c = idx.length, ns = rh.NurbsSurface.create(3, false, 4, 4, c, c);
+    idx.forEach((i, a) => idx.forEach((j, b) => { const q = X.P(-sf.half + i * sf.step, -sf.half + j * sf.step, sf.z[j * sf.n + i]); ns.points().set(a, b, [q[0], q[1], q[2], 1]); }));
+    for (let t = 0; t < c + 2; t++) { const v = Math.min(Math.max(t - 2, 0), c - 3); ns.knotsU().set(t, v); ns.knotsV().set(t, v); }
+    add(ns, attr(sf.layer, sf.name));
+  });
+  (X.extrusions || []).forEach(e => {
+    const curve = r => { const pl = new rh.Polyline(r.length + 1); [...r, r[0]].forEach(p => { const q = X.P(p[0], p[1], e.z0); pl.add(q[0], q[1], q[2]); }); const cv = pl.toPolylineCurve(); pl.delete(); return cv; };
+    const oc = curve(e.outer), ex = rh.Extrusion.create(oc, e.z1 - e.z0, true); oc.delete();
+    if (!ex) return;
+    (e.holes || []).forEach(h => { const hc = curve(h); try { ex.addInnerProfile(hc); } catch (err) {} hc.delete(); });
+    add(ex, attr(e.layer, e.name));
+  });
   X.lines.forEach(l => {
     if (l.pts.length < 2) return;
     const pl = new rh.Polyline(l.pts.length + 1);
