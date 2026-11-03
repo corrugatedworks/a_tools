@@ -190,6 +190,39 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     for (const v of ['axo', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
     for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
     ok(!p.errs.length, `Terrain Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
+    // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.
+    await p.evaluate(() => {
+      window.ATSentinel.load = async (o, half, opt = {}) => {
+        const n = Math.ceil(2 * half / 10), N = n * n, b = { red: new Float32Array(N), nir: new Float32Array(N), green: new Float32Array(N), swir16: new Float32Array(N), swir22: new Float32Array(N) };
+        const old = opt.to && opt.to.getUTCFullYear() < 2020, winter = opt.season === 'leafOff';
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+          const q = j * n + i, wood = i < n / 2 || old, bare = !wood, decid = winter && j > n / 2;
+          b.red[q] = wood && !decid ? 0.03 : 0.2; b.nir[q] = wood && !decid ? 0.35 : 0.25; b.green[q] = 0.06; b.swir16[q] = wood ? 0.15 : 0.3; b.swir22[q] = wood ? 0.08 : 0.25;
+          if (bare && opt.bands && opt.bands.includes('swir22') && !opt.season) b.swir22[q] = 0.05;
+        }
+        const rgb = new Uint8ClampedArray(N * 4).fill(140);
+        return ATSentinel.indices({ id: 'fake', date: old ? '2017-07-01' : winter ? '2026-01-10' : '2026-07-01', cloud: 0, siteCloud: 0, n, step: 2 * half / n, half, b, scl: new Uint8Array(N).fill(4), rgb });
+      };
+      document.getElementById('build').click();
+    });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build 2: ' + e.message));
+    const s2maps = await p.evaluate(async () => {
+      const out = {}, M = TM.M;
+      for (const k of ['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn']) {
+        const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change'));
+        for (let t = 0; t < 50 && (k === 'change' || k === 'burn') && (!M.extra[k] || M.extra[k].loading); t++) await new Promise(r => setTimeout(r, 100));
+        await new Promise(r => setTimeout(r, 150)); out[k] = document.getElementById('legend').querySelectorAll('i').length;
+      }
+      out.trees = M.lc.count[1]; out.conifers = M.trees.filter(t => t.kind === 'conifer').length; out.broad = M.trees.filter(t => t.kind === 'broad').length;
+      out.change = M.extra.change.count && M.extra.change.count[2] + M.extra.change.count[1]; out.burn = M.extra.burn.count && M.extra.burn.count.slice(1, 5).reduce((a, v) => a + v, 0);
+      const g = JSON.parse(TM.geoJson()); out.lcFeatures = g.features.filter(f => f.properties.layer === 'landcover_s2').length; out.chFeatures = g.features.filter(f => f.properties.layer === 'change_since_2017').length;
+      out.svg = /Land cover \(Sentinel-2\)/.test(TM.planSvg()); out.scene = TM.exportScene().layers.filter(l => /^Land cover::/.test(l[0])).length;
+      return out;
+    });
+    ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Terrain Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
+    ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Terrain Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
+    ok(!p.errs.length, `Terrain Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await ctx.close();
   }
 

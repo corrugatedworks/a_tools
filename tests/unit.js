@@ -3,8 +3,9 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV } = ctx.window;
+ctx.ATSentinel = S2; ctx.ATTerrain = TR;
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
 const near = (a, b, e) => Math.abs(a - b) <= e;
 
@@ -104,6 +105,30 @@ const zS = new Float32Array(9 * 9).fill(5); for (let i = 0; i < 9; i++) { zS[i] 
 const seaM = new Uint8Array(81); for (let i = 0; i < 9; i++) seaM[i] = 1;
 const fl = TR.inundate({ n: 9, z: zS }, seaM, 1);
 ok(fl[9 + 4] === 1 && fl[27 + 4] === 0 && fl[4] === 0, 'sea level rise: the shore floods, the hollow behind the ridge stays dry, the sea itself is not counted');
+// Land cover by rule on a 40 × 40 Sentinel-2 grid (10 m): evergreen woods (NW), deciduous woods on a slope (NE),
+// water (SW), bare ground with a mapped building block (SE); then outlines, change and burn classes.
+{
+  const nC = 40, N2 = nC * nC, mk = f => { const a = new Float32Array(N2); for (let j = 0; j < nC; j++) for (let i = 0; i < nC; i++) a[j * nC + i] = f(i < 20 ? 'W' : 'E', j < 20 ? 'N' : 'S'); return a; };
+  const quad = (o) => mk((ew, ns) => o[ns + ew]);
+  const sum = { n: nC, step: 10, half: 200, scl: new Uint8Array(N2).fill(4), ndvi: quad({ NW: 0.75, NE: 0.7, SW: -0.2, SE: 0.1 }), ndwi: quad({ NW: -0.5, NE: -0.5, SW: 0.4, SE: -0.1 }), ndbi: quad({ NW: -0.3, NE: -0.3, SW: -0.5, SE: 0.1 }), nbr: quad({ NW: 0.5, NE: 0.5, SW: 0, SE: 0 }) };
+  const win = { ...sum, ndvi: quad({ NW: 0.7, NE: 0.2, SW: -0.2, SE: 0.1 }) };
+  const Tn = { n: 41, step: 10, half: 200 }, An = { slope: new Float32Array(41 * 41).fill(10), twi: new Float32Array(41 * 41).fill(5) };
+  const cov = { at: (x, y) => (x > 100 && y < -100 ? 12 : 0) };
+  const lc = CV.classify({ s2: sum, winter: win, T: Tn, A: An, cover: cov });
+  const at = (x, y) => CV.clsAt(lc, x, y);
+  ok(at(-100, 100) === 1 && at(100, 100) === 1 && at(-100, -100) === 9 && at(150, -150) === 8 && [6, 7].includes(at(50, -50)),
+    `land cover: woods, water, a mapped building and bare or paved ground (${[at(-100, 100), at(100, 100), at(-100, -100), at(150, -150), at(50, -50)]})`);
+  ok(CV.leafAt(lc, -100, 100) === 'conifer' && CV.leafAt(lc, 100, 100) === 'broad', 'land cover: green in winter is evergreen (conifer shapes), bare in winter is deciduous');
+  ok(!lc.cls.some((c, q) => c === 8 && !(q % nC >= 30 && Math.floor(q / nC) >= 30)), 'land cover: buildings only where they are mapped');
+  const vp = CV.vectorize(lc, { minArea: 100 }), tr = vp.find(c => c.key === 'tree'), trA = tr ? tr.polys.reduce((a, pg) => a + Math.abs(TR.signedArea(pg.outer)), 0) : 0;
+  ok(tr && near(trA, 80000, 2500) && vp.find(c => c.key === 'water'), `land cover outlines: the woods cover 8 ha (${(trA / 1e4).toFixed(2)} ha)`);
+  const old = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.7, SW: -0.2, SE: 0.7 }), ndbi: quad({ NW: -0.3, NE: -0.3, SW: -0.5, SE: -0.3 }) };
+  const now2 = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.35, SW: -0.2, SE: 0.1 }) }, ch = CV.change(old, now2, cov);
+  ok(ch.cls[35 * nC + 35] === 1 && ch.cls[25 * nC + 25] === 1 && ch.cls[5 * nC + 30] === 2 && ch.cls[5 * nC + 5] === 0, `change: green turned to roofs and paving is new building, thinned woods are vegetation lost (${ch.count})`);
+  const pre = { ...sum, nbr: quad({ NW: 0.55, NE: 0.6, SW: 0, SE: 0 }) }, post = { ...sum, nbr: quad({ NW: 0.5, NE: -0.2, SW: 0, SE: 0 }) };
+  const bu = CV.burn(pre, post, cov);
+  ok(bu.cls[5 * nC + 30] === 4 && bu.cls[5 * nC + 5] === 0, 'burn: dNBR 0.8 is high severity, 0.05 is unburnt');
+}
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([

@@ -160,10 +160,12 @@ const hash = (x, y, s = 0) => { let h = Math.imul(Math.round(x * 10) ^ 0x9e3779b
 
 // Trees and shrubs: [{ x, y, h, r, kind: 'broad' | 'conifer' | 'shrub', src: 'osm' | 'cover' | 'satellite' }].
 // cover: the raster; s2: ATSentinel result or null; max: cap on the count (spacing grows to fit).
-function trees(layers, cover, half, { s2 = null, max = 50000, satellite = true } = {}) {
-  const out = [], code = COVER;
-  layers.trees.forEach(t => { const [x, y] = t.p, h = t.h || 7 + 4 * hash(x, y), r = (t.crown || h * 0.7) / 2; out.push({ x, y, h, r, kind: t.leaf === 'needleleaved' ? 'conifer' : 'broad', src: 'osm' }); });
-  layers.rows.forEach(rw => ATTerrain.densify(rw.pts, 7).forEach(([x, y]) => { if (Math.abs(x) > half || Math.abs(y) > half) return; const h = rw.h || 7 + 4 * hash(x, y); out.push({ x, y, h, r: h * 0.33, kind: rw.leaf === 'needleleaved' ? 'conifer' : 'broad', src: 'osm' }); }));
+// lc: ATCover land cover (optional): trees and shrubs from it where nothing is mapped, and evergreen against deciduous
+// from the winter scene picks conifer or broadleaf shapes.
+function trees(layers, cover, half, { s2 = null, lc = null, max = 50000, satellite = true } = {}) {
+  const out = [], code = COVER, lk = (l, x, y) => l === 'needleleaved' ? 'conifer' : l === 'broadleaved' ? 'broad' : (lc && window.ATCover && ATCover.leafAt(lc, x, y)) || 'broad';
+  layers.trees.forEach(t => { const [x, y] = t.p, h = t.h || 7 + 4 * hash(x, y), r = (t.crown || h * 0.7) / 2; out.push({ x, y, h, r, kind: lk(t.leaf, x, y), src: 'osm' }); });
+  layers.rows.forEach(rw => ATTerrain.densify(rw.pts, 7).forEach(([x, y]) => { if (Math.abs(x) > half || Math.abs(y) > half) return; const h = rw.h || 7 + 4 * hash(x, y); out.push({ x, y, h, r: h * 0.33, kind: lk(rw.leaf, x, y), src: 'osm' }); }));
   const ndvi = (x, y) => { if (!s2) return NaN; const i = Math.floor((x + s2.half) / s2.step), j = Math.floor((s2.half - y) / s2.step); return i < 0 || j < 0 || i >= s2.n || j >= s2.n ? NaN : s2.ndvi[j * s2.n + i]; };
   // Expected count at base spacings, to scale spacing under the cap.
   const base = { wood: 7, scrub: 4.5, orchard: 6, vineyard: 3, park: 9, sat: 7.5 };
@@ -173,24 +175,39 @@ function trees(layers, cover, half, { s2 = null, max = 50000, satellite = true }
     if (name) tally[name] = (tally[name] || 0) + cell;
   }
   Object.entries(tally).forEach(([k, a]) => est += a / base[k] ** 2 * (k === 'park' ? 0.25 : 1));
-  if (s2 && satellite) { let sat = 0; for (const v of s2.ndvi) if (v > 0.5) sat++; est += sat * s2.step * s2.step / base.sat ** 2 * 0.6; }
+  if (lc && satellite) { let sat = 0; for (const v of lc.cls) if (v === 1) sat++; else if (v === 2) sat += 0.5; est += sat * lc.step * lc.step / base.sat ** 2 * 0.6; }
+  else if (s2 && satellite) { let sat = 0; for (const v of s2.ndvi) if (v > 0.5) sat++; est += sat * s2.step * s2.step / base.sat ** 2 * 0.6; }
   const f = Math.max(1, Math.sqrt(est / Math.max(1, max - out.length)));
   const conif = new Set(layers.cover.filter(p => p.leaf === 'needleleaved').map(p => p));
   const isConifer = (x, y) => { for (const p of conif) if (inside([x, y], p.outer)) return true; return false; };
+  const leaf = (x, y) => (lc && window.ATCover ? ATCover.leafAt(lc, x, y) : '');
+  const kindAt = (x, y) => (conif.size && isConifer(x, y)) || leaf(x, y) === 'conifer' ? 'conifer' : 'broad';
   const grid = (sp, fn) => { for (let y = -half + sp / 2; y < half; y += sp) for (let x = -half + sp / 2; x < half; x += sp) { const jx = x + (hash(x, y, 1) - 0.5) * sp * 0.8, jy = y + (hash(x, y, 2) - 0.5) * sp * 0.8; fn(jx, jy, x, y); } };
   // Woods, scrub and parks from OSM.
   grid(base.wood * f, (x, y) => {
     const v = cover.at(x, y);
-    if (v === code.wood) { const h = 9 + 7 * hash(x, y, 3); out.push({ x, y, h, r: h * (0.3 + 0.08 * hash(x, y, 4)), kind: conif.size && isConifer(x, y) ? 'conifer' : 'broad', src: 'cover' }); }
-    else if (v === code.park && hash(x, y, 5) < 0.25) { const h = 7 + 6 * hash(x, y, 3); out.push({ x, y, h, r: h * 0.36, kind: 'broad', src: 'cover' }); }
+    if (v === code.wood) { const h = 9 + 7 * hash(x, y, 3); out.push({ x, y, h, r: h * (0.3 + 0.08 * hash(x, y, 4)), kind: kindAt(x, y), src: 'cover' }); }
+    else if (v === code.park && hash(x, y, 5) < 0.25) { const h = 7 + 6 * hash(x, y, 3); out.push({ x, y, h, r: h * 0.36, kind: leaf(x, y) || 'broad', src: 'cover' }); }
   });
   grid(base.scrub * f, (x, y) => { if (cover.at(x, y) === code.scrub && hash(x, y, 6) < 0.7) { const h = 1.2 + 1.8 * hash(x, y, 3); out.push({ x, y, h, r: h * 0.6, kind: 'shrub', src: 'cover' }); } });
   // Orchards and vineyards in rows (no row direction in OSM: east–west).
   const rowGrid = (sx, sy, cls, mk) => { for (let y = -half + sy / 2; y < half; y += sy) for (let x = -half + sx / 2; x < half; x += sx) if (cover.at(x, y) === cls) out.push(mk(x, y)); };
   rowGrid(base.orchard * f, base.orchard * f, code.orchard, (x, y) => { const h = 3.5 + 1.5 * hash(x, y, 3); return { x, y, h, r: h * 0.45, kind: 'broad', src: 'cover' }; });
   rowGrid(base.vineyard * f * 0.7, base.vineyard * f, code.vineyard, (x, y) => ({ x, y, h: 1.4, r: 0.7, kind: 'shrub', src: 'cover' }));
-  // Satellite: dense green where OSM maps nothing (or a park, or grass), never on fields, roads, roofs or water.
-  if (s2 && satellite) grid(base.sat * f, (x, y) => {
+  // Satellite: trees and maquis of the land cover (or dense green) where OSM maps nothing (or a park, or grass),
+  // never on fields, roads, roofs or water.
+  if (lc && satellite && window.ATCover) {
+    grid(base.sat * f, (x, y) => {
+      const v = cover.at(x, y); if (v !== code.none && v !== code.park && v !== code.grass) return;
+      if (ATCover.clsAt(lc, x, y) !== 1 || hash(x, y, 7) > 0.8) return;
+      if (v === code.park && hash(x, y, 5) < 0.25) return;   // already placed above
+      const h = 6 + 7 * hash(x, y, 3), k = leaf(x, y); out.push({ x, y, h: k === 'conifer' ? h * 1.15 : h, r: h * (k === 'conifer' ? 0.3 : 0.36), kind: k || 'broad', src: 'satellite' });
+    });
+    grid(base.scrub * f * 1.4, (x, y) => {
+      if (cover.at(x, y) !== code.none || ATCover.clsAt(lc, x, y) !== 2 || hash(x, y, 8) > 0.55) return;
+      const h = 1.2 + 2.2 * hash(x, y, 3); out.push({ x, y, h, r: h * 0.6, kind: 'shrub', src: 'satellite' });
+    });
+  } else if (s2 && satellite) grid(base.sat * f, (x, y) => {
     const v = cover.at(x, y); if (v !== code.none && v !== code.park && v !== code.grass) return;
     const nd = ndvi(x, y); if (!(nd > 0.5)) return;
     if (hash(x, y, 7) > Math.min(1, (nd - 0.5) / 0.2) * 0.8) return;
