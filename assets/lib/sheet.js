@@ -20,7 +20,10 @@
 // ATSheet.picker(el, onChange) draws paper and orientation buttons into el and remembers the choice.
 (function () {
 const PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
-const SCALES = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 25000];
+// Drawing scales: 1, 2, 5 in every decade (1:1 … 1:50 000).
+const SCALES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+// The first of those scales at which a drawing needing 1:s fits (s itself when it is one of them).
+const nice = s => SCALES.find(v => v >= s - 1e-6) || Math.ceil(s);
 const CREDIT = '© 2026 Utku Coşkuner';
 const MONO = 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace';
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -444,7 +447,7 @@ function crop(svg) {
 // Today's date and a site's coordinates as the sheets write them.
 const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
 
-const api = { blocks, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
+const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
 if (typeof window !== 'undefined') window.ATSheet = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();

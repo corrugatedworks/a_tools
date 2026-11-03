@@ -67,24 +67,48 @@
     });
     return dataP;
   }
-  async function overpass(q, ms = 60000, opts = {}) {
-    let last, backup = null;
-    const startBackup = () => { if (!backup) { backup = dataLayer().then(D => D.fallback(q)); backup.catch(() => {}); } };
+  // Busy servers usually answer again within a minute, and the stand-ins lack most of the detail (land use, stops,
+  // landmarks), so: when every mirror fails, keep trying for OSM_WAIT before falling back. With opts.onOsm the
+  // fallback answer is used at once, but OpenStreetMap is asked again in the background every OSM_RETRY for a few
+  // minutes, and onOsm(j) gets its answer to redraw with. (Tests set window.ATOOLS_OSM_WAIT / ATOOLS_OSM_RETRY.)
+  const OSM_WAIT = () => window.ATOOLS_OSM_WAIT != null ? window.ATOOLS_OSM_WAIT : 75000;
+  const OSM_RETRY = () => window.ATOOLS_OSM_RETRY != null ? window.ATOOLS_OSM_RETRY : 30000;
+  const sleep = t => new Promise(r => setTimeout(r, t));
+  async function overpassOnce(q, ms, first, onFail) {
+    let last;
     for (let i = 0; i < OVERPASS.length; i++) {
       try {
-        const j = await fetchJson(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(q) }, i ? Math.min(ms, 30000) : ms);
+        const j = await fetchJson(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(q) }, first && !i ? ms : Math.min(ms, 30000));
         // Overpass reports its own timeouts inside a 200 response.
         if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark))
           throw Object.assign(new Error(j.remark), { why: 'The area is too big or the server too busy for this query.' });
-        return opts.merge ? merged(j, q) : j;
-      } catch (e) { last = e; if (!opts.direct) startBackup(); }
+        return { j };
+      } catch (e) { last = e; if (i === 0 && onFail) onFail(); }
     }
-    if (opts.direct) throw last;   // the caller wants OpenStreetMap itself, not a stand-in
-    try {
-      const j = await backup;
-      toast(j.fallback === 'openfreemap' ? 'The OpenStreetMap servers are busy, so this map uses OpenFreeMap (OpenStreetMap data, updated weekly).' : 'OpenStreetMap could not be reached, so this map uses Overture Maps data.');
-      return opts.merge ? merged(j, q) : j;
-    } catch (e) { throw last; }
+    return { last };
+  }
+  async function overpass(q, ms = 60000, opts = {}) {
+    let backup = null;
+    const startBackup = () => { if (!backup && !opts.direct) { backup = dataLayer().then(D => D.fallback(q)); backup.catch(() => {}); } };
+    const done = j => opts.merge ? merged(j, q) : j;
+    let r = await overpassOnce(q, ms, true, startBackup);
+    if (r.j) return done(r.j);
+    if (opts.direct) throw r.last;   // the caller wants OpenStreetMap itself, not a stand-in
+    // Wait for OpenStreetMap a little, unless the query itself is too big or the browser is offline.
+    const hopeless = e => /too big/.test((e && e.why) || '') || navigator.onLine === false;
+    for (let t0 = Date.now(), k = 0; !hopeless(r.last) && Date.now() - t0 < OSM_WAIT(); k++) {
+      toast('The OpenStreetMap servers are busy: trying again…', 6000);
+      await sleep(Math.min([5000, 10000, 20000][k] || 30000, Math.max(0, OSM_WAIT() - (Date.now() - t0))));
+      const again = await overpassOnce(q, ms, false); if (again.j) return done(again.j); r = again;
+    }
+    let j;
+    try { j = await backup; } catch (e) { throw r.last; }
+    if (!j) throw r.last;
+    toast(j.fallback === 'openfreemap' ? `The OpenStreetMap servers are busy, so this map uses OpenFreeMap (updated weekly, with less detail)${opts.onOsm ? '. It is redrawn when OpenStreetMap answers' : ''}.` : 'OpenStreetMap could not be reached, so this map uses Overture Maps data.', 9000);
+    if (opts.onOsm && !hopeless(r.last)) (async () => {
+      for (let k = 0; k < 10; k++) { await sleep(OSM_RETRY()); const again = await overpassOnce(q, ms, false); if (again.j) { opts.onOsm(await done(again.j)); return; } }
+    })();
+    return done(j);
   }
   const merged = (j, q) => dataLayer().then(D => D.mergeBuildings(j, q)).catch(() => j);
 

@@ -143,7 +143,7 @@ function setPage(p) { const A = ATSheet.area(p.w, p.h, { overlay: true }); Objec
 const paperPick = ATSheet.picker(document.getElementById('paper'), p => { setPage(p); drawFrame(true); if (data) { $('status').textContent = 'The paper changed: making the sheets again for the new frame…'; run(); } });
 setPage(paperPick.get());
 let site = ATools.getSite() || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
-let S = 1000, data = null, tab = 'map';
+let S = 1000, data = null, tab = 'map', RUNS = 0;
 const card = ATools.resultsCard('#results');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const fmt = (x, d = 0) => Number(x).toLocaleString('en-GB', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -236,12 +236,21 @@ async function run() {
      node["amenity"];node["shop"];node["office"];); out geom;`;
   $('run').disabled = true; $('status').innerHTML = '<span class="spinner"></span>Loading OpenStreetMap data…';
   try {
-    const [j, gh] = await Promise.all([ATools.overpass(q, 120000, { merge: true }), ATGhsl.load(o, Math.max(w, h) / 2).then(g => g.cells ? g : null).catch(() => null)]);
+    const run0 = ++RUNS, ghP = ATGhsl.load(o, Math.max(w, h) / 2).then(g => g.cells ? g : null).catch(() => null);
+    // With the stand-in (OpenStreetMap busy), the sheets are drawn again when OpenStreetMap answers.
+    const onOsm = async j2 => {
+      if (run0 !== RUNS || !data || !data.fallback) return;
+      data = build(j2, o, w, h, await ghP); data.fallback = j2.fallback;
+      $('status').textContent = `OpenStreetMap answered: ${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.`;
+      $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`; ATools.toast('OpenStreetMap answered: the sheets are drawn again with its data.');
+      if (tab !== 'map') showTab(tab);
+    };
+    const [j, gh] = await Promise.all([ATools.overpass(q, 120000, { merge: true, onOsm }), ghP]);
     $('status').innerHTML = '<span class="spinner"></span>Classifying…';
     await new Promise(r => setTimeout(r, 20));
     data = build(j, o, w, h, gh); data.fallback = j.fallback;
     if (!data.buildings.length && !data.roads.length) { data = null; card.open(false); $('um').classList.remove('with-card'); showTab('map'); document.querySelectorAll('#tabs button').forEach(b => b.disabled = b.dataset.t !== 'map'); $('printAll').disabled = true; $('status').textContent = 'Nothing is mapped in OpenStreetMap inside this frame. Move the frame or pick a larger scale.'; $('run').disabled = false; return; }
-    $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.`;
+    $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.` + (data.fallback ? ` From ${data.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'}, with less detail: OpenStreetMap is asked again in the background and the sheets are redrawn when it answers.` : '');
     document.querySelectorAll('#tabs button').forEach(b => b.disabled = false);
     $('printAll').disabled = false;
     $('rcTitle').textContent = $('title').value.trim() || o.name || 'Sheets'; $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`;
@@ -597,10 +606,11 @@ function densityStats() {
 function atlasSvg() {
   const D = data, st = STYLES[style], P = 'um' + (++clipN) + '-', kinds = ['landuse', 'transport', 'open', 'landmarks', 'density', 'figure'];
   const A = ATSheet.area(PAGE.w, PAGE.h), port = PAGE.h > PAGE.w, nc = port ? 2 : 3, nr = port ? 3 : 2, gap = 8, cap = 7;
-  const asp = D.w / D.h, cw = (A.w - gap * (nc - 1)) / nc, ch = (A.h - gap * (nr - 1)) / nr - cap, gw = Math.min(cw, ch * asp), gh = gw / asp;
-  const sc = S * (D.w * 1000 / S) / gw;
+  const asp = D.w / D.h, cw = (A.w - gap * (nc - 1)) / nc, ch = (A.h - gap * (nr - 1)) / nr - cap;
+  // The small maps take the first standard scale at which they fit (1:5000, not 1:4230).
+  const sc = ATSheet.nice(D.w * 1000 / Math.min(cw, ch * asp)), gw = D.w * 1000 / sc, gh = gw / asp;
   const f = ATSheet.frame({ w: PAGE.w, h: PAGE.h, kicker: '00 — Urban analysis', title: 'Analysis atlas', subtitle: 'Six readings of one frame. Full legends on the single sheets.', site: $('title').value.trim() || D.o.name || '', coords: ATSheet.coords(D.o.lat, D.o.lng),
-    scale: Math.round(sc), scaleBar: { scale: sc }, sheet: '00', of: '07', sources: sources(D), accent: st.accent, ink: st.ink, paper: st.paper });
+    scale: sc, scaleBar: { scale: sc }, sheet: '00', of: '07', sources: sources(D), accent: st.accent, ink: st.ink, paper: st.paper });
   let o = f.svg + `<defs>${patterns(P, st.ink)}</defs>`;
   kinds.forEach((kd, i) => {
     const x = A.x + (i % nc) * (cw + gap) + (cw - gw) / 2, y = A.y + Math.floor(i / nc) * (ch + cap + gap) + cap;

@@ -53,7 +53,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   // 1b. Overpass down: a tool still draws, from the shared data layer's fallback (stand-in here), and says so.
   {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
-    await ctx.addInitScript(([s, els]) => { localStorage.setItem('atools.site', JSON.stringify(s)); window.ATData = { fallback: async () => ({ elements: els, fallback: 'openfreemap' }), mergeBuildings: async j => (j.merged = true, j) }; }, [{ lat: lat0, lng: lng0, name: 'Kadıköy' }, F.osm().elements]);
+    await ctx.addInitScript(([s, els]) => { localStorage.setItem('atools.site', JSON.stringify(s)); window.ATOOLS_OSM_WAIT = 0; window.ATOOLS_OSM_RETRY = 60000; window.ATData = { fallback: async () => ({ elements: els, fallback: 'openfreemap' }), mergeBuildings: async j => (j.merged = true, j) }; }, [{ lat: lat0, lng: lng0, name: 'Kadıköy' }, F.osm().elements]);
     const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
     await p.route('**/*', r => { const u = r.request().url();
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
@@ -332,6 +332,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(pr.wh[0] === 420 && pr.wh[1] === 297, `Urban Analysis Map: sheets print at the chosen paper (${pr.wh.join(' × ')} mm)`);
     ok(pdf.length < 4e6, `Urban Analysis Map: all seven Ink sheets print to ${(pdf.length / 1e6).toFixed(1)} MB (limit 4 MB)`);
     ok(np < 120, `Urban Analysis Map: buildings drawn as one path per class (${np} paths for 170 buildings)`);
+    const atl = await p.evaluate(() => { style = 'atlas'; const m = /SCALE<\/text><text[^>]*>1:(\d+)</.exec(sheetSvg('atlas')); return m && +m[1]; });
+    ok([500, 1000, 2000, 5000, 10000].includes(atl), `Urban Analysis Map: the atlas takes a standard scale (1:${atl})`);
     ok(!p.errs.length, 'urban map: no errors');
     await p.context().close();
   }
@@ -576,6 +578,28 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Terrain Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
     ok(await p.evaluate(() => document.getElementById('chmLabel').offsetParent === null && !ATools.chmProxy()) && !p.errs.length, `Terrain Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
+  }
+
+  // 8. OpenStreetMap busy (last: it calls the fixture again, which moves the shared random seed) for a moment: the tool waits and tries again instead of falling back; busy for longer:
+  //      it draws from the stand-in and redraws when OpenStreetMap answers in the background.
+  for (const [failN, wait, label] of [[3, 60000, 'waits'], [6, 0, 'redraws']]) {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addInitScript(([s, els, wait]) => { localStorage.setItem('atools.site', JSON.stringify(s)); window.ATOOLS_OSM_WAIT = wait; window.ATOOLS_OSM_RETRY = 400;
+      window.ATData = { fallback: async () => ({ elements: els.filter((_, i) => i % 3 === 0), fallback: 'openfreemap' }), mergeBuildings: async j => j }; }, [{ lat: lat0, lng: lng0, name: 'Kadıköy' }, F.osm().elements, wait]);
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    let calls = 0; const full = F.osm();
+    await p.route('**/*', r => { const u = r.request().url();
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (/overpass|interpreter/.test(u)) return ++calls <= failN ? r.fulfill({ status: 504, body: '' }) : json(r, full);
+      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+    await p.goto(ROOT + 'tools/urban-map/index.html'); await p.waitForTimeout(400);
+    await runBtn(p).catch(e => p.errs.push(e.message));
+    const first = await p.evaluate(() => ({ fb: data && data.fallback || null, n: data && data.buildings.length, toast: (document.getElementById('atToast') || {}).textContent || '' }));
+    await p.waitForTimeout(label === 'redraws' ? 2500 : 0);
+    const after = await p.evaluate(() => ({ fb: data && data.fallback || null, n: data && data.buildings.length, st: document.getElementById('status').textContent }));
+    if (label === 'waits') ok(!first.fb && first.n > 100 && calls === 4 && !p.errs.length, `OpenStreetMap busy for a moment: the Urban Map waits and tries again rather than drawing from the stand-in (${calls} requests, ${first.n} buildings, "${first.toast.slice(0, 50)}")`);
+    else ok(first.fb === 'openfreemap' && !after.fb && after.n > first.n && /OpenStreetMap answered/.test(after.st) && !p.errs.length, `OpenStreetMap busy for longer: the Urban Map draws from the stand-in (${first.n} buildings), then redraws when OpenStreetMap answers (${after.n}) ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 
