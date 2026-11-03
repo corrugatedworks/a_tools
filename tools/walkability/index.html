@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,9 +16,9 @@
   .cat b { font-variant-numeric: tabular-nums; min-width: 22px; text-align: right; }
   .cat .near { color: var(--muted); font-size: 11.5px; min-width: 48px; text-align: right; }
   .cat.head { background: none; color: var(--muted); font-size: 11px; padding: 0 10px; }
-  .score { display: flex; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: var(--radius-sm); padding: 12px; }
+  .score { display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--on-ink); border-radius: var(--radius-sm); padding: 12px; }
   .score b { font-size: 30px; font-weight: 700; line-height: 1; }
-  .score span { font-size: 12px; color: rgba(255,255,255,.7); }
+  .score span { font-size: 12px; color: var(--on-ink-2); }
   .maplegend { position: absolute; left: 12px; bottom: 26px; z-index: 500; background: var(--surface); border: 1px solid var(--line);
     border-radius: var(--radius-sm); padding: 8px 10px; font-size: 12px; display: grid; gap: 4px; }
   .maplegend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: 2px; }
@@ -33,52 +33,28 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Walkability</h1>
-    <p class="lead">How far can you walk from the site in 5, 10 and 15 minutes, and what daily needs are within reach?</p>
-
-    <div class="group noprint">
-      <p class="group-title"><span class="step">1</span>Site</p>
-      <div class="row">
-        <input id="q" type="text" placeholder="Search a place">
-        <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Walkability</h1>
+      <p class="lead">How far can you walk from the site in 5, 10 and 15 minutes, and what daily needs are within reach?</p>
+      <div class="group noprint" id="gSite">
+        <p class="group-title"><span class="step">1</span>Site</p>
+        <div class="row">
+          <input id="q" type="text" placeholder="Search a place">
+          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+        </div>
+        <p class="hint">Or tap the map to move the site.</p>
       </div>
-      <p class="hint">Or tap the map to move the site.</p>
-    </div>
-
-    <div class="group noprint">
-      <p class="group-title"><span class="step">2</span>Walker</p>
-      <div class="seg" id="speed">
-        <button data-v="3.6">Slow · 3.6 km/h</button><button data-v="4.8" class="on">Average · 4.8</button><button data-v="6">Brisk · 6</button>
-      </div>
-      <button id="load" class="btn primary block" style="margin-top:12px">Analyse walkability</button>
-      <p class="hint" id="status"></p>
-    </div>
-
-    <div class="group">
-      <p class="group-title">15-minute neighbourhood</p>
-      <div class="score"><b id="score">–</b><div><div id="scoreT" style="font-weight:600">Not analysed yet</div><span>daily-need categories within a 15-minute walk</span></div></div>
-    </div>
-
-    <div class="group">
-      <p class="group-title">Within reach</p>
-      <div class="cats" id="cats"></div>
-      <p class="hint">Counts within 5 / 10 / 15 minutes and the walking time to the nearest one.</p>
-    </div>
-
-    <div class="group">
-      <p class="group-title">Network</p>
-      <div class="stats">
-        <div class="stat"><b id="sLen">–</b><span>Walkable streets in 15 min</span></div>
-        <div class="stat"><b id="sReach">–</b><span>Furthest point reached</span></div>
-        <div class="stat"><b id="sPop5">–</b><span>People within 5 min</span></div>
-        <div class="stat"><b id="sPop15">–</b><span>People within 15 min</span></div>
+      <div class="group noprint" id="gWalker">
+        <p class="group-title"><span class="step">2</span>Walker</p>
+        <div class="seg" id="speed">
+          <button data-v="3.6">Slow · 3.6 km/h</button><button data-v="4.8" class="on">Average · 4.8</button><button data-v="6">Brisk · 6</button>
+        </div>
       </div>
     </div>
-
-    <div class="group noprint">
-      <button id="print" class="btn block">Sheet · PDF</button>
-      <p class="note">Walking times follow the OpenStreetMap path network and ignore waiting at crossings, slopes and stairs. Treat them as a guide.</p>
+    <div class="action-bar">
+      <p class="hint" id="status" aria-live="polite"></p>
+      <button id="load" class="btn primary main">Analyse walkability<span class="action-sum" id="loadSum">4.8 km/h</span></button>
     </div>
   </aside>
 
@@ -89,6 +65,31 @@
       <span><i style="background:#e0a23a"></i>5–10 min</span>
       <span><i style="background:#c8553d"></i>10–15 min</span>
     </div>
+    <section class="results" id="results" hidden>
+      <div class="rc-head">
+        <div class="rc-top"><b id="rcTitle">Walkability</b><span class="rc-meta" id="rcMeta"></span></div>
+        <div class="rc-tabs"><button data-tab="reach">Within reach</button><button data-tab="network">Network</button><button data-tab="export">Export</button></div>
+      </div>
+      <div class="rc-body">
+        <div class="rc-pane" data-tab="reach">
+          <div class="score" style="margin-top:12px"><b id="score">–</b><div><div id="scoreT" style="font-weight:600">Not analysed yet</div><span>daily-need categories within a 15-minute walk</span></div></div>
+          <div class="cats" id="cats" style="margin-top:12px"></div>
+          <p class="hint">Counts within 5 / 10 / 15 minutes and the walking time to the nearest one.</p>
+        </div>
+        <div class="rc-pane" data-tab="network">
+          <div class="stats" style="margin-top:12px">
+            <div class="stat"><b id="sLen">–</b><span>Walkable streets in 15 min</span></div>
+            <div class="stat"><b id="sReach">–</b><span>Furthest point reached</span></div>
+            <div class="stat"><b id="sPop5">–</b><span>People within 5 min</span></div>
+            <div class="stat"><b id="sPop15">–</b><span>People within 15 min</span></div>
+          </div>
+        </div>
+        <div class="rc-pane" data-tab="export">
+          <button id="print" class="btn block" style="margin-top:12px">Sheet · PDF</button>
+          <p class="note">Walking times follow the OpenStreetMap path network and ignore waiting at crossings, slopes and stairs. Treat them as a guide.</p>
+        </div>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -124,10 +125,17 @@ $('go').onclick = async () => {
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 document.querySelectorAll('#speed button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b)); speed = +b.dataset.v;
+  document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b)); speed = +b.dataset.v; $('loadSum').textContent = speed + ' km/h';
 });
 
 // ---------- Data ----------
+const card = ATools.resultsCard('#results');
+// After an analysis: the card with the score, the done steps.
+function showCard() {
+  $('rcTitle').textContent = site.name || `${site.lat.toFixed(4)}, ${site.lng.toFixed(4)}`; $('rcMeta').textContent = `${$('score').textContent} · ${speed} km/h`;
+  const first = $('results').hidden; card.open(true); if (first) card.show('reach');
+  ATools.stepDone($('gSite')); ATools.stepDone($('gWalker'));
+}
 async function load() {
   const maxM = speed * 1000 / 60 * 15;          // metres walkable in 15 minutes
   const R = Math.ceil(maxM * 1.05);
@@ -142,7 +150,7 @@ async function load() {
   try { j = await ATools.overpass(q); }
   catch (e) { $('status').textContent = ATools.errorText(e, 'the street network'); }
   if (j) {
-    try { analyse(j, maxM); }
+    try { analyse(j, maxM); showCard(); }
     catch (e) { console.error(e); $('status').textContent = 'The street network loaded but could not be analysed here. Try another start point.'; }
   }
   $('load').disabled = false;
@@ -150,17 +158,53 @@ async function load() {
 
 const xy = (lat, lng) => [(lng - site.lng) * 111320 * Math.cos(site.lat * rad), (lat - site.lat) * 110540];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+// Dead ends within JOIN metres of another street are joined to it: to its nearest point, splitting that edge there.
+function joinEnds(edges, nodes, JOIN = 6) {
+  const deg = new Map(); edges.forEach(([a, b]) => { deg.set(a, (deg.get(a) || 0) + 1); deg.set(b, (deg.get(b) || 0) + 1); });
+  const C = 25, grid = new Map(), at = (x, y) => Math.floor(x / C) + ',' + Math.floor(y / C);
+  const index = e => { const [a, b] = e, x0 = Math.min(a.p[0], b.p[0]) - JOIN, x1 = Math.max(a.p[0], b.p[0]) + JOIN, y0 = Math.min(a.p[1], b.p[1]) - JOIN, y1 = Math.max(a.p[1], b.p[1]) + JOIN;
+    for (let x = Math.floor(x0 / C); x <= Math.floor(x1 / C); x++) for (let y = Math.floor(y0 / C); y <= Math.floor(y1 / C); y++) { const k = x + ',' + y; (grid.get(k) || grid.set(k, []).get(k)).push(e); } };
+  edges.forEach(index);
+  let n = 0;
+  deg.forEach((d, end) => {
+    if (d !== 1) return;
+    let best = null, bd = JOIN;
+    for (const e of grid.get(at(end.p[0], end.p[1])) || []) {
+      const [a, b] = e; if (a === end || b === end) continue;
+      const vx = b.p[0] - a.p[0], vy = b.p[1] - a.p[1], L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((end.p[0] - a.p[0]) * vx + (end.p[1] - a.p[1]) * vy) / L2));
+      const q = [a.p[0] + vx * t, a.p[1] + vy * t], dd = dist(q, end.p); if (dd < bd) { bd = dd; best = { e, t, q }; }
+    }
+    if (!best) return;
+    const [a, b] = best.e; let m;
+    if (dist(best.q, a.p) < SNAP_END) m = a; else if (dist(best.q, b.p) < SNAP_END) m = b;
+    else {   // split the edge at the foot of the dead end
+      m = { ll: [a.ll[0] + (b.ll[0] - a.ll[0]) * best.t, a.ll[1] + (b.ll[1] - a.ll[1]) * best.t], p: best.q, adj: [] }; nodes.set('j' + n++, m);
+      best.e[1] = m; best.e[2] = dist(a.p, m.p); const e2 = [m, b, dist(m.p, b.p)]; edges.push(e2); index(e2);
+    }
+    const e3 = [end, m, dist(end.p, m.p)]; edges.push(e3); index(e3); deg.set(end, 2);
+  });
+  return edges;
+}
+const SNAP_END = 1;
 
 function analyse(j, maxM) {
   const nodes = new Map(), ways = [], pois = [];
   j.elements.forEach(e => {
     if (e.type === 'node' && e.lat != null && !e.tags) nodes.set(e.id, { ll: [e.lat, e.lon], p: xy(e.lat, e.lon), adj: [] });
   });
-  // Ways from the stand-in sources (OpenFreeMap, Overture) have geometry but no node ids: their points become nodes,
-  // joined where they meet (same point to about a metre).
+  // Ways from the stand-in sources (OpenFreeMap, Overture) have geometry but no node ids, are cut at tile edges and
+  // often lose the shared point at a junction: their points become nodes, merged within SNAP metres, and below an
+  // end that stops on another street (a T-junction without its point) that street is split and joined to it.
+  const SNAP = 2.5, cells = new Map(), key = (x, y) => Math.floor(x / SNAP) + ',' + Math.floor(y / SNAP);
+  let gN = 0, stand = false;
+  const nodeAt = (lat, lon) => {
+    const p = xy(lat, lon), cx = Math.floor(p[0] / SNAP), cy = Math.floor(p[1] / SNAP);
+    for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const id of cells.get((cx + i) + ',' + (cy + k)) || []) if (dist(nodes.get(id).p, p) <= SNAP) return id;
+    const id = 'g' + gN++; nodes.set(id, { ll: [lat, lon], p, adj: [] }); const c = cx + ',' + cy; (cells.get(c) || cells.set(c, []).get(c)).push(id); return id;
+  };
   j.elements.forEach(e => {
     if (e.type !== 'way' || e.nodes || !e.geometry || !(e.tags || {}).highway) return;
-    e.nodes = e.geometry.map(g => { const id = 'g' + g.lat.toFixed(5) + ',' + g.lon.toFixed(5); if (!nodes.has(id)) nodes.set(id, { ll: [g.lat, g.lon], p: xy(g.lat, g.lon), adj: [] }); return id; });
+    stand = true; e.nodes = e.geometry.map(g => nodeAt(g.lat, g.lon)).filter((id, i, a) => !i || id !== a[i - 1]);
   });
   j.elements.forEach(e => {
     const t = e.tags || {};
@@ -172,16 +216,15 @@ function analyse(j, maxM) {
     }
   });
   // Graph: undirected edges between consecutive way nodes.
-  const edges = [];
+  let edges = [];
   ways.forEach(w => {
     for (let i = 1; i < w.nodes.length; i++) {
       const a = nodes.get(w.nodes[i - 1]), b = nodes.get(w.nodes[i]);
-      if (!a || !b) continue;
-      const len = dist(a.p, b.p);
-      a.adj.push([b, len]); b.adj.push([a, len]);
-      edges.push([a, b, len]);
+      if (a && b && a !== b) edges.push([a, b, dist(a.p, b.p)]);
     }
   });
+  if (stand) edges = joinEnds(edges, nodes);
+  edges.forEach(([a, b, len]) => { a.adj.push([b, len]); b.adj.push([a, len]); });
   if (!edges.length) { $('status').textContent = 'No walkable streets found here.'; return; }
   // Start from the closest network node, adding the straight walk to reach it.
   let start = null, sd = Infinity;
@@ -293,7 +336,7 @@ function walkPlan() {
   o += `<g transform="translate(${-R + 6 * k} ${R - 6 * k})"><rect width="${bar / 2}" height="${k}" fill="#1b1b19"/><rect x="${bar / 2}" width="${bar / 2}" height="${k}" fill="#fff" stroke="#1b1b19" stroke-width="${k / 8}"/><text y="${-k}" font-size="${3 * k}">0</text><text x="${bar}" y="${-k}" font-size="${3 * k}" text-anchor="middle">${bar} m</text></g>`;
   return o + '</svg>';
 }
-$('print').onclick = () => { if (!last) return alert('Analyse a start point first.'); ATSheet.fromPage({ title: 'Walkability', kicker: 'Walkability · 15 minutes', name: 'walkability-sheet', root: document.createElement('div'), statsRoot: document.querySelector('.panel'),
+$('print').onclick = () => { if (!last) return alert('Analyse a start point first.'); ATSheet.fromPage({ title: 'Walkability', kicker: 'Walkability · 15 minutes', name: 'walkability-sheet', root: document.createElement('div'), statsRoot: document.getElementById('results'),
   subtitle: () => `Walking at ${speed} km/h along the street network: 5, 10 and 15 minutes.`,
   notes: () => [`${$('score').textContent} services within 15 minutes: ${$('scoreT').textContent}.`, ...last.results.map(r => `${r.cat.name}: ${r.counts[0]} within 5′, ${r.counts[1]} within 10′, nearest ${isFinite(r.nearest) ? Math.max(1, Math.round(r.nearest)) + ' min' : 'none'}.`)],
   panels: () => [{ title: 'Walking network', sub: 'Streets by walking time, places reached, rings at 5, 10 and 15 minutes as the crow flies', body: walkPlan() }],

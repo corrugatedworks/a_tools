@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,8 +10,16 @@
 <link rel="stylesheet" href="../../assets/atools.css">
 <style>
   .canvas.map { display: flex; flex-direction: column; }
-  .ss-bar { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; z-index: 2; }
-  .ss-bar .seg { width: auto; }
+  .ss-bar { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--map-bg); flex-wrap: wrap; z-index: 2; }
+  .ss-bar .seg { width: auto; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .ss-bar .seg button.on { background: var(--surface-2); box-shadow: none; font-weight: 600; }
+  .rc-h { margin: 14px 0 6px; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+  .rc-body > .mode > .stats { margin-top: 12px; }
+  .rc-block[hidden] { display: none; }
+  .rc-block:not([hidden]) ~ .rc-none { display: none; }
+  .action-bar .mode .hint { margin: 0 0 8px; font-size: 11.5px; }
+  .action-bar .mode .hint:empty { display: none; }
+  #sunpath { background: #fff; border-radius: 6px; }
   .ss-bar .seg button { padding: 0 16px; white-space: nowrap; }
   .ss-bar .what { color: var(--ink-2); font-size: 12.5px; }
   .ss-stage { position: relative; flex: 1; min-height: 360px; }
@@ -21,7 +29,7 @@
   #sunpath { width: 100%; height: auto; display: block; }
   .ramp { height: 10px; border-radius: 3px; background: linear-gradient(90deg, #26344f, #2f5d8a, #9fbcd6, #f3d27a, #e0a23a); }
   .ramp-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .map-legend { position: absolute; right: 12px; bottom: 24px; z-index: 500; background: rgba(255,255,255,.94); border: 1px solid var(--line);
+  .map-legend { position: absolute; left: 12px; bottom: 24px; z-index: 500; background: var(--surface); border: 1px solid var(--line);
     border-radius: var(--radius-sm); padding: 8px 10px; width: 220px; font-size: 11.5px; }
   .map-legend b { display: block; margin-bottom: 5px; font-size: 12px; }
   .map-legend[hidden] { display: none; }
@@ -35,8 +43,11 @@
   .fl { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 10px; font-weight: 700; margin-right: 4px; }
   .heat { width: 100%; display: block; }
   .pick-on .leaflet-interactive { cursor: pointer; }
+  .drawing .leaflet-overlay-pane .leaflet-interactive { pointer-events: none; }
+  .box-handle { display: grid; place-items: center; background: var(--surface); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 50%; font-size: 14px; line-height: 1; cursor: move; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
   .print-only { display: none; }
   @media print { .print-only { display: block; } .ss-bar { display: none; } }
+  .flabel { border-color: #fff; }
 </style>
 </head>
 <body>
@@ -48,11 +59,11 @@
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Sun Study</h1>
-    <p class="lead">Your building among its neighbours: shadows at any hour, hours of sun on the ground around it, and sun and solar heat on every facade through the year.</p>
-
-    <div class="group noprint">
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Sun Study</h1>
+      <p class="lead">Your building among its neighbours: shadows at any hour, hours of sun on the ground around it, and sun and solar heat on every facade through the year.</p>
+    <div class="group noprint" id="gSite">
       <p class="group-title"><span class="step">1</span>Site and building</p>
       <div class="row">
         <input id="q" type="text" placeholder="Search a place, e.g. Kadıköy, Istanbul">
@@ -68,14 +79,13 @@
         <div class="field"><label for="h">Height <span class="unit">m</span></label><input id="h" type="number" min="1" max="500" step="0.5" value="15"></div>
         <div class="field"><label for="defH">Others, if unknown <span class="unit">m</span></label><input id="defH" type="number" min="2" max="200" step="0.5" value="9"></div>
       </div>
-      <label class="check"><input id="oGhsl" type="checkbox" checked>Estimate unknown heights (GHSL, Wikidata landmarks)</label>
+      <div class="switches one" style="margin:2px 0 6px"><label class="switch"><input id="oGhsl" type="checkbox" checked>Estimate unknown heights (GHSL, Wikidata landmarks)</label></div>
       <p class="hint" id="nbInfo"></p>
     </div>
 
-    <!-- Shadows -->
-    <div class="mode" data-mode="shadows">
-      <div class="group">
-        <p class="group-title noprint"><span class="step">2</span>Date and time</p>
+      <div class="mode" data-mode="shadows">
+        <div class="group" id="gWhen">
+          <p class="group-title noprint"><span class="step">2</span>Date and time</p>
         <div class="print-only" id="printInfo"></div>
         <div class="noprint">
           <div class="chips" id="sPresets">
@@ -91,46 +101,21 @@
             <button id="play" class="btn">▶ Animate day</button><button id="multi" class="btn">9 · 12 · 15</button>
           </div>
         </div>
-        <div class="stats">
-          <div class="stat"><b id="alt">–</b><span>Sun altitude</span></div><div class="stat"><b id="az">–</b><span>Sun azimuth</span></div>
-          <div class="stat"><b id="rise">–</b><span>Sunrise</span></div><div class="stat"><b id="set">–</b><span>Sunset</span></div>
-          <div class="stat"><b id="len">–</b><span>Shadow length</span></div><div class="stat"><b id="dayl">–</b><span>Daylight</span></div>
         </div>
       </div>
-      <div class="group">
-        <p class="group-title">Sun path</p>
-        <svg id="sunpath" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg"></svg>
-        <div class="legend"><span><i style="background:#2f5d8a"></i>21 Dec</span><span><i style="background:#5d8a3c"></i>Equinox</span><span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:var(--accent);border-radius:50%"></i>Now</span></div>
-      </div>
-      <div class="group noprint">
-        <div class="row"><button id="pathSvg" class="btn">Sun path · SVG</button><button id="sPrint" class="btn primary">Sheet · PDF</button></div>
-      </div>
-    </div>
 
-    <!-- Sun hours -->
-    <div class="mode" data-mode="hours" hidden>
-      <div class="group">
-        <p class="group-title"><span class="step">2</span>Area and day</p>
+      <div class="mode" data-mode="hours" hidden>
+        <div class="group" id="gArea">
+          <p class="group-title"><span class="step">2</span>Area and day</p>
         <div class="field"><span class="label">Size of the square</span>
           <div class="seg" id="radius"><button data-r="75">150 m</button><button data-r="100" class="on">200 m</button><button data-r="150">300 m</button></div>
+          <p class="hint">The square starts over your building; drag its ✥ corner to move it.</p>
         </div>
         <div class="chips" id="hPresets"><button class="chip" data-d="12-21">21 Dec</button><button class="chip on" data-d="03-20">20 Mar</button><button class="chip" data-d="06-21">21 Jun</button></div>
         <div class="field"><label for="hDate">Date</label><input id="hDate" type="date"></div>
-        <button id="runHours" class="btn primary block">Calculate sun hours</button>
-        <p class="hint" id="hStatus"></p>
-      </div>
-      <div class="group">
-        <p class="group-title">Result</p>
-        <div class="stats">
-          <div class="stat"><b id="sDay">–</b><span>Daylight that day</span></div>
-          <div class="stat"><b id="sMean">–</b><span>Mean sun on open ground</span></div>
-          <div class="stat"><b id="s2h">–</b><span id="s2hL">Open ground with 2 h+ sun</span></div>
-          <div class="stat"><b id="s0h">–</b><span>Open ground in shade all day</span></div>
-          <div class="stat hero" id="ruleBox"><b id="sRule">–</b><span id="sRuleL">Rule check</span></div>
         </div>
-      </div>
       <div class="group">
-        <p class="group-title">Sunlight rule</p>
+        <p class="group-title"><span class="step">3</span>Sunlight rule</p>
         <div class="chips" id="rules"><button class="chip on" data-h="2" data-p="50" data-d="03-20">UK BRE</button><button class="chip" data-custom="1">Custom</button></div>
         <div class="grid-2">
           <div class="field"><label for="ruleH">At least <span class="unit">hours of sun</span></label><input id="ruleH" type="number" min="0.5" max="12" step="0.5" value="2"></div>
@@ -138,33 +123,33 @@
         </div>
         <p class="hint">UK BRE guide: at least half of a garden or open space should get 2 hours of sun on 20 March. Set your own numbers for local rules.</p>
       </div>
-      <div class="group noprint"><div class="row"><button id="png" class="btn" disabled>Map · PNG</button><button id="hPrint" class="btn primary">Sheet · PDF</button></div></div>
-    </div>
+      </div>
 
-    <!-- Facades -->
-    <div class="mode" data-mode="facades" hidden>
-      <div class="group">
-        <p class="group-title"><span class="step">2</span>Weather year</p>
+      <div class="mode" data-mode="facades" hidden>
+        <div class="group" id="gYear">
+          <p class="group-title"><span class="step">2</span>Weather year</p>
         <div class="field"><label for="year">Solar radiation from</label><select id="year"></select></div>
-        <button id="runFacades" class="btn primary block" disabled>Analyse facades</button>
-        <p class="hint" id="fStatus">Draw or pick a building first.</p>
-      </div>
-      <div class="group" id="resGroup" hidden>
-        <p class="group-title">Result</p>
-        <div class="stats">
-          <div class="stat"><b id="sBest">–</b><span>Sunniest facade</span></div><div class="stat"><b id="sHot">–</b><span>Most summer heat</span></div>
-          <div class="stat"><b id="sShade">–</b><span>Sun taken by neighbours</span></div><div class="stat"><b id="sArea">–</b><span>Facade area</span></div>
         </div>
-        <table class="fs" style="margin-top:12px"><thead><tr><th>Facade</th><th>Faces</th><th>Length</th><th>Sun h/yr</th><th>kWh/m²·yr</th><th>Shaded</th></tr></thead><tbody id="tbody"></tbody></table>
-        <p class="hint">Mean of six points on each facade: ground floor and top floor, at both ends and the middle.</p>
       </div>
-      <div class="group" id="monthGroup" hidden><p class="group-title" id="monthTitle">Solar radiation by month</p><div id="heat"></div></div>
-      <div class="group" id="notesGroup" hidden><p class="group-title">Design notes</p><ul class="notes" id="notes"></ul></div>
-      <div class="group noprint"><div class="row"><button id="fSvg" class="btn" disabled>Diagram · SVG</button><button id="fCsv" class="btn" disabled>Table · CSV</button></div><button id="fPrint" class="btn primary block" style="margin-top:8px" disabled>Sheet · PDF</button></div>
-    </div>
-
-    <div class="group">
+    <div class="group noprint">
       <p class="hint">Buildings and heights © OpenStreetMap contributors (or OpenFreeMap / Overture when OpenStreetMap is busy); heights are often missing and are estimated from GHS-BUILT-H (EC JRC, CC BY 4.0) and Wikidata landmarks, else the default. Tap a grey building to set its real height. Radiation: Open-Meteo, ERA5. Flat roofs, no trees. Early design guidance.</p>
+    </div>
+    </div>
+    <div class="action-bar noprint">
+      <div class="mode" data-mode="shadows">
+        <button id="sPrint" class="btn primary main">Make the sheet<span class="action-sum">shadows · sun path</span></button>
+        <div class="action-more" style="margin-top:8px"><button type="button" id="pathSvg">Sun path · SVG</button></div>
+      </div>
+      <div class="mode" data-mode="hours" hidden>
+        <p class="hint" id="hStatus"></p>
+        <button id="runHours" class="btn primary main">Calculate sun hours</button>
+        <div class="action-more" style="margin-top:8px"><button type="button" id="png" disabled>Map · PNG</button><button type="button" id="hPrint">Sheet · PDF</button></div>
+      </div>
+      <div class="mode" data-mode="facades" hidden>
+        <p class="hint" id="fStatus">Draw or pick a building first.</p>
+        <button id="runFacades" class="btn primary main" disabled>Analyse facades</button>
+        <div class="action-more" style="margin-top:8px"><button type="button" id="fSvg" disabled>Diagram · SVG</button><button type="button" id="fCsv" disabled>Table · CSV</button><button type="button" id="fPrint" disabled>Sheet · PDF</button></div>
+      </div>
     </div>
   </aside>
 
@@ -177,6 +162,45 @@
       <div id="map" class="fill"></div>
       <div class="map-legend" id="legend" hidden><b id="legTitle">Hours of direct sun</b><div class="ramp"></div>
         <div class="ramp-labels"><span id="lMin">0</span><span id="lMid"></span><span id="lMax"></span></div></div>
+      <section class="results" id="results">
+        <div class="rc-head"><div class="rc-top"><b id="rcTitle">Shadows</b><span class="rc-meta" id="rcMeta"></span></div></div>
+        <div class="rc-body">
+          <div class="mode" data-mode="shadows">
+        <div class="stats">
+          <div class="stat"><b id="alt">–</b><span>Sun altitude</span></div><div class="stat"><b id="az">–</b><span>Sun azimuth</span></div>
+          <div class="stat"><b id="rise">–</b><span>Sunrise</span></div><div class="stat"><b id="set">–</b><span>Sunset</span></div>
+          <div class="stat"><b id="len">–</b><span>Shadow length</span></div><div class="stat"><b id="dayl">–</b><span>Daylight</span></div>
+        </div>
+            <p class="label rc-h">Sun path</p>
+        <svg id="sunpath" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="legend"><span><i style="background:#2f5d8a"></i>21 Dec</span><span><i style="background:#5d8a3c"></i>Equinox</span><span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:var(--accent);border-radius:50%"></i>Now</span></div>
+          </div>
+          <div class="mode" data-mode="hours" hidden>
+        <div class="stats">
+          <div class="stat"><b id="sDay">–</b><span>Daylight that day</span></div>
+          <div class="stat"><b id="sMean">–</b><span>Mean sun on open ground</span></div>
+          <div class="stat"><b id="s2h">–</b><span id="s2hL">Open ground with 2 h+ sun</span></div>
+          <div class="stat"><b id="s0h">–</b><span>Open ground in shade all day</span></div>
+          <div class="stat hero" id="ruleBox"><b id="sRule">–</b><span id="sRuleL">Rule check</span></div>
+        </div>
+            <p class="hint">Calculated for the chosen square and day; the map shows the hours of sun.</p>
+          </div>
+          <div class="mode" data-mode="facades" hidden>
+      <div class="rc-block" id="resGroup" hidden>
+        <p class="label rc-h">Result</p>
+        <div class="stats">
+          <div class="stat"><b id="sBest">–</b><span>Sunniest facade</span></div><div class="stat"><b id="sHot">–</b><span>Most summer heat</span></div>
+          <div class="stat"><b id="sShade">–</b><span>Sun taken by neighbours</span></div><div class="stat"><b id="sArea">–</b><span>Facade area</span></div>
+        </div>
+        <table class="fs" style="margin-top:12px"><thead><tr><th>Facade</th><th>Faces</th><th>Length</th><th>Sun h/yr</th><th>kWh/m²·yr</th><th>Shaded</th></tr></thead><tbody id="tbody"></tbody></table>
+        <p class="hint">Mean of six points on each facade: ground floor and top floor, at both ends and the middle.</p>
+      </div>
+      <div class="rc-block" id="monthGroup" hidden><p class="label rc-h" id="monthTitle">Solar radiation by month</p><div id="heat"></div></div>
+      <div class="rc-block" id="notesGroup" hidden><p class="label rc-h">Design notes</p><ul class="notes" id="notes"></ul></div>
+            <p class="hint rc-none">Analyse the facades to see their sun, heat and design notes.</p>
+          </div>
+        </div>
+      </section>
     </div>
   </section>
 </main>
@@ -210,7 +234,12 @@ const plotLayer = L.layerGroup().addTo(map), draftLayer = L.layerGroup().addTo(m
 const box = L.rectangle([[0, 0], [0, 0]], { color: '#1b1b19', weight: 1.5, fill: false, dashArray: '5 5', interactive: false });
 const toXY = (ll, o) => [(ll[1] - o.lng) * 111320 * Math.cos(o.lat * rad), (ll[0] - o.lat) * 110540];
 const toLL = (p, o) => [o.lat + p[1] / 110540, o.lng + p[0] / (111320 * Math.cos(o.lat * rad))];
-const centroid = pts => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+const centroid = pts => {
+  let A = 0, cx = 0, cy = 0;
+  for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], c = x0 * y1 - x1 * y0; A += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c; }
+  if (Math.abs(A) < 1e-14) return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  return [cx / (3 * A), cy / (3 * A)];
+};
 // The point studied: the middle of your building, else the site you tapped.
 const centre = () => (footprint.length >= 3 ? (([lat, lng]) => ({ ...site, lat, lng }))(centroid(footprint)) : { ...site });
 function setSite(s, save = true) { site = s; if (save) ATools.setSite(s); drawBox(); }
@@ -225,10 +254,11 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click()
 function setMode(m) {
   mode = m;
   document.querySelectorAll('.mode').forEach(d => d.hidden = d.dataset.mode !== m);
+  $('rcTitle').textContent = { shadows: 'Shadows', hours: 'Sun hours', facades: 'Facades' }[m] || '';
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === m));
   $('modeWhat').textContent = WHAT[m];
   shadowLayer.clearLayers(); resLayer.clearLayers(); $('legend').hidden = true;
-  if (m === 'hours') { box.addTo(map); drawBox(); if (H.overlay) H.overlay.addTo(map), showHoursLegend(); } else { map.removeLayer(box); if (H.overlay) map.removeLayer(H.overlay); }
+  if (m === 'hours') { box.addTo(map); boxHandle.addTo(map); drawBox(); map.fitBounds(box.getBounds(), { paddingTopLeft: [40, 40], paddingBottomRight: [380, 40] }); /* the whole square, clear of the card */ if (H.overlay) H.overlay.addTo(map), showHoursLegend(); } else { map.removeLayer(box); map.removeLayer(boxHandle); if (H.overlay) map.removeLayer(H.overlay); }
   if (m === 'facades' && F.result) showFacades(F.result);
   if (m === 'shadows') renderShadows();
   if (location.hash.slice(1) !== m) history.replaceState(null, '', '#' + m);
@@ -237,22 +267,22 @@ document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setM
 
 // ---------- Your building: draw or pick ----------
 function setFootprint(ll, h) {
-  footprint = ll; plotLayer.clearLayers();
+  footprint = ll; plotLayer.clearLayers(); H.at = null;
   if (h) $('h').value = Math.round(h * 2) / 2;
-  if (footprint.length >= 3) L.polygon(footprint, { color: '#c8553d', weight: 2, fillColor: '#c8553d', fillOpacity: .35, interactive: false }).addTo(plotLayer);
+  if (footprint.length >= 3) L.polygon(footprint, { color: '#1b1b19', weight: 3, fillColor: '#c8553d', fillOpacity: .55, interactive: false }).addTo(plotLayer);
   const c = centre(); setSite(c); $('tz').value = ATSun.guessTz(c.lat, c.lng);
   $('runFacades').disabled = footprint.length < 3; $('fStatus').textContent = footprint.length >= 3 ? 'Ready. Check the height, then analyse.' : 'Draw or pick a building first.';
   clearHours(); clearFacades(); afterMove();
 }
 function stopModes() {
-  drawing = picking = false; draftLayer.clearLayers(); map.getContainer().style.cursor = ''; map.getContainer().classList.remove('pick-on');
+  drawing = picking = false; draftLayer.clearLayers(); map.getContainer().style.cursor = ''; map.getContainer().classList.remove('pick-on', 'drawing');
   $('draw').textContent = footprint.length ? 'Redraw footprint' : 'Draw footprint'; $('pick').textContent = 'Pick a mapped building';
 }
 function finishDraw() { const pts = draft; stopModes(); if (pts.length >= 3) setFootprint(pts); }
 $('draw').onclick = () => {
   if (drawing) return finishDraw();
   stopModes(); drawing = true; draft = []; pickLayer.clearLayers();
-  $('draw').textContent = 'Finish'; map.getContainer().style.cursor = 'crosshair';
+  $('draw').textContent = 'Finish'; map.getContainer().style.cursor = 'crosshair'; map.getContainer().classList.add('drawing');
 };
 $('pick').onclick = async () => {
   if (picking) { stopModes(); pickLayer.clearLayers(); return; }
@@ -376,8 +406,13 @@ $('pathSvg').onclick = () => ATools.downloadSvg($('sunpath'), 'sun-path.svg');
 $('sPrint').onclick = sunSheet; document.getElementById('fPrint') && ($('fPrint').onclick = sunSheet);
 
 // ---------- Sun hours (the square around the studied point) ----------
-const H = { R: 100, overlay: null, png: null, res: null };
-function drawBox() { const c = centre(), dLat = H.R / 110540, dLng = H.R / (111320 * Math.cos(c.lat * rad)); box.setBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]); }
+const H = { R: 100, overlay: null, png: null, res: null, at: null };   // at: the square moved off the building
+const hoursCentre = () => H.at ? { ...centre(), ...H.at } : centre();
+function drawBox() { const c = hoursCentre(), dLat = H.R / 110540, dLng = H.R / (111320 * Math.cos(c.lat * rad)); box.setBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]); boxHandle.setLatLng([c.lat + dLat, c.lng - dLng]); }
+// The square's handle (top-left corner) drags it anywhere; a new footprint brings it back over the building.
+const boxHandle = L.marker([0, 0], { draggable: true, title: 'Drag to move the square', icon: L.divIcon({ className: 'box-handle', html: '✥', iconSize: [24, 24] }) });
+boxHandle.on('drag', () => { const ll = boxHandle.getLatLng(), dLat = H.R / 110540, dLng = H.R / (111320 * Math.cos(ll.lat * rad)); H.at = { lat: ll.lat - dLat, lng: ll.lng + dLng }; const c = H.at; box.setBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]); });
+boxHandle.on('dragend', () => clearHours());
 document.querySelectorAll('#radius button').forEach(b => b.onclick = () => { document.querySelectorAll('#radius button').forEach(x => x.classList.toggle('on', x === b)); H.R = +b.dataset.r; drawBox(); clearHours(); });
 const year = new Date().getFullYear();
 function hPreset(d) { $('hDate').value = `${year}-${d}`; document.querySelectorAll('#hPresets .chip').forEach(ch => ch.classList.toggle('on', ch.dataset.d === d)); }
@@ -405,7 +440,7 @@ function showHoursLegend() {
   $('lMid').textContent = H.res.f1(H.res.dayH / 2) + ' h'; $('lMax').textContent = H.res.f1(H.res.dayH) + ' h'; $('legend').hidden = false;
 }
 async function runHours() {
-  const s = centre(), date = $('hDate').value, R = H.R; if (!date) return;
+  const s = hoursCentre(), date = $('hDate').value, R = H.R; if (!date) return;
   $('runHours').disabled = true; $('hStatus').innerHTML = '<span class="spinner"></span>Loading neighbouring buildings…';
   await neighbours();
   if (!nb.list.length && footprint.length < 3) { clearHours(); $('hStatus').textContent = nb.error ? ATools.errorText(nb.error, 'neighbouring buildings') : 'No buildings here to cast shadows.'; $('runHours').disabled = false; return; }
@@ -446,6 +481,7 @@ async function runHours() {
   }
   ctx.putImageData(img, 0, 0);
   masses.forEach(m => { ctx.fillStyle = m.own ? '#c8553d' : '#4a4945'; fillPoly([m.outer, ...m.holes], 0, 0); });
+  masses.filter(m => m.own).forEach(m => { ctx.beginPath(); ringPath(m.outer); ctx.closePath(); ctx.strokeStyle = '#1b1b19'; ctx.lineWidth = Math.max(1.5, 1.2 / res); ctx.stroke(); });
   clearHours(); H.png = cv.toDataURL('image/png');
   const dLat = R / 110540, dLng = R / (111320 * Math.cos(s.lat * rad));
   H.overlay = L.imageOverlay(H.png, [[s.lat - dLat, s.lng - dLng], [s.lat + dLat, s.lng + dLng]], { interactive: false });
@@ -551,9 +587,15 @@ async function runFacades() {
   $('fStatus').innerHTML = '<span class="spinner"></span>Loading neighbours' + (yr0 ? ' and weather…' : '…');
   const [, wres] = await Promise.allSettled([neighbours(), yr0 ? fetchRadiation(s, yr0) : Promise.resolve(null)]);
   if (nb.error) notes.push(ATools.errorText(nb.error, 'neighbouring buildings') + ' Only your own building is taken into account.');
-  const W = wres.status === 'fulfilled' ? wres.value : null;
+  let W = wres.status === 'fulfilled' ? wres.value : null;
+  if (W && !['shortwave_radiation', 'direct_radiation', 'diffuse_radiation'].every(k => Array.isArray(W[k]))) { W = null; notes.push('The weather data came back without solar radiation. Showing sun hours only.'); }
   if (wres.status !== 'fulfilled') notes.push(ATools.errorText(wres.reason, 'weather data') + ' Showing sun hours only.');
   $('fStatus').innerHTML = '<span class="spinner"></span>Tracing the sun for every hour of the year…'; await new Promise(r => setTimeout(r, 30));
+  try { facadeWork(s, Hb, W, yr0, notes); }
+  catch (e) { console.error(e); $('fStatus').textContent = 'The facades could not be analysed: ' + e.message + '. Try drawing the footprint instead.'; }
+  $('runFacades').disabled = false;
+}
+function facadeWork(s, Hb, W, yr0, notes) {
   const own = ATFabric.clean(footprint.map(p => toXY(p, s)), true), shift = nb.at ? toXY([nb.at.lat, nb.at.lng], s) : [0, 0], mv = r => r.map(p => [p[0] + shift[0], p[1] + shift[1]]);
   const nbrs = others().map(m => ({ outer: mv(m.outer), holes: m.holes.map(mv), z1: nbHeight(m) })).filter(m => m.outer.some(([x, y]) => Math.hypot(x, y) < 220));
   const E = obstacleEdges([...nbrs, { outer: own, holes: [], z1: Hb }]), Fs = facades(own), yr = yr0 || y0, sun = sunYear(s.lat, s.lng, yr), nH = sun.length;
@@ -584,7 +626,6 @@ async function runFacades() {
   });
   F.result = { s, H: Hb, F: Fs, year: W ? yr : null, nb: nbrs, nbFail: !!nb.error, notes };
   if (mode === 'facades') showFacades(F.result); else showFacadePanel(F.result);
-  $('runFacades').disabled = false;
   $('fStatus').textContent = `${Fs.length} facades · ${nbrs.length} neighbouring buildings · every hour of ${yr}.` + (notes.length ? ' ' + notes.join(' ') : '');
 }
 const colour = t => { t = Math.max(0, Math.min(1, t)); const f = t * (STOPS.length - 1), a = Math.min(STOPS.length - 2, Math.floor(f)), w = f - a; return 'rgb(' + STOPS[a].map((c, i) => Math.round(c + (STOPS[a + 1][i] - c) * w)).join(',') + ')'; };
@@ -691,7 +732,7 @@ function shadowPlan() {
     o += `<path d="${sh.map(ring).join('')}" fill="${cols[i]}" fill-opacity="${S.multi ? 0.38 : 0.62}" fill-rule="nonzero"/>`;
   });
   o += `<path d="${list.map(m => ring(at(m.outer))).join('')}" fill="#c9c6bd" stroke="#4a4945" stroke-width=".25"/>`;
-  if (mine) o += `<path d="${ring(mine)}" fill="#c8553d" stroke="#1b1b19" stroke-width=".35"/>`;
+  if (mine) o += `<path d="${ring(mine)}" fill="#c8553d" stroke="#1b1b19" stroke-width="1" stroke-linejoin="round"/>`;
   o += `<g transform="translate(${-R + 8} ${R - 8})"><rect width="25" height="1.6" fill="#1b1b19"/><rect x="25" width="25" height="1.6" fill="#fff" stroke="#1b1b19" stroke-width=".2"/><text y="-2" font-size="4">0</text><text x="50" y="-2" font-size="4" text-anchor="middle">50 m</text></g>`;
   if (S.multi) o += times.map((tm, i) => `<g transform="translate(${-R + 8} ${-R + 10 + i * 7})"><rect width="6" height="4" fill="${cols[i]}" fill-opacity=".6"/><text x="9" y="3.4" font-size="4">${hm(tm)}</text></g>`).join('');
   return o + '</svg>';
@@ -716,7 +757,7 @@ function sunSheet() {
       const r = F.result; sub = `${r.H} m tall · ${r.year != null ? 'solar radiation ' + r.year + ', kWh/m² a year' : 'direct sun, hours a year'}.`;
       panels = [{ title: 'Facades', sub: 'Each facade coloured by the sun it gets', body: facadeSvg(true) }, path];
     }
-    const notes = ATSheet.stats(document.querySelector('.panel'));
+    const notes = ATSheet.stats(document.getElementById('results'));
     if (mode === 'facades') document.querySelectorAll('#notesGroup li, #fNotes li').forEach(li => notes.push(li.textContent.trim()));
     return ATSheet.page({ w: p.w, h: p.h, kicker: 'Sun study', title: ttl, subtitle: sub, site: nm, coords: ATSheet.coords(c.lat, c.lng), north: mode !== 'facades', legend: legend || undefined, legendW: 60, legendH,
       notes, sources: `Buildings © OpenStreetMap contributors (ODbL); unknown heights from GHS-BUILT-H 2018, EC JRC (CC BY 4.0)${mode === 'facades' && F.result && F.result.year != null ? '; radiation Open-Meteo (ERA5)' : ''}. Sun positions NOAA. Early design guidance. Made with a_tools.`, panels });
