@@ -35,7 +35,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   const browser = await chromium.launch();
 
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
-  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'figure-ground', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
+  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
     const p = await page(browser, t.endsWith('.html') ? t : `tools/${t}/index.html`);
     for (const id of ['load', 'run']) if (await p.$(`#${id}:not([disabled])`)) { await runBtn(p, id).catch(e => p.errs.push('run: ' + e.message)); break; }
     ok(!p.errs.length, `${t} opens and runs without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
@@ -50,10 +50,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.route('**/*', r => { const u = r.request().url();
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.startsWith('file:')) return r.continue(); return r.abort(); });
-    await p.goto(ROOT + 'tools/figure-ground/index.html'); await p.waitForTimeout(300);
-    await runBtn(p, 'load').catch(e => p.errs.push(e.message));
-    const fg = await p.evaluate(() => ({ st: document.getElementById('status').textContent, toast: (document.getElementById('atToast') || {}).textContent || '', paths: document.querySelectorAll('#out svg path, svg path').length }));
-    ok(/buildings loaded/.test(fg.st) && /OpenFreeMap/.test(fg.toast) && !p.errs.length, `Overpass down: Figure-Ground draws from the fallback and says where the data came from (${fg.st} · "${fg.toast.slice(0, 60)}…")`);
+    await p.goto(ROOT + 'tools/figure-ground/index.html'); await p.waitForTimeout(600);
+    await runBtn(p, 'run').catch(e => p.errs.push(e.message));
+    const fg = await p.evaluate(() => ({ url: location.pathname.split('/').slice(-2).join('/') + location.hash, st: document.getElementById('status').textContent, toast: (document.getElementById('atToast') || {}).textContent || '', tab: document.querySelector('#tabs button.on').dataset.t }));
+    ok(fg.url === 'urban-map/index.html#figure' && fg.tab === 'figure' && /\d+ buildings/.test(fg.st) && /OpenFreeMap/.test(fg.toast) && !p.errs.length, `Overpass down: the old Figure-Ground address opens the Urban Map's figure-ground sheet, drawn from the fallback, which it names (${fg.st} · "${fg.toast.slice(0, 50)}…")`);
+    const fv = await p.evaluate(async () => { const out = {}; for (const v of ['figure', 'inverse', 'context']) { document.querySelector(`#fgVar button[data-v="${v}"]`).click(); await new Promise(r => setTimeout(r, 100)); const svg = document.querySelector('#sheet svg'); out[v] = svg.querySelector('g[clip-path] > rect').getAttribute('fill'); } document.getElementById('fgRoads').checked = true; document.getElementById('fgRoads').dispatchEvent(new Event('change')); out.png = !document.getElementById('png').disabled; out.opts = !document.getElementById('fgGroup').hidden; return out; });
+    ok(fv.figure !== fv.inverse && fv.opts && fv.png, `Urban Map figure-ground: black on white, inverse and context drawings, with its options and a PNG export ${JSON.stringify(fv)}`);
     await ctx.close();
   }
 

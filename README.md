@@ -10,7 +10,6 @@ Free, browser-based design tools for architects and architecture students.
 | Sun Study (shadows, sun hours, facades) | Prototype | [`tools/sun-study/`](tools/sun-study/index.html) |
 | Site Climate | Prototype | [`tools/climate/`](tools/climate/index.html) |
 | Zoning Envelope | Prototype | [`tools/zoning/`](tools/zoning/index.html) |
-| Figure-Ground | Prototype | [`tools/figure-ground/`](tools/figure-ground/index.html) |
 | Walkability | Prototype | [`tools/walkability/`](tools/walkability/index.html) |
 | Site Analysis Sheet | Prototype | [`tools/site-sheet/`](tools/site-sheet/index.html) |
 | Precedent Finder | Prototype | [`tools/precedents/`](tools/precedents/index.html) |
@@ -45,7 +44,7 @@ Plot size, setbacks, site coverage, FAR, height limit and floor heights in; buil
 
 ### Figure-Ground
 
-Buildings, roads, water and green areas from OpenStreetMap (Overpass) around the site at 500 m, 1 km or 2 km, drawn as figure-ground, inverse or context. Built coverage, median footprint and grain. SVG (layered) and 3000 px PNG export.
+Now a sheet of the Urban Analysis Map (the old address opens it): black on white, inverse, or context (buildings in grey, the site's block in the accent colour), with road centrelines, water, parks and green and the site ring as options, and a 300 dpi PNG of any sheet.
 
 ### Walkability
 
