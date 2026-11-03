@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,141 +19,184 @@
 </header>
 
 <main class="tool tm">
-  <aside class="panel">
-    <h1>Terrain Model</h1>
-    <p class="lead">A 3D site model from open data: ground and contours, roads, water, trees and buildings, put together automatically. Download it for Rhino, CAD, GIS, print or the laser cutter.</p>
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Terrain Model</h1>
+      <p class="lead">A 3D site model from open data, for Rhino, CAD, GIS, print or the laser cutter.</p>
 
-    <div class="group">
-      <p class="group-title"><span class="step">1</span>Site</p>
-      <div class="row">
-        <input id="q" type="text" placeholder="Search a place or paste lat, lng">
-        <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+      <div class="group" id="gSite">
+        <p class="group-title"><span class="step">1</span>Site</p>
+        <div class="row">
+          <input id="q" type="text" placeholder="Search a place or paste lat, lng">
+          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+        </div>
+        <div id="pick"></div>
+        <p class="hint" id="where">Tap the map to move the square.</p>
+        <div class="seg" id="size" style="margin-top:10px"><button data-v="250">250 m</button><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
       </div>
-      <div id="pick"></div>
-      <p class="hint" id="where">Tap the map to move the square.</p>
-      <div class="field" style="margin-top:10px"><span class="label">Size</span>
-        <div class="seg" id="size"><button data-v="250">250 m</button><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
-      </div>
-      <div class="row" style="margin-top:10px;gap:8px"><button id="projSave" class="btn">Save project</button><button id="projOpen" class="btn">Open project</button></div>
-      <input type="file" id="projFile" accept=".atools-terrain,.json" hidden>
-      <p class="hint" id="projNote">Saves the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server.</p>
-    </div>
 
-    <div class="group">
-      <p class="group-title"><span class="step">2</span>Data</p>
-      <div class="checks">
-        <label><input type="checkbox" id="dBuild" checked>Buildings</label>
-        <label><input type="checkbox" id="dRoads" checked>Roads and paths</label>
-        <label><input type="checkbox" id="dWater" checked>Water</label>
-        <label><input type="checkbox" id="dTrees" checked>Trees and shrubs</label>
-        <label title="Summer and winter scenes: land cover, evergreen and deciduous trees"><input type="checkbox" id="dSat" checked>Satellite (Sentinel-2)</label>
-        <label><input type="checkbox" id="dHist" checked>Water history</label>
-        <label title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
-        <label title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
-        <label id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, read through your proxy" hidden><input type="checkbox" id="dChm" checked>Measured tree heights</label>
-      </div>
-      <div class="field" style="margin-top:10px"><span class="label">Ground detail</span>
+      <div class="group" id="gData">
+        <p class="group-title"><span class="step">2</span>Data</p>
+        <div class="switches">
+          <label class="switch"><input type="checkbox" id="dBuild" checked>Buildings</label>
+          <label class="switch"><input type="checkbox" id="dRoads" checked>Roads, paths</label>
+          <label class="switch"><input type="checkbox" id="dWater" checked>Water</label>
+          <label class="switch"><input type="checkbox" id="dTrees" checked>Trees</label>
+          <label class="switch" title="Summer and winter scenes: land cover, evergreen and deciduous trees"><input type="checkbox" id="dSat" checked>Sentinel-2</label>
+          <label class="switch" title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
+          <label class="switch" title="JRC Global Surface Water, 1984–2021"><input type="checkbox" id="dHist" checked>Water history</label>
+          <label class="switch" title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
+          <label class="switch" id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, read through your proxy" hidden><input type="checkbox" id="dChm" checked>Measured tree heights</label>
+        </div>
+        <p class="label" style="margin:14px 0 6px">Ground detail</p>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
-      </div>
-      <div class="grid-2" style="margin-top:10px">
-        <div class="field"><label for="bDefH">Buildings with no height <span class="unit">m</span></label><input id="bDefH" type="number" min="2" max="200" step="0.5" value="9"></div>
-        <div class="field"><label for="bFloorH">Height per floor <span class="unit">m</span></label><input id="bFloorH" type="number" min="2" max="6" step="0.1" value="3"></div>
-      </div>
-      <p class="label" style="margin:10px 0 4px">Shape the ground for a site model</p>
-      <div class="checks">
-        <label title="Flat platform under every building"><input type="checkbox" id="rPads" checked>Building pads</label>
-        <label title="Roads cut and filled to a smooth bench"><input type="checkbox" id="rBench" checked>Road benches</label>
-        <label title="Stream and river beds carved into the ground"><input type="checkbox" id="rChan" checked>Stream beds</label>
-      </div>
-      <button id="build" class="btn primary block" style="margin-top:12px">Build model</button>
-      <p class="hint" id="status"></p>
-    </div>
-
-    <div class="group" id="gLook">
-      <p class="group-title"><span class="step">3</span>Look</p>
-      <div class="field"><span class="label">Style</span>
-        <div class="seg" id="style"><button data-v="clay" class="on">Clay</button><button data-v="atlas">Atlas</button><button data-v="ink">Ink</button><button data-v="sat">Satellite</button></div>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label for="mapOn">Map on the ground</label>
-          <select id="mapOn"><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
-            <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="chm">Tree height (Meta / WRI, 1 m)</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
-            <optgroup label="Sun and wind"><option value="sunh">Hours of direct sun</option><option value="irr">Solar irradiation</option><option value="wind">Wind exposure</option></optgroup>
-            <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
-            <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select></div>
-        <div class="field"><label for="cInt">Contours every</label>
-          <select id="cInt"><option value="auto">Auto</option><option>0.5</option><option>1</option><option>2</option><option>5</option><option>10</option><option>20</option><option>50</option><option value="0">Off</option></select></div>
-      </div>
-      <div class="field" id="satBox" hidden><label for="satSrc">Satellite image</label>
-        <select id="satSrc"><option value="s2">Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select></div>
-      <div class="field" id="slrBox" hidden><label for="slrSel">Sea level</label>
-        <select id="slrSel"><option value="2050">2050 · IPCC AR6, three scenarios</option><option value="2100" selected>2100 · IPCC AR6, three scenarios</option><option value="c1">+1 m</option><option value="c2">+2 m</option><option value="c3">+3 m</option><option value="c5">+5 m</option></select></div>
-      <div class="field"><label for="vx">Vertical exaggeration <span class="unit" id="vxV">×1.0</span></label><input id="vx" type="range" min="1" max="4" step="0.25" value="1"></div>
-      <div class="checks">
-        <label><input type="checkbox" id="sBuild" checked>Buildings</label>
-        <label><input type="checkbox" id="sTrees" checked>Trees</label>
-        <label><input type="checkbox" id="sRoads" checked>Roads</label>
-        <label><input type="checkbox" id="sWater" checked>Water</label>
-        <label><input type="checkbox" id="sFlow">Flow lines</label>
-        <label><input type="checkbox" id="sShade">Hillshade</label>
-        <label><input type="checkbox" id="sShadow" checked>Shadows</label>
-        <label><input type="checkbox" id="sLabels" checked>Labels</label>
-      </div>
-      <div class="legend-col" id="legend"></div>
-    </div>
-
-    <div class="group" id="gFiles">
-      <p class="group-title">Your files <span class="unit" style="font-weight:400">stay in this browser</span></p>
-      <div class="field"><label for="fParcel">Parcel boundary <span class="unit">.kml .kmz .geojson .dxf</span></label><input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf"></div>
-      <p class="hint" id="parcelNote">Shown on the model and in every download, scored on the laser plates.</p>
-      <div class="field"><label for="fRef">Reference model <span class="unit">.3dm .obj .glb</span></label><input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf"></div>
-      <div id="refBox" hidden>
-        <div class="grid-2">
-          <div class="field"><label for="refX">East <span class="unit">m</span></label><input id="refX" type="number" step="1" value="0"></div>
-          <div class="field"><label for="refY">North <span class="unit">m</span></label><input id="refY" type="number" step="1" value="0"></div>
-          <div class="field"><label for="refZ">Height <span class="unit">m above sea</span></label><input id="refZ" type="number" step="0.5" value="0"></div>
-          <div class="field"><label for="refR">Turn <span class="unit">° anticlockwise</span></label><input id="refR" type="number" step="1" value="0"></div>
-          <div class="field"><label for="refS">Scale</label><input id="refS" type="number" step="0.01" min="0.001" value="1"></div>
-          <div class="field"><label for="refUp">Up axis</label><select id="refUp"><option value="z">Z (Rhino, CAD)</option><option value="y">Y (OBJ, glTF)</option></select></div>
-        </div>
-        <p class="hint" id="refNote"></p>
-      </div>
-      <div class="field"><label for="fUnder">Underlay plan <span class="unit">.pdf .png .jpg</span></label><input type="file" id="fUnder" accept=".pdf,.png,.jpg,.jpeg,.webp"></div>
-      <div id="undBox" hidden>
-        <div class="field"><label for="undOp">Opacity <span class="unit" id="undOpV">60%</span></label><input id="undOp" type="range" min="0.05" max="1" step="0.05" value="0.6"></div>
-        <div class="grid-2">
-          <div class="field"><label for="undX">Centre east <span class="unit">m</span></label><input id="undX" type="number" step="1" value="0"></div>
-          <div class="field"><label for="undY">Centre north <span class="unit">m</span></label><input id="undY" type="number" step="1" value="0"></div>
-          <div class="field"><label for="undW">Width <span class="unit">m</span></label><input id="undW" type="number" step="1" min="1" value="1000"></div>
-          <div class="field"><label for="undR">Turn <span class="unit">° anticlockwise</span></label><input id="undR" type="number" step="0.5" value="0"></div>
+        <div class="grid-2" style="margin-top:12px">
+          <div class="field"><label for="bDefH">Buildings with no height <span class="unit">m</span></label><input id="bDefH" type="number" min="2" max="200" step="0.5" value="9"></div>
+          <div class="field"><label for="bFloorH">Height per floor <span class="unit">m</span></label><input id="bFloorH" type="number" min="2" max="6" step="0.1" value="3"></div>
         </div>
       </div>
-      <button id="filesClear" class="btn" style="margin-top:8px" hidden>Remove my files</button>
-    </div>
 
-    <div class="group" id="gSun">
-      <p class="group-title">Sun and wind</p>
-      <div class="field"><span class="label">Day</span>
-        <div class="seg" id="sunDay"><button data-v="06-21" class="on">21 Jun</button><button data-v="03-20">Equinox</button><button data-v="12-21">21 Dec</button><button data-v="today">Today</button></div>
+      <div class="group" id="gShape">
+        <p class="group-title"><span class="step">3</span>Shape the ground</p>
+        <div class="switches">
+          <label class="switch" title="Flat platform under every building"><input type="checkbox" id="rPads" checked>Building pads</label>
+          <label class="switch" title="Roads cut and filled to a smooth bench"><input type="checkbox" id="rBench" checked>Road benches</label>
+          <label class="switch" title="Stream and river beds carved into the ground"><input type="checkbox" id="rChan" checked>Stream beds</label>
+        </div>
       </div>
-      <div class="field"><label for="sunTime">Time <span class="unit" id="sunTimeV">10:00</span></label><input id="sunTime" type="range" min="4" max="21" step="0.25" value="10"></div>
-      <div class="row" style="align-items:center;gap:12px"><button id="sunPlay" class="btn" style="flex:0 0 auto">Play the day</button>
-        <label class="check" style="margin:0"><input type="checkbox" id="sPaths" checked>Sun paths</label></div>
-      <p class="hint" id="sunNote">Shadows fall from the ground, buildings and trees.</p>
-      <div class="field" style="margin-top:8px"><label for="season">Season for the sun and wind maps</label>
-        <select id="season"><option value="summer">Summer · 21 Jun, winds Jun–Aug</option><option value="equinox">Spring and autumn · equinox, winds Mar–May, Sep–Nov</option><option value="winter">Winter · 21 Dec, winds Dec–Feb</option><option value="year" selected>Whole year</option></select></div>
-      <div id="rose"></div>
-    </div>
 
-    <div class="group" id="gReport">
-      <p class="group-title">Site report</p>
-      <div class="stats" id="stats"><div class="stat"><b>–</b><span>Build a model first</span></div></div>
-      <div id="slopeBars"></div>
-      <p class="hint" id="sources"></p>
+      <div class="group" id="gFiles">
+        <p class="group-title"><span class="step">4</span>Your files <span class="opt">· optional, stay in this browser</span></p>
+        <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><label class="add">+ Add<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden></label></div>
+        <p class="hint" id="parcelNote"></p>
+        <div class="file-row"><div><b>Reference model</b><small>.3dm .obj .glb</small></div><label class="add">+ Add<input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf" hidden></label></div>
+        <div id="refBox" hidden>
+          <div class="grid-2">
+            <div class="field"><label for="refX">East <span class="unit">m</span></label><input id="refX" type="number" step="1" value="0"></div>
+            <div class="field"><label for="refY">North <span class="unit">m</span></label><input id="refY" type="number" step="1" value="0"></div>
+            <div class="field"><label for="refZ">Height <span class="unit">m above sea</span></label><input id="refZ" type="number" step="0.5" value="0"></div>
+            <div class="field"><label for="refR">Turn <span class="unit">° anticlockwise</span></label><input id="refR" type="number" step="1" value="0"></div>
+            <div class="field"><label for="refS">Scale</label><input id="refS" type="number" step="0.01" min="0.001" value="1"></div>
+            <div class="field"><label for="refUp">Up axis</label><select id="refUp"><option value="z">Z (Rhino, CAD)</option><option value="y">Y (OBJ, glTF)</option></select></div>
+          </div>
+          <p class="hint" id="refNote"></p>
+        </div>
+        <div class="file-row"><div><b>Underlay plan</b><small>.pdf .png .jpg</small></div><label class="add">+ Add<input type="file" id="fUnder" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden></label></div>
+        <div id="undBox" hidden>
+          <div class="field"><label for="undOp">Opacity <span class="unit" id="undOpV">60%</span></label><input id="undOp" type="range" min="0.05" max="1" step="0.05" value="0.6"></div>
+          <div class="grid-2">
+            <div class="field"><label for="undX">Centre east <span class="unit">m</span></label><input id="undX" type="number" step="1" value="0"></div>
+            <div class="field"><label for="undY">Centre north <span class="unit">m</span></label><input id="undY" type="number" step="1" value="0"></div>
+            <div class="field"><label for="undW">Width <span class="unit">m</span></label><input id="undW" type="number" step="1" min="1" value="1000"></div>
+            <div class="field"><label for="undR">Turn <span class="unit">° anticlockwise</span></label><input id="undR" type="number" step="0.5" value="0"></div>
+          </div>
+        </div>
+        <button id="filesClear" class="btn" style="margin-top:8px" hidden>Remove my files</button>
+      </div>
+      <p class="hint" id="projNote">Save project keeps the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server.</p>
     </div>
+    <div class="action-bar">
+      <p class="hint" id="status" aria-live="polite"></p>
+      <button id="build" class="btn primary main">Build model<span class="action-sum" id="buildSum">1 km · standard</span></button>
+      <div class="action-more"><button type="button" id="projSave">Save project</button><button type="button" id="projOpen">Open project</button></div>
+      <input type="file" id="projFile" accept=".atools-terrain,.json" hidden>
+    </div>
+  </aside>
 
-    <div class="group" id="gDown">
-      <p class="group-title"><span class="step">4</span>Download</p>
+  <section class="canvas tm-view">
+    <div class="tm-stage" id="stage">
+      <div class="tm-empty" id="empty"><b>Pick a site and press "Build model".</b><span>Ground, roads, water, trees and buildings come from open data in about half a minute.</span></div>
+      <div class="tm-progress" id="progress" hidden></div>
+    </div>
+    <div class="view-tools" id="viewTools" hidden>
+      <div class="seg" id="view"><button data-v="persp" class="on">3D</button><button data-v="axo">Axo</button><button data-v="plan">Plan</button><button data-v="section">Section</button></div>
+      <button class="vbtn" id="viewReset" title="Back to the starting view">⟲ Reset</button>
+      <button class="vbtn" id="vxBtn" title="Heights × 1, 1.5, 2, 3">Exaggeration ×1</button>
+      <div class="tm-sec vbtn" id="secBox" hidden>
+        <div class="seg" id="secDir"><button data-v="ns" class="on">N–S</button><button data-v="ew">E–W</button></div>
+        <input type="range" id="secPos" min="-1" max="1" step="0.01" value="0" aria-label="Section position">
+      </div>
+    </div>
+    <button class="compass" id="north" title="North up" hidden><svg viewBox="-20 -20 40 40" width="30" height="30"><path d="M0 -15 L5 4 L0 1 L-5 4 Z" fill="var(--accent)"/><path d="M0 15 L5 -4 L0 -1 L-5 -4 Z" fill="currentColor" opacity=".35"/></svg><span>N</span></button>
+    <div class="tm-scale" id="scaleNote" hidden></div>
+    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Double-click: focus</p>
+
+    <section class="results" id="results" hidden>
+      <div class="rc-head">
+        <div class="rc-top"><b id="rcTitle">Site</b><span class="rc-meta" id="rcMeta"></span></div>
+        <div class="rc-tabs"><button data-tab="layers">Layers</button><button data-tab="view">View</button><button data-tab="analysis">Analysis</button><button data-tab="report">Report</button><button data-tab="export">Export</button></div>
+      </div>
+      <div class="rc-body">
+        <div class="rc-pane" data-tab="layers">
+          <details class="fold" id="fGround" open><summary>Ground layer<span class="fold-sum" id="groundSum">Plain</span></summary><div class="fold-body">
+            <div class="chips gl-cats" id="glCats"></div>
+            <div class="gl-list" id="glList"></div>
+            <select id="mapOn" hidden><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
+              <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="chm">Tree height (Meta / WRI, 1 m)</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
+              <optgroup label="Sun and wind"><option value="sunh">Hours of direct sun</option><option value="irr">Solar irradiation</option><option value="wind">Wind exposure</option></optgroup>
+              <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
+              <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select>
+            <select id="satSrc" hidden><option value="s2">Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select>
+            <div id="satBox" hidden></div>
+            <div class="field" id="slrBox" hidden><label for="slrSel">Sea level</label>
+              <select id="slrSel"><option value="2050">2050 · IPCC AR6, three scenarios</option><option value="2100" selected>2100 · IPCC AR6, three scenarios</option><option value="c1">+1 m</option><option value="c2">+2 m</option><option value="c3">+3 m</option><option value="c5">+5 m</option></select></div>
+            <div class="legend-col" id="legend"></div>
+          </div></details>
+          <details class="fold" id="fLines" data-fold="tm.lines"><summary>Lines<span class="fold-sum" id="linesSum"></span></summary><div class="fold-body">
+            <div class="field"><label for="cInt">Contour interval</label>
+              <select id="cInt"><option value="auto">Auto</option><option>0.5</option><option>1</option><option>2</option><option>5</option><option>10</option><option>20</option><option>50</option><option value="0">Off</option></select></div>
+            <div class="switches"><label class="switch"><input type="checkbox" id="sFlow">Flow lines</label></div>
+          </div></details>
+          <details class="fold" id="fShow" data-fold="tm.show" open><summary>Show<span class="fold-sum" id="showSum"></span></summary><div class="fold-body">
+            <div class="switches" id="showList">
+              <label class="switch"><input type="checkbox" id="sBuild" checked>Buildings</label>
+              <label class="switch"><input type="checkbox" id="sTrees" checked>Trees</label>
+              <label class="switch"><input type="checkbox" id="sRoads" checked>Roads</label>
+              <label class="switch"><input type="checkbox" id="sWater" checked>Water</label>
+              <label class="switch"><input type="checkbox" id="sLabels" checked>Labels</label>
+              <label class="switch"><input type="checkbox" id="sShadow" checked>Shadows</label>
+            </div>
+          </div></details>
+        </div>
+
+        <div class="rc-pane" data-tab="view">
+          <details class="fold" open><summary>Style</summary><div class="fold-body">
+            <div class="seg" id="style"><button data-v="clay" class="on">Clay</button><button data-v="atlas">Atlas</button><button data-v="ink">Ink</button><button data-v="sat">Satellite</button></div>
+          </div></details>
+          <details class="fold" open><summary>Heights<span class="fold-sum" id="vxV">×1.0</span></summary><div class="fold-body">
+            <div class="field"><label for="vx">Vertical exaggeration</label><input id="vx" type="range" min="1" max="4" step="0.25" value="1"></div>
+          </div></details>
+          <details class="fold" open><summary>On the model</summary><div class="fold-body">
+            <div class="switches">
+              <label class="switch"><input type="checkbox" id="sShade">Hillshade</label>
+              <label class="switch"><input type="checkbox" id="sGrid" checked>Frame and ticks</label>
+            </div>
+          </div></details>
+        </div>
+
+        <div class="rc-pane" data-tab="analysis">
+          <details class="fold" open><summary>Sun</summary><div class="fold-body">
+            <div class="seg" id="sunDay"><button data-v="06-21" class="on">21 Jun</button><button data-v="03-20">Equinox</button><button data-v="12-21">21 Dec</button><button data-v="today">Today</button></div>
+            <div class="field" style="margin-top:10px"><label for="sunTime">Time <span class="unit" id="sunTimeV">10:00</span></label><input id="sunTime" type="range" min="4" max="21" step="0.25" value="10"></div>
+            <div class="row" style="align-items:center;gap:12px"><button id="sunPlay" class="btn" style="flex:0 0 auto">Play the day</button>
+              <label class="switch"><input type="checkbox" id="sPaths" checked>Sun paths</label></div>
+            <p class="hint" id="sunNote">Shadows fall from the ground, buildings and trees.</p>
+          </div></details>
+          <details class="fold" open><summary>Wind and the sun maps</summary><div class="fold-body">
+            <div class="field"><label for="season">Season for the sun and wind maps</label>
+              <select id="season"><option value="summer">Summer · 21 Jun, winds Jun–Aug</option><option value="equinox">Spring and autumn · equinox, winds Mar–May, Sep–Nov</option><option value="winter">Winter · 21 Dec, winds Dec–Feb</option><option value="year" selected>Whole year</option></select></div>
+            <div id="rose"></div>
+            <p class="hint">The hours of sun, irradiation and wind exposure maps are under Layers › Ground layer › Sun &amp; wind.</p>
+          </div></details>
+        </div>
+
+        <div class="rc-pane" data-tab="report">
+          <div class="stats" id="stats" style="margin-top:12px"><div class="stat"><b>–</b><span>Build a model first</span></div></div>
+          <div id="slopeBars"></div>
+          <p class="hint" id="sources"></p>
+        </div>
+
+        <div class="rc-pane" data-tab="export" style="padding-top:12px">
       <div class="dl-tabs seg" id="dlTab"><button data-v="model" class="on">3D</button><button data-v="draw">Drawing</button><button data-v="gis">GIS</button><button data-v="laser">Laser</button></div>
 
       <div class="dl" data-tab="model">
@@ -219,28 +262,11 @@
         <p class="hint">Layers: Cut (red, through), Score (blue: the outline of the next plate for gluing in register, buildings, streets, your parcel), Numbers (black, engraved as lines with a single-stroke font). The PDF has one page per sheet with hairlines in pure RGB, for the Trotec and Epilog print drivers. The block sheet cuts each building footprint with its number and its height at the scale engraved. Check the files before cutting.</p>
       </div>
       <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Tree heights Meta and WRI Global Canopy Height v2 (CC BY 4.0) when a proxy is set. Otherwise trees inside woods and from satellite are placed by rule, not measured.</p>
-    </div>
-  </aside>
-
-  <section class="canvas tm-view">
-    <div class="tm-bar">
-      <div class="seg" id="view"><button data-v="persp" class="on">Perspective</button><button data-v="axo">Axo</button><button data-v="plan">Plan</button><button data-v="section">Section</button></div>
-      <div class="tm-sec" id="secBox" hidden>
-        <div class="seg" id="secDir"><button data-v="ns" class="on">N–S</button><button data-v="ew">E–W</button></div>
-        <input type="range" id="secPos" min="-1" max="1" step="0.01" value="0" aria-label="Section position">
+        </div>
       </div>
-      <span class="spacer"></span>
-      <label class="check tm-grid"><input type="checkbox" id="sGrid" checked>Grid</label>
-    </div>
-    <div class="tm-stage" id="stage">
-      <div class="tm-empty" id="empty"><b>Pick a site and press "Build model".</b><span>Ground, roads, water, trees and buildings come from open data in about half a minute.</span></div>
-      <div class="tm-progress" id="progress" hidden></div>
-      <div class="tm-north" id="north" hidden><svg viewBox="-20 -20 40 40" width="38" height="38"><circle r="18" fill="none" stroke="currentColor" stroke-width="1"/><path d="M0 -14 L5 6 L0 2 L-5 6 Z" fill="currentColor"/></svg><span>N</span></div>
-      <div class="tm-scale" id="scaleNote" hidden></div>
-    </div>
+    </section>
   </section>
 </main>
-
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js"></script>

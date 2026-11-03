@@ -408,6 +408,39 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     for (const v of ['axo', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
     for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
     ok(!p.errs.length, `Terrain Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // New layout: the results card after the build, the ground layer picker, the viewer's mouse and the dark view.
+    const ui = await p.evaluate(async () => {
+      const out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+      out.card = !document.getElementById('results').hidden && /Kadıköy/.test(document.getElementById('rcTitle').textContent) && document.querySelectorAll('.rc-tabs button').length === 5;
+      out.tools = !document.getElementById('viewTools').hidden && document.querySelector('#view button.on').textContent === '3D';
+      out.ticks = ['gSite', 'gData', 'gShape', 'gFiles'].map(id => document.querySelector(`#${id} .step`).classList.contains('done')).join();
+      out.chips = [...document.querySelectorAll('#glCats .chip')].map(c => c.textContent).join('|');
+      document.querySelector('#glCats [data-cat="water"]').click(); document.querySelector('#glList [data-k="flood"]').click(); await wait(150);
+      out.flood = [document.getElementById('mapOn').value, document.querySelector('#fGround .fold-sum').textContent, !!document.querySelector('#glList .gl-row.on + .gl-legend #legend'), document.querySelector('#glList .gl-row.on svg') !== null];
+      document.querySelector('#glCats [data-cat="img"]').click(); document.querySelector('#glList [data-k="img:eox"]').click(); await wait(100);
+      out.img = [document.querySelector('#style button.on').dataset.v, document.getElementById('satSrc').value, document.querySelector('#fGround .fold-sum').textContent];
+      document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k=""]').click(); await wait(100);
+      out.plain = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
+      const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor];
+      ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
+      ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
+      return out;
+    });
+    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Terrain Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
+    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,Flood on EOX cloudless' && ui.plain.join() === ',clay', `Terrain Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery and back to plain ${JSON.stringify(ui)}`);
+    ok(ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Terrain Model viewer: no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
+    // Left-drag orbits around the point under the cursor: that point stays put on the screen, the centre moves.
+    const orbit = async () => {
+      const box = await (await p.$('#stage canvas')).boundingBox(), x = box.x + box.width * 0.35, y = box.y + box.height * 0.6;
+      const pt = await p.evaluate(([x, y]) => { const h = TM.hitAt({ clientX: x, clientY: y }); return h && { p: h.toArray(), t: TM.controls.target.toArray() }; }, [x, y]);
+      await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 60, y - 25, { steps: 6 }); await p.mouse.up();
+      const after = await p.evaluate(([px, py, pz]) => { const c = document.querySelector('#stage canvas').getBoundingClientRect(), V = TM.camera.position.constructor, s = new V(px, py, pz).project(TM.camera);
+        return { sx: c.left + (s.x + 1) / 2 * c.width, sy: c.top + (1 - s.y) / 2 * c.height, t: TM.controls.target.toArray() }; }, pt ? pt.p : [0, 0, 0]);
+      return { hit: !!pt, moved: pt ? Math.hypot(...after.t.map((v, i) => v - pt.t[i])) : 0, drift: Math.hypot(after.sx - x, after.sy - y) };
+    };
+    const ob = await orbit();
+    ok(ob.hit && ob.moved > 1 && ob.drift < 6 && !p.errs.length, `Terrain Model viewer: a left-drag orbits around the point under the cursor (it stays within ${ob.drift.toFixed(1)} px; the centre moved ${ob.moved.toFixed(0)} m) ${p.errs.slice(0, 2).join(' ')}`);
+    await p.evaluate(() => document.getElementById('viewReset').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
     // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.
     await p.evaluate(() => {

@@ -82,6 +82,8 @@ The ground comes from the Terrain Model engine (Mapterhorn: Copernicus GLO-30 or
 
 ### Terrain Model
 
+**Layout** (the first tool on the shared layout, light and dark): the setup on the left in four numbered steps (Site, Data, Shape the ground, Your files) with **Build model** fixed at the foot of the panel; once built, a card over the view with **Layers** (the ground layer, contour lines, what is shown), **View** (style, heights), **Analysis** (sun and wind), **Report** and **Export**. The **ground layer** picker groups the 25 maps and 3 imagery textures by category (Terrain, Water, Vegetation, Change, Sun & wind, Imagery); each row's icon is the map's own legend, the chosen row opens to its legend, and rows without data for the site are dimmed. **Viewer**: left-drag orbits around the point under the cursor, Shift+drag or the middle button pans, two fingers pan on a trackpad, the wheel zooms to the cursor, double-click glides to a point; the right button is not used (Opera's mouse gestures). 3D / Axo / Plan / Section, Reset, heights ×1–3 and a compass (click: north up) over the view. In the dark theme the view goes dark; the model keeps its style colours and the downloads stay light.
+
 A 500 m to 5 km square around the site turned into a 3D model in the browser, from open data fetched live (nothing is stored on a server). Sources, all loaded in parallel with a progress card:
 
 - **Elevation**: [Mapterhorn](https://mapterhorn.com) terrain tiles (Terrarium-encoded WebP, best zoom found by probing; Copernicus GLO-30 in most of the world, finer national lidar where available), falling back to the AWS Terrain Tiles (Terrarium PNG). Sampled with bicubic interpolation onto a 201, 401 or 801 node grid.

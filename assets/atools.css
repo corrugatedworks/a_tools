@@ -366,3 +366,7 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
   padding: 6px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); font: 400 11.5px var(--mono); color: var(--ink-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 @media print { .view-tools, .compass, .view-hint { display: none !important; } }
+
+/* Leaflet controls in the dark theme */
+:root[data-themes][data-theme="dark"] .leaflet-bar a { background: var(--surface); color: var(--ink); border-color: var(--line); }
+:root[data-themes][data-theme="dark"] .leaflet-control-attribution { background: rgba(28,27,25,.75); color: var(--muted); }
