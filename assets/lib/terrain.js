@@ -460,5 +460,5 @@ function report(T, A) {
   return { min: T.min, max: T.max, mean: sum / N, relief: T.max - T.min, meanSlope: sl / N, classes: cls.map(c => c / N), aspects: asp.map(c => c / N) };
 }
 
-window.ATTerrain = { load, at, pads, benches, channels, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
+window.ATTerrain = { TERRARIUM, mosaic, bicubic, load, at, pads, benches, channels, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
 })();

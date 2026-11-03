@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>a_tools tree height proxy</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;color:#1b1b19;background:#fbfaf7}code{background:#efece6;padding:1px 4px;border-radius:3px}</style></head>
+<body><h1>a_tools tree height proxy</h1>
+<p>This site only passes byte ranges of the <a href="https://registry.opendata.aws/dataforgood-fb-forests/">Meta / WRI Global Canopy Height v2</a> tiles (CC BY 4.0) to the a_tools Terrain Model, adding the CORS headers the bucket does not send. Nothing is stored.</p>
+<p>Test: <code>/chm/1221003132.tif</code> with a <code>Range: bytes=0-15</code> header answers 206.</p></body></html>

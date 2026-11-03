@@ -1,0 +1,7 @@
+# a_tools tree height proxy: deploy this folder (netlify/) as its own Netlify site.
+# Base directory: netlify · Publish directory: netlify/public · Functions: netlify/functions (set here).
+[build]
+  publish = "public"
+
+[functions]
+  directory = "functions"

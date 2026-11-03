@@ -5,7 +5,16 @@
   // Pilot settings. Both keys are public by design (they only allow sending, not reading).
   // feedbackKey: Web3Forms access key; feedback arrives by e-mail. Empty = open a GitHub issue instead.
   // goatcounter: GoatCounter site code (cookie-free visit counter). Empty = no counting.
-  const CONFIG = { feedbackKey: '', goatcounter: '', repo: 'corrugatedworks/a_tools' };
+  // chmProxy: address of the tree height proxy (netlify/README.md), e.g. 'https://atools-chm.netlify.app'. Empty =
+  // Terrain Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address>.
+  const CONFIG = { feedbackKey: '', goatcounter: '', repo: 'corrugatedworks/a_tools', chmProxy: '' };
+  function chmProxy() {
+    try {
+      const q = new URLSearchParams(location.search).get('chm');
+      if (q !== null) { if (q) localStorage.setItem('atools.chmProxy', q); else localStorage.removeItem('atools.chmProxy'); }
+      return (localStorage.getItem('atools.chmProxy') || CONFIG.chmProxy || '').replace(/\/+$/, '');
+    } catch { return (CONFIG.chmProxy || '').replace(/\/+$/, ''); }
+  }
 
   function getSite() {
     try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; }
@@ -162,7 +171,7 @@
     document.querySelectorAll('[data-feedback]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); feedbackDialog(); }));
   }
 
-  window.ATools = { getSite, setSite, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track };
+  window.ATools = { getSite, setSite, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy };
   startCounter();
   document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); });
 })();

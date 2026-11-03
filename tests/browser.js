@@ -167,7 +167,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
       if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
       if (/overpass|interpreter/.test(u)) return json(r, osm);
-      return r.abort();   // Mapterhorn, Sentinel-2, JRC, GHSL, map tiles: offline
+      if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
+      if (u.includes('query.wikidata.org')) return json(r, { results: { bindings: [
+        { item: { value: 'http://www.wikidata.org/entity/Q1' }, itemLabel: { value: 'Test Camii' }, coord: { value: `Point(${lng0 + 60 * mLng} ${lat0 + 40 * mLat})` }, heritage: { value: 'x' }, h: { value: '42' }, kinds: { value: 'mosque' } },
+        { item: { value: 'http://www.wikidata.org/entity/Q2' }, itemLabel: { value: 'Test Kulesi' }, coord: { value: `Point(${lng0 - 120 * mLng} ${lat0 - 90 * mLat})` }, kinds: { value: 'clock tower' } },
+        { item: { value: 'http://www.wikidata.org/entity/Q3' }, itemLabel: { value: 'Test Oteli' }, coord: { value: `Point(${lng0} ${lat0})` }, kinds: { value: 'hotel' } }] } });
+      return r.abort();   // Mapterhorn, Sentinel-2, JRC, GHSL, EMODnet, map tiles: offline
     });
     await p.goto('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(500);
     await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
@@ -176,8 +181,24 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const tm = await p.evaluate(() => { const M = TM.M; return M && { n: M.T.n, src: M.T.src, relief: M.T.max - M.T.min, buildings: M.buildings.length, trees: M.trees.length, roads: M.lay.roads.length, streams: M.A.streams.length }; });
     ok(/Model ready/.test(st) && tm && tm.n === 201 && tm.relief > 1, `Terrain Model builds from the fallback DEM tiles: ${st} ${JSON.stringify(tm)}`);
     ok(tm && tm.buildings > 20 && tm.roads > 0, `Terrain Model: buildings and roads from OSM (${tm && tm.buildings} buildings, ${tm && tm.roads} roads)`);
+    const extra = await p.evaluate(() => { const M = TM.M; return { places: M.places.map(p => p.name), bathy: M.bathy, min: M.T.min, minNatural: M.T0.min, gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'place').length, svg: /id="Labels"[^>]*>.*Test Camii/.test(TM.planSvg()), landmarks: M.landmarks, stats: document.getElementById('stats').innerText.replace(/\s+/g, ' ') }; });
+    ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /Prevailing wind/.test(extra.stats), `Terrain Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);
+    ok(extra.places.includes('Test Camii') && extra.places.includes('Test Kulesi') && !extra.places.includes('Test Oteli') && extra.gj === extra.places.length && extra.svg, `Terrain Model: Wikidata listed and historic buildings become labels (not the hotel), in GeoJSON and the plan ${JSON.stringify(extra.places)}`);
+    // Your files: a parcel (GeoJSON), a reference model (OBJ) and an underlay image, then the laser files with them.
+    const parcel = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-80, -60], [90, -60], [90, 70], [-80, 70], [-80, -60]].map(([x, y]) => [lng0 + x * mLng, lat0 + y * mLat])] } };
+    await p.setInputFiles('#fParcel', { name: 'parcel.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(parcel)) });
+    await p.setInputFiles('#fRef', { name: 'box.obj', mimeType: 'text/plain', buffer: Buffer.from('v 0 0 0\nv 20 0 0\nv 20 30 0\nv 0 30 0\nv 0 0 -10\nv 20 0 -10\nv 20 30 -10\nv 0 30 -10\nf 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n') });
+    await p.setInputFiles('#fUnder', DEM);
+    await p.waitForFunction(() => TM.UNDER && TM.REF && TM.M.parcel, null, { timeout: 30000 }).catch(e => p.errs.push('files: ' + e.message)); await p.waitForTimeout(300);
+    const files = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()), L = TM.laser(); return { parcel: M.parcel && Math.round(M.parcel.area), gj: g.features.filter(f => f.properties.layer === 'parcel').length, svg: /id="Parcel"/.test(TM.planSvg()) && /id="Underlay"/.test(TM.planSvg()), scene: TM.exportScene().lines.filter(l => l.layer === 'Site::Parcel').length, ref: !!TM.REF && TM.REF.size.z > 25, under: !!TM.UNDER, laserLines: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), laserBld: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.score.length, 0), nums: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.nums.length, 0), blocks: L.blocks.length, note: document.getElementById('refNote').textContent }; });
+    ok(files.parcel > 21000 && files.parcel < 23000 && files.gj === 1 && files.svg && files.scene === 1 && files.ref && files.under, `Terrain Model: a parcel (GeoJSON), a reference model (OBJ, Y up) and an underlay load and show in the plan and the 3D file ${JSON.stringify(files)}`);
+    ok(files.laserLines > 3 && files.laserBld > files.blocks / 2 && files.nums > 10, 'Terrain Model: laser plates carry the streets, the parcel, the building outlines and their numbers');
+    await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
+    const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
+    await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
+    ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Terrain Model: the exploded plate preview shows and hides');
     const sizes = {};
-    for (const k of ['lsvg', '3dm', 'dxf', 'obj', 'stl', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
+    for (const k of ['lbrn', 'lpdf', 'bpdf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }
     }
     const failedDl = Object.keys(sizes).filter(k => !sizes[k]); if (failedDl.length) console.log('  (no download event for: ' + failedDl.join(' ') + ')');
@@ -190,6 +211,129 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     for (const v of ['axo', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
     for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
     ok(!p.errs.length, `Terrain Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
+    // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.
+    await p.evaluate(() => {
+      window.ATSentinel.load = async (o, half, opt = {}) => {
+        const n = Math.ceil(2 * half / 10), N = n * n, b = { red: new Float32Array(N), nir: new Float32Array(N), green: new Float32Array(N), swir16: new Float32Array(N), swir22: new Float32Array(N) };
+        const old = opt.to && opt.to.getUTCFullYear() < 2020, winter = opt.season === 'leafOff';
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+          const q = j * n + i, wood = i < n / 2 || old, bare = !wood, decid = winter && j > n / 2;
+          b.red[q] = wood && !decid ? 0.03 : 0.2; b.nir[q] = wood && !decid ? 0.35 : 0.25; b.green[q] = 0.06; b.swir16[q] = wood ? 0.15 : 0.3; b.swir22[q] = wood ? 0.08 : 0.25;
+          if (bare && opt.bands && opt.bands.includes('swir22') && !opt.season) b.swir22[q] = 0.05;
+        }
+        const rgb = new Uint8ClampedArray(N * 4).fill(140);
+        return ATSentinel.indices({ id: 'fake', date: old ? '2017-07-01' : winter ? '2026-01-10' : '2026-07-01', cloud: 0, siteCloud: 0, n, step: 2 * half / n, half, b, scl: new Uint8Array(N).fill(4), rgb });
+      };
+      document.getElementById('build').click();
+    });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build 2: ' + e.message));
+    const s2maps = await p.evaluate(async () => {
+      const out = {}, M = TM.M;
+      for (const k of ['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn']) {
+        const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change'));
+        for (let t = 0; t < 50 && (k === 'change' || k === 'burn') && (!M.extra[k] || M.extra[k].loading); t++) await new Promise(r => setTimeout(r, 100));
+        await new Promise(r => setTimeout(r, 150)); out[k] = document.getElementById('legend').querySelectorAll('i').length;
+      }
+      out.trees = M.lc.count[1]; out.conifers = M.trees.filter(t => t.kind === 'conifer').length; out.broad = M.trees.filter(t => t.kind === 'broad').length;
+      out.change = M.extra.change.count && M.extra.change.count[2] + M.extra.change.count[1]; out.burn = M.extra.burn.count && M.extra.burn.count.slice(1, 5).reduce((a, v) => a + v, 0);
+      const g = JSON.parse(TM.geoJson()); out.lcFeatures = g.features.filter(f => f.properties.layer === 'landcover_s2').length; out.chFeatures = g.features.filter(f => f.properties.layer === 'change_since_2017').length;
+      out.svg = /Land cover \(Sentinel-2\)/.test(TM.planSvg()); out.scene = TM.exportScene().layers.filter(l => /^Land cover::/.test(l[0])).length;
+      return out;
+    });
+    ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Terrain Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
+    ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Terrain Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
+    ok(!p.errs.length, `Terrain Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // Sun and wind: the light follows the day and time, the day plays, the sun and wind maps draw and export.
+    const sw = await p.evaluate(async () => {
+      const out = {}, set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event(e.type === 'range' ? 'input' : 'change')); };
+      set('sunTime', 8); const a = TM.sun.position.clone(); set('sunTime', 16); const b = TM.sun.position.clone();
+      out.moved = a.distanceTo(b) > 10 && Math.sign(a.x) !== Math.sign(b.x); out.note = document.getElementById('sunNote').textContent;
+      document.querySelector('#sunDay button[data-v="12-21"]').click(); set('sunTime', 12); out.winterAlt = TM.sun.position.z / TM.sun.position.length();
+      document.getElementById('sunPlay').click(); await new Promise(r => setTimeout(r, 700)); out.played = +document.getElementById('sunTime').value !== 12; document.getElementById('sunPlay').click();
+      out.rose = !!document.querySelector('#rose svg path');
+      for (const k of ['sunh', 'irr', 'wind']) {
+        set('mapOn', k); await new Promise(r => setTimeout(r, 300));
+        for (let t = 0; t < 300 && /Tracing/.test(document.getElementById('legend').textContent); t++) await new Promise(r => setTimeout(r, 100));
+        await new Promise(r => setTimeout(r, 200)); out[k] = document.getElementById('legend').querySelectorAll('i').length;
+      }
+      set('mapOn', 'sunh'); await new Promise(r => setTimeout(r, 200));
+      const X = TM.exportScene(); out.paths = X.lines.filter(l => l.layer === 'Sun paths').length; out.outl = X.lines.filter(l => /^Analysis::Hours of direct sun::/.test(l.layer)).length;
+      out.svg = /Sun paths: 21 Jun/.test(TM.planSvg());
+      return out;
+    });
+    ok(sw.moved && /sun stands/.test(sw.note) && sw.winterAlt < 0.6 && sw.played && sw.rose, `Terrain Model: the sun follows the time and day, the day plays, the wind rose draws (${sw.note})`);
+    ok(sw.sunh >= 4 && sw.irr >= 4 && sw.wind >= 4 && sw.paths === 3 && sw.outl > 0 && sw.svg, `Terrain Model: sun hours, irradiation and wind exposure maps draw, the sun paths and map outlines go into the 3D file and the plan ${JSON.stringify(sw)}`);
+    const tifm = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="tifmap"]').click())]).then(([d]) => d.path()).then(f => fs.statSync(f).size).catch(() => 0);
+    ok(tifm > 10000, `Terrain Model: the map shown downloads as a GeoTIFF (${tifm} bytes)`);
+    ok(!p.errs.length, `Terrain Model: sun and wind without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // Project file: save, change things, open it again: the same site, size, settings, parcel, underlay and scenes.
+    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => { document.getElementById('mapOn').value = 'lc'; document.getElementById('mapOn').dispatchEvent(new Event('change')); document.getElementById('cInt').value = '2'; document.querySelector('#style button[data-v="atlas"]').click(); document.getElementById('projSave').click(); })]);
+    const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
+    const reopened = await p.evaluate(async text => {
+      document.getElementById('mapOn').value = ''; document.getElementById('cInt').value = 'auto'; document.querySelector('#style button[data-v="clay"]').click(); document.getElementById('dTrees').checked = false;
+      const asked = []; const load0 = ATSentinel.load; ATSentinel.load = (o, h, opt = {}) => { asked.push(opt.id || null); return load0(o, h, opt); };
+      await TM.openProject(text); ATSentinel.load = load0;
+      const M = TM.M; return { name: M.site.name, size: 2 * M.half, mapOn: document.getElementById('mapOn').value, cInt: document.getElementById('cInt').value, style: document.querySelector('#style button.on').dataset.v, trees: document.getElementById('dTrees').checked, parcel: !!M.parcel, under: !!TM.UNDER, asked, note: document.getElementById('projNote').textContent };
+    }, proj);
+    ok(pj.format === 'atools-terrain' && pj.data && pj.data.s2 === 'fake' && pj.parcel && pj.underlay && proj.length < 3e6, `Terrain Model: the project file holds the site, settings, scenes, parcel and underlay (${(proj.length / 1e3).toFixed(0)} kB)`);
+    ok(reopened.size === 500 && reopened.mapOn === 'lc' && reopened.cInt === '2' && reopened.style === 'atlas' && reopened.trees && reopened.parcel && reopened.under && reopened.asked.includes('fake'), `Terrain Model: opening the project builds the same model with the same settings and scenes ${JSON.stringify(reopened)}`);
+    ok(!p.errs.length, `Terrain Model: project file without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    await ctx.close();
+  }
+
+  // 7. Terrain Model with a tree height proxy (?chm=): a synthetic canopy tile, 15 m in the west half and bare in the
+  //    east, served with range requests and CORS from another origin; trees take its heights.
+  {
+    const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
+    const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
+    const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+    // A 1024 × 1024 tiled 8-bit GeoTIFF in web-mercator metres (1.2 m pixels) around the site.
+    const W = 1024, TS = 512, px = 1.2, R0 = 6378137, mx = lng0 * Math.PI / 180 * R0, my = Math.log(Math.tan((90 + lat0) * Math.PI / 360)) * R0;
+    const x0 = mx - W * px / 2, y0 = my + W * px / 2, tiles = [];
+    for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) { const t = Buffer.alloc(TS * TS); for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) t[y * TS + x] = tx * TS + x < W / 2 ? 15 : 0; tiles.push(t); }
+    const tags = [[256, 3, 1, W], [257, 3, 1, W], [258, 3, 1, 8], [259, 3, 1, 1], [262, 3, 1, 1], [277, 3, 1, 1], [322, 3, 1, TS], [323, 3, 1, TS], [324, 4, 4, 'offs'], [325, 4, 4, 'cnts'], [339, 3, 1, 1], [33550, 12, 3, 'scale'], [33922, 12, 6, 'tie']];
+    const ifdLen = 2 + tags.length * 12 + 4, extra = 8 + ifdLen, offsAt = extra, cntsAt = offsAt + 16, scaleAt = cntsAt + 16, tieAt = scaleAt + 24, dataAt = tieAt + 48;
+    const head = Buffer.alloc(dataAt); head.write('II', 0); head.writeUInt16LE(42, 2); head.writeUInt32LE(8, 4); head.writeUInt16LE(tags.length, 8);
+    tags.forEach(([id, ty, n, v], k) => { const e = 10 + k * 12; head.writeUInt16LE(id, e); head.writeUInt16LE(ty, e + 2); head.writeUInt32LE(n, e + 4);
+      const at = { offs: offsAt, cnts: cntsAt, scale: scaleAt, tie: tieAt }[v]; if (at !== undefined) head.writeUInt32LE(at, e + 8); else if (ty === 3) head.writeUInt16LE(v, e + 8); else head.writeUInt32LE(v, e + 8); });
+    tiles.forEach((t, k) => { head.writeUInt32LE(dataAt + k * TS * TS, offsAt + 4 * k); head.writeUInt32LE(TS * TS, cntsAt + 4 * k); });
+    [px, px, 0].forEach((v, k) => head.writeDoubleLE(v, scaleAt + 8 * k)); [0, 0, 0, x0, y0, 0].forEach((v, k) => head.writeDoubleLE(v, tieAt + 8 * k));
+    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0;
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+    await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
+    const p = await ctx.newPage(); p.errs = [];
+    p.on('pageerror', e => p.errs.push(e.message));
+    p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
+    await p.route('**/*', r => {
+      const u = r.request().url(), q = u.split('?')[0]; let m;
+      if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
+      if (q.startsWith('https://chm.test/chm/')) {
+        chmHits++; const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range' };
+        if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+        const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], tif.length - 1) : tif.length - 1;
+        return r.fulfill({ status: 206, body: tif.subarray(a, b + 1), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/${tif.length}`, 'Content-Type': 'image/tiff' } });
+      }
+      if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
+      if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
+      if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (/overpass|interpreter/.test(u)) return json(r, F.osm());
+      return r.abort();
+    });
+    await p.goto('https://atools.test/tools/terrain-model/index.html?chm=https://chm.test/'); await p.waitForTimeout(500);
+    const shown = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && ATools.chmProxy());
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    const ch = await p.evaluate(async () => {
+      const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));
+      const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');
+      return { chm: !!M.chm, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
+    });
+    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Terrain Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => document.getElementById('chmLabel').offsetParent === null && !ATools.chmProxy()) && !p.errs.length, `Terrain Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 
