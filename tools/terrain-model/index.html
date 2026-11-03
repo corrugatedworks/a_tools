@@ -70,6 +70,7 @@
         <div class="field"><label for="mapOn">Map on the ground</label>
           <select id="mapOn"><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
             <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
+            <optgroup label="Sun and wind"><option value="sunh">Hours of direct sun</option><option value="irr">Solar irradiation</option><option value="wind">Wind exposure</option></optgroup>
             <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
             <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select></div>
         <div class="field"><label for="cInt">Contours every</label>
@@ -91,6 +92,20 @@
         <label><input type="checkbox" id="sLabels" checked>Labels</label>
       </div>
       <div class="legend-col" id="legend"></div>
+    </div>
+
+    <div class="group" id="gSun">
+      <p class="group-title">Sun and wind</p>
+      <div class="field"><span class="label">Day</span>
+        <div class="seg" id="sunDay"><button data-v="06-21" class="on">21 Jun</button><button data-v="03-20">Equinox</button><button data-v="12-21">21 Dec</button><button data-v="today">Today</button></div>
+      </div>
+      <div class="field"><label for="sunTime">Time <span class="unit" id="sunTimeV">10:00</span></label><input id="sunTime" type="range" min="4" max="21" step="0.25" value="10"></div>
+      <div class="row" style="align-items:center;gap:12px"><button id="sunPlay" class="btn" style="flex:0 0 auto">Play the day</button>
+        <label class="check" style="margin:0"><input type="checkbox" id="sPaths" checked>Sun paths</label></div>
+      <p class="hint" id="sunNote">Shadows fall from the ground, buildings and trees.</p>
+      <div class="field" style="margin-top:8px"><label for="season">Season for the sun and wind maps</label>
+        <select id="season"><option value="summer">Summer · 21 Jun, winds Jun–Aug</option><option value="equinox">Spring and autumn · equinox, winds Mar–May, Sep–Nov</option><option value="winter">Winter · 21 Dec, winds Dec–Feb</option><option value="year" selected>Whole year</option></select></div>
+      <div id="rose"></div>
     </div>
 
     <div class="group" id="gReport">
@@ -135,7 +150,7 @@
           <button class="btn" data-x="tif" disabled>Elevation .tif</button><button class="btn" data-x="tifslope" disabled>Slope .tif</button>
           <button class="btn" data-x="tifhand" disabled>Height above water .tif</button><button class="btn" data-x="geojson" disabled>Layers .geojson</button>
           <button class="btn" data-x="shp" disabled>Shapefiles .zip</button><button class="btn" data-x="kmz" disabled>Google Earth .kmz</button>
-          <button class="btn" data-x="kml" disabled>Outline .kml</button>
+          <button class="btn" data-x="kml" disabled>Outline .kml</button><button class="btn" data-x="tifmap" disabled>Map shown .tif</button>
         </div>
         <p class="hint">GeoTIFF in WGS 84 (EPSG:4326): metres above sea level, slope in degrees, height above the nearest stream or water in metres. GeoJSON and the shapefiles hold contours, roads, water, land cover, buildings with heights, trees, flow lines, flood bands (1, 2, 5 m), catchments and sea level rise, with attributes. The .kmz shows the plan, buildings in 3D and the analysis outlines in Google Earth.</p>
       </div>
@@ -153,7 +168,7 @@
         </div>
         <p class="hint">Red cuts, blue scores the outline of the next plate for gluing in register, black engraves the plate number. Check the files before cutting.</p>
       </div>
-      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); sea level rise IPCC AR6 WGI Table 9.9. Trees inside woods and from satellite are placed by rule, not measured.</p>
+      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Trees inside woods and from satellite are placed by rule, not measured.</p>
     </div>
   </aside>
 
@@ -191,6 +206,9 @@
 <script src="../../assets/lib/sentinel.js"></script>
 <script src="../../assets/lib/landcover.js"></script>
 <script src="../../assets/lib/opendata.js"></script>
+<script src="../../assets/lib/sun.js"></script>
+<script src="../../assets/lib/climate.js"></script>
+<script src="../../assets/lib/sunwind.js"></script>
 <script src="../../assets/lib/pmtiles.js"></script>
 <script src="../../assets/lib/overture.js"></script>
 <script src="../../assets/lib/export3d.js"></script>

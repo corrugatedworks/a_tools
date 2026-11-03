@@ -45,7 +45,7 @@ seg('dlTab', v => document.querySelectorAll('.dl').forEach(d => d.hidden = d.dat
 
 // ---------- Progress card ----------
 const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHSL)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
-  ['hist', 'Water history 1984–2021 (JRC)'], ['bathy', 'Sea floor (EMODnet or ETOPO1)'], ['wd', 'Listed buildings (Wikidata)'], ['shape', 'Shaping the ground'], ['analyse', 'Slope, aspect and flow'], ['assemble', 'Assembling the 3D model']];
+  ['hist', 'Water history 1984–2021 (JRC)'], ['bathy', 'Sea floor (EMODnet or ETOPO1)'], ['wind', 'Wind, last year hour by hour (ERA5)'], ['wd', 'Listed buildings (Wikidata)'], ['shape', 'Shaping the ground'], ['analyse', 'Slope, aspect and flow'], ['assemble', 'Assembling the 3D model']];
 let prog = {};
 function progress(title) {
   prog = {}; const el = $('progress'); el.hidden = false; $('empty').hidden = true;
@@ -106,6 +106,9 @@ async function build() {
   const s2w = want.s ? ATSentinel.load(o, half, { season: 'leafOff', bands: ['red', 'nir', 'green'], rgb: false, maxCloud: 40, tries: 3, onStep: s => step('s2w', 'run', s) }).then(r => { step('s2w', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2w', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   if (want.sea) step('bathy', 'run'); else step('bathy', 'skip', 'off');
   const bathy = want.sea ? ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
+  step('wind', 'run');
+  const windY = new Date().getUTCFullYear() - 1;
+  const wind = ATSunWind.fetchWind(o, windY).then(hours => { step('wind', 'ok', `${windY} · ${hours.length.toLocaleString('en-US')} hours`); return { year: windY, hours }; }, e => { step('wind', 'fail', e.why || 'not reached'); return null; });
   if (want.p) step('wd', 'run'); else step('wd', 'skip', 'off');
   const wd = want.p ? ATOpen.heritage(o, half).then(r => { step('wd', 'ok', `${r.length} listed or historic`); return r; }, () => { step('wd', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
   if (want.h) step('hist', 'run'); else step('hist', 'skip', 'off');
@@ -113,7 +116,7 @@ async function build() {
 
   let T0;
   try { T0 = await dem; } catch (e) { $('status').textContent = 'Could not load the elevation. ' + (e.why || 'Try again in a minute.'); $('build').disabled = false; $('progress').hidden = true; if (!M) $('empty').hidden = false; return; }
-  const [jo, OV, G, S2, H, W, BA, WD] = await Promise.all([osm, ovt, ghsl, s2, hist, s2w, bathy, wd]);
+  const [jo, OV, G, S2, H, W, BA, WD, WI] = await Promise.all([osm, ovt, ghsl, s2, hist, s2w, bathy, wd, wind]);
   const j = mergeSources(jo, OV, o, half);
   await tick();
 
@@ -158,11 +161,11 @@ async function build() {
   // Land cover in nine classes from the satellite scenes, the terrain and the mapped layers.
   const lc = S2 ? ATCover.classify({ s2: S2, winter: W, T: Tn, A, cover }) : null;
   const trees = want.t ? ATLand.trees(lay, cover, half, { s2: S2, lc, max: SIZE >= 3000 ? 60000 : 45000 }) : [];
-  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
+  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
   M.interval = autoInterval(rep.relief);
   buildScene();
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
-  report(); legend(); scaleOptions(true);
+  report(); legend(); scaleOptions(true); updateSun(); drawRose();
   document.querySelectorAll('[data-x]').forEach(b => b.disabled = false);
   $('build').disabled = false;
   const osmGone = needOsm && (!jo || jo.failed.length), miss = [j || !needOsm ? '' : 'OpenStreetMap and Overture', S2 || !want.s ? '' : 'Sentinel-2'].filter(Boolean);
@@ -255,6 +258,9 @@ const MAPS = {
   ndbi: { title: 'Built-up (NDBI)', breaks: [-0.3, -0.1, 0, 0.1], labels: ['< −0.3 vegetation, water', '−0.3 to −0.1', '−0.1 to 0', '0 to 0.1 built or bare', '> 0.1 roofs, paving, rock'], ramp: ['#eaeee2', '#f3f1ea', '#e9dfd3', '#d8c3ae', '#b99a82'] },
   lc: { title: 'Land cover (Sentinel-2, by rule)', labels: ['Trees', 'Shrubs, maquis', 'Grass, meadow', 'Fields, crops', 'Wetland', 'Bare ground, sand, rock', 'Paved, sealed ground', 'Buildings', 'Water'] },
   leaf: { title: 'Evergreen and deciduous', labels: ['Evergreen trees and maquis', 'Deciduous trees and shrubs', 'Trees, leaf type unclear'], ramp: ['#71906b', '#cdb97c', '#c3cbb3'] },
+  sunh: { title: 'Hours of direct sun', breaks: [2, 4, 6, 8, 10], labels: ['< 2 h', '2–4 h', '4–6 h', '6–8 h', '8–10 h', '> 10 h'], ramp: ['#5d6579', '#8e909a', '#bdb8a6', '#e2d29d', '#efbf6a', '#e39a4a'] },
+  irr: { title: 'Solar irradiation, clear sky, kWh/m² a day', breaks: [2, 3, 4, 5, 6, 7], labels: ['< 2', '2–3', '3–4', '4–5', '5–6', '6–7', '> 7'], ramp: ['#5d6579', '#878a96', '#b0ad9f', '#d6cb9e', '#ebc77e', '#e8a95a', '#d6823f'] },
+  wind: { title: 'Wind exposure (speed against open ground)', breaks: [0.5, 0.75, 0.9, 1.05], labels: ['< 50% sheltered', '50–75%', '75–90%', '90–105% open', '> 105% exposed'], ramp: ['#6f9b88', '#a9c4ae', '#e8ebe0', '#e6c7a4', '#cf8a68'] },
   wc: { title: 'ESA WorldCover 2021 (via Overture)', labels: ['Trees', 'Shrubland', 'Grassland', 'Cropland', 'Wetland', 'Bare, sparse vegetation', 'Built-up'] },
   change: { title: 'Change since 2017', labels: ['New building or paving', 'Vegetation lost', 'Vegetation gained', 'Became water', 'Water receded'], ramp: ['#b8664a', '#dca97a', '#8fae7a', '#5f93ba', '#cbbd9e'] },
   burn: { title: 'Burn scars', labels: ['Low severity (dNBR 0.10–0.27)', 'Moderate-low (0.27–0.44)', 'Moderate-high (0.44–0.66)', 'High severity (> 0.66)', 'Regrowth (dNBR < −0.25)'], ramp: ['#ecd29f', '#dfa36f', '#c46b46', '#8f3b2c', '#a3c48f'] },
@@ -270,6 +276,10 @@ const lcRamp = () => LC_RAMP[segVal('style')] || LC_RAMP.atlas;
 // Maps on the Sentinel-2 grid (row 0 north): colour per cell, class per cell (for the legend) and the class labels.
 // Returns null when the data is missing; { loading } while a scene is still being read.
 function gridMap(kind) {
+  if (kind === 'sunh' || kind === 'irr' || kind === 'wind') {
+    const r = swMap(kind); if (!r || r.loading || r.error) return r || null;
+    const m = MAPS[kind]; return { n: r.n, cls: q => classOf(r.v[q], m.breaks), ramp: m.ramp, labels: m.labels, val: r.v, res: r };
+  }
   const s = M.s2; if (!s) return null;
   const ix = (arr, m) => q => { const v = arr[q]; return isNaN(v) ? -1 : classOf(v, m.breaks); };
   if (['ndvi', 'ndmi', 'ndwi', 'ndbi'].includes(kind)) { const m = MAPS[kind]; return { n: s.n, cls: ix(s[kind], m), ramp: m.ramp, labels: m.labels }; }
@@ -283,7 +293,7 @@ function gridMap(kind) {
   }
   return null;
 }
-const GRID_KINDS = ['ndvi', 'ndmi', 'ndwi', 'ndbi', 'lc', 'leaf', 'wc', 'change', 'burn'];
+const GRID_KINDS = ['ndvi', 'ndmi', 'ndwi', 'ndbi', 'lc', 'leaf', 'wc', 'change', 'burn', 'sunh', 'irr', 'wind'];
 // ESA WorldCover (Overture's land_cover polygons) on the land cover grid, and how often it agrees with ours.
 const WC_CODE = { forest: 1, shrub: 2, grass: 3, crop: 4, wetland: 5, mangrove: 5, barren: 6, moss: 6, snow: 6, urban: 7 };
 function wcGrid() {
@@ -307,6 +317,27 @@ function wcGrid() {
   }
   const top = Object.entries(conf).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([key, v]) => { const [a, b] = key.split('>').map(Number); return `${MAPS.lc.labels[a - 1].toLowerCase()} here, ${MAPS.wc.labels[b - 1].toLowerCase()} there (${Math.round(100 * v / both)}%)`; });
   return (M.cache.wc = { n, cls, agree: both ? agree / both : 0, both, top });
+}
+// Sun and wind maps on a surface model (ground, buildings, tree crowns), per season; the sun ones are traced in the
+// background the first time they are asked for.
+function swSurface() { return M.sw.S || (M.sw.S = ATSunWind.surface({ T: M.T, buildings: M.buildings, trees: M.trees, n: Math.min(200, Math.ceil(SIZE / 5)) })); }
+function swMap(kind) {
+  const season = $('season').value, key = kind + ':' + season;
+  if (M.sw[key]) return M.sw[key];
+  if (kind === 'wind') {
+    if (!M.wind) return { error: 'The wind record (ERA5 via Open-Meteo) could not be loaded. Build again to retry.' };
+    const S = swSurface(), R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths(season, M.site.lat));
+    return (M.sw[key] = { n: S.n, v: ATSunWind.exposure(S, R, { reach: Math.min(400, Math.max(150, SIZE / 4)) }), rose: R, season });
+  }
+  const m0 = M; m0.sw[key] = { loading: true, msg: 'Tracing the sun over the ground, buildings and trees…' };
+  setTimeout(async () => {
+    try {
+      const S = swSurface(), r = await ATSunWind.sun(S, m0.site.lat, m0.site.lng, ATSunWind.seasonDays(season, new Date().getFullYear(), m0.site.lat), { tz: ATSun.guessTz(m0.site.lat, m0.site.lng), stepMin: SIZE > 2000 ? 30 : 20, onStep: tick });
+      m0.sw['sunh:' + season] = { n: S.n, v: r.hours, season }; m0.sw['irr:' + season] = { n: S.n, v: r.kwh, season };
+    } catch (e) { console.error(e); m0.sw[key] = { error: 'The sun could not be traced: ' + e.message }; }
+    if (M === m0) repaint();
+  }, 30);
+  return m0.sw[key];
 }
 // Change and burn maps need more scenes: read them the first time the map is chosen.
 function ensureExtra(kind) {
@@ -499,14 +530,16 @@ function buildScene() {
     parts.sea = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: st.water, transparent: true, opacity: 0.45, roughness: 0.3, depthWrite: false, clippingPlanes: [clip] }));
     parts.sea.renderOrder = 2; world.add(parts.sea);
   }
-  // Light and shadow camera cover the site.
-  sun.position.set(-half * 1.2, half * 0.9, half * 1.4 + (T.max - T.min) * vx); sun.target.position.set(0, 0, 0);
-  const sc = sun.shadow.camera, r = half * 1.6; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = half * 8; sc.updateProjectionMatrix();
+  // Sun paths; light and shadow camera cover the site, the sun stands where it is on the chosen day and time.
+  parts.paths = sunPaths(); parts.paths.visible = $('sPaths').checked; world.add(parts.paths);
+  sun.target.position.set(0, 0, 0);
+  const sc = sun.shadow.camera, r = half * 1.6; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = half * 10; sc.updateProjectionMatrix();
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = SIZE / 2000;
   renderer.shadowMap.enabled = $('sShadow').checked;
   $('north').hidden = false; $('scaleNote').hidden = false;
   $('scaleNote').textContent = `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square · ${M.T.src} · contours ${contourInterval() || 'off'}${contourInterval() ? ' m' : ''}${vx > 1 ? ' · heights ×' + vx : ''}`;
   setView(segVal('view') || 'persp', !M.viewSet); M.viewSet = true;
+  updateSun();
   requestRender();
 }
 function plinthGeometry() {
@@ -553,6 +586,68 @@ function label(text, size) {
   const w = Math.ceil(g.measureText(text).width) + 8; c.width = w; c.height = fs + 12; g.font = `500 ${fs}px Inter, sans-serif`; g.fillStyle = '#4a4945'; g.textBaseline = 'middle'; g.fillText(text, 4, c.height / 2);
   const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); s.scale.set(size * w / c.height, size, 1); s.renderOrder = 10; return s;
+}
+// ---------- Sun ----------
+const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);
+function sunDate(v = segVal('sunDay')) { const Y = new Date().getFullYear(); if (v === 'today') { const d = new Date(); return { Y, M: d.getMonth() + 1, D: d.getDate() }; } const [m, d] = v.split('-').map(Number); return { Y, M: m, D: d }; }
+const sunAt = (t, d = sunDate()) => ATSun.position(new Date(Date.UTC(d.Y, d.M - 1, d.D) + (t - sunTz()) * 36e5), (M || { site }).site.lat, (M || { site }).site.lng);
+const hhmm = t => `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.round((t % 1) * 60) % 60).padStart(2, '0')}`;
+const DIR8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+// Point on the sun dome: centre at the lowest ground, radius 1.25 × the half side (scene units).
+const domeAt = (p, R, z0) => [R * Math.sin(p.az) * Math.cos(p.alt), R * Math.cos(p.az) * Math.cos(p.alt), z0 + R * Math.sin(p.alt)];
+function sunPaths() {
+  const gr = new THREE.Group(), R = M.half * 1.25, days = [['06-21', 0xc8553d], ['03-20', 0x9a8f5a], ['12-21', 0x4f7fa8]];
+  days.forEach(([v, col]) => {
+    const d = sunDate(v), P = [], H = [];
+    for (let t = 0; t <= 24; t += 1 / 6) { const p = sunAt(t, d); if (p.alt > 0) { P.push(...domeAt(p, R, 0)); if (Math.abs(t - Math.round(t)) < 1e-6) H.push(...domeAt(p, R, 0)); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    gr.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 })));
+    const h = new THREE.BufferGeometry(); h.setAttribute('position', new THREE.Float32BufferAttribute(H, 3));
+    gr.add(new THREE.Points(h, new THREE.PointsMaterial({ color: col, size: 5, sizeAttenuation: false })));
+  });
+  const C = []; for (let a = 0; a <= 360; a += 3) C.push(R * Math.sin(a * rad), R * Math.cos(a * rad), 0);
+  const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(C, 3));
+  gr.add(new THREE.Line(cg, new THREE.LineDashedMaterial({ color: 0x9a968c, dashSize: R * 0.03, gapSize: R * 0.02 })).computeLineDistances());
+  const now = new THREE.Mesh(new THREE.SphereGeometry(M.half * 0.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0xe9a03b }));
+  now.name = 'sunNow'; gr.add(now);
+  return gr;
+}
+function updateSun(tAt = null) {
+  const t = tAt == null ? +$('sunTime').value : tAt; $('sunTimeV').textContent = hhmm(t);
+  if (!M) return;
+  const p = sunAt(t), d = sunDate(), half = M.half, dayTxt = new Date(Date.UTC(d.Y, d.M - 1, d.D)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  if (p.alt > 0) {
+    const R = half * 4; sun.position.set(R * Math.sin(p.az) * Math.cos(p.alt), R * Math.cos(p.az) * Math.cos(p.alt), R * Math.sin(p.alt));
+    sun.intensity = 0.5 + 1.6 * Math.min(1, Math.sin(p.alt) * 2.2); hemi.intensity = 1.35;
+  } else { sun.intensity = 0; hemi.intensity = 0.8; }
+  const dot = parts.paths && parts.paths.getObjectByName('sunNow');
+  if (dot) { dot.visible = p.alt > 0; dot.position.set(...domeAt(p, half * 1.25, 0)); }
+  const tz = sunTz();
+  $('sunNote').textContent = p.alt > 0 ? `${dayTxt}, ${hhmm(t)} (UTC${tz >= 0 ? '+' : ''}${tz}): the sun stands ${Math.round(p.alt / rad)}° high in the ${DIR8[Math.round(p.az / rad / 45) % 8]} (${Math.round(p.az / rad)}°). Shadows fall from the ground, buildings and trees.` : `${dayTxt}, ${hhmm(t)}: the sun is below the horizon.`;
+  requestRender();
+}
+seg('sunDay', () => updateSun());
+$('sunTime').addEventListener('input', () => { stopPlay(); updateSun(); });
+$('sPaths').addEventListener('change', () => { if (parts.paths) { parts.paths.visible = $('sPaths').checked; requestRender(); } });
+let playing = 0;
+function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = 0; $('sunPlay').textContent = 'Play the day'; } }
+$('sunPlay').addEventListener('click', () => {
+  if (playing) return stopPlay();
+  let rise = 12, set = 12; for (let t = 0; t <= 24; t += 0.05) if (sunAt(t).alt > 0) { rise = Math.min(rise, t); set = Math.max(set, t); }
+  const t0 = performance.now(), dur = 12000; $('sunPlay').textContent = 'Stop';
+  const stepF = now => { const f = Math.min(1, (now - t0) / dur), t = rise + (set - rise) * f; $('sunTime').value = Math.max(4, Math.min(21, t)); updateSun(t); playing = f < 1 ? requestAnimationFrame(stepF) : 0; if (!playing) $('sunPlay').textContent = 'Play the day'; };
+  playing = requestAnimationFrame(stepF);
+});
+// Wind rose of the chosen season: eight petals, length by frequency, colour by mean speed.
+function drawRose() {
+  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<span></span><span>No wind record: Open-Meteo could not be reached.</span>' : ''; return; }
+  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ATClimate.BIN_COLORS[Math.min(4, Math.floor(v / 2))];
+  const wedge = (k, r) => { const a0 = (k * 45 - 20) * rad, a1 = (k * 45 + 20) * rad; return `M66 66 L${(66 + r * Math.sin(a0)).toFixed(1)} ${(66 - r * Math.cos(a0)).toFixed(1)} A${r} ${r} 0 0 1 ${(66 + r * Math.sin(a1)).toFixed(1)} ${(66 - r * Math.cos(a1)).toFixed(1)}Z`; };
+  let svg = `<svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" fill="none" stroke="#dcd8cf"/><circle cx="66" cy="66" r="27" fill="none" stroke="#ebe8e1"/>`;
+  R.freq.forEach((f, k) => { if (f > 0) svg += `<path d="${wedge(k, 6 + 48 * f / mx)}" fill="${col(R.speed[k])}" stroke="#fff" stroke-width="0.6"/>`; });
+  svg += ['N', 'E', 'S', 'W'].map((t, k) => `<text x="${66 + 62 * Math.sin(k * Math.PI / 2)}" y="${66 - 62 * Math.cos(k * Math.PI / 2) + 3}" font-size="8" text-anchor="middle" fill="#6d6a63">${t}</text>`).join('') + '</svg>';
+  const top = R.freq.indexOf(Math.max(...R.freq)), mean = R.freq.reduce((a, f, k) => a + f * R.speed[k], 0) / Math.max(1e-6, R.freq.reduce((a, f) => a + f, 0));
+  el.innerHTML = svg + `<span>Wind ${M.wind.year}, ${seasonText(true)}: mostly from the ${DIR8[top]} (${Math.round(100 * R.freq[top])}% of hours), ${mean.toFixed(1)} m/s on average; calm ${Math.round(100 * R.calm)}%. Petals: how often; colour: mean speed (pale under 2 m/s, dark over 8). ERA5 via Open-Meteo.</span>`;
 }
 function placeLabels() {
   const gr = new THREE.Group(), vx = VX(), size = SIZE * 0.017, P = [];
@@ -669,6 +764,7 @@ function repaint() {
 }
 seg('style', v => { $('satBox').hidden = v !== 'sat'; repaint(); });
 $('mapOn').addEventListener('change', () => ensureExtra($('mapOn').value));
+$('season').addEventListener('change', () => { drawRose(); repaint(); });
 ['satSrc', 'mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
 $('sBuild').addEventListener('change', () => { if (parts.buildings) { parts.buildings.visible = $('sBuild').checked; repaint(); } });
 $('sTrees').addEventListener('change', () => { if (parts.trees) { parts.trees.visible = $('sTrees').checked; requestRender(); } });
@@ -707,7 +803,7 @@ function legend() {
   }
   if (GRID_KINDS.includes(kind)) {
     const gm = gridMap(kind);
-    if (!gm || gm.loading || gm.error) { el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="font-weight:400">${!gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? 'Reading an earlier Sentinel-2 scene…' : gm.error}</span>`; return; }
+    if (!gm || gm.loading || gm.error) { el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="font-weight:400">${!gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</span>`; return; }
     const c = new Array(gm.ramp.length).fill(0), N2 = gm.n * gm.n; for (let q = 0; q < N2; q++) { const k = gm.cls(q); if (k >= 0 && k < c.length) c[k]++; }
     rows = gm.ramp.map((col, i) => [col, gm.labels[i], (Math.round(1000 * c[i] / N2) / 10) + '%']);
     if (kind === 'lc' || kind === 'wc' || kind === 'change' || kind === 'burn') rows = rows.map((r, i) => [...r, c[i] * (gm.n === M.s2.n ? M.s2.step ** 2 : 1)]).map(r => [r[0], r[1], ha(r[3])]);
@@ -730,11 +826,15 @@ function legend() {
       ndwi: `Open water and wet ground, Sentinel-2 ${M.s2 ? M.s2.date : ''} (green against near infrared).`,
       ndbi: `Roofs, paving and bare rock reflect more short-wave than near infrared, Sentinel-2 ${M.s2 ? M.s2.date : ''}. Bare soil reads high too; the land cover map tells them apart.`,
       lc: M.lc ? `Classified by rule on the 10 m grid from Sentinel-2 ${M.lc.date}${M.lc.winterDate ? ' and ' + M.lc.winterDate : ''} (NDVI, NDWI, NDBI, scene classes), slope and wetness, with mapped buildings, roads, water, woods and fields from OpenStreetMap and Overture. Not a trained land cover product: check it on site.` : '',
+      sunh: `Direct sun on ${seasonText()}, from the terrain, buildings and tree crowns, on a ${Math.round(2 * M.half / Math.min(200, Math.ceil(SIZE / 5)))} m grid. Clear sky; clouds are not counted. Tree tops count as lit; the ground beside them gets their shade.`,
+      irr: `Sun energy reaching the ground and roofs on ${seasonText()}, clear sky (Meinel beam, isotropic diffuse sky), with slope, orientation and shading. Real days with cloud receive less.`,
+      wind: (r => r && r.rose ? `Wind speed against open ground, from how high the slopes, buildings and trees upwind stand (horizon angle within ${Math.round(Math.min(400, Math.max(150, SIZE / 4)))} m), weighted by the ${M.wind.year} winds of ${seasonText(true)}. A rule of thumb, not CFD: it does not model gusts, channelling between buildings or turbulence.` : '')(M.sw['wind:' + $('season').value]),
       wc: (w => w ? `ESA WorldCover 2021 (10 m, CC BY 4.0), as the simplified land cover polygons of Overture Maps; water is not in it. It agrees with the land cover of this tool on ${Math.round(100 * w.agree)}% of the land${w.top.length ? '. Most differences: ' + w.top.join('; ') : ''}.` : 'Overture had no WorldCover polygons here, or Sentinel-2 is off.')(wcGrid()),
       leaf: M.s2w ? `Trees and maquis that stay green in winter (Sentinel-2 ${M.s2w.date}) against those that drop their leaves. Evergreen ones are drawn as conifers in 3D.` : 'No clear winter scene was found, so the leaf type is not known.',
       change: (r => r && r.from ? `Sentinel-2 ${r.from} against ${r.to}, both summer scenes. NDVI change over 0.22, with roofs, roads or a rise in NDBI for new building. Crops and dry years also change NDVI.` : '')(M.extra.change),
       burn: (r => r && r.to ? (r.single ? `Normalised burn ratio of ${r.to} alone (no earlier clear scene): only fresh, dark burnt ground shows.` : `dNBR: burn ratio of ${r.from} minus ${r.to} (near against short-wave infrared, USGS classes). Fires of the last year or two show; harvests and clearings can read as burnt.`) : '')(M.extra.burn), hist: 'Share of months the ground was under water, 1984–2021 (Landsat).' }[kind]}</span>`;
 }
+const seasonText = (wind = false) => ({ summer: wind ? 'June to August' : '21 June', winter: wind ? 'December to February' : '21 December', equinox: wind ? 'spring and autumn' : 'the equinox', year: wind ? 'the whole year' : 'an average day of the year (21 June, the equinoxes and 21 December)' })[$('season').value];
 const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');
 function report() {
   const r = M.rep, b = M.buildings, known = b.filter(x => x.known).length, osmT = M.trees.filter(t => t.src === 'osm').length;
@@ -792,6 +892,17 @@ function exportScene({ trees = $('xTree').value } = {}) {
   const lcC = lcRamp();
   lcPolys().forEach(c => c.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Land cover::' + c.name, hexRgb(lcC[c.id - 1])), pts: drape([...r, r[0]], 0.08), closed: true, name: c.name }))));
   ['change', 'burn'].forEach(k => extraPolys(k).forEach(c => c.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer(`Analysis::${MAPS[k].title}::${c.name}`, hexRgb(MAPS[k].ramp[c.id - 1])), pts: drape([...r, r[0]], 0.1), closed: true, name: c.name })))));
+  // Sun paths on a dome over the site (radius 1.25 × the half side, centred at the lowest ground), and the outlines of
+  // the sun or wind map shown.
+  if ($('sPaths').checked) [['06-21', '21 June'], ['03-20', 'equinox'], ['12-21', '21 December']].forEach(([v, nm]) => {
+    const d = sunDate(v), pts = []; for (let t = 0; t <= 24; t += 1 / 6) { const p = sunAt(t, d); if (p.alt > 0) { const q = domeAt(p, half * 1.25, 0); pts.push([q[0], q[1], T.min + q[2]]); } }
+    if (pts.length > 1) X.lines.push({ layer: layer('Sun paths', [200, 140, 60]), pts, name: 'sun path ' + nm });
+  });
+  const mk = $('mapOn').value;
+  if (['sunh', 'irr', 'wind'].includes(mk)) { const gm = gridMap(mk); if (gm && gm.cls) {
+    const g2 = { n: gm.n, step: 2 * half / gm.n, half, cls: Uint8Array.from({ length: gm.n * gm.n }, (_, q) => gm.cls(q) + 1) };
+    ATCover.regions(g2, gm.ramp.map((_, i) => i + 1), { minArea: Math.max(100, SIZE * SIZE / 2e4) }).forEach(r => r.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(ring => X.lines.push({ layer: layer(`Analysis::${MAPS[mk].title.replace(/,.*$/, '')}::${gm.labels[r.id - 1]}`, hexRgb(gm.ramp[r.id - 1])), pts: drape([...ring, ring[0]], 0.1), closed: true, name: `${MAPS[mk].title}: ${gm.labels[r.id - 1]} (${$('season').value})` }))));
+  } }
   // Place names as named points.
   (M.places || []).forEach(pl => X.points.push({ layer: layer('Labels', [70, 66, 58]), p: [pl.x, pl.y, flat ? 0 : ground(pl.x, pl.y)], name: pl.name }));
   // Roads and rails (centre lines and edges).
@@ -878,6 +989,11 @@ async function download(kind, btn) {
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => paint(4096, { trees: true }).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
+    if (kind === 'tifmap') {
+      const k = $('mapOn').value, v = k ? mapValues(k) : null;
+      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a map on the ground first (Look → Map on the ground).' });
+      saveBlob(base() + `-${k}.tif`, v.node ? geoTiff(v.data) : geoTiffCells(v.data, v.n), 'image/tiff');
+    }
     if (kind === 'shp') saveBlob(base() + '-shapefiles.zip', await shapeZip(), 'application/zip');
     if (kind === 'kmz') saveBlob(base() + '.kmz', await kmz(), 'application/vnd.google-earth.kmz');
     if (kind === 'geojson') saveBlob(base() + '.geojson', geoJson(), 'application/geo+json');
@@ -913,6 +1029,25 @@ function geoTiff(arr) {
   const dLng = T.step / (111320 * Math.cos(M.site.lat * rad)), dLat = T.step / 110540, data = new Float32Array(n * n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = arr[(n - 1 - j) * n + i];
   return ATExport.geotiff(data, n, n, nw.lng, nw.lat, dLng, dLat);
+}
+// The map on the ground as values: node grids (row 0 south) or cell grids (row 0 north); classes as codes 1, 2, ...
+function mapValues(kind) {
+  const T = M.T, A = M.A;
+  const node = { elev: T.z, slope: A.slope, aspect: A.aspect, wet: A.twi, tri: A.tri, tpi: A.tpi, curv: A.curv, flood: A.hand, basins: A.basin }[kind];
+  if (node) return { node: true, data: node, unit: { elev: 'm above sea level', slope: 'degrees', aspect: 'degrees from north', flood: 'm above drainage', basins: 'catchment id' }[kind] || '' };
+  if (kind === 'slr') { const r = slrClasses(); return r ? { node: true, data: r.cls, unit: 'scenario flooding the cell (1 = lowest rise)' } : null; }
+  if (kind === 'hist' && M.hist) return { n: M.hist.size, data: M.hist.occ, unit: '% of months under water' };
+  if (['ndvi', 'ndmi', 'ndwi', 'ndbi'].includes(kind) && M.s2) return { n: M.s2.n, data: M.s2[kind], unit: kind.toUpperCase() };
+  if (kind === 'burn' && M.extra.burn && M.extra.burn.dnbr && !M.extra.burn.single) return { n: M.extra.burn.n, data: M.extra.burn.dnbr, unit: 'dNBR' };
+  const gm = GRID_KINDS.includes(kind) ? gridMap(kind) : null; if (!gm || !gm.cls) return null;
+  if (gm.val) return { n: gm.n, data: gm.val, unit: { sunh: 'hours of direct sun a day', irr: 'kWh/m² a day, clear sky', wind: 'wind speed / open-ground speed' }[kind] };
+  const d = new Float32Array(gm.n * gm.n); for (let q = 0; q < d.length; q++) d[q] = gm.cls(q) + 1;
+  return { n: gm.n, data: d, unit: 'class: ' + gm.labels.map((l, i) => `${i + 1} ${l}`).join(', ') };
+}
+// A cell grid (row 0 north) as a GeoTIFF in WGS 84.
+function geoTiffCells(arr, n) {
+  const Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half, M.half), st = 2 * M.half / n;
+  return ATExport.geotiff(Float32Array.from(arr, v => (isNaN(v) ? -9999 : v)), n, n, nw.lng, nw.lat, st / (111320 * Math.cos(M.site.lat * rad)), st / 110540);
 }
 // Outlines of the flood bands, catchments and sea level rise, as polygons in local metres (cached per model).
 function slrPolys(sel) {
@@ -1094,6 +1229,12 @@ function planSvg() {
   tb += `<g transform="translate(${tx + bw + 16} ${oy + 49})"><path d="M0 -6 L3 4 L0 2 L-3 4 Z" fill="#1b1b19"/><text y="9" font-size="3" text-anchor="middle" font-weight="600">N</text></g>`;
   const legendRows = [['Buildings', '#2b2a27'], ['Trees (mapped or placed by rule)', '#b8c4ad'], ['Water', st.water], ['Woods', st.cover.wood], ['Parks and grass', st.cover.park], ['Fields', st.cover.farmland]];
   legendRows.forEach(([t, c], i) => { tb += `<rect x="${tx}" y="${oy + 64 + i * 6}" width="6" height="4" fill="${c}" stroke="#8d877b" stroke-width="0.1"/>` + txt(oy + 67.2 + i * 6, t, 2.7).replace(`x="${tx}"`, `x="${tx + 9}"`); });
+  // Sun path diagram and the wind rose of the chosen season, 36 mm each.
+  const dy0 = oy + 64 + legendRows.length * 6 + 8;
+  if (dy0 + 48 < ph - 38) {
+    tb += `<g transform="translate(${tx} ${dy0}) scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g>` + txt(dy0 + 40, 'Sun paths: 21 Jun, equinox, 21 Dec', 2.3, 400, '#4a4945');
+    const rs = $('rose').querySelector('svg'); if (rs) tb += `<g transform="translate(${tx + 42} ${dy0}) scale(${36 / 132})">${rs.innerHTML}</g>` + `<text x="${tx + 42}" y="${dy0 + 40}" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
+  }
   tb += txt(ph - 34, 'Data', 2.6, 600) + [`Elevation: ${M.T.src}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', 'Heights: OSM, else GHS-BUILT-H R2023A (EC JRC)', M.s2 ? `Vegetation: Copernicus Sentinel-2, ${M.s2.date}` : '', `Made with a_tools · ${date}`].filter(Boolean).map((t, i) => txt(ph - 29 + i * 4, t, 2.4, 400, '#4a4945')).join('');
   s += layerG('Title', tb);
   return s + '</svg>\n';
@@ -1162,4 +1303,4 @@ function laser() {
 }
 
 $('build').onclick = build;
-window.TM = { get M() { return M; }, build, exportScene, planSvg, laser, printStl, geoJson, geoTiff, paint, setView, scene, renderer, get camera() { return camera; } };
+window.TM = { get M() { return M; }, build, exportScene, planSvg, laser, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };

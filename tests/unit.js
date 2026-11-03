@@ -3,8 +3,9 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW } = ctx.window;
+ctx.ATSun = SUN;
 ctx.ATSentinel = S2; ctx.ATTerrain = TR;
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
 const near = (a, b, e) => Math.abs(a - b) <= e;
@@ -137,6 +138,22 @@ ok(fl[9 + 4] === 1 && fl[27 + 4] === 0 && fl[4] === 0, 'sea level rise: the shor
   const d = OD.seaFloor(T, sea, B), row = [...Array(10)].map((_, i) => T.z[10 * n + i]);
   ok(d < -30 && row.every(v => v <= -0.5) && row.every((v, i) => !i || v >= row[i - 1] - 1e-6) && T.z[10 * n + 15] === 12, `sea floor: below -0.5 m everywhere, deepening offshore to ${d.toFixed(1)} m, land kept (${row.map(v => v.toFixed(1)).join(' ')})`);
 }
+// Sun and wind: a 20 m high east–west wall across a flat 400 m square (4 m cells).
+const sunChecks = (async () => {
+  const nT = 101, Tf = { n: nT, step: 4, half: 200, z: new Float32Array(nT * nT) };
+  const wall = { outer: [[-200, -2], [200, -2], [200, 2], [-200, 2]], holes: [], z0: 0, z1: 20 };
+  const S = SW.surface({ T: Tf, buildings: [wall], trees: [], n: 100 }), at = (x, y) => (Math.floor((200 - y) / 4)) * 100 + Math.floor((x + 200) / 4);
+  const L = SW.lit(S, 30 * Math.PI / 180, Math.PI, new Uint8Array(100 * 100));   // sun in the south, 30° high: shadow 34.6 m to the north
+  ok(L[at(0, -20)] === 1 && L[at(0, 20)] === 0 && L[at(0, 30)] === 0 && L[at(0, 42)] === 1, 'sun: a 20 m wall shades 35 m to the north of it with the sun 30° high in the south, not the south side');
+  const r = await SW.sun(S, 40, 26, [{ Y: 2026, M: 6, D: 21 }], { tz: 3, stepMin: 30 }), w = await SW.sun(S, 40, 26, [{ Y: 2026, M: 12, D: 21 }], { tz: 3, stepMin: 30 });
+  const open = r.hours[at(0, -150)], wOpen = w.hours[at(0, -150)], behind = w.hours[at(0, 10)];
+  ok(open > 14 && open < 15.6 && wOpen > 8.5 && wOpen < 9.8 && behind < 0.6 && r.kwh[at(0, -150)] > 6 && w.kwh[at(0, -150)] < r.kwh[at(0, -150)] / 2,
+    `sun at 40° N: ${open.toFixed(1)} h on open ground on 21 June, ${wOpen.toFixed(1)} h on 21 December and ${behind.toFixed(1)} h just north of the wall; ${r.kwh[at(0, -150)].toFixed(1)} against ${w.kwh[at(0, -150)].toFixed(1)} kWh/m²`);
+  const R = SW.rose([{ month: 0, ws: 6, wd: 180 }, { month: 0, ws: 6, wd: 175 }, { month: 6, ws: 3, wd: 0 }, { month: 0, ws: 0.2, wd: 90 }], [11, 0, 1]);
+  ok(Math.abs(R.freq[4] - 2 / 3) < 1e-9 && Math.abs(R.calm - 1 / 3) < 1e-9 && R.speed[4] === 6, 'wind rose: winter hours only, eight directions, calm hours apart');
+  const E = SW.exposure(S, R, { reach: 200 });
+  ok(E[at(0, 10)] < 0.6 && E[at(0, -10)] > 0.95, `wind from the south: ${Math.round(100 * E[at(0, 10)])}% just north of the wall, ${Math.round(100 * E[at(0, -10)])}% on its windward side`);
+})();
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -150,7 +167,7 @@ ok(new DataView(dbfB.buffer, dbfB.byteOffset).getUint32(4, true) === 1 && new Te
 GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).then(z => {
   const v = new DataView(z.buffer), e = z.length - 22;
   ok(v.getUint32(0, true) === 0x04034b50 && v.getUint32(e, true) === 0x06054b50 && v.getUint16(e + 10, true) === 2 && v.getUint32(14, true) === GIS.crc32(new TextEncoder().encode('hello')), 'ZIP: local header, CRC and central directory with two entries');
-  console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0);
+  sunChecks.then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 const rings = LD.assemble([[[0, 0], [10, 0]], [[10, 0], [10, 10], [0, 10]], [[0, 0], [0, 10]]]);

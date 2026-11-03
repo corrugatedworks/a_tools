@@ -167,6 +167,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
       if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
       if (/overpass|interpreter/.test(u)) return json(r, osm);
+      if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
       if (u.includes('query.wikidata.org')) return json(r, { results: { bindings: [
         { item: { value: 'http://www.wikidata.org/entity/Q1' }, itemLabel: { value: 'Test Camii' }, coord: { value: `Point(${lng0 + 60 * mLng} ${lat0 + 40 * mLat})` }, heritage: { value: 'x' }, h: { value: '42' }, kinds: { value: 'mosque' } },
         { item: { value: 'http://www.wikidata.org/entity/Q2' }, itemLabel: { value: 'Test Kulesi' }, coord: { value: `Point(${lng0 - 120 * mLng} ${lat0 - 90 * mLat})` }, kinds: { value: 'clock tower' } },
@@ -229,6 +230,29 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Terrain Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
     ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Terrain Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
     ok(!p.errs.length, `Terrain Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // Sun and wind: the light follows the day and time, the day plays, the sun and wind maps draw and export.
+    const sw = await p.evaluate(async () => {
+      const out = {}, set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event(e.type === 'range' ? 'input' : 'change')); };
+      set('sunTime', 8); const a = TM.sun.position.clone(); set('sunTime', 16); const b = TM.sun.position.clone();
+      out.moved = a.distanceTo(b) > 10 && Math.sign(a.x) !== Math.sign(b.x); out.note = document.getElementById('sunNote').textContent;
+      document.querySelector('#sunDay button[data-v="12-21"]').click(); set('sunTime', 12); out.winterAlt = TM.sun.position.z / TM.sun.position.length();
+      document.getElementById('sunPlay').click(); await new Promise(r => setTimeout(r, 700)); out.played = +document.getElementById('sunTime').value !== 12; document.getElementById('sunPlay').click();
+      out.rose = !!document.querySelector('#rose svg path');
+      for (const k of ['sunh', 'irr', 'wind']) {
+        set('mapOn', k); await new Promise(r => setTimeout(r, 300));
+        for (let t = 0; t < 300 && /Tracing/.test(document.getElementById('legend').textContent); t++) await new Promise(r => setTimeout(r, 100));
+        await new Promise(r => setTimeout(r, 200)); out[k] = document.getElementById('legend').querySelectorAll('i').length;
+      }
+      set('mapOn', 'sunh'); await new Promise(r => setTimeout(r, 200));
+      const X = TM.exportScene(); out.paths = X.lines.filter(l => l.layer === 'Sun paths').length; out.outl = X.lines.filter(l => /^Analysis::Hours of direct sun::/.test(l.layer)).length;
+      out.svg = /Sun paths: 21 Jun/.test(TM.planSvg());
+      return out;
+    });
+    ok(sw.moved && /sun stands/.test(sw.note) && sw.winterAlt < 0.6 && sw.played && sw.rose, `Terrain Model: the sun follows the time and day, the day plays, the wind rose draws (${sw.note})`);
+    ok(sw.sunh >= 4 && sw.irr >= 4 && sw.wind >= 4 && sw.paths === 3 && sw.outl > 0 && sw.svg, `Terrain Model: sun hours, irradiation and wind exposure maps draw, the sun paths and map outlines go into the 3D file and the plan ${JSON.stringify(sw)}`);
+    const tifm = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="tifmap"]').click())]).then(([d]) => d.path()).then(f => fs.statSync(f).size).catch(() => 0);
+    ok(tifm > 10000, `Terrain Model: the map shown downloads as a GeoTIFF (${tifm} bytes)`);
+    ok(!p.errs.length, `Terrain Model: sun and wind without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await ctx.close();
   }
 
