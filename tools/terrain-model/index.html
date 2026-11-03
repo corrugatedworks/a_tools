@@ -94,6 +94,35 @@
       <div class="legend-col" id="legend"></div>
     </div>
 
+    <div class="group" id="gFiles">
+      <p class="group-title">Your files <span class="unit" style="font-weight:400">stay in this browser</span></p>
+      <div class="field"><label for="fParcel">Parcel boundary <span class="unit">.kml .kmz .geojson .dxf</span></label><input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf"></div>
+      <p class="hint" id="parcelNote">Shown on the model and in every download, scored on the laser plates.</p>
+      <div class="field"><label for="fRef">Reference model <span class="unit">.3dm .obj .glb</span></label><input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf"></div>
+      <div id="refBox" hidden>
+        <div class="grid-2">
+          <div class="field"><label for="refX">East <span class="unit">m</span></label><input id="refX" type="number" step="1" value="0"></div>
+          <div class="field"><label for="refY">North <span class="unit">m</span></label><input id="refY" type="number" step="1" value="0"></div>
+          <div class="field"><label for="refZ">Height <span class="unit">m above sea</span></label><input id="refZ" type="number" step="0.5" value="0"></div>
+          <div class="field"><label for="refR">Turn <span class="unit">° anticlockwise</span></label><input id="refR" type="number" step="1" value="0"></div>
+          <div class="field"><label for="refS">Scale</label><input id="refS" type="number" step="0.01" min="0.001" value="1"></div>
+          <div class="field"><label for="refUp">Up axis</label><select id="refUp"><option value="z">Z (Rhino, CAD)</option><option value="y">Y (OBJ, glTF)</option></select></div>
+        </div>
+        <p class="hint" id="refNote"></p>
+      </div>
+      <div class="field"><label for="fUnder">Underlay plan <span class="unit">.pdf .png .jpg</span></label><input type="file" id="fUnder" accept=".pdf,.png,.jpg,.jpeg,.webp"></div>
+      <div id="undBox" hidden>
+        <div class="field"><label for="undOp">Opacity <span class="unit" id="undOpV">60%</span></label><input id="undOp" type="range" min="0.05" max="1" step="0.05" value="0.6"></div>
+        <div class="grid-2">
+          <div class="field"><label for="undX">Centre east <span class="unit">m</span></label><input id="undX" type="number" step="1" value="0"></div>
+          <div class="field"><label for="undY">Centre north <span class="unit">m</span></label><input id="undY" type="number" step="1" value="0"></div>
+          <div class="field"><label for="undW">Width <span class="unit">m</span></label><input id="undW" type="number" step="1" min="1" value="1000"></div>
+          <div class="field"><label for="undR">Turn <span class="unit">° anticlockwise</span></label><input id="undR" type="number" step="0.5" value="0"></div>
+        </div>
+      </div>
+      <button id="filesClear" class="btn" style="margin-top:8px" hidden>Remove my files</button>
+    </div>
+
     <div class="group" id="gSun">
       <p class="group-title">Sun and wind</p>
       <div class="field"><span class="label">Day</span>
@@ -162,11 +191,20 @@
           <div class="field"><label for="lSheet">Sheet</label><select id="lSheet"><option value="600x400">600 × 400 mm</option><option value="800x500" selected>800 × 500 mm</option><option value="1000x600">1000 × 600 mm</option><option value="420x297">A3</option><option value="594x420">A2</option></select></div>
           <div class="field"><label for="lVx">Height × </label><select id="lVx"><option value="1">1 (true)</option><option value="1.5">1.5</option><option value="2" selected>2</option><option value="3">3</option></select></div>
         </div>
+        <div class="grid-2">
+          <div class="field"><label for="lBld">Buildings on the plates</label><select id="lBld"><option value="score">Scored outline</option><option value="hole">Cut as holes (for blocks)</option><option value="off">Leave off</option></select></div>
+          <div class="field"><label for="lRoad">Streets on the plates</label><select id="lRoad"><option value="score">Scored edges</option><option value="centre">Scored centre line</option><option value="off">Leave off</option></select></div>
+        </div>
+        <label class="check" style="margin-top:6px"><input type="checkbox" id="lNum" checked>Number the buildings (to match the block sheet)</label>
         <p class="hint" id="lInfo">Build a model to see the plates.</p>
         <div class="exports">
           <button class="btn" data-x="lsvg" disabled>Plates .svg</button><button class="btn" data-x="ldxf" disabled>Plates .dxf</button>
+          <button class="btn" data-x="lbrn" disabled>LightBurn .lbrn2</button><button class="btn" data-x="lpdf" disabled>Laser .pdf</button>
+          <button class="btn" data-x="bpdf" disabled>Building blocks .pdf</button><button class="btn" data-x="bcsv" disabled>Building list .csv</button>
         </div>
-        <p class="hint">Red cuts, blue scores the outline of the next plate for gluing in register, black engraves the plate number. Check the files before cutting.</p>
+        <label class="check" style="margin-top:8px"><input type="checkbox" id="lExplode" disabled>Exploded preview of the plates in 3D</label>
+        <div class="field" id="lExpBox" hidden><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0.5"></div>
+        <p class="hint">Layers: Cut (red, through), Score (blue: the outline of the next plate for gluing in register, buildings, streets, your parcel), Numbers (black, engraved as lines with a single-stroke font). The PDF has one page per sheet with hairlines in pure RGB, for the Trotec and Epilog print drivers. The block sheet cuts each building footprint with its number and its height at the scale engraved. Check the files before cutting.</p>
       </div>
       <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Trees inside woods and from satellite are placed by rule, not measured.</p>
     </div>
@@ -213,6 +251,8 @@
 <script src="../../assets/lib/overture.js"></script>
 <script src="../../assets/lib/export3d.js"></script>
 <script src="../../assets/lib/gisfiles.js"></script>
+<script src="../../assets/lib/laser.js"></script>
+<script src="../../assets/lib/importfiles.js"></script>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <script type="module" src="app.js"></script>
 </body>

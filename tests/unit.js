@@ -1,10 +1,11 @@
 // Unit checks for shared libraries (no browser). Run: node tests/unit.js
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
-const ctx = { window: {}, console, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
+const ctx = { window: {}, console, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM } = ctx.window;
+ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
 ctx.ATSentinel = S2; ctx.ATTerrain = TR;
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
@@ -154,6 +155,28 @@ const sunChecks = (async () => {
   const E = SW.exposure(S, R, { reach: 200 });
   ok(E[at(0, 10)] < 0.6 && E[at(0, -10)] > 0.95, `wind from the south: ${Math.round(100 * E[at(0, 10)])}% just north of the wall, ${Math.round(100 * E[at(0, -10)])}% on its windward side`);
 })();
+// Laser files: single-stroke numbers, LightBurn layers and paths, a vector PDF with one page per sheet; boundary files.
+const laserChecks = (async () => {
+  const sq = [[0, 0], [40, 0], [40, 30], [0, 30]], piece = { outer: sq, holes: [[[5, 5], [10, 5], [10, 10], [5, 10]]], score: [[[20, 5], [35, 5], [35, 25], [20, 25]]], lines: [[[2, 28], [38, 28]]], cut: [], label: '12a', labelAt: [20, 15], nums: [{ text: '7', at: [30, 10], h: 2 }] };
+  const sheets = [{ items: [{ p: piece, dx: 5, dy: 5 }] }, { items: [{ p: { ...piece, label: '3' }, dx: 5, dy: 5 }] }];
+  const Ly = LZ.layers(sheets[0]), nums = LZ.strokeText('12a', 0, 0, 6);
+  ok(Ly.cut.length === 2 && Ly.score.length === 2 && Ly.num.length === nums.length + LZ.strokeText('7', 0, 0, 2).length && nums.every(l => l.every(([x, y]) => Math.abs(x) < 9 && Math.abs(y) <= 3.1)), `laser layers: 2 cuts, 2 scores, ${Ly.num.length} number strokes, centred on the label point`);
+  const lb = LZ.lbrn2(sheets, 100, 60, { title: 'Test' }), shapes = (lb.match(/<Shape Type="Path"/g) || []).length;
+  ok(/^<\?xml/.test(lb) && (lb.match(/<CutSetting /g) || []).length === 3 && /<name Value="Numbers"\/>/.test(lb) && shapes === sheets.map(LZ.layers).reduce((a, L) => a + L.cut.length + L.score.length + L.num.length, 0) && /V40\.000 10\.000c0x1c1x1/.test(lb) && lb.includes('<PrimList>L0 1L1 2L2 3L3 0</PrimList>'), `LightBurn file: three layers (Cut, Score, Numbers) and ${shapes} paths, closed rings close`);
+  const pdf = new Uint8Array(await (await LZ.pdf(sheets, 100, 60, { title: 'Test' })).arrayBuffer()), txt = new TextDecoder('latin1').decode(pdf);
+  const xrefAt = +txt.match(/startxref\n(\d+)/)[1], offs = [...txt.slice(xrefAt).matchAll(/^(\d{10}) 00000 n /gm)].map(m => +m[1]);
+  ok(txt.startsWith('%PDF-1.4') && (txt.match(/\/Type \/Page /g) || []).length === 2 && txt.slice(xrefAt).startsWith('xref') && offs.every((o, i) => txt.slice(o).startsWith(`${i + 1} 0 obj`)) && /MediaBox \[0 0 283\.46 170\.08\]/.test(txt), 'laser PDF: one page per sheet at the sheet size, cross-reference offsets point at their objects');
+  const kml = '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>26.40,40.14,0 26.41,40.14,0 26.41,40.15,0 26.40,40.14,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,2 3,3</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></kml>';
+  const kr = IM.fromKml(kml), gj = IM.fromGeoJson({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[26.4, 40.1], [26.5, 40.1], [26.5, 40.2], [26.4, 40.1]]]] } }] });
+  const site = { lat: 40.1467, lng: 26.4086 }, z = U.toUtm(site.lat, site.lng);
+  const dxfL = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', 'P', '90', '3', '70', '1', '10', '0', '20', '0', '10', '100', '20', '0', '10', '100', '20', '50', '0', 'ENDSEC', '0', 'EOF'].join('\n');
+  const dxfU = ['0', 'LWPOLYLINE', '10', String(z.e), '20', String(z.n), '10', String(z.e + 100), '20', String(z.n), '10', String(z.e + 100), '20', String(z.n + 100), '0', 'EOF'].join('\n');
+  const dl = IM.fromDxf(dxfL, site), du = IM.fromDxf(dxfU, site), back = U.local(site).xy(...du[0][2]);
+  ok(kr.length === 1 && kr[0].length === 4 && kr[0][1][0] === 40.14 && kr[0][1][1] === 26.41 && gj.length === 1 && dl.length === 1 && dl[0].length === 3 && near(U.local(site).xy(...dl[0][1])[0], 100, 0.01) && near(back[0], 100, 1.5) && near(back[1], 100, 1.5),
+    'boundaries: KML outer ring (holes left out), GeoJSON multipolygon, DXF in metres from the site and in UTM');
+  const zz = await GIS.zip([{ name: 'doc.kml', data: kml }, { name: 'files/a.txt', data: 'x'.repeat(500) }]), un = await GIS.unzip(zz);
+  ok(un.length === 2 && new TextDecoder().decode(un[0].data) === kml && un[1].data.length === 500, 'KMZ: the ZIP reader gets back what the writer stored and deflated');
+})();
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -167,7 +190,7 @@ ok(new DataView(dbfB.buffer, dbfB.byteOffset).getUint32(4, true) === 1 && new Te
 GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).then(z => {
   const v = new DataView(z.buffer), e = z.length - 22;
   ok(v.getUint32(0, true) === 0x04034b50 && v.getUint32(e, true) === 0x06054b50 && v.getUint16(e + 10, true) === 2 && v.getUint32(14, true) === GIS.crc32(new TextEncoder().encode('hello')), 'ZIP: local header, CRC and central directory with two entries');
-  sunChecks.then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 const rings = LD.assemble([[[0, 0], [10, 0]], [[10, 0], [10, 10], [0, 10]], [[0, 0], [0, 10]]]);
