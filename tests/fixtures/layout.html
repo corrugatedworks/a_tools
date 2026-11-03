@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-themes>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout · a_tools</title>
+<link rel="stylesheet" href="../../assets/atools.css">
+<style>.view { background: var(--map-bg); overflow: hidden; } .compass { top: 66px; left: 14px; }</style>
+</head>
+<body>
+<!-- The shared layout pieces in one page (assets/atools.css), arranged like the approved Terrain Model mock-up:
+     theme switch, setup steps, switches, your files, the fixed main action, the view's tool bar and hint line, the
+     results card with folds. Checked by tests/browser.js and the pattern each tool moves to. -->
+<header class="topbar">
+  <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
+  <span class="crumb">/ <b>Layout</b></span>
+  <span class="spacer"></span>
+  <span class="site-pill" id="sitePill" hidden></span>
+</header>
+
+<main class="tool">
+  <aside class="panel staged">
+    <div class="panel-body">
+      <h1>Layout</h1>
+      <p class="lead">Setup on the left in numbered steps; results in a card over the view.</p>
+      <div class="group" id="g1">
+        <p class="group-title"><span class="step">1</span>Site</p>
+        <div class="row"><input id="q" type="text" placeholder="Search a place"><button class="btn" style="flex:0 0 auto">Go</button></div>
+        <div class="field" style="margin-top:10px"><div class="seg"><button>250 m</button><button>500 m</button><button class="on">1 km</button><button>2 km</button><button>5 km</button></div></div>
+      </div>
+      <div class="group" id="g2">
+        <p class="group-title"><span class="step">2</span>Data</p>
+        <div class="switches">
+          <label class="switch"><input type="checkbox" id="dBuild" checked>Buildings</label>
+          <label class="switch"><input type="checkbox" id="dRoads" checked>Roads, paths</label>
+          <label class="switch"><input type="checkbox" id="dWater" checked>Water</label>
+          <label class="switch"><input type="checkbox" id="dTrees">Trees</label>
+          <label class="switch"><input type="checkbox" id="dOff" disabled>Not here</label>
+        </div>
+      </div>
+      <div class="group" id="g3">
+        <p class="group-title"><span class="step">3</span>Shape the ground</p>
+        <div class="switches">
+          <label class="switch"><input type="checkbox" checked>Building pads</label>
+          <label class="switch"><input type="checkbox" checked>Road benches</label>
+        </div>
+      </div>
+      <div class="group" id="g4" style="padding-bottom:600px">
+        <p class="group-title"><span class="step">4</span>Your files <span class="opt">· optional</span></p>
+        <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><label class="add">+ Add<input type="file" hidden></label></div>
+        <div class="file-row"><div><b>Reference model</b><small>.3dm .obj .glb</small></div><label class="add">+ Add<input type="file" hidden></label></div>
+      </div>
+    </div>
+    <div class="action-bar">
+      <button id="build" class="btn primary main">Build model<span class="action-sum" id="sum">1 km · standard</span></button>
+      <div class="action-more"><button type="button">Save project</button><button type="button">Open project</button></div>
+    </div>
+  </aside>
+  <section class="canvas view">
+    <div class="view-tools"><div class="seg"><button class="on">3D</button><button>Axo</button><button>Plan</button><button>Section</button></div><button class="vbtn">⟲ Reset</button></div>
+    <div class="compass">N</div>
+    <section class="results" id="rc" hidden>
+      <div class="rc-head">
+        <div class="rc-top"><b>Kadıköy</b><span class="rc-meta">0–42 m · 154 bldgs</span></div>
+        <div class="rc-tabs"><button data-tab="layers">Layers</button><button data-tab="view">View</button><button data-tab="analysis">Analysis</button><button data-tab="report">Report</button><button data-tab="export">Export</button></div>
+      </div>
+      <div class="rc-body">
+        <div class="rc-pane" data-tab="layers">
+          <details class="fold" open><summary>Ground layer<span class="fold-sum">Elevation</span></summary><div class="fold-body"><p class="note" style="margin:0">Equal height bands across the site.</p></div></details>
+          <details class="fold" id="fLines" data-fold="test.lines"><summary>Lines</summary><div class="fold-body"><p>Contour interval</p></div></details>
+          <details class="fold" id="fShow" open><summary>Show<span class="fold-sum">3 of 4</span></summary><div class="fold-body">
+            <div class="switches"><label class="switch"><input type="checkbox" checked>Buildings</label><label class="switch"><input type="checkbox" checked>Trees</label>
+              <label class="switch"><input type="checkbox" checked>Roads</label><label class="switch"><input type="checkbox">Flow lines</label></div>
+            <div style="height:1200px"></div></div></details>
+        </div>
+        <div class="rc-pane" data-tab="view"><p>View</p></div>
+        <div class="rc-pane" data-tab="analysis"><p>Sun and wind</p></div>
+        <div class="rc-pane" data-tab="report"><p>Site report</p></div>
+        <div class="rc-pane" data-tab="export"><p>Downloads</p></div>
+      </div>
+    </section>
+    <p class="view-hint">Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Double-click: focus</p>
+  </section>
+</main>
+<script src="../../assets/atools.js"></script>
+<script>
+  const card = ATools.resultsCard('#rc');
+  document.getElementById('build').addEventListener('click', () => { card.open(true); ATools.stepDone(document.getElementById('g1')); ATools.foldSummary(document.getElementById('fLines'), 'contours 2 m'); });
+</script>
+</body>
+</html>

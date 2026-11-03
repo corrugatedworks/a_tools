@@ -33,7 +33,7 @@
     if (!el) return;
     const s = getSite();
     el.hidden = !s;
-    if (s) el.textContent = s.name || `${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}`;
+    if (s) el.textContent = (s.name ? s.name + ' · ' : '') + `${(+s.lat).toFixed(4)}, ${(+s.lng).toFixed(4)}`;
   }
 
   // fetch() + JSON with a time limit; throws an Error whose .why is a sentence for the user.
@@ -226,17 +226,19 @@
       const a = document.createElement('a'); a.className = 'src-link'; a.href = ROOT + 'sources.html'; a.textContent = 'Data sources';
       bar.insertBefore(a, bar.querySelector('.fb-open') || document.getElementById('sitePill') || null);
     }
-    const panel = document.querySelector('.tool > .panel');
+    const panel = document.querySelector('.tool > .panel > .panel-body') || document.querySelector('.tool > .panel');
     if (panel && !panel.querySelector('.credit')) { const p = document.createElement('p'); p.className = 'credit'; p.innerHTML = `a_tools · ${CREDIT} · <a href="${ROOT}sources.html">Data sources</a>`; panel.appendChild(p); }
   }
   // The tool panel can be widened by dragging its right edge: from 300 px to half the window, remembered.
+  // A tool may start wider: <main class="tool" data-panel-w="384">.
   function panelGrip() {
     const tool = document.querySelector('.tool'), panel = tool && tool.querySelector(':scope > .panel'); if (!panel || tool.querySelector('.panel-grip')) return;
     const KEYW = 'atools.panelW', min = 300, max = () => Math.max(min, Math.round(window.innerWidth / 2));
     const set = w => { w = Math.round(Math.max(min, Math.min(max(), w))); tool.style.setProperty('--panel-w', w + 'px'); grip.style.left = w + 'px'; return w; };
+    const W0 = +tool.dataset.panelW || 360;
     const grip = document.createElement('div'); grip.className = 'panel-grip'; grip.title = 'Drag to widen the panel; double-click to reset';
     tool.appendChild(grip);
-    let w0 = 360; try { w0 = +localStorage.getItem(KEYW) || 360; } catch {}
+    let w0 = W0; try { w0 = +localStorage.getItem(KEYW) || W0; } catch {}
     set(w0);
     const kick = () => window.dispatchEvent(new Event('resize'));   // maps and 3D views fit their new size
     grip.addEventListener('pointerdown', e => {
@@ -246,10 +248,83 @@
       const up = () => { grip.removeEventListener('pointermove', move); grip.classList.remove('on'); document.body.classList.remove('resizing'); try { localStorage.setItem(KEYW, parseInt(tool.style.getPropertyValue('--panel-w'))); } catch {} kick(); };
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up, { once: true }); grip.addEventListener('pointercancel', up, { once: true });
     });
-    grip.addEventListener('dblclick', () => { set(360); try { localStorage.removeItem(KEYW); } catch {} kick(); });
-    window.addEventListener('resize', () => { const w = parseInt(tool.style.getPropertyValue('--panel-w')) || 360; if (w > max()) set(w); });
+    grip.addEventListener('dblclick', () => { set(W0); try { localStorage.removeItem(KEYW); } catch {} kick(); });
+    window.addEventListener('resize', () => { const w = parseInt(tool.style.getPropertyValue('--panel-w')) || W0; if (w > max()) set(w); });
   }
-  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer };
+  // ---------- Theme: light or dark, on pages with <html data-themes> ----------
+  // The system setting until the top bar switch picks one (remembered). Sheets and prints stay light (atools.css).
+  const TKEY = 'atools.theme', root = document.documentElement, dark = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  const themed = () => root.hasAttribute('data-themes');
+  function theme() { return root.getAttribute('data-theme') || 'light'; }
+  function setTheme(t, keep = true) {
+    if (!themed()) return;
+    if (t !== 'light' && t !== 'dark') { try { t = localStorage.getItem(TKEY); } catch { t = null; } if (t !== 'light' && t !== 'dark') t = dark && dark.matches ? 'dark' : 'light'; keep = false; }
+    root.setAttribute('data-theme', t);
+    if (keep) try { localStorage.setItem(TKEY, t); } catch {}
+    const b = document.querySelector('.theme-btn');
+    if (b) { b.title = t === 'dark' ? 'Light theme' : 'Dark theme'; b.setAttribute('aria-label', 'Dark theme'); b.setAttribute('aria-pressed', String(t === 'dark')); }
+    window.dispatchEvent(new CustomEvent('atools:theme', { detail: t }));   // 3D views and maps can repaint
+  }
+  function addThemeButton() {
+    const bar = document.querySelector('.topbar'); if (!themed() || !bar || bar.querySelector('.theme-btn')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'theme-btn';
+    b.addEventListener('click', () => setTheme(theme() === 'dark' ? 'light' : 'dark'));
+    bar.insertBefore(b, document.getElementById('sitePill') || null);
+    setTheme();
+  }
+  setTheme();   // as early as possible, before the page paints
+  if (dark && dark.addEventListener) dark.addEventListener('change', () => { let t = null; try { t = localStorage.getItem(TKEY); } catch {} if (!t) setTheme(); });
+
+  // ---------- Layout helpers (atools.css: steps, folds, results card) ----------
+  // A setup step is done: its number becomes a tick. el: the step's .group (or the .step itself).
+  function stepDone(el, done = true) {
+    const s = el && (el.classList.contains('step') ? el : el.querySelector('.step'));
+    if (s) { s.classList.toggle('done', !!done); if (!s.dataset.n) s.dataset.n = s.textContent; s.textContent = done ? '' : s.dataset.n; }
+  }
+  // The line a shut fold shows after its title, e.g. "contours 2 m".
+  function foldSummary(el, text) {
+    const sm = el && el.querySelector(':scope > summary'); if (!sm) return;
+    let s = sm.querySelector('.fold-sum'); if (!s) { s = document.createElement('span'); s.className = 'fold-sum'; sm.appendChild(s); }
+    s.textContent = text || '';
+  }
+  // Folds with data-fold="name" remember whether they were left open.
+  function rememberFolds() {
+    document.querySelectorAll('details.fold[data-fold]').forEach(d => {
+      if (d.dataset.wired) return; d.dataset.wired = '1';
+      const k = 'atools.fold.' + d.dataset.fold;
+      try { const v = localStorage.getItem(k); if (v) d.open = v === '1'; } catch {}
+      d.addEventListener('toggle', () => { try { localStorage.setItem(k, d.open ? '1' : '0'); } catch {} });
+    });
+  }
+  // The results card: tabs show one pane each; the fold button shrinks the card to its tab row.
+  // Returns { show(tab), tab(), open(on) }; 'atools:tab' fires on the card when the tab changes.
+  // The fold button sits in the title row (.rc-top), or after the tabs when there is none.
+  function resultsCard(el) {
+    if (typeof el === 'string') el = document.querySelector(el);
+    if (!el) return null;
+    if (el._rc) return el._rc;
+    const tabs = [...el.querySelectorAll('.rc-tabs [data-tab]')], panes = [...el.querySelectorAll('.rc-pane[data-tab]')];
+    const head = el.querySelector('.rc-top') || el.querySelector('.rc-tabs');
+    let min = el.querySelector('.rc-min');
+    if (head && !min) { min = document.createElement('button'); min.type = 'button'; min.className = 'rc-min'; head.appendChild(min); }
+    const fold = on => { el.classList.toggle('min', on); if (min) { min.textContent = on ? '▸' : '▾'; min.title = on ? 'Open the card' : 'Fold the card'; min.setAttribute('aria-expanded', String(!on)); } };
+    const show = t => {
+      if (!tabs.some(b => b.dataset.tab === t)) t = tabs[0] && tabs[0].dataset.tab;
+      tabs.forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      panes.forEach(p => { p.hidden = p.dataset.tab !== t; });
+      fold(false);
+      el.dispatchEvent(new CustomEvent('atools:tab', { detail: t }));
+    };
+    tabs.forEach(b => { b.type = 'button'; b.setAttribute('role', 'tab'); b.addEventListener('click', () => show(b.dataset.tab)); });
+    if (min) min.addEventListener('click', () => fold(!el.classList.contains('min')));
+    fold(false);
+    show((tabs.find(b => b.classList.contains('on')) || tabs[0] || {}).dataset?.tab);
+    el._rc = { show, tab: () => (tabs.find(b => b.classList.contains('on')) || {}).dataset?.tab, open: on => { el.hidden = !on; } };
+    return el._rc;
+  }
+
+  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer,
+    theme, setTheme, stepDone, foldSummary, resultsCard };
   startCounter();
-  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addCredit(); panelGrip(); });
+  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addThemeButton(); addCredit(); panelGrip(); rememberFolds(); });
 })();

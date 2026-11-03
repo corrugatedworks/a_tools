@@ -13,6 +13,8 @@ Every network call is mocked, so these run offline. They guard bugs that were fo
   - Isometric Map on real OpenStreetMap extracts of Çimenlik Kalesi, Süleymaniye Camii and Selimiye Camii (`fixtures/*.json`, © OpenStreetMap contributors, ODbL): city walls, castle area as ground, the dome on the main part, a dome on the türbe, minaret heights, an untagged dome part above the prayer hall, exports;
   - a coastline that ends inside the square still closes the sea;
   - the tool panel widens by dragging its edge, up to half the window and not below 300 px, and remembers its width;
+  - Terrain Model on the shared layout: after the build the results card shows the site and five tabs, the view tools appear and every setup step is ticked; the ground layer picker has its six categories (Terrain 7, Vegetation 8, Imagery 3…), sets the map with its legend under the row and a water section as the flood icon, switches to an imagery texture (instead of the map, or under it with “Maps over the imagery”) and back to plain, turns a layer off when it is pressed again, and keeps its legend through every redraw; the viewer has no right button and zooms to the cursor; the view goes dark with the theme; a left-drag orbits around the point under the cursor (it stays put on the screen while the centre moves);
+  - the shared layout (`fixtures/layout.html`): the theme follows a dark system setting until the top bar switch picks light, which is kept after a reload, and prints stay light; a page without `data-themes` stays light with no switch; switches toggle from their label; only the setup steps scroll while the main action stays at the foot of the panel; the results card is hidden until there is a result, shows one tab at a time, stays inside the view and scrolls inside, folds to its title and tabs; a fold shows its summary and is remembered open; a done step gets a tick;
   - Terrain Model NURBS export: the .3dm holds the ground as one NURBS surface and every building as an extrusion;
   - Site Climate: the climate to 2050 card reads a +1.x °C warming from a 0.04 °C/year projection, and the air quality card names PM2.5 as the main concern; the ground hazards card counts the earthquakes, names the largest and the nearest active fault with its slip;
   - Precedents: a chosen type takes every subclass, and the award and listed heritage filters reach the Wikidata query;
@@ -30,6 +32,8 @@ npm install
 npx playwright install chromium
 npm test
 ```
+
+On Windows `npx playwright install chromium` can stall while unpacking. The checks run headless, so only the headless shell is needed: download `https://playwright.azureedge.net/builds/chromium/1148/chromium-headless-shell-win64.zip`, unpack it with Windows `tar -xf` into `%LOCALAPPDATA%\ms-playwright\chromium_headless_shell-1148\` (so that `chrome-win\headless_shell.exe` is there) and create empty `INSTALLATION_COMPLETE` and `DEPENDENCIES_VALIDATED` files beside it.
 
 - Terrain Model with a tree height proxy (`?chm=`): a synthetic 1024 × 1024 canopy GeoTIFF (15 m in the west half, bare in the east) served with range requests and CORS from another origin; trees take 15 m, none stand on the bare half, the *Tree height* map has a legend, GeoJSON marks measured trees, and `?chm=` with no address turns it off.
 

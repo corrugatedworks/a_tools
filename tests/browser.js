@@ -179,6 +179,47 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
+  // 1k. Shared layout (fixtures/layout.html): the theme follows the system until the switch picks one, which is kept;
+  // pages without data-themes stay light; prints are light; switches toggle; only the steps scroll, the main action
+  // stays at the foot; the results card shows one tab, folds to its title and tabs, and a fold shows its summary; a step gets a tick.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    await p.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
+    const bg = () => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await p.goto(ROOT + 'tests/fixtures/layout.html');
+    const sys = await p.evaluate(() => ATools.theme()), sysBg = await bg();
+    await p.click('.theme-btn');
+    const picked = await p.evaluate(() => [ATools.theme(), localStorage.getItem('atools.theme')]), lightBg = await bg();
+    await p.reload();
+    const kept = await p.evaluate(() => ATools.theme());
+    await p.emulateMedia({ media: 'print' }); await p.evaluate(() => ATools.setTheme('dark'));
+    const printBg = await bg(); await p.emulateMedia({ media: 'screen' }); await p.evaluate(() => ATools.setTheme('light'));
+    ok(sys === 'dark' && sysBg === 'rgb(28, 27, 25)' && picked[0] === 'light' && picked[1] === 'light' && lightBg === 'rgb(246, 245, 241)' && kept === 'light' && printBg === 'rgb(255, 255, 255)',
+      `Theme: system dark (${sys}, ${sysBg}), the switch picks light (${picked}) and keeps it (${kept}); print stays white (${printBg})`);
+    const sw = await p.evaluate(() => { const i = document.getElementById('dTrees'); i.parentNode.click(); const s = getComputedStyle(i); return [i.checked, s.width, s.appearance]; });
+    ok(sw[0] && sw[1] === '26px' && sw[2] === 'none', `Switches: a label click turns it on, drawn as a 26 px switch (${sw})`);
+    const fixed = await p.evaluate(() => { const b = document.getElementById('build'), y = b.getBoundingClientRect().top, body = document.querySelector('.panel-body'); body.scrollTop = 600;
+      return [body.scrollTop > 0, Math.round(b.getBoundingClientRect().top) === Math.round(y), b.getBoundingClientRect().bottom <= innerHeight, !!body.querySelector('.credit')]; });
+    ok(fixed.every(Boolean), `Panel: the steps scroll, the main action stays at the foot, the credit is in the steps (${fixed})`);
+    const rcHidden = await p.evaluate(() => document.getElementById('rc').offsetParent === null);
+    await p.click('#build');
+    const rc = await p.evaluate(() => { const el = document.getElementById('rc'), r = el.getBoundingClientRect(), v = el.parentNode.getBoundingClientRect(), panes = [...el.querySelectorAll('.rc-pane')].filter(x => !x.hidden).map(x => x.dataset.tab);
+      return { panes, inside: r.bottom <= v.bottom - 11 && r.right <= v.right - 11, scrolls: el.querySelector('.rc-body').scrollHeight > el.querySelector('.rc-body').clientHeight,
+        sum: getComputedStyle(document.querySelector('#fLines .fold-sum')).display !== 'none' && document.querySelector('#fLines .fold-sum').textContent, tick: document.querySelector('#g1 .step').classList.contains('done') }; });
+    await p.click('.rc-tabs [data-tab="report"]');
+    const tab = await p.evaluate(() => [ATools.resultsCard('#rc').tab(), [...document.querySelectorAll('.rc-pane')].filter(x => !x.hidden).map(x => x.dataset.tab).join()]);
+    await p.click('.rc-tabs [data-tab="layers"]');
+    await p.click('#fLines > summary'); await p.waitForTimeout(100);   // the toggle event comes after the click
+    const opened = await p.evaluate(() => [document.getElementById('fLines').open, localStorage.getItem('atools.fold.test.lines')]);
+    await p.click('.rc-min'); const short = await p.evaluate(() => getComputedStyle(document.querySelector('#rc .rc-body')).display === 'none' ? document.getElementById('rc').getBoundingClientRect().height : 999);
+    ok(rcHidden && rc.panes.join() === 'layers' && rc.inside && rc.scrolls && rc.sum === 'contours 2 m' && rc.tick && tab.join('|') === 'report|report' && opened.join() === 'true,1' && short < 110 && !p.errs.length,
+      `Results card: hidden before the model, one tab at a time (${rc.panes}, then ${tab[1]}), inside the view and scrolling inside, a shut fold says "${rc.sum}", opened it is remembered (${opened}), folds to its title and tabs (${Math.round(short)} px); step 1 ticked ${p.errs.slice(0, 2).join(' ')}`);
+    await p.goto(ROOT + 'tools/zoning/index.html');
+    ok(await p.evaluate(() => !document.documentElement.dataset.theme && !document.querySelector('.theme-btn')) && await bg() === 'rgb(246, 245, 241)', 'Theme: a tool without data-themes stays light and has no switch');
+    await ctx.close();
+  }
+
   // 1j. Site Climate: the climate to 2050 and the air quality cards, with their readings.
   {
     const p = await page(browser, 'tools/climate/index.html');
@@ -367,6 +408,48 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     for (const v of ['axo', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
     for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
     ok(!p.errs.length, `Terrain Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // New layout: the results card after the build, the ground layer picker, the viewer's mouse and the dark view.
+    const ui = await p.evaluate(async () => {
+      const out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+      out.card = !document.getElementById('results').hidden && /Kadıköy/.test(document.getElementById('rcTitle').textContent) && document.querySelectorAll('.rc-tabs button').length === 5;
+      out.tools = !document.getElementById('viewTools').hidden && document.querySelector('#view button.on').textContent === '3D';
+      out.ticks = ['gSite', 'gData', 'gShape', 'gFiles'].map(id => document.querySelector(`#${id} .step`).classList.contains('done')).join();
+      out.chips = [...document.querySelectorAll('#glCats .chip')].map(c => c.textContent).join('|');
+      document.querySelector('#glCats [data-cat="water"]').click(); document.querySelector('#glList [data-k="flood"]').click(); await wait(150);
+      out.flood = [document.getElementById('mapOn').value, document.querySelector('#fGround .fold-sum').textContent, !!document.querySelector('#glList .gl-row.on + .gl-legend #legend'), document.querySelector('#glList .gl-row.on svg') !== null];
+      document.querySelector('#glCats [data-cat="img"]').click(); document.querySelector('#glList [data-k="img:eox"]').click(); await wait(100);
+      out.img = [document.querySelector('#style button.on').dataset.v, document.getElementById('satSrc').value, document.querySelector('#fGround .fold-sum').textContent];
+      document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k=""]').click(); await wait(100);
+      out.plain = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
+      // Pressed again, a layer turns off; "Maps over the imagery" keeps both; the legend survives every redraw.
+      const row = k => document.querySelector(`#glList [data-k="${k}"]`), cat = c => document.querySelector(`#glCats [data-cat="${c}"]`).click();
+      cat('water'); row('flood').click(); row('flood').click(); await wait(100); out.toggle = document.getElementById('mapOn').value;
+      row('slr').click(); cat('veg'); cat('water'); row('basins').click(); cat('sun'); cat('water'); await wait(100);
+      document.getElementById('glOver').checked = true; cat('img'); row('img:s2').click(); await wait(100);
+      out.over = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
+      row('img:s2').click(); document.getElementById('glOver').checked = false; await wait(200);
+      out.after = [document.querySelector('#style button.on').dataset.v, !!document.getElementById('legend') && document.getElementById('legend').isConnected, !!document.getElementById('slrBox'), /null/.test(document.getElementById('fGround').textContent)];
+      cat('terrain'); row('').click(); await wait(100);
+      const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor]; out.shadowMap = TM.sun.shadow.map && TM.sun.shadow.map.width;
+      ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
+      ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
+      return out;
+    });
+    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Terrain Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
+    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Terrain Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
+    ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Terrain Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
+    // Left-drag orbits around the point under the cursor: that point stays put on the screen, the centre moves.
+    const orbit = async () => {
+      const box = await (await p.$('#stage canvas')).boundingBox(), x = box.x + box.width * 0.35, y = box.y + box.height * 0.6;
+      const pt = await p.evaluate(([x, y]) => { const h = TM.hitAt({ clientX: x, clientY: y }); return h && { p: h.toArray(), t: TM.controls.target.toArray() }; }, [x, y]);
+      await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 60, y - 25, { steps: 6 }); await p.mouse.up();
+      const after = await p.evaluate(([px, py, pz]) => { const c = document.querySelector('#stage canvas').getBoundingClientRect(), V = TM.camera.position.constructor, s = new V(px, py, pz).project(TM.camera);
+        return { sx: c.left + (s.x + 1) / 2 * c.width, sy: c.top + (1 - s.y) / 2 * c.height, t: TM.controls.target.toArray() }; }, pt ? pt.p : [0, 0, 0]);
+      return { hit: !!pt, moved: pt ? Math.hypot(...after.t.map((v, i) => v - pt.t[i])) : 0, drift: Math.hypot(after.sx - x, after.sy - y) };
+    };
+    const ob = await orbit();
+    ok(ob.hit && ob.moved > 1 && ob.drift < 6 && !p.errs.length, `Terrain Model viewer: a left-drag orbits around the point under the cursor (it stays within ${ob.drift.toFixed(1)} px; the centre moved ${ob.moved.toFixed(0)} m) ${p.errs.slice(0, 2).join(' ')}`);
+    await p.evaluate(() => document.getElementById('viewReset').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
     // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.
     await p.evaluate(() => {
@@ -400,6 +483,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Terrain Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
     ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Terrain Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
     ok(!p.errs.length, `Terrain Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    await p.waitForTimeout(2600);
+    ok(await p.evaluate(() => document.getElementById('progress').hidden && !document.getElementById('build').disabled), 'Terrain Model: after a second build the progress card goes away');
     // Sun and wind: the light follows the day and time, the day plays, the sun and wind maps draw and export.
     const sw = await p.evaluate(async () => {
       const out = {}, set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event(e.type === 'range' ? 'input' : 'change')); };
