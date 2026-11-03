@@ -97,6 +97,10 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const p = await page(browser, 'index.html');
     const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.group-h')].map(h => h.childNodes[1].textContent.trim()), cards: [...document.querySelectorAll('a.tcard')].map(a => a.getAttribute('href').split('/')[1]), live: document.querySelectorAll('.tag.live').length }));
     ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 11 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live, `Hub: five steps of a project, eleven tools, no New/Live badges ${JSON.stringify(hub)}`);
+    const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
+    await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
+    const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
+    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 8 && sp.items >= 18 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups ${JSON.stringify(cr.link)}`);
     await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
     const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
     await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
@@ -113,6 +117,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const a = await p.evaluate(() => { const sv = document.querySelector('dialog.at-sheet .pages svg'); return { vb: sv.getAttribute('viewBox'), stamp: /a_t</.test(sv.outerHTML), panels: sv.querySelectorAll(':scope > svg').length, meta: document.querySelector('.at-sheet .sh-meta').textContent }; });
     await p.click('dialog.at-sheet [data-p="A1"]'); await p.click('dialog.at-sheet [data-o="portrait"]'); await p.waitForTimeout(400);
     const b = await p.evaluate(() => ({ vb: document.querySelector('dialog.at-sheet .pages svg').getAttribute('viewBox'), meta: document.querySelector('.at-sheet .sh-meta').textContent }));
+    const credit = await p.evaluate(() => ({ panel: /© 2026 Utku Coşkuner/.test((document.querySelector('.panel .credit') || {}).textContent || ''), sheet: /© 2026 Utku Coşkuner/.test(document.querySelector('dialog.at-sheet .pages svg').outerHTML) }));
+    ok(credit.panel && credit.sheet, `Credit on the tool panel and on the sheet ${JSON.stringify(credit)}`);
     ok(a.stamp && a.panels === 3 && /A3 landscape/.test(a.meta) && b.vb === '0 0 594 841' && /A1 portrait/.test(b.meta) && !p.errs.length, `Sheets: the programme sheet has the frame and three drawings (bubbles, schedule, matrix), A3 then A1 portrait ${JSON.stringify([a, b])}`);
     await p.goto(ROOT + 'tools/zoning/index.html'); await p.waitForTimeout(300);
     await p.click('#print'); await p.waitForSelector('dialog.at-sheet .pages svg', { timeout: 10000 });

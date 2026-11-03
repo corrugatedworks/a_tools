@@ -475,7 +475,7 @@ $('png').onclick = () => {   // the heatmap enlarged, with a caption, colour sca
     g.fillStyle = '#1b1b19'; g.font = '600 18px Inter, sans-serif';
     g.fillText(`Hours of direct sun · ${H.res.date} · ${site.name || site.lat.toFixed(4) + ', ' + site.lng.toFixed(4)}`, 350, Sz + 32);
     g.font = '14px Inter, sans-serif'; g.fillStyle = '#4a4945'; g.fillText('0 h', 24, Sz + 52); g.textAlign = 'right'; g.fillText($('lMax').textContent, 324, Sz + 52); g.textAlign = 'left';
-    g.fillText(`${2 * H.res.R} m square, north up · Buildings © OpenStreetMap contributors · a_tools`, 350, Sz + 58);
+    g.fillText(`${2 * H.res.R} m square, north up · Buildings © OpenStreetMap contributors · a_tools ${ATools.CREDIT}`, 350, Sz + 58);
     const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `sun-hours-${H.res.date}.png`; a.click();
   };
   img.src = H.png;

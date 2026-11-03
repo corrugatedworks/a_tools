@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data sources · a_tools</title>
+<meta name="description" content="Where every map, height, terrain, satellite and climate value in a_tools comes from, in plain words, with its licence.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="assets/atools.css">
+<style>
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px 40px; }
+  .head { padding: 48px 0 18px; }
+  .head h1 { font-size: clamp(30px, 4.4vw, 44px); line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 12px; }
+  .head p { color: var(--ink-2); font-size: 16px; max-width: 680px; margin: 0; }
+  .kick { font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 22px 0 6px; }
+  .toc a { font-size: 12.5px; text-decoration: none; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); }
+  .toc a:hover { border-color: var(--ink-2); color: var(--ink); }
+  section { margin-top: 34px; }
+  section > h2 { display: flex; align-items: baseline; gap: 10px; font-size: 19px; margin: 0 0 4px; }
+  section > h2 .no { font: 600 12px var(--mono); color: var(--accent); }
+  section > p.lead2 { color: var(--muted); margin: 0 0 14px; font-size: 13.5px; }
+  .src { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .item { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 6px 22px; }
+  .item h3 { margin: 0; font-size: 15px; grid-column: 1 / -1; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .item h3 a { color: inherit; }
+  .item h3 .lic { font: 500 11px var(--mono); color: var(--ink-2); background: var(--surface-2); padding: 2px 7px; border-radius: 999px; }
+  .item .what { font-size: 13.5px; color: var(--ink-2); }
+  .item .where { font-size: 12.5px; color: var(--muted); }
+  .item .where b { color: var(--ink-2); font-weight: 600; }
+  .tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tools span { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #f4e3dd; color: #8f3a26; }
+  .box { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 12px; padding: 16px 18px; font-size: 13.5px; color: var(--ink-2); }
+  .box ul { margin: 6px 0 0; padding-left: 18px; }
+  .box li { margin: 3px 0; }
+  footer { margin: 48px 0 0; padding: 22px 0 36px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+  @media (max-width: 720px) { .item { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html"><span class="brand-mark"></span>a_tools</a>
+  <span class="crumb">/ <b>Data sources</b></span>
+  <span class="spacer"></span>
+  <span class="site-pill" id="sitePill" hidden></span>
+</header>
+
+<main class="wrap">
+  <div class="head">
+    <div class="kick">Where the data comes from</div>
+    <h1>Data sources</h1>
+    <p>Every map, height, ground level, satellite reading and weather figure in a_tools is read live, in your browser, from the open sources below. Nothing is stored on a server of ours. Each sheet you print lists the sources it used.</p>
+    <nav class="toc">
+      <a href="#maps">Maps and buildings</a><a href="#heights">Building heights</a><a href="#terrain">Ground and sea floor</a><a href="#satellite">Satellite and vegetation</a>
+      <a href="#climate">Sun, weather and climate</a><a href="#people">People and heritage</a><a href="#files">Your own files</a><a href="#not">What we leave out</a>
+    </nav>
+  </div>
+
+  <section id="maps">
+    <h2><span class="no">01</span>Maps and buildings</h2>
+    <p class="lead2">Streets, building footprints, land use, parks, water and named places.</p>
+    <div class="src">
+      <div class="item"><h3><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span class="lic">ODbL</span></h3>
+        <div class="what">The map of the world drawn by volunteers: building outlines (with height or floors where someone mapped them), streets and paths, land use, parks, water, coastline, shops, stops, schools and monuments. It is as good as the mappers of your area made it, so walk the site and check.</div>
+        <div class="where"><b>Read from</b> the Overpass API (overpass-api.de and two public mirrors).<div class="tools"><span>every tool</span></div></div></div>
+      <div class="item"><h3><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a><span class="lic">OSM data, ODbL</span></h3>
+        <div class="what">The same OpenStreetMap data, packed as map tiles and rebuilt every week. Used automatically when the Overpass servers are busy; a short message then says the map came from here.</div>
+        <div class="where"><b>Read from</b> tiles.openfreemap.org.<div class="tools"><span>every map tool, as a stand-in</span></div></div></div>
+      <div class="item"><h3><a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a><span class="lic">CDLA-Permissive 2.0 · ODbL</span></h3>
+        <div class="what">Buildings traced from aerial and satellite images by Microsoft, Google, Esri and others, added where OpenStreetMap has none; places (shops, services); roads, water and land cover when OpenStreetMap cannot be reached.</div>
+        <div class="where"><b>Read from</b> Overture's monthly release files on Amazon S3, a small piece at a time.<div class="tools"><span>Terrain Model</span><span>drawings of buildings</span></div></div></div>
+      <div class="item"><h3><a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a> and OpenStreetMap map tiles<span class="lic">ODbL · OSMF tile policy</span></h3>
+        <div class="what">Finding a place by name, and the grey background map you tap to choose a site.</div>
+        <div class="where"><b>Read from</b> nominatim.openstreetmap.org and tile.openstreetmap.org.<div class="tools"><span>every tool</span></div></div></div>
+    </div>
+  </section>
+
+  <section id="heights">
+    <h2><span class="no">02</span>Building heights</h2>
+    <p class="lead2">All tools give a building the same height, in this order: what OpenStreetMap says, else the satellite estimate, else a landmark rule.</p>
+    <div class="src">
+      <div class="item"><h3><a href="https://human-settlement.emergency.copernicus.eu" target="_blank" rel="noopener">GHSL · GHS-BUILT-H</a><span class="lic">CC BY 4.0 · EC JRC</span></h3>
+        <div class="what">The average height of buildings in every 90 m square, worked out from satellite data by the European Commission's Joint Research Centre. A building with no height in OpenStreetMap takes the local average, with a floor more or less so a street does not look flat.</div>
+        <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Terrain Model</span><span>Isometric Map</span><span>Urban Analysis Map</span><span>Site Section</span><span>Sun Study</span><span>Zoning</span><span>Site Sheet</span></div></div></div>
+      <div class="item"><h3><a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a><span class="lic">CC0</span></h3>
+        <div class="what">Heights of towers, minarets, churches and other landmarks, and which buildings are listed monuments.</div>
+        <div class="where"><b>Read from</b> query.wikidata.org.<div class="tools"><span>every tool that draws buildings</span></div></div></div>
+    </div>
+  </section>
+
+  <section id="terrain">
+    <h2><span class="no">03</span>Ground and sea floor</h2>
+    <p class="lead2">Ground levels for contours, sections, slopes, flood and drainage analysis, and the depth of the sea.</p>
+    <div class="src">
+      <div class="item"><h3><a href="https://mapterhorn.com" target="_blank" rel="noopener">Mapterhorn</a><span class="lic">open, per source</span></h3>
+        <div class="what">Ground levels as map tiles: the Copernicus 30 m model worldwide, and finer national models where countries publish them.</div>
+        <div class="where"><b>Read from</b> tiles.mapterhorn.com.<div class="tools"><span>Terrain Model</span><span>Isometric Map</span><span>Site Section</span><span>Zoning</span></div></div></div>
+      <div class="item"><h3><a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a><span class="lic">open, per source (Mapzen)</span></h3>
+        <div class="what">The same kind of ground model, used when Mapterhorn does not answer.</div>
+        <div class="where"><b>Read from</b> Amazon S3 (elevation-tiles-prod).<div class="tools"><span>as a stand-in</span></div></div></div>
+      <div class="item"><h3><a href="https://open-meteo.com/en/docs/elevation-api" target="_blank" rel="noopener">Open-Meteo elevation</a><span class="lic">CC BY 4.0</span></h3>
+        <div class="what">Copernicus 90 m ground levels for single points, the last fallback for a section.</div>
+        <div class="where"><b>Read from</b> api.open-meteo.com.<div class="tools"><span>Site Section</span></div></div></div>
+      <div class="item"><h3><a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> and ETOPO1<span class="lic">CC BY 4.0 · NOAA</span></h3>
+        <div class="what">The depth of the sea next to a coastal site (European seas, then the world model).</div>
+        <div class="where"><b>Read from</b> ows.emodnet-bathymetry.eu and NOAA.<div class="tools"><span>Terrain Model</span></div></div></div>
+      <div class="item"><h3>IPCC AR6 sea level projections<span class="lic">IPCC</span></h3>
+        <div class="what">How far the sea may rise by 2100, for the sea level rise map.</div>
+        <div class="where"><b>From</b> Fox-Kemper et al. 2021, Table 9.9, built into the tool.<div class="tools"><span>Terrain Model</span></div></div></div>
+    </div>
+  </section>
+
+  <section id="satellite">
+    <h2><span class="no">04</span>Satellite and vegetation</h2>
+    <p class="lead2">What covers the ground: trees, grass, fields, water and bare land, and how it changed.</p>
+    <div class="src">
+      <div class="item"><h3><a href="https://sentinel.esa.int/web/sentinel/missions/sentinel-2" target="_blank" rel="noopener">Copernicus Sentinel-2</a><span class="lic">free and open (Copernicus)</span></h3>
+        <div class="what">Satellite images every few days at 10 m: land cover, leaf type, moisture, water and built-up maps, change since 2017 and burn severity, worked out in your browser.</div>
+        <div class="where"><b>Read from</b> Earth Search by Element 84 (catalogue) and the Sentinel-2 archive on Amazon S3.<div class="tools"><span>Terrain Model</span></div></div></div>
+      <div class="item"><h3><a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a><span class="lic">CC BY 4.0</span></h3>
+        <div class="what">A cloud-free satellite picture for the ground texture of the model (the 2016 edition, the open one).</div>
+        <div class="where"><b>Read from</b> EOX tiles.<div class="tools"><span>Terrain Model</span></div></div></div>
+      <div class="item"><h3><a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover</a><span class="lic">CC BY 4.0</span></h3>
+        <div class="what">A 10 m map of land cover classes, through Overture's base theme.</div>
+        <div class="where"><b>Read from</b> Overture Maps.<div class="tools"><span>Terrain Model</span></div></div></div>
+      <div class="item"><h3><a href="https://global-surface-water.appspot.com" target="_blank" rel="noopener">JRC Global Surface Water</a><span class="lic">© EC JRC / Google, free use with credit</span></h3>
+        <div class="what">Where water has stood since 1984, for the water history map.</div>
+        <div class="where"><b>Read from</b> the JRC tiles.<div class="tools"><span>Terrain Model</span></div></div></div>
+      <div class="item"><h3>Meta and WRI Global Canopy Height<span class="lic">CC BY 4.0</span></h3>
+        <div class="what">Tree heights at 1 m, so trees in the model stand as tall as they are.</div>
+        <div class="where"><b>Read through</b> a small relay of ours, only when it is set up (the source does not allow browsers to read it directly).<div class="tools"><span>Terrain Model</span></div></div></div>
+      <div class="item"><h3><a href="https://openaerialmap.org" target="_blank" rel="noopener">OpenAerialMap</a><span class="lic">licence per image</span></h3>
+        <div class="what">Drone and aerial photos shared by their makers, where one covers your site.</div>
+        <div class="where"><b>Read from</b> api.openaerialmap.org.<div class="tools"><span>Terrain Model</span></div></div></div>
+    </div>
+  </section>
+
+  <section id="climate">
+    <h2><span class="no">05</span>Sun, weather and climate</h2>
+    <p class="lead2">Sun angles are calculated; weather is a year of measurements reconstructed by the European weather centre.</p>
+    <div class="src">
+      <div class="item"><h3><a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo · ERA5</a><span class="lic">CC BY 4.0 · ECMWF / Copernicus</span></h3>
+        <div class="what">Every hour of a chosen year at your site: temperature, wind speed and direction, rain and sunshine (solar radiation). ERA5 is a 25 km grid, good for site analysis, not for engineering design.</div>
+        <div class="where"><b>Read from</b> archive-api.open-meteo.com.<div class="tools"><span>Site Climate</span><span>Sun Study</span><span>Terrain Model</span><span>Site Sheet</span></div></div></div>
+      <div class="item"><h3>Sun positions<span class="lic">calculated</span></h3>
+        <div class="what">Where the sun is at any minute, from the NOAA solar equations, worked out in your browser: shadows, sun hours, sun paths and facade sun.</div>
+        <div class="where"><b>No data is downloaded.</b><div class="tools"><span>Sun Study</span><span>Site Climate</span><span>Terrain Model</span><span>Site Sheet</span></div></div></div>
+    </div>
+  </section>
+
+  <section id="people">
+    <h2><span class="no">06</span>People and heritage</h2>
+    <p class="lead2">Built precedents, their photos and their stories.</p>
+    <div class="src">
+      <div class="item"><h3><a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a><span class="lic">CC0</span></h3>
+        <div class="what">Buildings by type, architect, style, country and year, with their location.</div>
+        <div class="where"><b>Read from</b> query.wikidata.org.<div class="tools"><span>Precedent Finder</span><span>Urban Analysis Map</span></div></div></div>
+      <div class="item"><h3><a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a> and Wikipedia<span class="lic">each photo its own licence · CC BY-SA</span></h3>
+        <div class="what">Photos of the precedents, credited to their authors on the board, and a short summary from Wikipedia.</div>
+        <div class="where"><b>Read from</b> commons.wikimedia.org and en.wikipedia.org.<div class="tools"><span>Precedent Finder</span></div></div></div>
+    </div>
+  </section>
+
+  <section id="files">
+    <h2><span class="no">07</span>Your own files</h2>
+    <div class="box">Parcel outlines (KML, KMZ, GeoJSON, DXF), underlay images and PDFs, and reference models are opened in your browser and never uploaded. The site, the parcel and the drawings you keep for the Site Sheet board are remembered by your browser only.
+      <ul><li>Parcels in Türkiye: find yours on <a href="https://parselsorgu.tkgm.gov.tr" target="_blank" rel="noopener">parselsorgu.tkgm.gov.tr</a> (TKGM) and download it; a_tools does not query TKGM itself.</li></ul></div>
+  </section>
+
+  <section id="not">
+    <h2><span class="no">08</span>What we leave out, and why</h2>
+    <div class="box">Some well-known sources cannot be used in a free public tool like this one:
+      <ul>
+        <li>Google, Esri and Mapbox satellite images: their terms do not allow drawing data from them.</li>
+        <li>Global Building Atlas, FABDEM and MERIT Hydro: free for non-commercial use only.</li>
+        <li>Sentinel-2 cloudless by EOX from 2017 on: non-commercial licence (the 2016 edition is open).</li>
+      </ul></div>
+  </section>
+
+  <footer>a_tools · © 2026 Utku Coşkuner · Each sheet credits the sources it used. Results are for early design and education, not for permits or engineering.</footer>
+</main>
+<script src="assets/atools.js"></script>
+</body>
+</html>

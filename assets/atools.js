@@ -202,7 +202,19 @@
     document.querySelectorAll('[data-feedback]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); feedbackDialog(); }));
   }
 
-  window.ATools = { getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer };
+  // Credit and the data sources page, on every page: a link in the top bar, a line at the foot of the tool panel.
+  const CREDIT = '© 2026 Utku Coşkuner';
+  const ROOT = SELF ? SELF.replace(/assets\/atools\.js.*$/, '') : '';
+  function addCredit() {
+    const bar = document.querySelector('.topbar');
+    if (bar && !bar.querySelector('.src-link') && !/sources\.html$/.test(location.pathname)) {
+      const a = document.createElement('a'); a.className = 'src-link'; a.href = ROOT + 'sources.html'; a.textContent = 'Data sources';
+      bar.insertBefore(a, bar.querySelector('.fb-open') || document.getElementById('sitePill') || null);
+    }
+    const panel = document.querySelector('.tool > .panel');
+    if (panel && !panel.querySelector('.credit')) { const p = document.createElement('p'); p.className = 'credit'; p.innerHTML = `a_tools · ${CREDIT} · <a href="${ROOT}sources.html">Data sources</a>`; panel.appendChild(p); }
+  }
+  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer };
   startCounter();
-  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); });
+  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addCredit(); });
 })();

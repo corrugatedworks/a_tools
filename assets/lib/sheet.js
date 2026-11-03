@@ -21,6 +21,7 @@
 (function () {
 const PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
 const SCALES = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 25000];
+const CREDIT = '© 2026 Utku Coşkuner';
 const MONO = 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace';
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function size(name = 'A3', orient = 'landscape', custom = null) {
@@ -105,8 +106,7 @@ function frame(o) {
     return y;
   };
   const sourcesCell = (X, yBottom, bw, maxLines = 12) => {
-    if (!o.sources) return yBottom;
-    const ls = lines(o.sources, per(bw, 1.9)).slice(0, maxLines);
+    const src = String(o.sources || '').replace(/\s*Made with a_tools\.?/g, '').trim(), ls = (src ? lines(src, per(bw, 1.9)).slice(0, maxLines - 1) : []).concat(['a_tools · ' + CREDIT]);
     ls.slice().reverse().forEach((l, i) => text(l, X, yBottom - i * fs(2.7), 1.9, 400, soft));
     const top = yBottom - ls.length * fs(2.7) - 0.6; label('Sources', X, top); return top - fs(3);
   };

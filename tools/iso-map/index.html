@@ -771,7 +771,7 @@ function drawing(bare = false) {
   if (bare) return o + '</svg>';
   o += `<text x="${PX}" y="${yy}" font-size="12" letter-spacing="2" font-weight="700" fill="${C.ink}">NOTES</text>`;
   notes.forEach((n, i) => o += `<text x="${PX}" y="${yy + 24 + i * 19}" font-size="12.5" fill="${/^(Data|Heights:|Drawn)/.test(n) ? C.mute : C.ink}">${esc(n)}</text>`);
-  o += `<text x="${PX}" y="${H - 52}" font-size="12" fill="${C.mute}">corrugatedworks.github.io/a_tools</text>`;
+  o += `<text x="${PX}" y="${H - 52}" font-size="12" fill="${C.mute}">a_tools · ${ATools.CREDIT}</text>`;
   return o + '</svg>';
 }
 
