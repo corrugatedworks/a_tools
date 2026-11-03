@@ -125,6 +125,9 @@ async function overture(q, { themes = null } = {}) {
   const a = areaOf(q); if (!a) throw Object.assign(new Error('no area'), { why: 'The map server did not answer.' });
   await deps();
   const r = await ATOverture.load(a.o, Math.min(a.half, 2500), { themes: themes || themesOf(q), allPlaces: true });
+  // Like Overpass: only what touches the queried area (the tiles reach well beyond it).
+  const L = ATUtm.local(a.o), S = L.ll(-a.half, -a.half), N = L.ll(a.half, a.half), inBox = (lat, lon) => lat >= S.lat && lat <= N.lat && lon >= S.lng && lon <= N.lng;
+  r.elements = r.elements.filter(e => e.type === 'node' ? inBox(e.lat, e.lon) : (e.geometry || (e.members || []).flatMap(m => m.geometry || [])).some(g => inBox(g.lat, g.lon)));
   return { version: 0.6, generator: 'a_tools Overture fallback', osm3s: { copyright: ATOverture.credit, timestamp_osm_base: r.release }, elements: [...r.elements, ...seaEls(r.sea || [], 9e9)], overture: r.release, fallback: 'overture' };
 }
 // OpenStreetMap first; Overture adds the buildings whose middle is not inside an OSM building.
@@ -144,6 +147,7 @@ async function mergeBuildings(j, q) {
     if (!e.tags || !e.tags.building) return;
     const r = rings(e)[0]; if (!r) return;
     const c = [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
+    if (Math.abs(c[0]) > a.half || Math.abs(c[1]) > a.half) return;   // Overture returns whole tiles: keep to the queried area
     if ((grid.get(key(c[0], c[1])) || []).some(rr => inside(c, rr))) return;
     j.elements.push(e); added++;
   });
