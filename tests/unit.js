@@ -3,8 +3,8 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD } = ctx.window;
 ctx.ATSentinel = S2; ctx.ATTerrain = TR;
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
 const near = (a, b, e) => Math.abs(a - b) <= e;
@@ -128,6 +128,14 @@ ok(fl[9 + 4] === 1 && fl[27 + 4] === 0 && fl[4] === 0, 'sea level rise: the shor
   const pre = { ...sum, nbr: quad({ NW: 0.55, NE: 0.6, SW: 0, SE: 0 }) }, post = { ...sum, nbr: quad({ NW: 0.5, NE: -0.2, SW: 0, SE: 0 }) };
   const bu = CV.burn(pre, post, cov);
   ok(bu.cls[5 * nC + 30] === 4 && bu.cls[5 * nC + 5] === 0, 'burn: dNBR 0.8 is high severity, 0.05 is unburnt');
+}
+// Sea floor: the bathymetry under the sea mask, never above -0.5 m, deepening off the shore; land untouched.
+{
+  const n = 21, T = { n, step: 50, half: 500, z: new Float32Array(n * n).fill(12) }, sea = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) if (k % n < 10) { sea[k] = 1; T.z[k] = 0; }
+  const B = { z: new Float32Array(n * n).map((_, k) => (k % n < 10 ? 3 - (10 - k % n) * 4 : 5)) };   // coarse data: +3 m at the shore, -37 m far out
+  const d = OD.seaFloor(T, sea, B), row = [...Array(10)].map((_, i) => T.z[10 * n + i]);
+  ok(d < -30 && row.every(v => v <= -0.5) && row.every((v, i) => !i || v >= row[i - 1] - 1e-6) && T.z[10 * n + 15] === 12, `sea floor: below -0.5 m everywhere, deepening offshore to ${d.toFixed(1)} m, land kept (${row.map(v => v.toFixed(1)).join(' ')})`);
 }
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');

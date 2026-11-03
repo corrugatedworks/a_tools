@@ -6,7 +6,7 @@
 (function () {
 const BUCKET = 'https://overturemaps-extras-us-west-2.s3.amazonaws.com/';
 const FALLBACK = '2026-10-21.0';
-const ZOOM = { buildings: 14, transportation: 14, base: 13 };
+const ZOOM = { buildings: 14, transportation: 14, base: 13, places: 14 };
 const credit = 'Overture Maps Foundation (ODbL and CDLA Permissive 2.0; buildings include OpenStreetMap and Microsoft, Google and Esri footprints traced from imagery)';
 
 let releaseP = null;
@@ -101,9 +101,20 @@ function buildingTags(p) {
   return t;
 }
 
+// Places (points of interest) worth a label: landmarks, heritage, worship, culture, parks, civic buildings; the rest
+// (shops, offices, services) are dropped.
+const PLACE = /^(landmark|monument|memorial|castle|fort|palace|historic|archaeological|ruin|museum|art_gallery|theatre|theater|opera|concert_hall|cultural_center|library|mosque|church|cathedral|synagogue|temple|place_of_worship|religious|university|college|school|hospital|stadium|sports_complex|park|garden|plaza|square|beach|lighthouse|bridge|harbor|harbour|marina|ferry_terminal|train_station|bus_station|airport|city_hall|town_hall|government|courthouse|tower|viewpoint|lookout|attraction|tourist_attraction|zoo|aquarium|cemetery|market|bazaar)/;
+function placeOf(p, lon, lat) {
+  const tax = json(p.taxonomy) || {}, cats = [p.basic_category || '', ...(tax.hierarchy || []), tax.primary || ''].join(' ');
+  const m = cats.match(PLACE); if (!m) return null;
+  const nm = json(p.names), name = p['@name'] || (nm && nm.primary) || ''; if (!name) return null;
+  const rank = /landmark|monument|memorial|castle|fort|palace|historic|archaeolog|ruin|museum|mosque|church|cathedral|synagogue|lighthouse|tower|bridge/.test(m[1]) ? 3 : /university|hospital|stadium|park|plaza|square|theat|library|station|terminal|town_hall|city_hall|market|bazaar|beach|harbo|marina/.test(m[1]) ? 2 : 1;
+  return { name, kind: m[1].replace(/_/g, ' '), lat, lon, conf: +p.confidence || 0, rank };
+}
+
 async function load(o, half, { themes = ['buildings', 'transportation', 'base'], onStep = () => {} } = {}) {
   const L = ATUtm.local(o), sw = L.ll(-half - 30, -half - 30), ne = L.ll(half + 30, half + 30);
-  const rel = await release(), elements = [], counts = {}, seaPieces = [], landRings = []; let bathy = false, id = 1;
+  const rel = await release(), elements = [], counts = {}, seaPieces = [], landRings = [], landCover = [], places = []; let bathy = false, id = 1;
   for (const theme of themes) {
     const a = await ATPmtiles.open(`${BUCKET}tiles/${rel}/${theme}.pmtiles`), tiles = ATPmtiles.cover(sw.lng, sw.lat, ne.lng, ne.lat, ZOOM[theme]);
     if (tiles.length > 64) throw Object.assign(new Error('too many tiles'), { why: 'The area is too big.' });
@@ -119,7 +130,10 @@ async function load(o, half, { themes = ['buildings', 'transportation', 'base'],
       const line = (geom, tags) => geom.forEach(l => clipLine(l, b).forEach(p => elements.push({ type: 'way', id: id++, tags, geometry: G(p) })));
       if (theme === 'buildings') (layers.building || []).forEach(f => { if (f.type === 3 && !f.props.is_underground) { poly(f.geom, buildingTags(f.props)); const [lon, lat] = f.geom[0][0][0], [px, py] = L.xy(lat, lon); if (Math.abs(px) <= half && Math.abs(py) <= half) counts.buildings = (counts.buildings || 0) + 1; } });
       if (theme === 'transportation') (layers.segment || []).forEach(f => { const t = f.type === 2 && segmentTags(f.props); if (t) { line(f.geom, t); counts.roads = (counts.roads || 0) + 1; } });
+      if (theme === 'places') (layers.place || []).forEach(f => { if (f.type !== 1) return; f.geom.forEach(([lon, lat]) => { if (lon < b.west || lon >= b.east || lat <= b.south || lat > b.north) return; const pl = placeOf(f.props, lon, lat); if (pl && pl.conf >= 0.5) places.push(pl); }); counts.places = places.length; });
       if (theme === 'base') {
+        // ESA WorldCover 2021 as Overture's land_cover (simplified polygons), kept apart for the comparison map.
+        (layers.land_cover || []).forEach(f => { if (f.type === 3) f.geom.forEach(rings => { const rs = rings.map(r => clipRing(r, b)).filter(r => r.length >= 4); if (rs.length) landCover.push({ cls: f.props.subtype, outer: rs[0], holes: rs.slice(1) }); }); });
         ['land_use', 'land', 'land_cover', 'water'].forEach(ln => (layers[ln] || []).forEach(f => {
           const t = baseTags(ln, f.props, f.type); if (!t) return;
           if (f.type === 1) f.geom.forEach(([lon, lat]) => { if (lon >= b.west && lon < b.east && lat > b.south && lat <= b.north) elements.push({ type: 'node', id: id++, lat, lon, tags: t }); });
@@ -135,7 +149,7 @@ async function load(o, half, { themes = ['buildings', 'transportation', 'base'],
   // Sea: Overture's ocean polygons, else (along coasts mapped only as land) the square minus the land polygons.
   let sea = seaPieces;
   if (!sea.length && bathy && landRings.length) sea = [{ outer: [[sw.lng, sw.lat], [ne.lng, sw.lat], [ne.lng, ne.lat], [sw.lng, ne.lat], [sw.lng, sw.lat]], holes: landRings }];
-  return { release: rel, elements, sea, counts, credit };
+  return { release: rel, elements, sea, counts, credit, landCover, places };
 }
 
 window.ATOverture = { load, release, credit, clipRing, clipLine, area };

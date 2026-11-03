@@ -45,6 +45,8 @@
         <label><input type="checkbox" id="dTrees" checked>Trees and shrubs</label>
         <label title="Summer and winter scenes: land cover, evergreen and deciduous trees"><input type="checkbox" id="dSat" checked>Satellite (Sentinel-2)</label>
         <label><input type="checkbox" id="dHist" checked>Water history</label>
+        <label title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
+        <label title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
       </div>
       <div class="field" style="margin-top:10px"><span class="label">Ground detail</span>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
@@ -67,14 +69,14 @@
       <div class="grid-2">
         <div class="field"><label for="mapOn">Map on the ground</label>
           <select id="mapOn"><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
-            <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
+            <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
             <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
             <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select></div>
         <div class="field"><label for="cInt">Contours every</label>
           <select id="cInt"><option value="auto">Auto</option><option>0.5</option><option>1</option><option>2</option><option>5</option><option>10</option><option>20</option><option>50</option><option value="0">Off</option></select></div>
       </div>
       <div class="field" id="satBox" hidden><label for="satSrc">Satellite image</label>
-        <select id="satSrc"><option value="s2">Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option></select></div>
+        <select id="satSrc"><option value="s2">Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select></div>
       <div class="field" id="slrBox" hidden><label for="slrSel">Sea level</label>
         <select id="slrSel"><option value="2050">2050 · IPCC AR6, three scenarios</option><option value="2100" selected>2100 · IPCC AR6, three scenarios</option><option value="c1">+1 m</option><option value="c2">+2 m</option><option value="c3">+3 m</option><option value="c5">+5 m</option></select></div>
       <div class="field"><label for="vx">Vertical exaggeration <span class="unit" id="vxV">×1.0</span></label><input id="vx" type="range" min="1" max="4" step="0.25" value="1"></div>
@@ -86,6 +88,7 @@
         <label><input type="checkbox" id="sFlow">Flow lines</label>
         <label><input type="checkbox" id="sShade">Hillshade</label>
         <label><input type="checkbox" id="sShadow" checked>Shadows</label>
+        <label><input type="checkbox" id="sLabels" checked>Labels</label>
       </div>
       <div class="legend-col" id="legend"></div>
     </div>
@@ -150,7 +153,7 @@
         </div>
         <p class="hint">Red cuts, blue scores the outline of the next plate for gluing in register, black engraves the plate number. Check the files before cutting.</p>
       </div>
-      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea level rise IPCC AR6 WGI Table 9.9. Trees inside woods and from satellite are placed by rule, not measured.</p>
+      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); sea level rise IPCC AR6 WGI Table 9.9. Trees inside woods and from satellite are placed by rule, not measured.</p>
     </div>
   </aside>
 
@@ -187,6 +190,7 @@
 <script src="../../assets/lib/land.js"></script>
 <script src="../../assets/lib/sentinel.js"></script>
 <script src="../../assets/lib/landcover.js"></script>
+<script src="../../assets/lib/opendata.js"></script>
 <script src="../../assets/lib/pmtiles.js"></script>
 <script src="../../assets/lib/overture.js"></script>
 <script src="../../assets/lib/export3d.js"></script>

@@ -167,7 +167,11 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
       if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
       if (/overpass|interpreter/.test(u)) return json(r, osm);
-      return r.abort();   // Mapterhorn, Sentinel-2, JRC, GHSL, map tiles: offline
+      if (u.includes('query.wikidata.org')) return json(r, { results: { bindings: [
+        { item: { value: 'http://www.wikidata.org/entity/Q1' }, itemLabel: { value: 'Test Camii' }, coord: { value: `Point(${lng0 + 60 * mLng} ${lat0 + 40 * mLat})` }, heritage: { value: 'x' }, h: { value: '42' }, kinds: { value: 'mosque' } },
+        { item: { value: 'http://www.wikidata.org/entity/Q2' }, itemLabel: { value: 'Test Kulesi' }, coord: { value: `Point(${lng0 - 120 * mLng} ${lat0 - 90 * mLat})` }, kinds: { value: 'clock tower' } },
+        { item: { value: 'http://www.wikidata.org/entity/Q3' }, itemLabel: { value: 'Test Oteli' }, coord: { value: `Point(${lng0} ${lat0})` }, kinds: { value: 'hotel' } }] } });
+      return r.abort();   // Mapterhorn, Sentinel-2, JRC, GHSL, EMODnet, map tiles: offline
     });
     await p.goto('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(500);
     await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
@@ -176,6 +180,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const tm = await p.evaluate(() => { const M = TM.M; return M && { n: M.T.n, src: M.T.src, relief: M.T.max - M.T.min, buildings: M.buildings.length, trees: M.trees.length, roads: M.lay.roads.length, streams: M.A.streams.length }; });
     ok(/Model ready/.test(st) && tm && tm.n === 201 && tm.relief > 1, `Terrain Model builds from the fallback DEM tiles: ${st} ${JSON.stringify(tm)}`);
     ok(tm && tm.buildings > 20 && tm.roads > 0, `Terrain Model: buildings and roads from OSM (${tm && tm.buildings} buildings, ${tm && tm.roads} roads)`);
+    const extra = await p.evaluate(() => { const M = TM.M; return { places: M.places.map(p => p.name), bathy: M.bathy, min: M.T.min, minNatural: M.T0.min, gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'place').length, svg: /id="Labels"[^>]*>.*Test Camii/.test(TM.planSvg()), labels3d: TM.scene.getObjectByProperty('type', 'Group') && 1 }; });
+    ok(extra.places.includes('Test Camii') && extra.places.includes('Test Kulesi') && !extra.places.includes('Test Oteli') && extra.gj === extra.places.length && extra.svg, `Terrain Model: Wikidata listed and historic buildings become labels (not the hotel), in GeoJSON and the plan ${JSON.stringify(extra.places)}`);
     const sizes = {};
     for (const k of ['lsvg', '3dm', 'dxf', 'obj', 'stl', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }
