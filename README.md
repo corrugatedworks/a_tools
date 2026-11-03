@@ -115,7 +115,11 @@ Sun and wind (`assets/lib/sunwind.js`):
 
 These maps go into the "Map shown .tif" GeoTIFF (values: hours, kWh/m², speed ratio), the plan SVG (as the analysis map, with the sun path diagram and the wind rose in the title block) and the 3D files (class outlines on *Analysis* sub-layers, sun paths on *Sun paths*).
 
-These are shown as maps on the ground with legends and summarised in a site report (relief, slope classes, aspect shares, low ground near water, catchments or land lost to the sea by 2100).
+These are shown as maps on the ground with legends and summarised in a site report (relief, slope classes, aspect shares, low ground near water, catchments or land lost to the sea by 2100; green and sealed shares from the land cover, evergreen share, new building since 2017 once read, deepest sea floor, landmarks with their own height, prevailing wind). The analysis colours follow the style: as drawn in Atlas and Satellite, half way to a warm grey in Clay, greys by lightness in Ink.
+
+Landmarks: a building with no height of its own that holds a Wikidata item takes the item's height (P2048), else a rule for its kind (castles 14 m, clock towers 18 m, towers 20 m, mosques and churches from the span of the hall, tombs and baths 7 m); OSM and Overture landmarks keep the type defaults of `fabric.js` (minarets 45 m, castles 20 m, mosques by area). The height source goes into the GeoJSON and the building name into the 3D files.
+
+Large sites: a 5 km square around Çanakkale (6 500 buildings, 36 000 trees) builds in about a minute; its `.3dm` is about 35 MB and takes 17 s to write; the browser holds about 350 MB. Above 30 000 trees the trees placed by rule are thinned evenly in the downloads (mapped trees stay). The sun maps take about 16 s at 5 km.
 
 Trees: mapped trees and rows from OSM, woods, orchards, parks and scrub filled at their typical spacing, plus trees and shrubs of the satellite land cover where nothing is mapped (seeded, so a rebuild is the same); conifer or broadleaf shapes follow the winter scene.
 

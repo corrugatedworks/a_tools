@@ -147,6 +147,7 @@ async function build() {
   // Sea floor under the sea (the model ground only; the analysis keeps the sea at 0 m).
   let seaDepth = 0;
   if (BA && seaMask) { seaDepth = ATOpen.seaFloor(T, seaMask, BA); ATTerrain.stats(T); shaped.push(`sea floor to ${Math.round(seaDepth)} m`); }
+  const landmarks = monuments(buildings, WD, o, T);
   step('shape', 'ok', shaped.join(', ') || 'as measured');
   await tick();
 
@@ -162,7 +163,7 @@ async function build() {
   // Land cover in nine classes from the satellite scenes, the terrain and the mapped layers.
   const lc = S2 ? ATCover.classify({ s2: S2, winter: W, T: Tn, A, cover }) : null;
   const trees = want.t ? ATLand.trees(lay, cover, half, { s2: S2, lc, max: SIZE >= 3000 ? 60000 : 45000 }) : [];
-  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
+  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
   M.interval = autoInterval(rep.relief);
   buildScene();
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
@@ -177,6 +178,34 @@ async function build() {
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 let PIN = null;   // scenes and releases of an opened project, used by the next build
+// Landmarks: a building with no height of its own that holds a Wikidata item (or is tagged as one in OSM) takes
+// the item's height (P2048), else a rule for its kind: castles and fortresses 14 m, mosques and churches from the
+// size of the prayer hall (a dome rises with the span), clock towers 18 m, towers 20 m, tombs and baths 7 m.
+const LANDMARK = [
+  [/castle|fortress|fort\b|citadel|kale/i, () => 14], [/clock tower|saat kulesi/i, () => 18], [/lighthouse|fener/i, () => 16], [/tower|kule/i, () => 20],
+  [/mosque|cami|mescit/i, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/cathedral|basilica|church|kilise|chapel|synagogue|monastery/i, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
+  [/türbe|tomb|mausoleum|bath|hammam|hamam|kiosk|köşk|fountain|çeşme/i, () => 7], [/madrasa|medrese|caravanserai|han\b|inn/i, () => 9], [/theatre|opera|palace|saray/i, a => Math.min(24, Math.max(12, 6 + Math.sqrt(a) * 0.25))]];
+function monuments(buildings, WD, o, T) {
+  const out = [], items = (WD || []).filter(w => w.height || LANDMARK.some(([re]) => re.test(w.kind + ' ' + w.name)));
+  const grid = new Map(), cell = 50, key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+  buildings.forEach(b => { const c = b.outer[0]; const k = key(c[0], c[1]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); });
+  const near = (x, y) => { const r = []; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) (grid.get((Math.floor(x / cell) + i) + ',' + (Math.floor(y / cell) + j)) || []).forEach(b => r.push(b)); return r; };
+  const setH = (b, h, why, name) => {
+    const gs = b.outer.map(([x, y]) => ATTerrain.at(T, x, y)), zm = (Math.min(...gs) + Math.max(...gs)) / 2;
+    b.z1 = Math.max(b.z0 + 2, zm + h); b.est = why; b.landmark = name; out.push({ name, h: +h.toFixed(1), why });
+  };
+  items.forEach(w => {
+    const cand = near(w.x, w.y).filter(b => !b.known && !b.landmark);
+    let b = cand.find(b => ATTerrain.inside([w.x, w.y], b.outer));
+    if (!b) b = cand.map(b => ({ b, d: Math.min(...b.outer.map(p => Math.hypot(p[0] - w.x, p[1] - w.y))) })).filter(x => x.d < 15).sort((a, c) => a.d - c.d)[0]?.b;
+    if (!b) return;
+    const a = Math.abs(ATTerrain.signedArea(b.outer)), rule = LANDMARK.find(([re]) => re.test(w.kind + ' ' + w.name));
+    if (w.height) setH(b, w.height, 'wikidata', w.name); else if (rule) setH(b, rule[1](a), 'landmark rule', w.name);
+  });
+  // OSM or Overture landmarks without a Wikidata item keep the type defaults of ATFabric.estimate; name them.
+  buildings.forEach(b => { const t = b.tags || {}; if (!b.landmark && !b.known && (t.historic || /^(mosque|church|cathedral|castle|tower)$/.test(t.building || '')) && t.name) { b.landmark = t.name; b.est = b.est || 'type default'; out.push({ name: t.name, h: +(b.z1 - b.z0).toFixed(1), why: 'type default' }); } });
+  return out;
+}
 // Labels: Wikidata's listed and historic buildings first, then Overture places by rank and confidence, at most
 // labels at least 70 m apart (more on large sites), 18 to 24 in all.
 function placeList(OV, WD, o, half) {
@@ -267,6 +296,16 @@ const MAPS = {
   change: { title: 'Change since 2017', labels: ['New building or paving', 'Vegetation lost', 'Vegetation gained', 'Became water', 'Water receded'], ramp: ['#b8664a', '#dca97a', '#8fae7a', '#5f93ba', '#cbbd9e'] },
   burn: { title: 'Burn scars', labels: ['Low severity (dNBR 0.10–0.27)', 'Moderate-low (0.27–0.44)', 'Moderate-high (0.44–0.66)', 'High severity (> 0.66)', 'Regrowth (dNBR < −0.25)'], ramp: ['#ecd29f', '#dfa36f', '#c46b46', '#8f3b2c', '#a3c48f'] },
 };
+// The analysis ramps follow the style: Atlas and Satellite as drawn above; Clay half way to its warm grey, so the
+// maps sit quietly on the model; Ink in greys by lightness (with the class order kept).
+Object.values(MAPS).forEach(m => { if (m.ramp) m.base = m.ramp.slice(); });
+function toneHex(h, style) {
+  if (!h || style === 'atlas' || style === 'sat') return h;
+  const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), L = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  const out = style === 'ink' ? c.map(() => Math.round(L * 0.92 + 18)) : c.map((v, i) => Math.round(v * 0.55 + [233, 229, 220][i] * 0.2 + L * 0.25));
+  return '#' + out.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
+}
+function styleRamps(style = segVal('style')) { Object.values(MAPS).forEach(m => { if (m.base) m.ramp = m.base.map(h => toneHex(h, style)); }); }
 // Land cover colours per style: soft and close to the ground colour, the woods and water a little stronger.
 const LC_RAMP = {
   atlas: ['#93ab82', '#b7c299', '#d5ddb6', '#e8dfb5', '#aac8c1', '#ebe2cf', '#d2cec7', '#a29b91', '#a9c5d7'],
@@ -633,7 +672,7 @@ function updateSun(tAt = null) {
 }
 seg('sunDay', () => updateSun());
 $('sunTime').addEventListener('input', () => { stopPlay(); updateSun(); });
-$('sPaths').addEventListener('change', () => { if (parts.paths) { parts.paths.visible = $('sPaths').checked; requestRender(); } });
+$('sPaths').addEventListener('change', () => { if (parts.paths) { parts.paths.visible = $('sPaths').checked && segVal('view') !== 'plan'; requestRender(); } });
 let playing = 0;
 function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = 0; $('sunPlay').textContent = 'Play the day'; } }
 $('sunPlay').addEventListener('click', () => {
@@ -708,6 +747,7 @@ function setView(v, reset = true) {
   clip.constant = 1e9; clip.normal.set(0, 1, 0);
   if (parts.cut) disposeGroup(parts.cut);
   if (v === 'section') section();
+  if (parts.paths) parts.paths.visible = $('sPaths').checked && v !== 'plan';   // the dome reads in 3D, not from above
   controls.update(); requestRender();
 }
 seg('view', v => setView(v));
@@ -767,7 +807,7 @@ function repaint() {
     legend(); requestRender();
   }, 60);
 }
-seg('style', v => { $('satBox').hidden = v !== 'sat'; repaint(); });
+seg('style', v => { $('satBox').hidden = v !== 'sat'; styleRamps(v); repaint(); });
 $('mapOn').addEventListener('change', () => ensureExtra($('mapOn').value));
 $('season').addEventListener('change', () => { drawRose(); repaint(); });
 ['satSrc', 'mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
@@ -841,6 +881,22 @@ function legend() {
 }
 const seasonText = (wind = false) => ({ summer: wind ? 'June to August' : '21 June', winter: wind ? 'December to February' : '21 December', equinox: wind ? 'spring and autumn' : 'the equinox', year: wind ? 'the whole year' : 'an average day of the year (21 June, the equinoxes and 21 December)' })[$('season').value];
 const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');
+// The newer analyses in a few lines of the site report: land cover, change, leaf type, sea floor, landmarks, wind.
+function siteSummary(stat) {
+  let h = '';
+  if (M.lc) {
+    const c = M.lc.count, N = M.lc.n * M.lc.n, pct = k => Math.round(100 * c[k] / N);
+    const green = c[1] + c[2] + c[3], sealed = c[7] + c[8];
+    h += stat(`${Math.round(100 * green / N)}%`, `Green: trees ${pct(1)}%, shrubs ${pct(2)}%, grass ${pct(3)}% (Sentinel-2)`) + stat(`${Math.round(100 * sealed / N)}%`, `Sealed: roofs ${pct(8)}%, paving ${pct(7)}%`);
+    const ev = M.lc.leaf.filter(v => v === 1).length, de = M.lc.leaf.filter(v => v === 2).length;
+    if (M.s2w && ev + de) h += stat(`${Math.round(100 * ev / (ev + de))}%`, 'Of the trees and maquis stay green in winter');
+  }
+  const ch = M.extra.change; if (ch && ch.count) h += stat(ha(ch.count[1] * ch.step ** 2), `New building or paving since ${ch.from.slice(0, 4)}`);
+  if (M.bathy) h += stat(`${Math.round(-M.bathy.depth)} m`, 'Deepest sea floor in the square');
+  if (M.landmarks && M.landmarks.length) h += stat(M.landmarks.length, 'Landmarks with their own height (Wikidata, OSM)');
+  if (M.wind) { const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); h += stat(DIR8[k].replace('north', 'N').replace('south', 'S').replace('east', 'E').replace('west', 'W').replace('-', ''), `Prevailing wind ${M.wind.year} (${Math.round(100 * R.freq[k])}% of hours)`); }
+  return h;
+}
 function report() {
   const r = M.rep, b = M.buildings, known = b.filter(x => x.known).length, osmT = M.trees.filter(t => t.src === 'osm').length;
   const roadKm = M.lay.roads.filter(x => x.car).reduce((s, x) => s + x.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - x.pts[i - 1][0], p[1] - x.pts[i - 1][1]) : 0, 0), 0) / 1000;
@@ -858,6 +914,7 @@ function report() {
   const names = ['0–5% flat', '5–10% gentle', '10–15% moderate', '15–25% steep', '> 25% very steep'];
   $('slopeBars').innerHTML = r.classes.map((v, i) => `<span>${names[i]}</span><i style="width:${Math.max(1, v * 100)}%;opacity:${0.25 + i * 0.18}"></i><span>${Math.round(v * 100)}%</span>`).join('');
   if (M.parcel && M.parcel.area) $('stats').innerHTML += stat(ha(M.parcel.area), 'Your parcel');
+  $('stats').innerHTML += siteSummary(stat);
   const s2 = M.s2 ? `Sentinel-2 ${M.s2.date}. ` : '';
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers) ? ` Overture Maps ${M.overture.slice(0, 10)}: ${M.from.overtureBuildings.toLocaleString('en-US')} buildings traced from imagery or other sources${M.from.overtureLayers ? ', roads, water and land cover' : ''}.` : '';
   const more = [M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `${M.places.length} place names from Wikidata (${M.heritage.length} listed or historic items) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial image: ${M.oam.credit}.` : '', M.eox && M.eox.rgb ? ATSentinel.eoxCredit + '.' : ''].filter(Boolean).join(' ');
@@ -928,20 +985,22 @@ function exportScene({ trees = $('xTree').value } = {}) {
     if (many) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
     const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3);
     tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; }));
-    const nm = b.tags && b.tags.name ? b.tags.name : 'building ' + (k + 1);
+    const nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
     X.meshes.push({ name: `${nm} · ${Math.round(b.z1 - b.z0)} m${b.known ? '' : ' (estimated)'}`, layer: bl, pos: p, idx: ix });
   });
   if (many) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
-  // Trees.
-  if (trees !== 'off' && M.trees.length) {
+  // Trees: above 30 000 (large sites), the ones placed by rule are thinned evenly for the files; mapped ones stay.
+  const keepT = M.trees.length > 30000 ? Math.max(0, (30000 - M.trees.filter(t => t.src === 'osm').length) / M.trees.filter(t => t.src !== 'osm').length) : 1;
+  const treeList = keepT >= 1 ? M.trees : M.trees.filter(t => t.src === 'osm' || ATLand.hash(t.x, t.y, 11) < keepT);
+  if (trees !== 'off' && treeList.length) {
     const geo = (...gs) => { const P = [], I = []; gs.forEach(g0 => { const g = g0.index ? g0.toNonIndexed() : g0, a = g.attributes.position.array; for (let i = 0; i < a.length; i += 3) { I.push(P.length / 3); P.push(a[i], a[i + 1], a[i + 2]); } }); return { pos: Float64Array.from(P), idx: Uint32Array.from(I) }; };
     const lt = layer('Vegetation::Trees', [110, 140, 90]), ls = layer('Vegetation::Shrubs', [140, 160, 110]);
     if (trees === 'mesh') {
       X.blocks.TREE = { layer: lt, ...geo(new THREE.IcosahedronGeometry(1, 0).scale(1, 1, 0.36).translate(0, 0, 0.62), new THREE.CylinderGeometry(0.07, 0.09, 0.32, 5).rotateX(Math.PI / 2).translate(0, 0, 0.16)) };
       X.blocks.CONIFER = { layer: lt, ...geo(new THREE.ConeGeometry(0.8, 0.85, 7).rotateX(Math.PI / 2).translate(0, 0, 0.575), new THREE.CylinderGeometry(0.06, 0.08, 0.2, 5).rotateX(Math.PI / 2).translate(0, 0, 0.1)) };
       X.blocks.SHRUB = { layer: ls, ...geo(new THREE.IcosahedronGeometry(1, 0).scale(1, 1, 0.5).translate(0, 0, 0.5)) };
-      M.trees.forEach(t => X.inserts.push({ block: t.kind === 'conifer' ? 'CONIFER' : t.kind === 'shrub' ? 'SHRUB' : 'TREE', layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], s: [t.r, t.r, t.h] }));
-    } else M.trees.forEach(t => X.points.push({ layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], name: `${t.kind} ${t.h.toFixed(1)} m` }));
+      treeList.forEach(t => X.inserts.push({ block: t.kind === 'conifer' ? 'CONIFER' : t.kind === 'shrub' ? 'SHRUB' : 'TREE', layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], s: [t.r, t.r, t.h] }));
+    } else treeList.forEach(t => X.points.push({ layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], name: `${t.kind} ${t.h.toFixed(1)} m` }));
   }
   return X;
 }
@@ -1097,7 +1156,7 @@ function geoFeatures() {
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   [...M.lay.water, ...M.lay.sea].forEach(pg => F.push({ type: 'Feature', properties: { layer: 'water', name: pg.name || '' }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
-  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', name: (b.tags && b.tags.name) || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
   M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
