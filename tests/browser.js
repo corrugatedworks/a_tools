@@ -656,7 +656,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (u.startsWith('file:')) return r.continue(); return r.abort(); });
     await p.goto(ROOT + 'tools/precedents/index.html'); await p.waitForTimeout(400);
     const lay = await p.evaluate(() => { const m = document.getElementById('pmap').getBoundingClientRect(), c = document.getElementById('rcard').getBoundingClientRect(); return { map: Math.round(m.width), card: Math.round(c.width), leaflet: !!document.querySelector('#pmap.leaflet-container'), panel: Math.round(document.querySelector('.panel').getBoundingClientRect().width) }; });
-    await p.click('#rcMax'); const max = await p.evaluate(() => Math.round(document.getElementById('rcard').getBoundingClientRect().width)); await p.click('#rcMax');
+    await p.click('#rcMax'); await p.waitForTimeout(450);   // the card grows with a short animation
+    const max = await p.evaluate(() => Math.round(document.getElementById('rcard').getBoundingClientRect().width)); await p.click('#rcMax'); await p.waitForTimeout(450);
     await p.mouse.click(600, 500); await p.waitForTimeout(200);
     const picked = await p.evaluate(() => [!!localStorage.getItem('atools.site'), document.getElementById('siteNote').textContent]);
     await p.selectOption('#type', { label: 'Library' }); await p.click('#run'); await p.waitForTimeout(300);
