@@ -6,7 +6,7 @@
   // feedbackKey: Web3Forms access key; feedback arrives by e-mail. Empty = open a GitHub issue instead.
   // goatcounter: GoatCounter site code (cookie-free visit counter). Empty = no counting.
   // chmProxy: address of the tree height proxy (netlify/README.md), e.g. 'https://atools-chm.netlify.app'. Empty =
-  // Terrain Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address>.
+  // Site Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address>.
   const CONFIG = { feedbackKey: '', goatcounter: 'corrugatedcardboard', repo: 'corrugatedworks/a_tools', chmProxy: '' };
   function chmProxy() {
     try {
@@ -38,7 +38,9 @@
 
   // fetch() + JSON with a time limit; throws an Error whose .why is a sentence for the user.
   async function fetchJson(url, opts = {}, ms = 30000) {
+    // opts.signal (the caller's) stops it too, e.g. a Cancel button.
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    if (opts.signal) { if (opts.signal.aborted) ctl.abort(); else opts.signal.addEventListener('abort', () => ctl.abort()); }
     try {
       const r = await fetch(url, { ...opts, signal: ctl.signal });
       if (r.status === 429) throw Object.assign(new Error('429'), { why: 'The data server is busy (too many requests).' });

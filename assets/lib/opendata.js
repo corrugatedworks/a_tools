@@ -1,4 +1,4 @@
-// a_tools open data for the Terrain Model, all read live in the browser:
+// a_tools open data for the Site Model, all read live in the browser:
 // - ATOpen.bathymetry(site, half, n): sea floor on the model's node grid (row 0 south). EMODnet Bathymetry DTM
 //   (~115 m, European seas, CC BY 4.0) through its WCS when the browser may read it, else the AWS Terrain Tiles at
 //   zoom 10, which carry ETOPO1 bathymetry (~1.8 km; finer zooms set the sea to 0).

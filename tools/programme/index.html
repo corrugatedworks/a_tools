@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Programme &amp; Adjacency · a_tools</title>
+<title>Programme · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="../../assets/atools.css">
@@ -29,28 +29,33 @@
   table.matrix td.a { background: #f6d9d2; color: #a5402d; }
   #bubbles { touch-action: none; background: #fbfaf7; border-radius: var(--radius-sm); }
   #bubbles g.node { cursor: grab; }
+  /* The areas as a row above the diagram and the matrix. */
+  .pres { padding: 22px 22px 0; }
+  .pres .stats { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 1100px) { .pres .stats { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Programme &amp; Adjacency</b></span>
+  <span class="crumb">/ <b>Programme</b></span>
   <span class="spacer"></span>
   <span class="site-pill" id="sitePill" hidden></span>
 </header>
 
 <main class="tool">
-  <aside class="panel">
-    <h1>Programme &amp; Adjacency</h1>
+  <aside class="panel staged">
+    <div class="panel-body">
+    <h1>Programme</h1>
     <p class="lead">List the spaces, set which ones belong together, and get the area schedule and a bubble diagram you can drag into shape.</p>
 
-    <div class="group">
+    <div class="group" id="gStart">
       <p class="group-title"><span class="step">1</span>Start from</p>
       <div class="field"><select id="template"></select></div>
       <p class="hint">Templates give typical starting areas. Change anything; your work is kept in this browser.</p>
     </div>
 
-    <div class="group">
+    <div class="group" id="gSpaces">
       <p class="group-title"><span class="step">2</span>Spaces</p>
       <table class="rooms">
         <colgroup><col><col style="width:64px"><col style="width:46px"><col style="width:92px"><col style="width:26px"></colgroup>
@@ -61,12 +66,22 @@
       <a class="btn block" id="precLink" href="../precedents/index.html" style="margin-top:8px;text-align:center">Built precedents of this type ↗</a>
     </div>
 
-    <div class="group">
+    <div class="group" id="gAreas">
       <p class="group-title"><span class="step">3</span>Areas</p>
       <div class="grid-2">
         <div class="field"><label for="ntg">Circulation and walls <span class="unit">% of net</span></label><input id="ntg" type="number" min="0" max="100" step="1"></div>
         <div class="field"><label for="floors">Floors</label><input id="floors" type="number" min="1" max="60" step="1" value="1"></div>
       </div>
+    </div>
+    </div>
+    <div class="action-bar">
+      <button id="print" class="btn primary main">Make the sheet<span class="action-sum" id="printSum"></span></button>
+      <div class="action-more"><button type="button" id="csv">Schedule · CSV</button><button type="button" id="svg">Diagram · SVG</button></div>
+    </div>
+  </aside>
+
+  <section class="canvas prog">
+    <div class="pres" id="pres">
       <div class="stats">
         <div class="stat"><b id="sNet">–</b><span>Net area</span></div>
         <div class="stat"><b id="sGross">–</b><span>Gross area</span></div>
@@ -76,17 +91,6 @@
       <div class="bar" id="zoneBar"></div>
       <div class="legend" id="zoneLegend"></div>
     </div>
-
-    <div class="group">
-      <div class="row">
-        <button id="csv" class="btn">Schedule · CSV</button>
-        <button id="svg" class="btn">Diagram · SVG</button>
-        <button id="print" class="btn primary">Sheet · PDF</button>
-      </div>
-    </div>
-  </aside>
-
-  <section class="canvas">
     <div class="sheet">
       <div class="card wide">
         <h3>Bubble diagram</h3>
@@ -172,7 +176,7 @@ function load() {
 
 // ---------- Panel ----------
 Object.entries(TEMPLATES).forEach(([k, t]) => $('template').add(new Option(t.name, k)));
-// The Precedent Finder searches buildings of the template's type (student housing reads as housing).
+// The Precedents searches buildings of the template's type (student housing reads as housing).
 function precLink() { const k = $('template').value; $('precLink').href = '../precedents/index.html' + (k && k !== 'blank' ? '?type=' + k : ''); }
 $('template').addEventListener('change', precLink); setTimeout(precLink);
 $('template').onchange = () => {
@@ -335,7 +339,7 @@ $('csv').onclick = () => {
 };
 $('svg').onclick = () => ATools.downloadSvg($('bubbles'), 'bubble-diagram.svg');
 // The brief sheet: the bubble diagram, the schedule of spaces and the adjacency matrix.
-$('print').onclick = () => ATSheet.fromPage({ title: 'Programme', kicker: 'Brief · programme', name: 'programme-sheet', root: document.createElement('div'), statsRoot: document.querySelector('.panel'),
+$('print').onclick = () => ATSheet.fromPage({ title: 'Programme', kicker: 'Brief · programme', name: 'programme-sheet', root: document.createElement('div'), statsRoot: $('pres'),
   sheetTitle: () => (TEMPLATES[$('template').value] || {}).name || 'Programme',
   subtitle: () => `${P.rooms.length} spaces on ${P.floors} floor${P.floors > 1 ? 's' : ''}; circulation and walls ${P.ntg}% of net.`,
   legend: () => ATSheet.swatches(Object.values(ZONES).map(z => [z.label, z.color])).svg, legendW: 70, legendH: Object.keys(ZONES).length * 5,

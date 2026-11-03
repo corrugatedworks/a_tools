@@ -59,7 +59,7 @@ ok(M.obj(m).split('\nf ').length - 1 === 12, 'OBJ has 12 faces');
 const dx = M.dxf(m); ok(dx.split('3DFACE').length - 1 === 12 && dx.includes('POLYLINE') && dx.includes('POINT') && dx.trim().endsWith('EOF'), 'DXF has faces, polyline, point and EOF');
 ok(M.stl(m).byteLength === 84 + 12 * 50, 'STL size is right');
 
-// ---------- Terrain Model libraries ----------
+// ---------- Site Model libraries ----------
 // UTM round trip and Sentinel-2 tile names (35TMK covers 25.7–27.1 E, 44.2–45.1 N).
 const u = U.toUtm(40.1467, 26.4086), back = U.fromUtm(u.e, u.n, u.zone, u.south);
 ok(u.zone === 35 && near(back.lat, 40.1467, 1e-7) && near(back.lng, 26.4086, 1e-7) && near(u.e, 449626.3, 0.5), `UTM forward and back (${u.e.toFixed(1)} E ${u.n.toFixed(1)} N)`);

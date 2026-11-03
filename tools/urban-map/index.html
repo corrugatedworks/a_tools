@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Urban Analysis Map · a_tools</title>
+<title>Urban Analysis · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
@@ -33,7 +33,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Urban Analysis Map</b></span>
+  <span class="crumb">/ <b>Urban Analysis</b></span>
   <span class="spacer"></span>
   <span class="site-pill" id="sitePill" hidden></span>
 </header>
@@ -41,7 +41,7 @@
 <main class="tool">
   <aside class="panel staged">
     <div class="panel-body">
-      <h1>Urban Analysis Map</h1>
+      <h1>Urban Analysis</h1>
       <p class="lead">Analysis sheets for the same frame: land use, transport, open space, landmarks, density and figure-ground. Each prints at a true scale on the paper you choose, with a legend and counts.</p>
       <div class="group" id="gFrame">
         <p class="group-title"><span class="step">1</span>Frame</p>
@@ -117,7 +117,7 @@
               <button id="svg" class="btn" disabled>Sheet · SVG</button>
               <button id="csv" class="btn" disabled>Counts · CSV</button>
               <button id="png" class="btn" disabled>Sheet · PNG</button>
-              <button id="toBoard" class="btn" disabled title="Keep this sheet's map for the Site Analysis Sheet">+ Site board</button>
+              <button id="toBoard" class="btn" disabled title="Keep this sheet's map for the Site Board">+ Site board</button>
               <button id="print1" class="btn" disabled>This sheet · PDF</button>
               <button id="printAll" class="btn" disabled>All sheets · PDF</button>
             </div>
@@ -698,7 +698,7 @@ $('csv').onclick = () => {
   out.push(['density', 'floor area ratio of frame', '', (ds.gfa / (data.w * data.h)).toFixed(3), '']);
   ATools.download(base() + '.csv', out.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
 };
-$('toBoard').onclick = async () => { const c = ATSheet.crop(sheetSvg(tab)); await ATSheet.board.add({ title: TITLES[tab] || 'Analysis atlas', sub: `1:${S}`, tool: 'Urban Analysis Map', site: $('title').value.trim() || data.o.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Added to the board of the Site Analysis Sheet.'); };
+$('toBoard').onclick = async () => { const c = ATSheet.crop(sheetSvg(tab)); await ATSheet.board.add({ title: TITLES[tab] || 'Analysis atlas', sub: `1:${S}`, tool: 'Urban Analysis', site: $('title').value.trim() || data.o.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Added to the board of the Site Board.'); };
 function printSheets(kinds) { ATSheet.print(kinds.map(k => sheetSvg(k)), [PAGE.w, PAGE.h]); ATools.track && ATools.track('urban-map/print'); }
 $('print1').onclick = () => printSheets([tab]);
 $('printAll').onclick = () => printSheets(['atlas', 'landuse', 'transport', 'open', 'landmarks', 'density', 'figure']);

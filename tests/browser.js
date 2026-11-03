@@ -93,10 +93,10 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
-  // 1d. 3D Context now opens the Terrain Model; the Terrain Model links to the isometric drawing of the same size.
+  // 1d. 3D Context now opens the Site Model; the Site Model links to the isometric drawing of the same size.
   {
     const p = await page(browser, 'tools/context-3d/index.html'); await p.waitForTimeout(600);
-    ok(/terrain-model\/index\.html$/.test(p.url()), `3D Context opens the Terrain Model (${p.url().split('/').slice(-2).join('/')})`);
+    ok(/terrain-model\/index\.html$/.test(p.url()), `3D Context opens the Site Model (${p.url().split('/').slice(-2).join('/')})`);
     await p.context().close();
   }
 
@@ -134,13 +134,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.click('#print'); await p.waitForSelector('dialog.at-sheet .pages svg', { timeout: 10000 });
     const z = await p.evaluate(() => { const sv = document.querySelector('dialog.at-sheet .pages svg'); return { panels: sv.querySelectorAll(':scope > svg').length, notes: /FOOTPRINT|Footprint/.test(sv.outerHTML) }; });
     ok(z.panels === 2 && z.notes && !p.errs.length, `Sheets: zoning plan and massing on the sheet with the figures as notes ${JSON.stringify(z)}`);
-    // The board: "+ Site board" keeps the drawing; the Site Analysis Sheet lists it and composes a sheet with it.
+    // The board: "+ Site board" keeps the drawing; the Site Board lists it and composes a sheet with it.
     await p.click('dialog.at-sheet .sh-board'); await p.waitForFunction(() => /On the site board/.test(document.querySelector('.sh-board').textContent), null, { timeout: 5000 });
     await p.goto(ROOT + 'tools/site-sheet/index.html'); await p.waitForFunction(() => document.querySelectorAll('#plist li.ext').length === 1 && document.querySelector('#view > svg'), null, { timeout: 10000 });
     const bd = await p.evaluate(() => ({ items: [...document.querySelectorAll('#plist li')].length, ext: document.querySelector('#plist li.ext .nm').textContent, drawn: document.querySelectorAll('#view > svg > svg').length }));
     await p.click('#plist li.ext [data-a="rm"]'); await p.waitForTimeout(300);
     const left = await p.evaluate(() => document.querySelectorAll('#plist li.ext').length);
-    ok(bd.items === 8 && /Zoning/.test(bd.ext) && bd.drawn === 1 && left === 0 && !p.errs.length, `Site Analysis Sheet: a drawing kept from Zoning is listed with the seven built-in panels, drawn on the board, and can be removed ${JSON.stringify({ ...bd, left })}`);
+    ok(bd.items === 8 && /Zoning/.test(bd.ext) && bd.drawn === 1 && left === 0 && !p.errs.length, `Site Board: a drawing kept from Zoning is listed with the seven built-in panels, drawn on the board, and can be removed ${JSON.stringify({ ...bd, left })}`);
     await p.context().close();
   }
 
@@ -231,15 +231,15 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await ctx.close();
   }
 
-  // 1j. Site Climate: the climate to 2050 and the air quality cards, with their readings.
+  // 1j. Climate: the climate to 2050 and the air quality cards, with their readings.
   {
     const p = await page(browser, 'tools/climate/index.html');
     await runBtn(p, 'load'); await p.waitForSelector('#futLoad'); await p.click('#futLoad'); await p.waitForFunction(() => document.querySelector('#cFuture svg') && document.querySelector('#cAir svg'), null, { timeout: 15000 });
     await p.waitForFunction(() => document.querySelector('#cHaz .notes'), null, { timeout: 15000 });
     const hz = await p.evaluate(() => document.querySelector('#cHaz .notes').textContent);
-    ok(/3 earthquakes/.test(hz) && /M7\.4 in 1999/.test(hz) && /Nearest active fault 16\.\d km away: Test Fault \(dextral\), slipping about 20 mm/.test(hz) && /AFAD/.test(hz), `Site Climate: ground hazards read the earthquakes and the nearest fault (${hz.slice(0, 120)}…)`);
+    ok(/3 earthquakes/.test(hz) && /M7\.4 in 1999/.test(hz) && /Nearest active fault 16\.\d km away: Test Fault \(dextral\), slipping about 20 mm/.test(hz) && /AFAD/.test(hz), `Climate: ground hazards read the earthquakes and the nearest fault (${hz.slice(0, 120)}…)`);
     const c = await p.evaluate(() => ({ fut: document.querySelector('#cFuture .notes').textContent, air: document.querySelector('#cAir .hint').textContent, bars: document.querySelectorAll('#cAir svg rect[rx]').length }));
-    ok(/\+1\.\d °C warmer/.test(c.fut) && /PM2\.5 is the main concern/.test(c.air) && c.bars === 4 && !p.errs.length, `Site Climate: ${c.fut.slice(0, 60)}… · ${c.air.slice(0, 50)}… (${c.bars} pollutants)`);
+    ok(/\+1\.\d °C warmer/.test(c.fut) && /PM2\.5 is the main concern/.test(c.air) && c.bars === 4 && !p.errs.length, `Climate: ${c.fut.slice(0, 60)}… · ${c.air.slice(0, 50)}… (${c.bars} pollutants)`);
     await p.context().close();
   }
 
@@ -266,7 +266,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
-  // 3. Isometric Map on real OSM extracts (ODbL): Çimenlik Kalesi and Süleymaniye Camii.
+  // 3. Isometric on real OSM extracts (ODbL): Çimenlik Kalesi and Süleymaniye Camii.
   for (const name of ['cimenlik', 'suleymaniye', 'selimiye']) {
     const J = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name + '.json')));
     const site = J.bbox ? { lat: (J.bbox[0] + J.bbox[2]) / 2, lng: (J.bbox[1] + J.bbox[3]) / 2, name } : { lat: 41.6781, lng: 26.5592, name };
@@ -302,19 +302,19 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
-  // 4. Isometric Map: a coastline that ends inside the square still closes a sea polygon (it used to vanish).
+  // 4. Isometric: a coastline that ends inside the square still closes a sea polygon (it used to vanish).
   {
     const el = [{ type: 'way', id: 1, tags: { natural: 'coastline' }, geometry: [[-120, 250], [-100, 0], [-130, -180]].map(LL) }];   // land on the left = east, ends inside
     for (let i = 0; i < 6; i++) el.push({ type: 'way', id: 10 + i, tags: { building: 'yes' }, geometry: box(-60 + i * 30, -10, -40 + i * 30, 10) });
     const p = await page(browser, 'tools/iso-map/index.html', { osm: { elements: el }, elev: null });
     await runBtn(p);
     const svg = await p.evaluate(() => drawing());
-    ok(/>Sea</.test(svg), 'Isometric Map: sea drawn from a coastline that ends inside the square');
+    ok(/>Sea</.test(svg), 'Isometric: sea drawn from a coastline that ends inside the square');
     ok(!p.errs.length, 'coast: no errors');
     await p.context().close();
   }
 
-  // 5. Urban Analysis Map: printing all four sheets keeps clip ids unique (clipping failed when they clashed);
+  // 5. Urban Analysis: printing all four sheets keeps clip ids unique (clipping failed when they clashed);
   //    the sea is drawn from the coastline (it was missing on coastal sheets); civic buildings count as landmarks.
   {
     const osm = F.osm(170, 1500);
@@ -328,28 +328,28 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const p = await page(browser, 'tools/urban-map/index.html', { osm });
     await runBtn(p);
     const u = await p.evaluate(() => ({ sea: data.water.filter(w => w.t.natural === 'sea').length, theatre: data.marks.some(m => m.name === 'Test Theatre'), park: data.marks.some(m => m.name === 'Test Park'), generic: data.marks.some(m => m.name === 'feribot'), wiki: data.marks.some(m => m.name === 'Wiki Hall' && m.rank > 3), hotel: data.marks.some(m => /Wiki Hotel|Boğazı/.test(m.name)) }));
-    ok(u.park && u.wiki && !u.generic && !u.hotel, `Urban Analysis Map: named parks count, Wikidata lifts a historic place but not a hotel or a strait, "feribot" is dropped (${JSON.stringify(u)})`);
-    ok(u.sea > 0, `Urban Analysis Map: sea drawn from the coastline (${u.sea} areas)`);
-    ok(u.theatre, 'Urban Analysis Map: a named theatre counts as a landmark');
+    ok(u.park && u.wiki && !u.generic && !u.hotel, `Urban Analysis: named parks count, Wikidata lifts a historic place but not a hotel or a strait, "feribot" is dropped (${JSON.stringify(u)})`);
+    ok(u.sea > 0, `Urban Analysis: sea drawn from the coastline (${u.sea} areas)`);
+    ok(u.theatre, 'Urban Analysis: a named theatre counts as a landmark');
     await p.evaluate(() => { window.__printed = null; ATSheet.print = (svgs, wh) => { window.__printed = { svgs, wh }; }; }); await p.evaluate(() => document.getElementById('printAll').click());
     const dup = await p.evaluate(() => { const d = new DOMParser().parseFromString('<div>' + window.__printed.svgs.join('') + '</div>', 'text/html'), ids = [...d.querySelectorAll('clipPath[id], pattern[id]')].map(e => e.id); return ids.length - new Set(ids).size; });
-    ok(dup === 0, `Urban Analysis Map: clip and pattern ids unique across the printed sheets (${dup} duplicates)`);
+    ok(dup === 0, `Urban Analysis: clip and pattern ids unique across the printed sheets (${dup} duplicates)`);
     // Each building used to be its own hatched path; Chrome re-encodes the hatch per path and the ink density PDF reached 260 MB.
     const np = await p.evaluate(() => { style = 'ink'; return (sheetSvg('density').match(/<path/g) || []).length; });
     // Ink sheets reached 30–90 MB as PDF (pattern fills re-tiled, every dash turned into geometry).
     const pr = await p.evaluate(() => { style = 'ink'; printSheets(['atlas', 'landuse', 'transport', 'open', 'landmarks', 'density', 'figure']); return { html: ATSheet.printHtml(window.__printed.svgs, window.__printed.wh), wh: window.__printed.wh }; });
     const pp = await p.context().newPage(); await pp.route(/fonts\.g/, r => r.abort()); await pp.setContent(pr.html);
     const pdf = await pp.pdf({ preferCSSPageSize: true, printBackground: true }); await pp.close();
-    ok(pr.wh[0] === 420 && pr.wh[1] === 297, `Urban Analysis Map: sheets print at the chosen paper (${pr.wh.join(' × ')} mm)`);
-    ok(pdf.length < 4e6, `Urban Analysis Map: all seven Ink sheets print to ${(pdf.length / 1e6).toFixed(1)} MB (limit 4 MB)`);
-    ok(np < 120, `Urban Analysis Map: buildings drawn as one path per class (${np} paths for 170 buildings)`);
+    ok(pr.wh[0] === 420 && pr.wh[1] === 297, `Urban Analysis: sheets print at the chosen paper (${pr.wh.join(' × ')} mm)`);
+    ok(pdf.length < 4e6, `Urban Analysis: all seven Ink sheets print to ${(pdf.length / 1e6).toFixed(1)} MB (limit 4 MB)`);
+    ok(np < 120, `Urban Analysis: buildings drawn as one path per class (${np} paths for 170 buildings)`);
     const atl = await p.evaluate(() => { style = 'atlas'; const m = /SCALE<\/text><text[^>]*>1:(\d+)</.exec(sheetSvg('atlas')); return m && +m[1]; });
-    ok([500, 1000, 2000, 5000, 10000].includes(atl), `Urban Analysis Map: the atlas takes a standard scale (1:${atl})`);
+    ok([500, 1000, 2000, 5000, 10000].includes(atl), `Urban Analysis: the atlas takes a standard scale (1:${atl})`);
     ok(!p.errs.length, 'urban map: no errors');
     await p.context().close();
   }
 
-  // 6. Terrain Model: served over a test origin (ES modules do not load from file://), with the DEM tile,
+  // 6. Site Model: served over a test origin (ES modules do not load from file://), with the DEM tile,
   //    three.js and rhino3dm from disk and the dense OSM fixture; satellite, GHSL and water history offline.
   {
     const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
@@ -385,11 +385,11 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent), null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
     const st = (await p.textContent('#status')).trim();
     const tm = await p.evaluate(() => { const M = TM.M; return M && { n: M.T.n, src: M.T.src, relief: M.T.max - M.T.min, buildings: M.buildings.length, trees: M.trees.length, roads: M.lay.roads.length, streams: M.A.streams.length }; });
-    ok(/Model ready/.test(st) && tm && tm.n === 201 && tm.relief > 1, `Terrain Model builds from the fallback DEM tiles: ${st} ${JSON.stringify(tm)}`);
-    ok(tm && tm.buildings > 20 && tm.roads > 0, `Terrain Model: buildings and roads from OSM (${tm && tm.buildings} buildings, ${tm && tm.roads} roads)`);
+    ok(/Model ready/.test(st) && tm && tm.n === 201 && tm.relief > 1, `Site Model builds from the fallback DEM tiles: ${st} ${JSON.stringify(tm)}`);
+    ok(tm && tm.buildings > 20 && tm.roads > 0, `Site Model: buildings and roads from OSM (${tm && tm.buildings} buildings, ${tm && tm.roads} roads)`);
     const extra = await p.evaluate(() => { const M = TM.M; return { places: M.places.map(p => p.name), bathy: M.bathy, min: M.T.min, minNatural: M.T0.min, gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'place').length, svg: /id="Labels"[^>]*>.*Test Camii/.test(TM.planSvg()), landmarks: M.landmarks, stats: document.getElementById('stats').innerText.replace(/\s+/g, ' ') }; });
-    ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /Prevailing wind/.test(extra.stats), `Terrain Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);
-    ok(extra.places.includes('Test Camii') && extra.places.includes('Test Kulesi') && !extra.places.includes('Test Oteli') && extra.gj === extra.places.length && extra.svg, `Terrain Model: Wikidata listed and historic buildings become labels (not the hotel), in GeoJSON and the plan ${JSON.stringify(extra.places)}`);
+    ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /Prevailing wind/.test(extra.stats), `Site Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);
+    ok(extra.places.includes('Test Camii') && extra.places.includes('Test Kulesi') && !extra.places.includes('Test Oteli') && extra.gj === extra.places.length && extra.svg, `Site Model: Wikidata listed and historic buildings become labels (not the hotel), in GeoJSON and the plan ${JSON.stringify(extra.places)}`);
     // Your files: a parcel (GeoJSON), a reference model (OBJ) and an underlay image, then the laser files with them.
     const parcel = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-80, -60], [90, -60], [90, 70], [-80, 70], [-80, -60]].map(([x, y]) => [lng0 + x * mLng, lat0 + y * mLat])] } };
     await p.setInputFiles('#fParcel', { name: 'parcel.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(parcel)) });
@@ -397,31 +397,31 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.setInputFiles('#fUnder', DEM);
     await p.waitForFunction(() => TM.UNDER && TM.REF && TM.M.parcel, null, { timeout: 30000 }).catch(e => p.errs.push('files: ' + e.message)); await p.waitForTimeout(300);
     const files = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()), L = TM.laser(); return { parcel: M.parcel && Math.round(M.parcel.area), gj: g.features.filter(f => f.properties.layer === 'parcel').length, svg: /id="Parcel"/.test(TM.planSvg()) && /id="Underlay"/.test(TM.planSvg()), scene: TM.exportScene().lines.filter(l => l.layer === 'Site::Parcel').length, ref: !!TM.REF && TM.REF.size.z > 25, under: !!TM.UNDER, laserLines: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), laserBld: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.score.length, 0), nums: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.nums.length, 0), blocks: L.blocks.length, note: document.getElementById('refNote').textContent }; });
-    ok(files.parcel > 21000 && files.parcel < 23000 && files.gj === 1 && files.svg && files.scene === 1 && files.ref && files.under, `Terrain Model: a parcel (GeoJSON), a reference model (OBJ, Y up) and an underlay load and show in the plan and the 3D file ${JSON.stringify(files)}`);
-    ok(files.laserLines > 3 && files.laserBld > files.blocks / 2 && files.nums > 10, 'Terrain Model: laser plates carry the streets, the parcel, the building outlines and their numbers');
+    ok(files.parcel > 21000 && files.parcel < 23000 && files.gj === 1 && files.svg && files.scene === 1 && files.ref && files.under, `Site Model: a parcel (GeoJSON), a reference model (OBJ, Y up) and an underlay load and show in the plan and the 3D file ${JSON.stringify(files)}`);
+    ok(files.laserLines > 3 && files.laserBld > files.blocks / 2 && files.nums > 10, 'Site Model: laser plates carry the streets, the parcel, the building outlines and their numbers');
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
-    ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Terrain Model: the exploded plate preview shows and hides');
+    ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides');
     const sizes = {};
     for (const k of ['lbrn', 'lpdf', 'bpdf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }
     }
     const failedDl = Object.keys(sizes).filter(k => !sizes[k]); if (failedDl.length) console.log('  (no download event for: ' + failedDl.join(' ') + ')');
     const again = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="3dm"]').click())]).then(([d]) => d.path()).then(f => fs.statSync(f).size).catch(() => 0);
-    ok(again === sizes['3dm'], `Terrain Model: a second .3dm export matches the first (${again} bytes; rhino3dm used to corrupt its heap on block definitions)`);
-    ok(Object.values(sizes).every(v => v > 500), `Terrain Model: every download is made (${Object.entries(sizes).map(([k, v]) => k + ' ' + (v / 1e3).toFixed(0) + ' kB').join(', ')}) ${p.errs.join(' ')}`);
+    ok(again === sizes['3dm'], `Site Model: a second .3dm export matches the first (${again} bytes; rhino3dm used to corrupt its heap on block definitions)`);
+    ok(Object.values(sizes).every(v => v > 500), `Site Model: every download is made (${Object.entries(sizes).map(([k, v]) => k + ' ' + (v / 1e3).toFixed(0) + ' kB').join(', ')}) ${p.errs.join(' ')}`);
     // NURBS: the .3dm holds one ground surface and the buildings as extrusions instead of meshes.
     const nb = await p.evaluate(async () => { const bytes = await ATExport.write3dm(TM.exportScene({ nurbs: true })), rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(bytes), out = { surf: 0, ext: 0, mesh: 0 };
       for (let i = 0; i < doc.objects().count; i++) { const g = doc.objects().get(i).geometry(), t = g.constructor.name; if (/NurbsSurface/.test(t)) out.surf++; else if (/Extrusion/.test(t)) out.ext++; else if (/Mesh/.test(t)) out.mesh++; }
       out.b = TM.M.buildings.length; return out; });
-    ok(nb.surf === 1 && nb.ext === nb.b && nb.b > 10, `Terrain Model: NURBS .3dm has the ground as one surface and ${nb.ext} buildings as extrusions (${JSON.stringify(nb)})`);
+    ok(nb.surf === 1 && nb.ext === nb.b && nb.b > 10, `Site Model: NURBS .3dm has the ground as one surface and ${nb.ext} buildings as extrusions (${JSON.stringify(nb)})`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
-    ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Terrain Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
+    ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
     for (const v of ['axo', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
     for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
-    ok(!p.errs.length, `Terrain Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    ok(!p.errs.length, `Site Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     // New layout: the results card after the build, the ground layer picker, the viewer's mouse and the dark view.
     const ui = await p.evaluate(async () => {
       const out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
@@ -449,9 +449,9 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
       return out;
     });
-    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Terrain Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
-    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Terrain Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
-    ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Terrain Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
+    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Site Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
+    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
+    ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
     // Left-drag orbits around the point under the cursor: that point stays put on the screen, the centre moves.
     const orbit = async () => {
       const box = await (await p.$('#stage canvas')).boundingBox(), x = box.x + box.width * 0.35, y = box.y + box.height * 0.6;
@@ -462,7 +462,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       return { hit: !!pt, moved: pt ? Math.hypot(...after.t.map((v, i) => v - pt.t[i])) : 0, drift: Math.hypot(after.sx - x, after.sy - y) };
     };
     const ob = await orbit();
-    ok(ob.hit && ob.moved > 1 && ob.drift < 6 && !p.errs.length, `Terrain Model viewer: a left-drag orbits around the point under the cursor (it stays within ${ob.drift.toFixed(1)} px; the centre moved ${ob.moved.toFixed(0)} m) ${p.errs.slice(0, 2).join(' ')}`);
+    ok(ob.hit && ob.moved > 1 && ob.drift < 6 && !p.errs.length, `Site Model viewer: a left-drag orbits around the point under the cursor (it stays within ${ob.drift.toFixed(1)} px; the centre moved ${ob.moved.toFixed(0)} m) ${p.errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => document.getElementById('viewReset').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
     // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.
@@ -494,11 +494,11 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       out.svg = /Land cover \(Sentinel-2\)/.test(TM.planSvg()); out.scene = TM.exportScene().layers.filter(l => /^Land cover::/.test(l[0])).length;
       return out;
     });
-    ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Terrain Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
-    ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Terrain Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
-    ok(!p.errs.length, `Terrain Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Site Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
+    ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Site Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
+    ok(!p.errs.length, `Site Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await p.waitForTimeout(2600);
-    ok(await p.evaluate(() => document.getElementById('progress').hidden && !document.getElementById('build').disabled), 'Terrain Model: after a second build the progress card goes away');
+    ok(await p.evaluate(() => document.getElementById('progress').hidden && !document.getElementById('build').disabled), 'Site Model: after a second build the progress card goes away');
     // Sun and wind: the light follows the day and time, the day plays, the sun and wind maps draw and export.
     const sw = await p.evaluate(async () => {
       const out = {}, set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event(e.type === 'range' ? 'input' : 'change')); };
@@ -517,11 +517,11 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       out.svg = /Sun paths: 21 Jun/.test(TM.planSvg());
       return out;
     });
-    ok(sw.moved && /sun stands/.test(sw.note) && sw.winterAlt < 0.6 && sw.played && sw.rose, `Terrain Model: the sun follows the time and day, the day plays, the wind rose draws (${sw.note})`);
-    ok(sw.sunh >= 4 && sw.irr >= 4 && sw.wind >= 4 && sw.paths === 3 && sw.outl > 0 && sw.svg, `Terrain Model: sun hours, irradiation and wind exposure maps draw, the sun paths and map outlines go into the 3D file and the plan ${JSON.stringify(sw)}`);
+    ok(sw.moved && /sun stands/.test(sw.note) && sw.winterAlt < 0.6 && sw.played && sw.rose, `Site Model: the sun follows the time and day, the day plays, the wind rose draws (${sw.note})`);
+    ok(sw.sunh >= 4 && sw.irr >= 4 && sw.wind >= 4 && sw.paths === 3 && sw.outl > 0 && sw.svg, `Site Model: sun hours, irradiation and wind exposure maps draw, the sun paths and map outlines go into the 3D file and the plan ${JSON.stringify(sw)}`);
     const tifm = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="tifmap"]').click())]).then(([d]) => d.path()).then(f => fs.statSync(f).size).catch(() => 0);
-    ok(tifm > 10000, `Terrain Model: the map shown downloads as a GeoTIFF (${tifm} bytes)`);
-    ok(!p.errs.length, `Terrain Model: sun and wind without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    ok(tifm > 10000, `Site Model: the map shown downloads as a GeoTIFF (${tifm} bytes)`);
+    ok(!p.errs.length, `Site Model: sun and wind without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     // Project file: save, change things, open it again: the same site, size, settings, parcel, underlay and scenes.
     const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => { document.getElementById('mapOn').value = 'lc'; document.getElementById('mapOn').dispatchEvent(new Event('change')); document.getElementById('cInt').value = '2'; document.querySelector('#style button[data-v="atlas"]').click(); document.getElementById('projSave').click(); })]);
     const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
@@ -531,13 +531,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       await TM.openProject(text); ATSentinel.load = load0;
       const M = TM.M; return { name: M.site.name, size: 2 * M.half, mapOn: document.getElementById('mapOn').value, cInt: document.getElementById('cInt').value, style: document.querySelector('#style button.on').dataset.v, trees: document.getElementById('dTrees').checked, parcel: !!M.parcel, under: !!TM.UNDER, asked, note: document.getElementById('projNote').textContent };
     }, proj);
-    ok(pj.format === 'atools-terrain' && pj.data && pj.data.s2 === 'fake' && pj.parcel && pj.underlay && proj.length < 3e6, `Terrain Model: the project file holds the site, settings, scenes, parcel and underlay (${(proj.length / 1e3).toFixed(0)} kB)`);
-    ok(reopened.size === 500 && reopened.mapOn === 'lc' && reopened.cInt === '2' && reopened.style === 'atlas' && reopened.trees && reopened.parcel && reopened.under && reopened.asked.includes('fake'), `Terrain Model: opening the project builds the same model with the same settings and scenes ${JSON.stringify(reopened)}`);
-    ok(!p.errs.length, `Terrain Model: project file without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    ok(pj.format === 'atools-terrain' && pj.data && pj.data.s2 === 'fake' && pj.parcel && pj.underlay && proj.length < 3e6, `Site Model: the project file holds the site, settings, scenes, parcel and underlay (${(proj.length / 1e3).toFixed(0)} kB)`);
+    ok(reopened.size === 500 && reopened.mapOn === 'lc' && reopened.cInt === '2' && reopened.style === 'atlas' && reopened.trees && reopened.parcel && reopened.under && reopened.asked.includes('fake'), `Site Model: opening the project builds the same model with the same settings and scenes ${JSON.stringify(reopened)}`);
+    ok(!p.errs.length, `Site Model: project file without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await ctx.close();
   }
 
-  // 7. Terrain Model with a tree height proxy (?chm=): a synthetic canopy tile, 15 m in the west half and bare in the
+  // 7. Site Model with a tree height proxy (?chm=): a synthetic canopy tile, 15 m in the west half and bare in the
   //    east, served with range requests and CORS from another origin; trees take its heights.
   {
     const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
@@ -586,9 +586,9 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');
       return { chm: !!M.chm, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
     });
-    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Terrain Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Site Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => document.getElementById('chmLabel').offsetParent === null && !ATools.chmProxy()) && !p.errs.length, `Terrain Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
+    ok(await p.evaluate(() => document.getElementById('chmLabel').offsetParent === null && !ATools.chmProxy()) && !p.errs.length, `Site Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 
@@ -643,6 +643,30 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const corners = await p.evaluate(() => document.querySelectorAll('.leaflet-overlay-pane path[stroke="#c8553d"]').length);
     ok(corners >= 1 && !p.errs.length, `Sun Study: while drawing, a click on a neighbour places a corner and does not pick it (${corners} draft marks)`);
     await p.context().close();
+  }
+
+  // 10. Precedents: the map fills the view and the results sit in the card over it; the card's ⤢ makes it cover the
+  //     map (the panel stays); while a search runs the button reads Cancel and stops it.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    await p.route('**/*', r => { const u = r.request().url();
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('query.wikidata.org')) return;   // never answers: the search runs until it is cancelled
+      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+    await p.goto(ROOT + 'tools/precedents/index.html'); await p.waitForTimeout(400);
+    const lay = await p.evaluate(() => { const m = document.getElementById('pmap').getBoundingClientRect(), c = document.getElementById('rcard').getBoundingClientRect(); return { map: Math.round(m.width), card: Math.round(c.width), leaflet: !!document.querySelector('#pmap.leaflet-container'), panel: Math.round(document.querySelector('.panel').getBoundingClientRect().width) }; });
+    await p.click('#rcMax'); await p.waitForTimeout(450);   // the card grows with a short animation
+    const max = await p.evaluate(() => Math.round(document.getElementById('rcard').getBoundingClientRect().width)); await p.click('#rcMax'); await p.waitForTimeout(450);
+    await p.mouse.click(600, 500); await p.waitForTimeout(200);
+    const picked = await p.evaluate(() => [!!localStorage.getItem('atools.site'), document.getElementById('siteNote').textContent]);
+    await p.selectOption('#type', { label: 'Library' }); await p.click('#run'); await p.waitForTimeout(300);
+    const during = await p.evaluate(() => document.getElementById('run').textContent);
+    await p.click('#run'); await p.waitForTimeout(300);
+    const after = await p.evaluate(() => [document.getElementById('run').textContent, document.getElementById('status').textContent]);
+    ok(lay.leaflet && lay.map > 900 && lay.card < 420 && max > 900 && lay.panel >= 300 && /^Cancel/.test(during) && /^Find precedents/.test(after[0]) && /cancelled/.test(after[1]) && picked[0] && /Your site: /.test(picked[1]) && !p.errs.length,
+      `Precedents: the map fills the view with the results card on it (${lay.map} / ${lay.card} px), ⤢ widens the card over the map (${max} px) beside the panel, a tap on the map sets the site ("${picked[1]}"), Find turns into Cancel and stops the search ("${after[1]}") ${p.errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
   }
 
   await browser.close();

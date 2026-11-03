@@ -1,6 +1,6 @@
 // a_tools tree heights from the Meta / WRI Global Canopy Height v2 (1 m, CC BY 4.0; tiles of zoom-10 web-mercator
 // quadkeys, 8-bit metres, cloud-optimised GeoTIFFs on AWS). The bucket sends no CORS header, so the tiles are read
-// through a small proxy (netlify/); without one the Terrain Model keeps its rule-of-thumb tree heights.
+// through a small proxy (netlify/); without one the Site Model keeps its rule-of-thumb tree heights.
 // ATCanopy.load(site, half, proxy, { res }) → { n, step, half, h: Float32Array (m, row 0 north), res, tiles }
 // ATCanopy.applyTo(trees, chm, { cover, max }) → { trees, changed, removed, added } (trees with measured heights)
 (function () {
