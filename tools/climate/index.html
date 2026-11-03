@@ -108,11 +108,27 @@ async function load() {
   try {
     data = await ATClimate.fetchYear(site, y);
     $('status').textContent = `Loaded ${data.n.toLocaleString('en-US')} hours for ${y}.`;
-    render();
+    render(); extras();
   } catch (e) {
     $('status').textContent = ATools.errorText(e, 'weather data');
   }
   $('load').disabled = false;
+}
+
+// Future climate and air quality: two more cards, loaded after the year's weather.
+async function extras() {
+  const add = (id, h, sub) => { const c = document.createElement('div'); c.className = 'card wide'; c.id = id; c.innerHTML = `<h3>${h}</h3><p class="sub">${sub}</p><div class="body"><span class="spinner"></span>Loading…</div>`; $('sheet').appendChild(c); return c.querySelector('.body'); };
+  const fb = add('cFuture', 'Climate to 2050', `Annual mean temperature (thin line, 11-year mean in red) and days over 30 °C (bars), 1991–2050, model ${'EC-Earth3P-HR'} (CMIP6 HighResMIP, high emissions)`);
+  const ab = add('cAir', 'Air quality, last three months', 'Daily means from the Copernicus Atmosphere Monitoring Service (CAMS, about 11 km in Europe, 40 km elsewhere), against the WHO 2021 guidelines');
+  const [F, A] = await Promise.allSettled([ATClimate.fetchFuture(site), ATClimate.fetchAir(site)]);
+  if (F.status === 'fulfilled') { const f = F.value, d = f.fut.t - f.base.t;
+    fb.innerHTML = ATClimate.chartFuture(f) + `<ul class="notes" style="margin-top:10px"><li data-i="1"><span><b>${d >= 0 ? '+' : ''}${r1(d)} °C</b> warmer on average in 2036–2050 than in 1991–2020 (${r1(f.base.t)} → ${r1(f.fut.t)} °C).</span></li>`
+      + `<li data-i="2"><span><b>${Math.round(f.base.hot)} → ${Math.round(f.fut.hot)}</b> days a year over 30 °C. ${f.fut.hot - f.base.hot > 10 ? 'Plan for shade, night cooling and heat-safe outdoor space.' : 'Overheating stays a summer question; keep shading in the design.'}</span></li>`
+      + `<li data-i="3"><span>Rain ${Math.round(f.base.rain)} → ${Math.round(f.fut.rain)} mm a year. One model and one scenario: read it as a direction, not a forecast.</span></li></ul>`; }
+  else fb.textContent = ATools.errorText(F.reason, 'the climate projection');
+  if (A.status === 'fulfilled' && A.value.length) { const a = A.value, worst = a.slice().sort((x, y) => y.mean / y.year - x.mean / x.year)[0];
+    ab.innerHTML = ATClimate.chartAir(a) + `<p class="hint">${worst.mean > worst.year ? `${worst.name} is the main concern here (${Math.round(worst.mean)} µg/m³, WHO annual guideline ${worst.year}). Keep air intakes and bedrooms away from the busiest road; consider filtered ventilation.` : 'All four pollutants are within the WHO annual guidelines on average.'} Three months of one season: the yearly picture can differ.</p>`; }
+  else ab.textContent = ATools.errorText(A.reason, 'air quality data');
 }
 
 // ---------- Render ----------

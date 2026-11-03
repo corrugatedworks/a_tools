@@ -217,6 +217,67 @@ function notes(d) {
   return out;
 }
 
-window.ATClimate = { MONTHS, MONTH_NAMES, DIRS, BINS, BIN_COLORS, SEASONS, fetchYear, analyse, extremes, localSeason,
+// ---------- Future climate (CMIP6 HighResMIP via Open-Meteo, high emissions) ----------
+// Daily values 1991–2050 from one high-resolution model; → { years: [{ y, t, hot, rain }], base, fut, model }.
+const FUT_MODEL = 'EC_Earth3P_HR';
+async function fetchFuture(site) {
+  const url = 'https://climate-api.open-meteo.com/v1/climate?' + new URLSearchParams({ latitude: site.lat.toFixed(4), longitude: site.lng.toFixed(4),
+    start_date: '1991-01-01', end_date: '2050-12-31', models: FUT_MODEL, daily: 'temperature_2m_mean,temperature_2m_max,precipitation_sum' });
+  const j = await ATools.fetchJson(url, {}, 45000);
+  if (!j.daily || !j.daily.time) throw Object.assign(new Error('empty'), { why: 'No climate projection came back for this place.' });
+  return future(j.daily);
+}
+function future(D) {
+  const by = {};
+  D.time.forEach((t, i) => { const y = +t.slice(0, 4), r = by[y] || (by[y] = { y, ts: 0, n: 0, hot: 0, rain: 0 }), tm = D.temperature_2m_mean[i], tx = D.temperature_2m_max[i], p = D.precipitation_sum[i];
+    if (tm != null) { r.ts += tm; r.n++; } if (tx != null && tx > 30) r.hot++; if (p != null) r.rain += p; });
+  const years = Object.values(by).filter(r => r.n > 300).map(r => ({ y: r.y, t: r.ts / r.n, hot: r.hot, rain: r.rain }));
+  const avg = (a, b, k) => { const xs = years.filter(r => r.y >= a && r.y <= b); return xs.reduce((s, r) => s + r[k], 0) / Math.max(1, xs.length); };
+  const per = (a, b) => ({ t: avg(a, b, 't'), hot: avg(a, b, 'hot'), rain: avg(a, b, 'rain') });
+  return { years, base: per(1991, 2020), fut: per(2036, 2050), model: FUT_MODEL };
+}
+function chartFuture(F) {
+  const W = 640, H = 230, L = 40, R = 40, T = 16, B = 28, ys = F.years, t0 = Math.floor(Math.min(...ys.map(r => r.t)) - 0.5), t1 = Math.ceil(Math.max(...ys.map(r => r.t)) + 0.5), hmax = Math.max(10, ...ys.map(r => r.hot));
+  const X = y => L + (y - 1991) / (2050 - 1991) * (W - L - R), Y = t => T + (t1 - t) / (t1 - t0) * (H - T - B), Yh = h => H - B - h / hmax * (H - T - B) * 0.45;
+  let o = `<svg viewBox="0 0 ${W} ${H}" font-family="Inter, sans-serif" font-size="10" fill="#4a4945"><rect width="${W}" height="${H}" fill="#fff"/>`;
+  o += `<rect x="${X(2021)}" y="${T}" width="${X(2050) - X(2021)}" height="${H - T - B}" fill="#f6efe9"/><text x="${X(2021) + 4}" y="${T + 11}" fill="#a5402d">projection</text>`;
+  ys.forEach(r => o += `<rect x="${(X(r.y) - 3).toFixed(1)}" y="${Yh(r.hot).toFixed(1)}" width="6" height="${(H - B - Yh(r.hot)).toFixed(1)}" fill="#e0a23a" opacity=".55"/>`);
+  for (let t = t0; t <= t1; t++) o += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="#eee"/><text x="${L - 6}" y="${Y(t) + 3}" text-anchor="end">${t}°</text>`;
+  [1991, 2000, 2010, 2020, 2030, 2040, 2050].forEach(y => o += `<text x="${X(y)}" y="${H - 10}" text-anchor="middle">${y}</text>`);
+  const sm = ys.map((r, i) => { const w = ys.slice(Math.max(0, i - 5), i + 6); return [r.y, w.reduce((s, q) => s + q.t, 0) / w.length]; });
+  o += `<polyline points="${ys.map(r => X(r.y).toFixed(1) + ',' + Y(r.t).toFixed(1)).join(' ')}" fill="none" stroke="#e6a99a" stroke-width="1"/>`;
+  o += `<polyline points="${sm.map(([y, t]) => X(y).toFixed(1) + ',' + Y(t).toFixed(1)).join(' ')}" fill="none" stroke="#c8553d" stroke-width="2.4"/>`;
+  o += `<text x="${W - R + 4}" y="${H - B}" fill="#b9801f">${hmax}</text><text x="${W - R + 4}" y="${H - B - (H - T - B) * 0.45 - 2}" fill="#b9801f">days</text>`;
+  return o + '</svg>';
+}
+
+// ---------- Air quality (CAMS via Open-Meteo, last three months) against the WHO 2021 guidelines ----------
+const WHO = { pm2_5: { name: 'PM2.5', year: 5, day: 15 }, pm10: { name: 'PM10', year: 15, day: 45 }, nitrogen_dioxide: { name: 'NO₂', year: 10, day: 25 }, ozone: { name: 'O₃ (8 h peak)', year: 60, day: 100 } };
+async function fetchAir(site) {
+  const url = 'https://air-quality-api.open-meteo.com/v1/air-quality?' + new URLSearchParams({ latitude: site.lat.toFixed(4), longitude: site.lng.toFixed(4), hourly: Object.keys(WHO).join(','), past_days: 92, forecast_days: 1 });
+  const j = await ATools.fetchJson(url, {}, 30000);
+  if (!j.hourly || !j.hourly.time) throw Object.assign(new Error('empty'), { why: 'No air quality data came back for this place.' });
+  return air(j.hourly);
+}
+function air(Hr) {
+  return Object.entries(WHO).map(([k, g]) => {
+    const v = Hr[k] || [], days = {}; v.forEach((x, i) => { if (x == null) return; const d = Hr.time[i].slice(0, 10); (days[d] || (days[d] = [])).push(x); });
+    const dm = Object.values(days).filter(a => a.length >= 18).map(a => k === 'ozone' ? Math.max(...a.map((_, i) => { const w = a.slice(i, i + 8); return w.reduce((s, q) => s + q, 0) / w.length; })) : a.reduce((s, q) => s + q, 0) / a.length);
+    const mean = dm.reduce((s, q) => s + q, 0) / Math.max(1, dm.length);
+    return { k, ...g, mean, over: dm.filter(x => x > g.day).length, days: dm.length };
+  }).filter(r => r.days);
+}
+function chartAir(A) {
+  const W = 640, rh = 34, H = A.length * rh + 30, L = 110, R = 150, vmax = Math.max(...A.map(r => Math.max(r.mean, r.day))) * 1.1, X = v => L + v / vmax * (W - L - R);
+  let o = `<svg viewBox="0 0 ${W} ${H}" font-family="Inter, sans-serif" font-size="11" fill="#1b1b19"><rect width="${W}" height="${H}" fill="#fff"/>`;
+  A.forEach((r, i) => { const y = 10 + i * rh, bad = r.mean > r.day ? '#a5402d' : r.mean > r.year ? '#e0a23a' : '#5d8a3c';
+    o += `<text x="${L - 10}" y="${y + 15}" text-anchor="end" font-weight="600">${r.name}</text><rect x="${L}" y="${y + 4}" width="${(X(r.mean) - L).toFixed(1)}" height="16" rx="3" fill="${bad}"/>`
+      + `<line x1="${X(r.year)}" x2="${X(r.year)}" y1="${y}" y2="${y + 24}" stroke="#1b1b19" stroke-dasharray="2 2"/><line x1="${X(r.day)}" x2="${X(r.day)}" y1="${y}" y2="${y + 24}" stroke="#1b1b19"/>`
+      + `<text x="${W - R + 10}" y="${y + 15}" fill="#4a4945">${Math.round(r.mean)} µg/m³ · ${r.over} of ${r.days} days over</text>`; });
+  o += `<text x="${L}" y="${H - 6}" fill="#8a8882" font-size="10">Bars: mean daily value. Dashed line: WHO annual guideline. Solid line: WHO 24-hour guideline (ozone: 8-hour peak season).</text>`;
+  return o + '</svg>';
+}
+
+window.ATClimate = { fetchFuture, future, chartFuture, fetchAir, air, chartAir, WHO, MONTHS, MONTH_NAMES, DIRS, BINS, BIN_COLORS, SEASONS, fetchYear, analyse, extremes, localSeason,
   chartTemp, chartHeat, chartComfort, chartRainSun, rose, roseLegend, prevailing, notes, r1 };
 })();
