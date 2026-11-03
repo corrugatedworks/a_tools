@@ -34,6 +34,9 @@
       <div class="field" style="margin-top:10px"><span class="label">Size</span>
         <div class="seg" id="size"><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
       </div>
+      <div class="row" style="margin-top:10px;gap:8px"><button id="projSave" class="btn">Save project</button><button id="projOpen" class="btn">Open project</button></div>
+      <input type="file" id="projFile" accept=".atools-terrain,.json" hidden>
+      <p class="hint" id="projNote">Saves the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server.</p>
     </div>
 
     <div class="group">
@@ -43,8 +46,11 @@
         <label><input type="checkbox" id="dRoads" checked>Roads and paths</label>
         <label><input type="checkbox" id="dWater" checked>Water</label>
         <label><input type="checkbox" id="dTrees" checked>Trees and shrubs</label>
-        <label><input type="checkbox" id="dSat" checked>Satellite (Sentinel-2)</label>
+        <label title="Summer and winter scenes: land cover, evergreen and deciduous trees"><input type="checkbox" id="dSat" checked>Satellite (Sentinel-2)</label>
         <label><input type="checkbox" id="dHist" checked>Water history</label>
+        <label title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
+        <label title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
+        <label id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, read through your proxy" hidden><input type="checkbox" id="dChm" checked>Measured tree heights</label>
       </div>
       <div class="field" style="margin-top:10px"><span class="label">Ground detail</span>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
@@ -67,11 +73,15 @@
       <div class="grid-2">
         <div class="field"><label for="mapOn">Map on the ground</label>
           <select id="mapOn"><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
+            <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="chm">Tree height (Meta / WRI, 1 m)</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
+            <optgroup label="Sun and wind"><option value="sunh">Hours of direct sun</option><option value="irr">Solar irradiation</option><option value="wind">Wind exposure</option></optgroup>
             <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
             <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select></div>
         <div class="field"><label for="cInt">Contours every</label>
           <select id="cInt"><option value="auto">Auto</option><option>0.5</option><option>1</option><option>2</option><option>5</option><option>10</option><option>20</option><option>50</option><option value="0">Off</option></select></div>
       </div>
+      <div class="field" id="satBox" hidden><label for="satSrc">Satellite image</label>
+        <select id="satSrc"><option value="s2">Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select></div>
       <div class="field" id="slrBox" hidden><label for="slrSel">Sea level</label>
         <select id="slrSel"><option value="2050">2050 · IPCC AR6, three scenarios</option><option value="2100" selected>2100 · IPCC AR6, three scenarios</option><option value="c1">+1 m</option><option value="c2">+2 m</option><option value="c3">+3 m</option><option value="c5">+5 m</option></select></div>
       <div class="field"><label for="vx">Vertical exaggeration <span class="unit" id="vxV">×1.0</span></label><input id="vx" type="range" min="1" max="4" step="0.25" value="1"></div>
@@ -83,8 +93,52 @@
         <label><input type="checkbox" id="sFlow">Flow lines</label>
         <label><input type="checkbox" id="sShade">Hillshade</label>
         <label><input type="checkbox" id="sShadow" checked>Shadows</label>
+        <label><input type="checkbox" id="sLabels" checked>Labels</label>
       </div>
       <div class="legend-col" id="legend"></div>
+    </div>
+
+    <div class="group" id="gFiles">
+      <p class="group-title">Your files <span class="unit" style="font-weight:400">stay in this browser</span></p>
+      <div class="field"><label for="fParcel">Parcel boundary <span class="unit">.kml .kmz .geojson .dxf</span></label><input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf"></div>
+      <p class="hint" id="parcelNote">Shown on the model and in every download, scored on the laser plates.</p>
+      <div class="field"><label for="fRef">Reference model <span class="unit">.3dm .obj .glb</span></label><input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf"></div>
+      <div id="refBox" hidden>
+        <div class="grid-2">
+          <div class="field"><label for="refX">East <span class="unit">m</span></label><input id="refX" type="number" step="1" value="0"></div>
+          <div class="field"><label for="refY">North <span class="unit">m</span></label><input id="refY" type="number" step="1" value="0"></div>
+          <div class="field"><label for="refZ">Height <span class="unit">m above sea</span></label><input id="refZ" type="number" step="0.5" value="0"></div>
+          <div class="field"><label for="refR">Turn <span class="unit">° anticlockwise</span></label><input id="refR" type="number" step="1" value="0"></div>
+          <div class="field"><label for="refS">Scale</label><input id="refS" type="number" step="0.01" min="0.001" value="1"></div>
+          <div class="field"><label for="refUp">Up axis</label><select id="refUp"><option value="z">Z (Rhino, CAD)</option><option value="y">Y (OBJ, glTF)</option></select></div>
+        </div>
+        <p class="hint" id="refNote"></p>
+      </div>
+      <div class="field"><label for="fUnder">Underlay plan <span class="unit">.pdf .png .jpg</span></label><input type="file" id="fUnder" accept=".pdf,.png,.jpg,.jpeg,.webp"></div>
+      <div id="undBox" hidden>
+        <div class="field"><label for="undOp">Opacity <span class="unit" id="undOpV">60%</span></label><input id="undOp" type="range" min="0.05" max="1" step="0.05" value="0.6"></div>
+        <div class="grid-2">
+          <div class="field"><label for="undX">Centre east <span class="unit">m</span></label><input id="undX" type="number" step="1" value="0"></div>
+          <div class="field"><label for="undY">Centre north <span class="unit">m</span></label><input id="undY" type="number" step="1" value="0"></div>
+          <div class="field"><label for="undW">Width <span class="unit">m</span></label><input id="undW" type="number" step="1" min="1" value="1000"></div>
+          <div class="field"><label for="undR">Turn <span class="unit">° anticlockwise</span></label><input id="undR" type="number" step="0.5" value="0"></div>
+        </div>
+      </div>
+      <button id="filesClear" class="btn" style="margin-top:8px" hidden>Remove my files</button>
+    </div>
+
+    <div class="group" id="gSun">
+      <p class="group-title">Sun and wind</p>
+      <div class="field"><span class="label">Day</span>
+        <div class="seg" id="sunDay"><button data-v="06-21" class="on">21 Jun</button><button data-v="03-20">Equinox</button><button data-v="12-21">21 Dec</button><button data-v="today">Today</button></div>
+      </div>
+      <div class="field"><label for="sunTime">Time <span class="unit" id="sunTimeV">10:00</span></label><input id="sunTime" type="range" min="4" max="21" step="0.25" value="10"></div>
+      <div class="row" style="align-items:center;gap:12px"><button id="sunPlay" class="btn" style="flex:0 0 auto">Play the day</button>
+        <label class="check" style="margin:0"><input type="checkbox" id="sPaths" checked>Sun paths</label></div>
+      <p class="hint" id="sunNote">Shadows fall from the ground, buildings and trees.</p>
+      <div class="field" style="margin-top:8px"><label for="season">Season for the sun and wind maps</label>
+        <select id="season"><option value="summer">Summer · 21 Jun, winds Jun–Aug</option><option value="equinox">Spring and autumn · equinox, winds Mar–May, Sep–Nov</option><option value="winter">Winter · 21 Dec, winds Dec–Feb</option><option value="year" selected>Whole year</option></select></div>
+      <div id="rose"></div>
     </div>
 
     <div class="group" id="gReport">
@@ -109,7 +163,7 @@
           <div class="field"><label for="xTree">Trees</label><select id="xTree"><option value="mesh">3D</option><option value="point">Points</option><option value="off">Leave out</option></select></div>
           <div class="field"><label for="xStl">.stl scale</label><select id="xStl"><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></div>
         </div>
-        <p class="hint">Metres, heights above sea level, north is +Y. Layers: Terrain, Contours, Water, Roads, Buildings, Vegetation, Analysis (flood band under 2 m above water, catchments, sea level rise by 2100). The .stl is a closed block in millimetres at the chosen scale, ready to slice.</p>
+        <p class="hint">Metres, heights above sea level, north is +Y. Layers: Terrain, Contours, Water, Roads, Buildings, Vegetation, Land cover (nine classes), Labels, Sun paths, Site (square, your parcel), Analysis (flood band under 2 m above water, catchments, sea level rise by 2100, and the outlines of the sun, wind, change or burn map shown). The .stl is a closed block in millimetres at the chosen scale, ready to slice.</p>
       </div>
 
       <div class="dl" data-tab="draw" hidden>
@@ -129,7 +183,7 @@
           <button class="btn" data-x="tif" disabled>Elevation .tif</button><button class="btn" data-x="tifslope" disabled>Slope .tif</button>
           <button class="btn" data-x="tifhand" disabled>Height above water .tif</button><button class="btn" data-x="geojson" disabled>Layers .geojson</button>
           <button class="btn" data-x="shp" disabled>Shapefiles .zip</button><button class="btn" data-x="kmz" disabled>Google Earth .kmz</button>
-          <button class="btn" data-x="kml" disabled>Outline .kml</button>
+          <button class="btn" data-x="kml" disabled>Outline .kml</button><button class="btn" data-x="tifmap" disabled>Map shown .tif</button>
         </div>
         <p class="hint">GeoTIFF in WGS 84 (EPSG:4326): metres above sea level, slope in degrees, height above the nearest stream or water in metres. GeoJSON and the shapefiles hold contours, roads, water, land cover, buildings with heights, trees, flow lines, flood bands (1, 2, 5 m), catchments and sea level rise, with attributes. The .kmz shows the plan, buildings in 3D and the analysis outlines in Google Earth.</p>
       </div>
@@ -141,13 +195,22 @@
           <div class="field"><label for="lSheet">Sheet</label><select id="lSheet"><option value="600x400">600 × 400 mm</option><option value="800x500" selected>800 × 500 mm</option><option value="1000x600">1000 × 600 mm</option><option value="420x297">A3</option><option value="594x420">A2</option></select></div>
           <div class="field"><label for="lVx">Height × </label><select id="lVx"><option value="1">1 (true)</option><option value="1.5">1.5</option><option value="2" selected>2</option><option value="3">3</option></select></div>
         </div>
+        <div class="grid-2">
+          <div class="field"><label for="lBld">Buildings on the plates</label><select id="lBld"><option value="score">Scored outline</option><option value="hole">Cut as holes (for blocks)</option><option value="off">Leave off</option></select></div>
+          <div class="field"><label for="lRoad">Streets on the plates</label><select id="lRoad"><option value="score">Scored edges</option><option value="centre">Scored centre line</option><option value="off">Leave off</option></select></div>
+        </div>
+        <label class="check" style="margin-top:6px"><input type="checkbox" id="lNum" checked>Number the buildings (to match the block sheet)</label>
         <p class="hint" id="lInfo">Build a model to see the plates.</p>
         <div class="exports">
           <button class="btn" data-x="lsvg" disabled>Plates .svg</button><button class="btn" data-x="ldxf" disabled>Plates .dxf</button>
+          <button class="btn" data-x="lbrn" disabled>LightBurn .lbrn2</button><button class="btn" data-x="lpdf" disabled>Laser .pdf</button>
+          <button class="btn" data-x="bpdf" disabled>Building blocks .pdf</button><button class="btn" data-x="bcsv" disabled>Building list .csv</button>
         </div>
-        <p class="hint">Red cuts, blue scores the outline of the next plate for gluing in register, black engraves the plate number. Check the files before cutting.</p>
+        <label class="check" style="margin-top:8px"><input type="checkbox" id="lExplode" disabled>Exploded preview of the plates in 3D</label>
+        <div class="field" id="lExpBox" hidden><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0.5"></div>
+        <p class="hint">Layers: Cut (red, through), Score (blue: the outline of the next plate for gluing in register, buildings, streets, your parcel), Numbers (black, engraved as lines with a single-stroke font). The PDF has one page per sheet with hairlines in pure RGB, for the Trotec and Epilog print drivers. The block sheet cuts each building footprint with its number and its height at the scale engraved. Check the files before cutting.</p>
       </div>
-      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; water history JRC Global Surface Water; sea level rise IPCC AR6 WGI Table 9.9. Trees inside woods and from satellite are placed by rule, not measured.</p>
+      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H R2023A, EC JRC; Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Tree heights Meta and WRI Global Canopy Height v2 (CC BY 4.0) when a proxy is set. Otherwise trees inside woods and from satellite are placed by rule, not measured.</p>
     </div>
   </aside>
 
@@ -183,10 +246,18 @@
 <script src="../../assets/lib/terrain.js"></script>
 <script src="../../assets/lib/land.js"></script>
 <script src="../../assets/lib/sentinel.js"></script>
+<script src="../../assets/lib/landcover.js"></script>
+<script src="../../assets/lib/opendata.js"></script>
+<script src="../../assets/lib/sun.js"></script>
+<script src="../../assets/lib/climate.js"></script>
+<script src="../../assets/lib/sunwind.js"></script>
 <script src="../../assets/lib/pmtiles.js"></script>
 <script src="../../assets/lib/overture.js"></script>
 <script src="../../assets/lib/export3d.js"></script>
 <script src="../../assets/lib/gisfiles.js"></script>
+<script src="../../assets/lib/laser.js"></script>
+<script src="../../assets/lib/importfiles.js"></script>
+<script src="../../assets/lib/canopy.js"></script>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <script type="module" src="app.js"></script>
 </body>

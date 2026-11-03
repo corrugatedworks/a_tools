@@ -44,8 +44,8 @@ seg('detail', v => { DETAIL = +v; });
 seg('dlTab', v => document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v));
 
 // ---------- Progress card ----------
-const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHSL)'], ['s2', 'Sentinel-2: image and vegetation'],
-  ['hist', 'Water history 1984–2021 (JRC)'], ['shape', 'Shaping the ground'], ['analyse', 'Slope, aspect and flow'], ['assemble', 'Assembling the 3D model']];
+const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHSL)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
+  ['hist', 'Water history 1984–2021 (JRC)'], ['bathy', 'Sea floor (EMODnet or ETOPO1)'], ['chm', 'Tree heights (Meta / WRI canopy, 1 m)'], ['wind', 'Wind, last year hour by hour (ERA5)'], ['wd', 'Listed buildings (Wikidata)'], ['shape', 'Shaping the ground'], ['analyse', 'Slope, aspect and flow'], ['assemble', 'Assembling the 3D model']];
 let prog = {};
 function progress(title) {
   prog = {}; const el = $('progress'); el.hidden = false; $('empty').hidden = true;
@@ -85,7 +85,7 @@ async function waterHistory(o, half, size = 512) {
 // ---------- Build ----------
 const lineInBox = (pts, h) => pts.some(([x, y]) => Math.abs(x) <= h && Math.abs(y) <= h);
 async function build() {
-  const o = { ...site }, half = SIZE / 2, want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked };
+  const o = { ...site }, half = SIZE / 2, want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   progress(`Building model · ${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square`);
   const n = SIZE <= 500 && DETAIL > 401 ? 401 : DETAIL;
@@ -95,19 +95,32 @@ async function build() {
   if (needOsm) step('osm', 'run'); else step('osm', 'skip', 'off');
   const osm = needOsm ? ATLand.load(o, half, { buildings: want.b }).then(j => { step('osm', j.failed.length ? 'fail' : 'ok', `${j.elements.length.toLocaleString('en-US')} features` + (j.failed.length ? ` · ${j.failed.join(', ')} not reached` : '')); return j; }, e => { step('osm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   // Overture Maps: buildings OpenStreetMap lacks (traced from satellite imagery), and roads, water and land cover when OpenStreetMap is not reached.
-  const themes = [want.b && 'buildings', want.r && 'transportation', (want.w || want.t) && 'base'].filter(Boolean);
+  const themes = [want.b && 'buildings', want.r && 'transportation', (want.w || want.t || want.s) && 'base', want.p && 'places'].filter(Boolean);
   if (themes.length) step('ovt', 'run'); else step('ovt', 'skip', 'off');
-  const ovt = themes.length ? ATOverture.load(o, half, { themes, onStep: s => step('ovt', 'run', s) }).then(r => { step('ovt', 'ok', `${r.release.slice(0, 10)} · ${(r.counts.buildings || 0).toLocaleString('en-US')} buildings`); return r; }, e => { step('ovt', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const pin = PIN || {}; PIN = null;
+  const ovt = themes.length ? ATOverture.load(o, half, { themes, release: pin.overture, onStep: s => step('ovt', 'run', s) }).then(r => { step('ovt', 'ok', `${r.release.slice(0, 10)} · ${(r.counts.buildings || 0).toLocaleString('en-US')} buildings`); return r; }, e => { step('ovt', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   if (want.b) step('ghsl', 'run'); else step('ghsl', 'skip', 'off');
   const ghsl = want.b ? ATGhsl.load(o, half).then(g => { step('ghsl', 'ok', g.cells ? `median ${g.median.toFixed(0)} m` : 'no built cells'); return g.cells ? g : null; }, () => { step('ghsl', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
   if (want.s) step('s2', 'run'); else step('s2', 'skip', 'off');
-  const s2 = want.s ? ATSentinel.load(o, half, { onStep: s => step('s2', 'run', s) }).then(r => { step('s2', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const s2 = want.s ? ATSentinel.load(o, half, { id: pin.s2, onStep: s => step('s2', 'run', s) }).then(r => { step('s2', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  if (want.s) step('s2w', 'run'); else step('s2w', 'skip', 'off');
+  const s2w = want.s ? ATSentinel.load(o, half, { id: pin.s2w, season: 'leafOff', bands: ['red', 'nir', 'green'], rgb: false, maxCloud: 40, tries: 3, onStep: s => step('s2w', 'run', s) }).then(r => { step('s2w', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2w', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const proxy = ATools.chmProxy(), wantChm = want.t && proxy && $('dChm').checked;
+  if (wantChm) step('chm', 'run'); else step('chm', 'skip', proxy ? 'off' : 'no proxy set');
+  const chm = wantChm ? ATCanopy.load(o, half, proxy, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}`); return r; }, e => { step('chm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  if (want.sea) step('bathy', 'run'); else step('bathy', 'skip', 'off');
+  const bathy = want.sea ? ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
+  step('wind', 'run');
+  const windY = pin.windYear || new Date().getUTCFullYear() - 1;
+  const wind = ATSunWind.fetchWind(o, windY).then(hours => { step('wind', 'ok', `${windY} · ${hours.length.toLocaleString('en-US')} hours`); return { year: windY, hours }; }, e => { step('wind', 'fail', e.why || 'not reached'); return null; });
+  if (want.p) step('wd', 'run'); else step('wd', 'skip', 'off');
+  const wd = want.p ? ATOpen.heritage(o, half).then(r => { step('wd', 'ok', `${r.length} listed or historic`); return r; }, () => { step('wd', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
   if (want.h) step('hist', 'run'); else step('hist', 'skip', 'off');
   const hist = want.h ? waterHistory(o, half).then(r => { step('hist', 'ok', r.any ? 'water found' : 'no water recorded'); return r; }, () => { step('hist', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
 
   let T0;
   try { T0 = await dem; } catch (e) { $('status').textContent = 'Could not load the elevation. ' + (e.why || 'Try again in a minute.'); $('build').disabled = false; $('progress').hidden = true; if (!M) $('empty').hidden = false; return; }
-  const [jo, OV, G, S2, H] = await Promise.all([osm, ovt, ghsl, s2, hist]);
+  const [jo, OV, G, S2, H, W, BA, WD, WI, CH] = await Promise.all([osm, ovt, ghsl, s2, hist, s2w, bathy, wd, wind, chm]);
   const j = mergeSources(jo, OV, o, half);
   await tick();
 
@@ -134,6 +147,10 @@ async function build() {
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > 2);
   let buildings = j && want.b ? cut(ATFabric.masses(j, o, half, massOpts())) : [];
   if ($('rPads').checked && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); buildings = cut(ATFabric.masses(j, o, half, massOpts())); shaped.push('building pads'); }
+  // Sea floor under the sea (the model ground only; the analysis keeps the sea at 0 m).
+  let seaDepth = 0;
+  if (BA && seaMask) { seaDepth = ATOpen.seaFloor(T, seaMask, BA); ATTerrain.stats(T); shaped.push(`sea floor to ${Math.round(seaDepth)} m`); }
+  const landmarks = monuments(buildings, WD, o, T);
   step('shape', 'ok', shaped.join(', ') || 'as measured');
   await tick();
 
@@ -146,13 +163,22 @@ async function build() {
 
   step('assemble', 'run');
   const cover = ATLand.raster(lay, buildings, half, 1024);
-  const trees = want.t ? ATLand.trees(lay, cover, half, { s2: S2, max: SIZE >= 3000 ? 60000 : 45000 }) : [];
-  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, hist: H, ghsl: G, osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
+  // Land cover in nine classes from the satellite scenes, the terrain and the mapped layers.
+  const lc = S2 ? ATCover.classify({ s2: S2, winter: W, T: Tn, A, cover }) : null;
+  let trees = want.t ? ATLand.trees(lay, cover, half, { s2: S2, lc, max: SIZE >= 3000 ? 60000 : 45000 }) : [], chmNote = null;
+  // Measured tree heights, when the proxy answered: heights under the crowns, rule-placed trees without canopy
+  // dropped, tall canopy with no tree given one (conifer or broadleaf from the winter scene).
+  if (CH && want.t) {
+    const r = ATCanopy.applyTo(trees, CH, { cover, max: SIZE >= 3000 ? 60000 : 45000 }); trees = r.trees;
+    trees.forEach(t => { if (t.src === 'chm' && lc) t.kind = ATCover.leafAt(lc, t.x, t.y) || 'broad'; });
+    chmNote = { changed: r.changed, removed: r.removed, added: r.added };
+  }
+  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
   M.interval = autoInterval(rep.relief);
   buildScene();
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
-  report(); legend(); scaleOptions(true);
-  document.querySelectorAll('[data-x]').forEach(b => b.disabled = false);
+  report(); legend(); scaleOptions(true); updateSun(); drawRose();
+  document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true;
   $('build').disabled = false;
   const osmGone = needOsm && (!jo || jo.failed.length), miss = [j || !needOsm ? '' : 'OpenStreetMap and Overture', S2 || !want.s ? '' : 'Sentinel-2'].filter(Boolean);
   $('status').textContent = `Model ready.` + (osmGone && OV ? ' OpenStreetMap did not answer, so roads, water and land cover come from Overture Maps.' : '') +
@@ -161,6 +187,44 @@ async function build() {
   ATools.track('terrain-model/build/' + SIZE);
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
+let PIN = null;   // scenes and releases of an opened project, used by the next build
+// Landmarks: a building with no height of its own that holds a Wikidata item (or is tagged as one in OSM) takes
+// the item's height (P2048), else a rule for its kind: castles and fortresses 14 m, mosques and churches from the
+// size of the prayer hall (a dome rises with the span), clock towers 18 m, towers 20 m, tombs and baths 7 m.
+const LANDMARK = [
+  [/castle|fortress|fort\b|citadel|kale/i, () => 14], [/clock tower|saat kulesi/i, () => 18], [/lighthouse|fener/i, () => 16], [/tower|kule/i, () => 20],
+  [/mosque|cami|mescit/i, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/cathedral|basilica|church|kilise|chapel|synagogue|monastery/i, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
+  [/türbe|tomb|mausoleum|bath|hammam|hamam|kiosk|köşk|fountain|çeşme/i, () => 7], [/madrasa|medrese|caravanserai|han\b|inn/i, () => 9], [/theatre|opera|palace|saray/i, a => Math.min(24, Math.max(12, 6 + Math.sqrt(a) * 0.25))]];
+function monuments(buildings, WD, o, T) {
+  const out = [], items = (WD || []).filter(w => w.height || LANDMARK.some(([re]) => re.test(w.kind + ' ' + w.name)));
+  const grid = new Map(), cell = 50, key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+  buildings.forEach(b => { const c = b.outer[0]; const k = key(c[0], c[1]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); });
+  const near = (x, y) => { const r = []; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) (grid.get((Math.floor(x / cell) + i) + ',' + (Math.floor(y / cell) + j)) || []).forEach(b => r.push(b)); return r; };
+  const setH = (b, h, why, name) => {
+    const gs = b.outer.map(([x, y]) => ATTerrain.at(T, x, y)), zm = (Math.min(...gs) + Math.max(...gs)) / 2;
+    b.z1 = Math.max(b.z0 + 2, zm + h); b.est = why; b.landmark = name; out.push({ name, h: +h.toFixed(1), why });
+  };
+  items.forEach(w => {
+    const cand = near(w.x, w.y).filter(b => !b.known && !b.landmark);
+    let b = cand.find(b => ATTerrain.inside([w.x, w.y], b.outer));
+    if (!b) b = cand.map(b => ({ b, d: Math.min(...b.outer.map(p => Math.hypot(p[0] - w.x, p[1] - w.y))) })).filter(x => x.d < 15).sort((a, c) => a.d - c.d)[0]?.b;
+    if (!b) return;
+    const a = Math.abs(ATTerrain.signedArea(b.outer)), rule = LANDMARK.find(([re]) => re.test(w.kind + ' ' + w.name));
+    if (w.height) setH(b, w.height, 'wikidata', w.name); else if (rule) setH(b, rule[1](a), 'landmark rule', w.name);
+  });
+  // OSM or Overture landmarks without a Wikidata item keep the type defaults of ATFabric.estimate; name them.
+  buildings.forEach(b => { const t = b.tags || {}; if (!b.landmark && !b.known && (t.historic || /^(mosque|church|cathedral|castle|tower)$/.test(t.building || '')) && t.name) { b.landmark = t.name; b.est = b.est || 'type default'; out.push({ name: t.name, h: +(b.z1 - b.z0).toFixed(1), why: 'type default' }); } });
+  return out;
+}
+// Labels: Wikidata's listed and historic buildings first, then Overture places by rank and confidence, at most
+// labels at least 70 m apart (more on large sites), 18 to 24 in all.
+function placeList(OV, WD, o, half) {
+  const Lc = ATUtm.local(o), out = [], gap = Math.max(70, half / 6), most = half <= 500 ? 24 : 18;
+  const add = p => { if (out.length >= most || Math.abs(p.x) > half * 0.97 || Math.abs(p.y) > half * 0.97) return; if (out.some(q => Math.hypot(q.x - p.x, q.y - p.y) < gap || q.name === p.name)) return; out.push(p); };
+  (WD || []).slice().sort((a, b) => b.listed - a.listed || (b.height || 0) - (a.height || 0)).forEach(h => add({ name: h.name, kind: h.kind, x: h.x, y: h.y, src: 'wikidata', id: h.id, listed: h.listed }));
+  ((OV && OV.places) || []).slice().sort((a, b) => b.rank - a.rank || b.conf - a.conf).forEach(p => { const [x, y] = Lc.xy(p.lat, p.lon); add({ name: p.name, kind: p.kind, x, y, src: 'overture' }); });
+  return out;
+}
 // 0/1 mask of the grid nodes inside polygons or under lines (drawn on a canvas, one pixel per node).
 function maskOf(T, polys, lines = []) {
   const n = T.n, c = document.createElement('canvas'); c.width = c.height = n;
@@ -230,7 +294,117 @@ const MAPS = {
   flood: { title: 'Height above streams and water (HAND)', breaks: [1, 2, 5, 10], labels: ['< 1 m', '1–2 m', '2–5 m', '5–10 m', '> 10 m, out of reach'], ramp: ['#2f6690', '#5f93ba', '#9cc0d8', '#d5e4ec', null] },
   basins: { title: 'Catchments', ramp: ['#d9c5a0', '#b9cfa6', '#a9c6da', '#e2b9a6', '#c8bcd8', '#e6d79d', '#a7cdc3', '#d8b2c4', '#bfc79a', '#9fb8d6', '#e0c29a', '#b6d3b8'] },
   slr: { title: 'Sea level rise', ramp: ['#2f6690', '#5f93ba', '#9cc0d8'] },
+  ndmi: { title: 'Moisture (NDMI)', breaks: [-0.2, 0, 0.2, 0.4], labels: ['< −0.2 dry, bare', '−0.2 to 0', '0 to 0.2', '0.2 to 0.4', '> 0.4 moist canopy'], ramp: ['#efe6d6', '#e6dfcb', '#d3d9c4', '#aac6c0', '#7ba4b1'] },
+  ndwi: { title: 'Water (NDWI)', breaks: [-0.4, -0.2, 0, 0.2], labels: ['< −0.4 dense green', '−0.4 to −0.2', '−0.2 to 0 dry ground', '0 to 0.2 wet, shallow', '> 0.2 open water'], ramp: ['#e3e8d8', '#eeede3', '#f1eee8', '#bcd2dc', '#6f9ec0'] },
+  ndbi: { title: 'Built-up (NDBI)', breaks: [-0.3, -0.1, 0, 0.1], labels: ['< −0.3 vegetation, water', '−0.3 to −0.1', '−0.1 to 0', '0 to 0.1 built or bare', '> 0.1 roofs, paving, rock'], ramp: ['#eaeee2', '#f3f1ea', '#e9dfd3', '#d8c3ae', '#b99a82'] },
+  lc: { title: 'Land cover (Sentinel-2, by rule)', labels: ['Trees', 'Shrubs, maquis', 'Grass, meadow', 'Fields, crops', 'Wetland', 'Bare ground, sand, rock', 'Paved, sealed ground', 'Buildings', 'Water'] },
+  leaf: { title: 'Evergreen and deciduous', labels: ['Evergreen trees and maquis', 'Deciduous trees and shrubs', 'Trees, leaf type unclear'], ramp: ['#71906b', '#cdb97c', '#c3cbb3'] },
+  sunh: { title: 'Hours of direct sun', breaks: [2, 4, 6, 8, 10], labels: ['< 2 h', '2–4 h', '4–6 h', '6–8 h', '8–10 h', '> 10 h'], ramp: ['#5d6579', '#8e909a', '#bdb8a6', '#e2d29d', '#efbf6a', '#e39a4a'] },
+  irr: { title: 'Solar irradiation, clear sky, kWh/m² a day', breaks: [2, 3, 4, 5, 6, 7], labels: ['< 2', '2–3', '3–4', '4–5', '5–6', '6–7', '> 7'], ramp: ['#5d6579', '#878a96', '#b0ad9f', '#d6cb9e', '#ebc77e', '#e8a95a', '#d6823f'] },
+  wind: { title: 'Wind exposure (speed against open ground)', breaks: [0.5, 0.75, 0.9, 1.05], labels: ['< 50% sheltered', '50–75%', '75–90%', '90–105% open', '> 105% exposed'], ramp: ['#6f9b88', '#a9c4ae', '#e8ebe0', '#e6c7a4', '#cf8a68'] },
+  chm: { title: 'Tree height, m', breaks: [2, 5, 10, 15, 20], labels: ['1–2 m', '2–5 m', '5–10 m', '10–15 m', '15–20 m', '> 20 m'], ramp: ['#e7ead8', '#cdd8b6', '#a9c193', '#86a874', '#628b5a', '#476f47'] },
+  wc: { title: 'ESA WorldCover 2021 (via Overture)', labels: ['Trees', 'Shrubland', 'Grassland', 'Cropland', 'Wetland', 'Bare, sparse vegetation', 'Built-up'] },
+  change: { title: 'Change since 2017', labels: ['New building or paving', 'Vegetation lost', 'Vegetation gained', 'Became water', 'Water receded'], ramp: ['#b8664a', '#dca97a', '#8fae7a', '#5f93ba', '#cbbd9e'] },
+  burn: { title: 'Burn scars', labels: ['Low severity (dNBR 0.10–0.27)', 'Moderate-low (0.27–0.44)', 'Moderate-high (0.44–0.66)', 'High severity (> 0.66)', 'Regrowth (dNBR < −0.25)'], ramp: ['#ecd29f', '#dfa36f', '#c46b46', '#8f3b2c', '#a3c48f'] },
 };
+// The analysis ramps follow the style: Atlas and Satellite as drawn above; Clay half way to its warm grey, so the
+// maps sit quietly on the model; Ink in greys by lightness (with the class order kept).
+Object.values(MAPS).forEach(m => { if (m.ramp) m.base = m.ramp.slice(); });
+function toneHex(h, style) {
+  if (!h || style === 'atlas' || style === 'sat') return h;
+  const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), L = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  const out = style === 'ink' ? c.map(() => Math.round(L * 0.92 + 18)) : c.map((v, i) => Math.round(v * 0.55 + [233, 229, 220][i] * 0.2 + L * 0.25));
+  return '#' + out.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
+}
+function styleRamps(style = segVal('style')) { Object.values(MAPS).forEach(m => { if (m.base) m.ramp = m.base.map(h => toneHex(h, style)); }); }
+// Land cover colours per style: soft and close to the ground colour, the woods and water a little stronger.
+const LC_RAMP = {
+  atlas: ['#93ab82', '#b7c299', '#d5ddb6', '#e8dfb5', '#aac8c1', '#ebe2cf', '#d2cec7', '#a29b91', '#a9c5d7'],
+  clay: ['#cfccbf', '#dad7cb', '#e4e2d8', '#ece7d9', '#d5dbd8', '#f1ece2', '#dedad3', '#c3bdb3', '#cdd8de'],
+  ink: ['#a2a29e', '#bdbdb9', '#d9d9d5', '#ebebe7', '#cdd3d5', '#f6f6f2', '#c8c8c4', '#5c5b57', '#e0e6e9'],
+};
+LC_RAMP.sat = LC_RAMP.atlas;
+const lcRamp = () => LC_RAMP[segVal('style')] || LC_RAMP.atlas;
+// Maps on the Sentinel-2 grid (row 0 north): colour per cell, class per cell (for the legend) and the class labels.
+// Returns null when the data is missing; { loading } while a scene is still being read.
+function gridMap(kind) {
+  if (kind === 'sunh' || kind === 'irr' || kind === 'wind') {
+    const r = swMap(kind); if (!r || r.loading || r.error) return r || null;
+    const m = MAPS[kind]; return { n: r.n, cls: q => classOf(r.v[q], m.breaks), ramp: m.ramp, labels: m.labels, val: r.v, res: r };
+  }
+  if (kind === 'chm') { const c = M.chm; if (!c) return null; const m = MAPS.chm; return { n: c.n, cls: q => (isNaN(c.h[q]) || c.h[q] < 1 ? -1 : classOf(c.h[q], m.breaks)), ramp: m.ramp, labels: m.labels, val: c.h }; }
+  const s = M.s2; if (!s) return null;
+  const ix = (arr, m) => q => { const v = arr[q]; return isNaN(v) ? -1 : classOf(v, m.breaks); };
+  if (['ndvi', 'ndmi', 'ndwi', 'ndbi'].includes(kind)) { const m = MAPS[kind]; return { n: s.n, cls: ix(s[kind], m), ramp: m.ramp, labels: m.labels }; }
+  if (kind === 'lc') { if (!M.lc) return null; const c = M.lc.cls; return { n: M.lc.n, cls: q => c[q] - 1, ramp: lcRamp(), labels: MAPS.lc.labels }; }
+  if (kind === 'leaf') { if (!M.lc) return null; const c = M.lc.cls, l = M.lc.leaf; return { n: M.lc.n, cls: q => (c[q] === 1 || c[q] === 2 ? (l[q] ? l[q] - 1 : 2) : -1), ramp: MAPS.leaf.ramp, labels: MAPS.leaf.labels, none: !M.s2w }; }
+  if (kind === 'wc') { const w = wcGrid(); if (!w) return null; return { n: w.n, cls: q => w.cls[q] - 1, ramp: lcRamp().slice(0, 7), labels: MAPS.wc.labels, wc: w }; }
+  if (kind === 'change' || kind === 'burn') {
+    const r = M.extra[kind]; if (!r || r.loading) return { loading: true };
+    if (r.error) return { error: r.error };
+    const m = MAPS[kind]; return { n: r.n, cls: q => r.cls[q] - 1, ramp: m.ramp, labels: m.labels, res: r };
+  }
+  return null;
+}
+const GRID_KINDS = ['ndvi', 'ndmi', 'ndwi', 'ndbi', 'lc', 'leaf', 'chm', 'wc', 'change', 'burn', 'sunh', 'irr', 'wind'];
+// ESA WorldCover (Overture's land_cover polygons) on the land cover grid, and how often it agrees with ours.
+const WC_CODE = { forest: 1, shrub: 2, grass: 3, crop: 4, wetland: 5, mangrove: 5, barren: 6, moss: 6, snow: 6, urban: 7 };
+function wcGrid() {
+  if (M.cache.wc !== undefined) return M.cache.wc;
+  if (!M.lc || !M.worldcover || !M.worldcover.length) return (M.cache.wc = null);
+  const n = M.lc.n, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d', { willReadFrequently: true }), Lc = ATUtm.local(M.site), k = n / (2 * M.half);
+  g.fillStyle = '#000'; g.fillRect(0, 0, n, n);
+  M.worldcover.forEach(pg => {
+    const v = WC_CODE[pg.cls]; if (!v) return;
+    g.beginPath(); [pg.outer, ...pg.holes].forEach(r => { r.forEach(([lng, lat], i) => { const [x, y] = Lc.xy(lat, lng), X = (x + M.half) * k, Y = (M.half - y) * k; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); });
+    g.fillStyle = `rgb(${v * 20},0,0)`; g.fill('evenodd');
+  });
+  const d = g.getImageData(0, 0, n, n).data, cls = new Uint8Array(n * n), conf = {};
+  let both = 0, agree = 0;
+  for (let q = 0; q < n * n; q++) {
+    const v = d[4 * q]; cls[q] = v % 20 ? 0 : v / 20;
+    const ours = M.lc.cls[q] === 8 ? 7 : M.lc.cls[q];
+    if (!cls[q] || !ours || ours === 9) continue;
+    both++; if (ours === cls[q]) agree++; else { const key = ours + '>' + cls[q]; conf[key] = (conf[key] || 0) + 1; }
+  }
+  const top = Object.entries(conf).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([key, v]) => { const [a, b] = key.split('>').map(Number); return `${MAPS.lc.labels[a - 1].toLowerCase()} here, ${MAPS.wc.labels[b - 1].toLowerCase()} there (${Math.round(100 * v / both)}%)`; });
+  return (M.cache.wc = { n, cls, agree: both ? agree / both : 0, both, top });
+}
+// Sun and wind maps on a surface model (ground, buildings, tree crowns), per season; the sun ones are traced in the
+// background the first time they are asked for.
+function swSurface() { return M.sw.S || (M.sw.S = ATSunWind.surface({ T: M.T, buildings: M.buildings, trees: M.trees, n: Math.min(200, Math.ceil(SIZE / 5)) })); }
+function swMap(kind) {
+  const season = $('season').value, key = kind + ':' + season;
+  if (M.sw[key]) return M.sw[key];
+  if (kind === 'wind') {
+    if (!M.wind) return { error: 'The wind record (ERA5 via Open-Meteo) could not be loaded. Build again to retry.' };
+    const S = swSurface(), R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths(season, M.site.lat));
+    return (M.sw[key] = { n: S.n, v: ATSunWind.exposure(S, R, { reach: Math.min(400, Math.max(150, SIZE / 4)) }), rose: R, season });
+  }
+  const m0 = M; m0.sw[key] = { loading: true, msg: 'Tracing the sun over the ground, buildings and trees…' };
+  setTimeout(async () => {
+    try {
+      const S = swSurface(), r = await ATSunWind.sun(S, m0.site.lat, m0.site.lng, ATSunWind.seasonDays(season, new Date().getFullYear(), m0.site.lat), { tz: ATSun.guessTz(m0.site.lat, m0.site.lng), stepMin: SIZE > 2000 ? 30 : 20, onStep: tick });
+      m0.sw['sunh:' + season] = { n: S.n, v: r.hours, season }; m0.sw['irr:' + season] = { n: S.n, v: r.kwh, season };
+    } catch (e) { console.error(e); m0.sw[key] = { error: 'The sun could not be traced: ' + e.message }; }
+    if (M === m0) repaint();
+  }, 30);
+  return m0.sw[key];
+}
+// Change and burn maps need more scenes: read them the first time the map is chosen.
+function ensureExtra(kind) {
+  if (!M || !M.s2 || (kind !== 'change' && kind !== 'burn') || M.extra[kind]) return;
+  const m0 = M, s = M.s2, d = new Date(s.date), opt = { rgb: false, near: d, tries: 3 };
+  m0.extra[kind] = { loading: true };
+  const job = kind === 'change'
+    ? ATSentinel.load(m0.site, m0.half, { ...opt, from: new Date('2017-05-01'), to: new Date('2017-10-15'), bands: ['red', 'nir', 'green', 'swir16'] })
+      .catch(() => ATSentinel.load(m0.site, m0.half, { ...opt, from: new Date('2018-05-01'), to: new Date('2018-10-15'), bands: ['red', 'nir', 'green', 'swir16'] }))
+      .then(old => ({ ...ATCover.change(old, s, m0.cover), scene: old }))
+    : ATSentinel.load(m0.site, m0.half, { ...opt, from: new Date(d - 790 * 864e5), to: new Date(d - 300 * 864e5), bands: ['nir', 'swir22', 'red'] })
+      .then(pre => ({ ...ATCover.burn(pre, s, m0.cover), scene: pre }), () => ATCover.burn(null, s, m0.cover));
+  job.then(r => { m0.extra[kind] = r; }, e => { m0.extra[kind] = { error: e.why || 'The earlier scene could not be read.' }; }).then(() => { if (M === m0) repaint(); });
+}
 // IPCC AR6 WGI Table 9.9: global mean sea level rise against 1995–2014, metres.
 const SLR = {
   2050: [['SSP1-2.6, median', 0.19], ['SSP2-4.5, median', 0.20], ['SSP5-8.5, upper likely', 0.29]],
@@ -282,19 +456,22 @@ function paint(px, { trees = false, buildings = true } = {}) {
     cg.putImageData(im, 0, 0); g.imageSmoothingEnabled = cell; g.drawImage(cv, 0, 0, px, px);
   };
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const satOK = style === 'sat' && M.s2 && M.s2.rgb;
-  if (satOK) { const s = M.s2; grid((i, j) => { const q = 4 * (j * s.n + i); return [s.rgb[q], s.rgb[q + 1], s.rgb[q + 2], s.rgb[q + 3]]; }, s.n, true); }
+  const sat = style === 'sat' ? satImage() : null;
+  if (sat) { const s = sat; grid((i, j) => { const q = 4 * (j * s.n + i); return [s.rgb[q], s.rgb[q + 1], s.rgb[q + 2], s.rgb[q + 3]]; }, s.n, true); }
   else {
     ['farmland', 'grass', 'park', 'orchard', 'vineyard', 'scrub', 'wood', 'wetland', 'sand'].forEach(cl => L.cover.filter(p => p.cls === cl).forEach(p => poly(p, st.cover[cl])));
   }
   const mc = mapColor(kind);
   if (mc) { const cache = {}, a = ['basins', 'slr', 'flood'].includes(kind) ? 200 : 235; grid((i, j) => { const col = mc(j * T.n + i); return col ? cache[col] || (cache[col] = [...hex(col), a]) : null; }, T.n, true, true); }
-  if (kind === 'ndvi' && M.s2) { const s = M.s2, m = MAPS.ndvi; grid((i, j) => { const v = s.ndvi[j * s.n + i]; return isNaN(v) ? null : [...hex(m.ramp[classOf(v, m.breaks)]), 235]; }, s.n, false); }
+  const gm = GRID_KINDS.includes(kind) ? gridMap(kind) : null;
+  if (gm && gm.cls) { const cache = {}, a = kind === 'change' || kind === 'burn' ? 215 : 235; grid((i, j) => { const c = gm.cls(j * gm.n + i), col = c >= 0 ? gm.ramp[c] : null; return col ? cache[col] || (cache[col] = [...hex(col), a]) : null; }, gm.n, true, false); }
   if ($('sShade').checked) {
     g.globalCompositeOperation = 'multiply';
     grid((i, j) => { const v = Math.round(255 * Math.min(1, 0.55 + 0.5 * A.shade[j * T.n + i])); return [v, v, v, 255]; }, T.n, true, true);
     g.globalCompositeOperation = 'source-over';
   }
+  // Your underlay plan, with its opacity, centre, width and turn.
+  if (UNDER) { const u = UNDER, w = +$('undW').value * k, h = w * u.h / u.w; g.save(); g.globalAlpha = +$('undOp').value; g.translate(X(+$('undX').value), Y(+$('undY').value)); g.rotate(-(+$('undR').value) * rad); g.drawImage(u.canvas, -w / 2, -h / 2, w, h); g.restore(); }
   // Water.
   if ($('sWater').checked) {
     L.sea.forEach(p => poly(p, st.water)); L.water.forEach(p => poly(p, st.water));
@@ -324,8 +501,23 @@ function paint(px, { trees = false, buildings = true } = {}) {
     L.rails.filter(r => !r.tunnel).forEach(r => { g.beginPath(); path(r.pts); g.strokeStyle = st.rail; g.lineWidth = Math.max(1, 1.4 * k + 0.5); g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]); });
   }
   if (buildings && $('sBuild').checked) M.buildings.forEach(b => poly(b, st.build));
+  if (M.parcel) { g.save(); g.strokeStyle = '#c8553d'; g.lineWidth = Math.max(2, 3 * px / 2048); g.setLineDash([10 * px / 2048, 6 * px / 2048]); g.lineJoin = 'round'; M.parcel.rings.forEach(r => { g.beginPath(); path(r); if (r.closed) g.closePath(); g.stroke(); }); g.restore(); }
   if (trees && $('sTrees').checked) { g.fillStyle = style === 'ink' ? 'rgba(27,27,25,0.12)' : 'rgba(80,100,60,0.35)'; M.trees.forEach(t => { g.beginPath(); g.arc(X(t.x), Y(t.y), Math.max(0.8, t.r * k), 0, 7); g.fill(); }); }
   return c;
+}
+
+// Satellite image for the Satellite style: the Sentinel-2 scene, or the EOX cloudless 2016 mosaic (read on first use).
+function satImage() {
+  if ($('satSrc').value === 'oam') {
+    if (M.oam && M.oam.rgb) return M.oam;
+    if (!M.oam) { const m0 = M; m0.oam = { loading: true }; $('status').textContent = 'Looking for an open drone or aerial image on OpenAerialMap…';
+      ATOpen.aerial(m0.site, m0.half, { px: SIZE <= 1000 ? 2048 : 1536 }).then(r => { m0.oam = r; $('status').textContent = `Aerial image: ${r.credit}.`; }, e => { m0.oam = { error: e.why }; $('status').textContent = (e.why || 'OpenAerialMap could not be reached from this browser.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
+  }
+  if ($('satSrc').value === 'eox') {
+    if (M.eox && M.eox.rgb) return M.eox;
+    if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(SIZE / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; }).then(() => { if (M === m0) repaint(); }); }
+  }
+  return M.s2 && M.s2.rgb ? M.s2 : null;
 }
 
 // ---------- 3D scene ----------
@@ -387,14 +579,23 @@ function buildScene() {
   // Frame with distance and height ticks.
   parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame);
   parts.cut = new THREE.Group(); world.add(parts.cut);
-  // Light and shadow camera cover the site.
-  sun.position.set(-half * 1.2, half * 0.9, half * 1.4 + (T.max - T.min) * vx); sun.target.position.set(0, 0, 0);
-  const sc = sun.shadow.camera, r = half * 1.6; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = half * 8; sc.updateProjectionMatrix();
+  // Place names, and a pale sea surface over the sea floor.
+  parts.labels = placeLabels(); parts.labels.visible = $('sLabels').checked; world.add(parts.labels);
+  if (M.bathy) {
+    const sg = new THREE.PlaneGeometry(2 * half, 2 * half); sg.translate(0, 0, (0 - M.zRef) * vx);
+    parts.sea = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: st.water, transparent: true, opacity: 0.45, roughness: 0.3, depthWrite: false, clippingPlanes: [clip] }));
+    parts.sea.renderOrder = 2; world.add(parts.sea);
+  }
+  // Sun paths; light and shadow camera cover the site, the sun stands where it is on the chosen day and time.
+  parts.paths = sunPaths(); parts.paths.visible = $('sPaths').checked; world.add(parts.paths);
+  sun.target.position.set(0, 0, 0);
+  const sc = sun.shadow.camera, r = half * 1.6; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = half * 10; sc.updateProjectionMatrix();
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = SIZE / 2000;
   renderer.shadowMap.enabled = $('sShadow').checked;
   $('north').hidden = false; $('scaleNote').hidden = false;
   $('scaleNote').textContent = `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square · ${M.T.src} · contours ${contourInterval() || 'off'}${contourInterval() ? ' m' : ''}${vx > 1 ? ' · heights ×' + vx : ''}`;
   setView(segVal('view') || 'persp', !M.viewSet); M.viewSet = true;
+  updateSun(); placeRef();
   requestRender();
 }
 function plinthGeometry() {
@@ -442,6 +643,79 @@ function label(text, size) {
   const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); s.scale.set(size * w / c.height, size, 1); s.renderOrder = 10; return s;
 }
+// ---------- Sun ----------
+const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);
+function sunDate(v = segVal('sunDay')) { const Y = new Date().getFullYear(); if (v === 'today') { const d = new Date(); return { Y, M: d.getMonth() + 1, D: d.getDate() }; } const [m, d] = v.split('-').map(Number); return { Y, M: m, D: d }; }
+const sunAt = (t, d = sunDate()) => ATSun.position(new Date(Date.UTC(d.Y, d.M - 1, d.D) + (t - sunTz()) * 36e5), (M || { site }).site.lat, (M || { site }).site.lng);
+const hhmm = t => `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.round((t % 1) * 60) % 60).padStart(2, '0')}`;
+const DIR8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+// Point on the sun dome: centre at the lowest ground, radius 1.25 × the half side (scene units).
+const domeAt = (p, R, z0) => [R * Math.sin(p.az) * Math.cos(p.alt), R * Math.cos(p.az) * Math.cos(p.alt), z0 + R * Math.sin(p.alt)];
+function sunPaths() {
+  const gr = new THREE.Group(), R = M.half * 1.25, days = [['06-21', 0xc8553d], ['03-20', 0x9a8f5a], ['12-21', 0x4f7fa8]];
+  days.forEach(([v, col]) => {
+    const d = sunDate(v), P = [], H = [];
+    for (let t = 0; t <= 24; t += 1 / 6) { const p = sunAt(t, d); if (p.alt > 0) { P.push(...domeAt(p, R, 0)); if (Math.abs(t - Math.round(t)) < 1e-6) H.push(...domeAt(p, R, 0)); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    gr.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 })));
+    const h = new THREE.BufferGeometry(); h.setAttribute('position', new THREE.Float32BufferAttribute(H, 3));
+    gr.add(new THREE.Points(h, new THREE.PointsMaterial({ color: col, size: 5, sizeAttenuation: false })));
+  });
+  const C = []; for (let a = 0; a <= 360; a += 3) C.push(R * Math.sin(a * rad), R * Math.cos(a * rad), 0);
+  const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(C, 3));
+  gr.add(new THREE.Line(cg, new THREE.LineDashedMaterial({ color: 0x9a968c, dashSize: R * 0.03, gapSize: R * 0.02 })).computeLineDistances());
+  const now = new THREE.Mesh(new THREE.SphereGeometry(M.half * 0.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0xe9a03b }));
+  now.name = 'sunNow'; gr.add(now);
+  return gr;
+}
+function updateSun(tAt = null) {
+  const t = tAt == null ? +$('sunTime').value : tAt; $('sunTimeV').textContent = hhmm(t);
+  if (!M) return;
+  const p = sunAt(t), d = sunDate(), half = M.half, dayTxt = new Date(Date.UTC(d.Y, d.M - 1, d.D)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  if (p.alt > 0) {
+    const R = half * 4; sun.position.set(R * Math.sin(p.az) * Math.cos(p.alt), R * Math.cos(p.az) * Math.cos(p.alt), R * Math.sin(p.alt));
+    sun.intensity = 0.5 + 1.6 * Math.min(1, Math.sin(p.alt) * 2.2); hemi.intensity = 1.35;
+  } else { sun.intensity = 0; hemi.intensity = 0.8; }
+  const dot = parts.paths && parts.paths.getObjectByName('sunNow');
+  if (dot) { dot.visible = p.alt > 0; dot.position.set(...domeAt(p, half * 1.25, 0)); }
+  const tz = sunTz();
+  $('sunNote').textContent = p.alt > 0 ? `${dayTxt}, ${hhmm(t)} (UTC${tz >= 0 ? '+' : ''}${tz}): the sun stands ${Math.round(p.alt / rad)}° high in the ${DIR8[Math.round(p.az / rad / 45) % 8]} (${Math.round(p.az / rad)}°). Shadows fall from the ground, buildings and trees.` : `${dayTxt}, ${hhmm(t)}: the sun is below the horizon.`;
+  requestRender();
+}
+seg('sunDay', () => updateSun());
+$('sunTime').addEventListener('input', () => { stopPlay(); updateSun(); });
+$('sPaths').addEventListener('change', () => { if (parts.paths) { parts.paths.visible = $('sPaths').checked && segVal('view') !== 'plan'; requestRender(); } });
+let playing = 0;
+function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = 0; $('sunPlay').textContent = 'Play the day'; } }
+$('sunPlay').addEventListener('click', () => {
+  if (playing) return stopPlay();
+  let rise = 12, set = 12; for (let t = 0; t <= 24; t += 0.05) if (sunAt(t).alt > 0) { rise = Math.min(rise, t); set = Math.max(set, t); }
+  const t0 = performance.now(), dur = 12000; $('sunPlay').textContent = 'Stop';
+  const stepF = now => { const f = Math.min(1, (now - t0) / dur), t = rise + (set - rise) * f; $('sunTime').value = Math.max(4, Math.min(21, t)); updateSun(t); playing = f < 1 ? requestAnimationFrame(stepF) : 0; if (!playing) $('sunPlay').textContent = 'Play the day'; };
+  playing = requestAnimationFrame(stepF);
+});
+// Wind rose of the chosen season: eight petals, length by frequency, colour by mean speed.
+function drawRose() {
+  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<span></span><span>No wind record: Open-Meteo could not be reached.</span>' : ''; return; }
+  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ATClimate.BIN_COLORS[Math.min(4, Math.floor(v / 2))];
+  const wedge = (k, r) => { const a0 = (k * 45 - 20) * rad, a1 = (k * 45 + 20) * rad; return `M66 66 L${(66 + r * Math.sin(a0)).toFixed(1)} ${(66 - r * Math.cos(a0)).toFixed(1)} A${r} ${r} 0 0 1 ${(66 + r * Math.sin(a1)).toFixed(1)} ${(66 - r * Math.cos(a1)).toFixed(1)}Z`; };
+  let svg = `<svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" fill="none" stroke="#dcd8cf"/><circle cx="66" cy="66" r="27" fill="none" stroke="#ebe8e1"/>`;
+  R.freq.forEach((f, k) => { if (f > 0) svg += `<path d="${wedge(k, 6 + 48 * f / mx)}" fill="${col(R.speed[k])}" stroke="#fff" stroke-width="0.6"/>`; });
+  svg += ['N', 'E', 'S', 'W'].map((t, k) => `<text x="${66 + 62 * Math.sin(k * Math.PI / 2)}" y="${66 - 62 * Math.cos(k * Math.PI / 2) + 3}" font-size="8" text-anchor="middle" fill="#6d6a63">${t}</text>`).join('') + '</svg>';
+  const top = R.freq.indexOf(Math.max(...R.freq)), mean = R.freq.reduce((a, f, k) => a + f * R.speed[k], 0) / Math.max(1e-6, R.freq.reduce((a, f) => a + f, 0));
+  el.innerHTML = svg + `<span>Wind ${M.wind.year}, ${seasonText(true)}: mostly from the ${DIR8[top]} (${Math.round(100 * R.freq[top])}% of hours), ${mean.toFixed(1)} m/s on average; calm ${Math.round(100 * R.calm)}%. Petals: how often; colour: mean speed (pale under 2 m/s, dark over 8). ERA5 via Open-Meteo.</span>`;
+}
+function placeLabels() {
+  const gr = new THREE.Group(), vx = VX(), size = SIZE * 0.017, P = [];
+  (M.places || []).forEach(p => {
+    const z = (ATTerrain.at(M.T, p.x, p.y) - M.zRef) * vx, lift = SIZE * 0.03;
+    const s = label(p.name, size); s.position.set(p.x, p.y, z + lift); s.center.set(0.5, 0); gr.add(s);
+    P.push(p.x, p.y, z, p.x, p.y, z + lift);
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x77736b })));
+  return gr;
+}
 function frame() {
   const gr = new THREE.Group(), half = M.half, zb = -M.plinth, P = [], d = SIZE * 0.04;
   const tickEvery = SIZE <= 500 ? 100 : SIZE <= 1000 ? 250 : SIZE <= 2000 ? 500 : 1000;
@@ -485,6 +759,7 @@ function setView(v, reset = true) {
   clip.constant = 1e9; clip.normal.set(0, 1, 0);
   if (parts.cut) disposeGroup(parts.cut);
   if (v === 'section') section();
+  if (parts.paths) parts.paths.visible = $('sPaths').checked && v !== 'plan';   // the dome reads in 3D, not from above
   controls.update(); requestRender();
 }
 seg('view', v => setView(v));
@@ -544,10 +819,13 @@ function repaint() {
     legend(); requestRender();
   }, 60);
 }
-seg('style', repaint);
-['mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
+seg('style', v => { $('satBox').hidden = v !== 'sat'; styleRamps(v); repaint(); });
+$('mapOn').addEventListener('change', () => ensureExtra($('mapOn').value));
+$('season').addEventListener('change', () => { drawRose(); repaint(); });
+['satSrc', 'mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
 $('sBuild').addEventListener('change', () => { if (parts.buildings) { parts.buildings.visible = $('sBuild').checked; repaint(); } });
 $('sTrees').addEventListener('change', () => { if (parts.trees) { parts.trees.visible = $('sTrees').checked; requestRender(); } });
+$('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels.visible = $('sLabels').checked; requestRender(); } });
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = $('sGrid').checked; requestRender(); } });
 $('sShadow').addEventListener('change', () => { renderer.shadowMap.enabled = $('sShadow').checked; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); requestRender(); });
 let vxT = null;
@@ -580,11 +858,18 @@ function legend() {
     const ramp = r.levels.length > 1 ? m.ramp : [m.ramp[1]];
     rows = r.levels.map((l, i) => [ramp[i], `${l.name} · +${l.rise.toFixed(2)} m`, ha(r.area[i])]);
   }
-  if (kind === 'ndvi' || kind === 'hist') {
-    const src = kind === 'ndvi' ? M.s2 && M.s2.ndvi : M.hist && M.hist.occ;
+  if (GRID_KINDS.includes(kind)) {
+    const gm = gridMap(kind);
+    if (!gm || gm.loading || gm.error) { el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="font-weight:400">${!gm && kind === 'chm' ? (ATools.chmProxy() ? 'The tree height tiles were not read: build again to retry.' : 'Needs the tree height proxy (see netlify/README.md); without it trees keep rule-of-thumb heights.') : !gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</span>`; return; }
+    const c = new Array(gm.ramp.length).fill(0), N2 = gm.n * gm.n; for (let q = 0; q < N2; q++) { const k = gm.cls(q); if (k >= 0 && k < c.length) c[k]++; }
+    rows = gm.ramp.map((col, i) => [col, gm.labels[i], (Math.round(1000 * c[i] / N2) / 10) + '%']);
+    if (kind === 'lc' || kind === 'wc' || kind === 'change' || kind === 'burn') rows = rows.map((r, i) => [...r, c[i] * (gm.n === M.s2.n ? M.s2.step ** 2 : 1)]).map(r => [r[0], r[1], ha(r[3])]);
+  }
+  if (kind === 'hist') {
+    const src = M.hist && M.hist.occ;
     if (!src) { el.innerHTML = `<span class="lt">${m.title}: not loaded</span>`; return; }
-    const c = new Array(m.ramp.length).fill(0); let tot = 0; for (const v of src) { if (kind === 'ndvi' ? isNaN(v) : !v) continue; c[classOf(v, m.breaks)]++; tot++; }
-    rows = m.ramp.map((col, i) => [col, m.labels[i], (kind === 'hist' ? Math.round(100 * c[i] / src.length * 10) / 10 : Math.round(100 * c[i] / (tot || 1))) + '%']);
+    const c = new Array(m.ramp.length).fill(0); for (const v of src) { if (!v) continue; c[classOf(v, m.breaks)]++; }
+    rows = m.ramp.map((col, i) => [col, m.labels[i], (Math.round(100 * c[i] / src.length * 10) / 10) + '%']);
   }
   el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="display:none"></span>` + rows.map(([c, t, v]) => `<i style="background:${c}"></i><span>${t}</span><span>${v}</span>`).join('') +
     `<span class="lt" style="font-weight:400">${{ tri: 'Mean height difference to the ground 10 m around. Under 1 m is smooth; over 4 m is broken, rocky or terraced ground.',
@@ -593,9 +878,39 @@ function legend() {
       flood: `How high the ground stands above the nearest stream, lake, sea or flow line draining over ${Math.round(Math.max(25e4, SIZE * SIZE / 16) / 1e4)} ha. Ground under 2 m beside a stream is likely flood plain. A screening map from the elevation model, not an official flood map.`,
       basins: `${A.basins.length} catchment${A.basins.length === 1 ? '' : 's'} inside the square, each draining to one point: a stream junction, the edge of the square or the sea. Uncoloured strips along the edge drain straight out.`,
       slr: SLR[$('slrSel').value] ? `IPCC AR6 global mean sea level rise by ${$('slrSel').value} against 1995–2014, on land connected to the sea. Land sinking, storm surges and the metre-scale accuracy of the elevation model are not included.` : 'The sea raised by this much, for example a rise plus a storm surge, on land connected to the sea.',
-      elev: 'Equal height bands across the site.', slope: 'Under 5% builds without terraces; over 15% needs retaining walls or stepped sections.', aspect: 'The direction each slope faces. South faces get the most sun in the northern hemisphere.', wet: 'High values gather water: valley floors, hollows. Read with the flow lines.', ndvi: `Sentinel-2, ${M.s2 ? M.s2.date : ''}. Dense, healthy green reads above 0.55.`, hist: 'Share of months the ground was under water, 1984–2021 (Landsat).' }[kind]}</span>`;
+      elev: 'Equal height bands across the site.', slope: 'Under 5% builds without terraces; over 15% needs retaining walls or stepped sections.', aspect: 'The direction each slope faces. South faces get the most sun in the northern hemisphere.', wet: 'High values gather water: valley floors, hollows. Read with the flow lines.', ndvi: `Sentinel-2, ${M.s2 ? M.s2.date : ''}. Dense, healthy green reads above 0.55.`,
+      ndmi: `Water in the leaves and the soil, Sentinel-2 ${M.s2 ? M.s2.date : ''} (near infrared against short-wave infrared). Low values in summer mark dry grass and fire-prone ground.`,
+      ndwi: `Open water and wet ground, Sentinel-2 ${M.s2 ? M.s2.date : ''} (green against near infrared).`,
+      ndbi: `Roofs, paving and bare rock reflect more short-wave than near infrared, Sentinel-2 ${M.s2 ? M.s2.date : ''}. Bare soil reads high too; the land cover map tells them apart.`,
+      lc: M.lc ? `Classified by rule on the 10 m grid from Sentinel-2 ${M.lc.date}${M.lc.winterDate ? ' and ' + M.lc.winterDate : ''} (NDVI, NDWI, NDBI, scene classes), slope and wetness, with mapped buildings, roads, water, woods and fields from OpenStreetMap and Overture. Not a trained land cover product: check it on site.` : '',
+      sunh: `Direct sun on ${seasonText()}, from the terrain, buildings and tree crowns, on a ${Math.round(2 * M.half / Math.min(200, Math.ceil(SIZE / 5)))} m grid. Clear sky; clouds are not counted. Tree tops count as lit; the ground beside them gets their shade.`,
+      irr: `Sun energy reaching the ground and roofs on ${seasonText()}, clear sky (Meinel beam, isotropic diffuse sky), with slope, orientation and shading. Real days with cloud receive less.`,
+      wind: (r => r && r.rose ? `Wind speed against open ground, from how high the slopes, buildings and trees upwind stand (horizon angle within ${Math.round(Math.min(400, Math.max(150, SIZE / 4)))} m), weighted by the ${M.wind.year} winds of ${seasonText(true)}. A rule of thumb, not CFD: it does not model gusts, channelling between buildings or turbulence.` : '')(M.sw['wind:' + $('season').value]),
+      chm: M.chm ? `Canopy height from Meta and WRI Global Canopy Height v2 (1 m, CC BY 4.0), read through your proxy on a ${M.chm.res.toFixed(1)} m grid. ${M.chmNote ? `${M.chmNote.changed.toLocaleString('en-US')} trees took their measured height, ${M.chmNote.added.toLocaleString('en-US')} were added on tall canopy, ${M.chmNote.removed.toLocaleString('en-US')} placed by rule were dropped where it is bare.` : ''} The model is from imagery of a few years ago; check new planting and felling on site.` : '',
+      wc: (w => w ? `ESA WorldCover 2021 (10 m, CC BY 4.0), as the simplified land cover polygons of Overture Maps; water is not in it. It agrees with the land cover of this tool on ${Math.round(100 * w.agree)}% of the land${w.top.length ? '. Most differences: ' + w.top.join('; ') : ''}.` : 'Overture had no WorldCover polygons here, or Sentinel-2 is off.')(wcGrid()),
+      leaf: M.s2w ? `Trees and maquis that stay green in winter (Sentinel-2 ${M.s2w.date}) against those that drop their leaves. Evergreen ones are drawn as conifers in 3D.` : 'No clear winter scene was found, so the leaf type is not known.',
+      change: (r => r && r.from ? `Sentinel-2 ${r.from} against ${r.to}, both summer scenes. NDVI change over 0.22, with roofs, roads or a rise in NDBI for new building. Crops and dry years also change NDVI.` : '')(M.extra.change),
+      burn: (r => r && r.to ? (r.single ? `Normalised burn ratio of ${r.to} alone (no earlier clear scene): only fresh, dark burnt ground shows.` : `dNBR: burn ratio of ${r.from} minus ${r.to} (near against short-wave infrared, USGS classes). Fires of the last year or two show; harvests and clearings can read as burnt.`) : '')(M.extra.burn), hist: 'Share of months the ground was under water, 1984–2021 (Landsat).' }[kind]}</span>`;
 }
+const seasonText = (wind = false) => ({ summer: wind ? 'June to August' : '21 June', winter: wind ? 'December to February' : '21 December', equinox: wind ? 'spring and autumn' : 'the equinox', year: wind ? 'the whole year' : 'an average day of the year (21 June, the equinoxes and 21 December)' })[$('season').value];
 const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');
+// The newer analyses in a few lines of the site report: land cover, change, leaf type, sea floor, landmarks, wind.
+function siteSummary(stat) {
+  let h = '';
+  if (M.lc) {
+    const c = M.lc.count, N = M.lc.n * M.lc.n, pct = k => Math.round(100 * c[k] / N);
+    const green = c[1] + c[2] + c[3], sealed = c[7] + c[8];
+    h += stat(`${Math.round(100 * green / N)}%`, `Green: trees ${pct(1)}%, shrubs ${pct(2)}%, grass ${pct(3)}% (Sentinel-2)`) + stat(`${Math.round(100 * sealed / N)}%`, `Sealed: roofs ${pct(8)}%, paving ${pct(7)}%`);
+    const ev = M.lc.leaf.filter(v => v === 1).length, de = M.lc.leaf.filter(v => v === 2).length;
+    if (M.s2w && ev + de) h += stat(`${Math.round(100 * ev / (ev + de))}%`, 'Of the trees and maquis stay green in winter');
+  }
+  const ch = M.extra.change; if (ch && ch.count) h += stat(ha(ch.count[1] * ch.step ** 2), `New building or paving since ${ch.from.slice(0, 4)}`);
+  if (M.bathy) h += stat(`${Math.round(-M.bathy.depth)} m`, 'Deepest sea floor in the square');
+  if (M.chmNote) h += stat(M.trees.filter(t => t.measured).length.toLocaleString('en-US'), 'Trees with a measured height (Meta / WRI canopy)');
+  if (M.landmarks && M.landmarks.length) h += stat(M.landmarks.length, 'Landmarks with their own height (Wikidata, OSM)');
+  if (M.wind) { const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); h += stat(DIR8[k].replace('north', 'N').replace('south', 'S').replace('east', 'E').replace('west', 'W').replace('-', ''), `Prevailing wind ${M.wind.year} (${Math.round(100 * R.freq[k])}% of hours)`); }
+  return h;
+}
 function report() {
   const r = M.rep, b = M.buildings, known = b.filter(x => x.known).length, osmT = M.trees.filter(t => t.src === 'osm').length;
   const roadKm = M.lay.roads.filter(x => x.car).reduce((s, x) => s + x.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - x.pts[i - 1][0], p[1] - x.pts[i - 1][1]) : 0, 0), 0) / 1000;
@@ -612,9 +927,12 @@ function report() {
     (s100 ? stat(ha(s100.area[2]), 'Land under the sea by 2100 (IPCC, high)') : stat(M.A.basins.length, 'Catchments'));
   const names = ['0–5% flat', '5–10% gentle', '10–15% moderate', '15–25% steep', '> 25% very steep'];
   $('slopeBars').innerHTML = r.classes.map((v, i) => `<span>${names[i]}</span><i style="width:${Math.max(1, v * 100)}%;opacity:${0.25 + i * 0.18}"></i><span>${Math.round(v * 100)}%</span>`).join('');
+  if (M.parcel && M.parcel.area) $('stats').innerHTML += stat(ha(M.parcel.area), 'Your parcel');
+  $('stats').innerHTML += siteSummary(stat);
   const s2 = M.s2 ? `Sentinel-2 ${M.s2.date}. ` : '';
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers) ? ` Overture Maps ${M.overture.slice(0, 10)}: ${M.from.overtureBuildings.toLocaleString('en-US')} buildings traced from imagery or other sources${M.from.overtureLayers ? ', roads, water and land cover' : ''}.` : '';
-  $('sources').textContent = `Elevation: ${M.T.src}. ${s2}OpenStreetMap ${M.osmTime ? 'as of ' + M.osmTime.slice(0, 10) : ''}.${ov} Unknown building heights from GHSL where built.`;
+  const more = [M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `${M.places.length} place names from Wikidata (${M.heritage.length} listed or historic items) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial image: ${M.oam.credit}.` : '', M.eox && M.eox.rgb ? ATSentinel.eoxCredit + '.' : ''].filter(Boolean).join(' ');
+  $('sources').textContent = `Elevation: ${M.T.src}. ${s2}OpenStreetMap ${M.osmTime ? 'as of ' + M.osmTime.slice(0, 10) : ''}.${ov} Unknown building heights from GHSL where built. ${more}`;
 }
 
 // ---------- Export scene ----------
@@ -647,6 +965,25 @@ function exportScene({ trees = $('xTree').value } = {}) {
   AP.flood.filter(f => f.level === 2).forEach(f => f.polys.forEach(pg => outline('Analysis::Flood, under 2 m above water', [47, 106, 160], pg, 'under 2 m above water')));
   AP.basins.forEach(b => b.polys.forEach(pg => outline('Analysis::Catchments', [90, 122, 74], pg, `catchment ${b.id} · ${ha(b.area)}`)));
   AP.slr.filter(l => l.year === 2100).forEach(l => l.polys.forEach(pg => outline('Analysis::Sea level rise 2100', [47, 102, 144], pg, `${l.name} +${l.rise} m`)));
+  // Land cover outlines (Sentinel-2, nine classes), each class on its own sub-layer.
+  const lcC = lcRamp();
+  lcPolys().forEach(c => c.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Land cover::' + c.name, hexRgb(lcC[c.id - 1])), pts: drape([...r, r[0]], 0.08), closed: true, name: c.name }))));
+  ['change', 'burn'].forEach(k => extraPolys(k).forEach(c => c.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer(`Analysis::${MAPS[k].title}::${c.name}`, hexRgb(MAPS[k].ramp[c.id - 1])), pts: drape([...r, r[0]], 0.1), closed: true, name: c.name })))));
+  // Sun paths on a dome over the site (radius 1.25 × the half side, centred at the lowest ground), and the outlines of
+  // the sun or wind map shown.
+  if ($('sPaths').checked) [['06-21', '21 June'], ['03-20', 'equinox'], ['12-21', '21 December']].forEach(([v, nm]) => {
+    const d = sunDate(v), pts = []; for (let t = 0; t <= 24; t += 1 / 6) { const p = sunAt(t, d); if (p.alt > 0) { const q = domeAt(p, half * 1.25, 0); pts.push([q[0], q[1], T.min + q[2]]); } }
+    if (pts.length > 1) X.lines.push({ layer: layer('Sun paths', [200, 140, 60]), pts, name: 'sun path ' + nm });
+  });
+  const mk = $('mapOn').value;
+  if (['sunh', 'irr', 'wind'].includes(mk)) { const gm = gridMap(mk); if (gm && gm.cls) {
+    const g2 = { n: gm.n, step: 2 * half / gm.n, half, cls: Uint8Array.from({ length: gm.n * gm.n }, (_, q) => gm.cls(q) + 1) };
+    ATCover.regions(g2, gm.ramp.map((_, i) => i + 1), { minArea: Math.max(100, SIZE * SIZE / 2e4) }).forEach(r => r.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(ring => X.lines.push({ layer: layer(`Analysis::${MAPS[mk].title.replace(/,.*$/, '')}::${gm.labels[r.id - 1]}`, hexRgb(gm.ramp[r.id - 1])), pts: drape([...ring, ring[0]], 0.1), closed: true, name: `${MAPS[mk].title}: ${gm.labels[r.id - 1]} (${$('season').value})` }))));
+  } }
+  // Your parcel boundary.
+  if (M.parcel) M.parcel.rings.forEach(r => X.lines.push({ layer: layer('Site::Parcel', [200, 85, 61]), pts: drape(r.closed ? [...r, r[0]] : r, 0.3), closed: false, name: M.parcel.name }));
+  // Place names as named points.
+  (M.places || []).forEach(pl => X.points.push({ layer: layer('Labels', [70, 66, 58]), p: [pl.x, pl.y, flat ? 0 : ground(pl.x, pl.y)], name: pl.name }));
   // Roads and rails (centre lines and edges).
   M.lay.roads.filter(r => !r.tunnel).forEach(r => clipLine(r.pts, half).forEach(pts => {
     const L = r.car ? layer('Roads', [120, 120, 120]) : layer('Roads::Paths', [160, 160, 160]);
@@ -662,23 +999,26 @@ function exportScene({ trees = $('xTree').value } = {}) {
     if (many) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
     const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3);
     tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; }));
-    const nm = b.tags && b.tags.name ? b.tags.name : 'building ' + (k + 1);
+    const nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
     X.meshes.push({ name: `${nm} · ${Math.round(b.z1 - b.z0)} m${b.known ? '' : ' (estimated)'}`, layer: bl, pos: p, idx: ix });
   });
   if (many) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
-  // Trees.
-  if (trees !== 'off' && M.trees.length) {
+  // Trees: above 30 000 (large sites), the ones placed by rule are thinned evenly for the files; mapped ones stay.
+  const keepT = M.trees.length > 30000 ? Math.max(0, (30000 - M.trees.filter(t => t.src === 'osm').length) / M.trees.filter(t => t.src !== 'osm').length) : 1;
+  const treeList = keepT >= 1 ? M.trees : M.trees.filter(t => t.src === 'osm' || ATLand.hash(t.x, t.y, 11) < keepT);
+  if (trees !== 'off' && treeList.length) {
     const geo = (...gs) => { const P = [], I = []; gs.forEach(g0 => { const g = g0.index ? g0.toNonIndexed() : g0, a = g.attributes.position.array; for (let i = 0; i < a.length; i += 3) { I.push(P.length / 3); P.push(a[i], a[i + 1], a[i + 2]); } }); return { pos: Float64Array.from(P), idx: Uint32Array.from(I) }; };
     const lt = layer('Vegetation::Trees', [110, 140, 90]), ls = layer('Vegetation::Shrubs', [140, 160, 110]);
     if (trees === 'mesh') {
       X.blocks.TREE = { layer: lt, ...geo(new THREE.IcosahedronGeometry(1, 0).scale(1, 1, 0.36).translate(0, 0, 0.62), new THREE.CylinderGeometry(0.07, 0.09, 0.32, 5).rotateX(Math.PI / 2).translate(0, 0, 0.16)) };
       X.blocks.CONIFER = { layer: lt, ...geo(new THREE.ConeGeometry(0.8, 0.85, 7).rotateX(Math.PI / 2).translate(0, 0, 0.575), new THREE.CylinderGeometry(0.06, 0.08, 0.2, 5).rotateX(Math.PI / 2).translate(0, 0, 0.1)) };
       X.blocks.SHRUB = { layer: ls, ...geo(new THREE.IcosahedronGeometry(1, 0).scale(1, 1, 0.5).translate(0, 0, 0.5)) };
-      M.trees.forEach(t => X.inserts.push({ block: t.kind === 'conifer' ? 'CONIFER' : t.kind === 'shrub' ? 'SHRUB' : 'TREE', layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], s: [t.r, t.r, t.h] }));
-    } else M.trees.forEach(t => X.points.push({ layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], name: `${t.kind} ${t.h.toFixed(1)} m` }));
+      treeList.forEach(t => X.inserts.push({ block: t.kind === 'conifer' ? 'CONIFER' : t.kind === 'shrub' ? 'SHRUB' : 'TREE', layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], s: [t.r, t.r, t.h] }));
+    } else treeList.forEach(t => X.points.push({ layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], name: `${t.kind} ${t.h.toFixed(1)} m` }));
   }
   return X;
 }
+const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 // Polygon cut to the square |x|, |y| <= h (Sutherland–Hodgman); keeps the ring's orientation.
 function clipSquare(ring, h) {
   let out = ring;
@@ -730,11 +1070,22 @@ async function download(kind, btn) {
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => paint(4096, { trees: true }).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
+    if (kind === 'tifmap') {
+      const k = $('mapOn').value, v = k ? mapValues(k) : null;
+      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a map on the ground first (Look → Map on the ground).' });
+      saveBlob(base() + `-${k}.tif`, v.node ? geoTiff(v.data) : geoTiffCells(v.data, v.n), 'image/tiff');
+    }
     if (kind === 'shp') saveBlob(base() + '-shapefiles.zip', await shapeZip(), 'application/zip');
     if (kind === 'kmz') saveBlob(base() + '.kmz', await kmz(), 'application/vnd.google-earth.kmz');
     if (kind === 'geojson') saveBlob(base() + '.geojson', geoJson(), 'application/geo+json');
     if (kind === 'kml') saveBlob(base() + '.kml', kml(), 'application/vnd.google-earth.kml+xml');
-    if (kind === 'lsvg' || kind === 'ldxf') { const L = laser(); saveBlob(base() + `-laser-1to${$('lScale').value}.${kind === 'lsvg' ? 'svg' : 'dxf'}`, kind === 'lsvg' ? ATExport.laserSvg(L.sheets, L.W, L.H, L.title) : ATExport.laserDxf(L.sheets, L.W, L.H), kind === 'lsvg' ? 'image/svg+xml' : 'application/dxf'); }
+    const lname = ext => base() + `-laser-1to${$('lScale').value}.${ext}`;
+    if (kind === 'lsvg') { const L = laser(); saveBlob(lname('svg'), ATLaser.svg(L.sheets, L.W, L.H, L.title), 'image/svg+xml'); }
+    if (kind === 'ldxf') { const L = laser(); saveBlob(lname('dxf'), ATLaser.dxf(L.sheets, L.W, L.H), 'application/dxf'); }
+    if (kind === 'lbrn') { const L = laser(); saveBlob(lname('lbrn2'), ATLaser.lbrn2(L.sheets, L.W, L.H, { title: L.title }), 'application/xml'); }
+    if (kind === 'lpdf') { const L = laser(); saveBlob(lname('pdf'), await ATLaser.pdf(L.sheets, L.W, L.H, { title: L.title }), 'application/pdf'); }
+    if (kind === 'bpdf') { const B = blockSheets(); saveBlob(base() + `-blocks-1to${$('lScale').value}.pdf`, await ATLaser.pdf(B.sheets, B.W, B.H, { title: B.title }), 'application/pdf'); }
+    if (kind === 'bcsv') saveBlob(base() + `-buildings-1to${$('lScale').value}.csv`, blockCsv(), 'text/csv');
   } catch (e) { console.error(e); alert((e && e.why) || 'Could not make the file: ' + (e && e.message)); }
   btn.textContent = label; btn.disabled = false;
 }
@@ -766,6 +1117,25 @@ function geoTiff(arr) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = arr[(n - 1 - j) * n + i];
   return ATExport.geotiff(data, n, n, nw.lng, nw.lat, dLng, dLat);
 }
+// The map on the ground as values: node grids (row 0 south) or cell grids (row 0 north); classes as codes 1, 2, ...
+function mapValues(kind) {
+  const T = M.T, A = M.A;
+  const node = { elev: T.z, slope: A.slope, aspect: A.aspect, wet: A.twi, tri: A.tri, tpi: A.tpi, curv: A.curv, flood: A.hand, basins: A.basin }[kind];
+  if (node) return { node: true, data: node, unit: { elev: 'm above sea level', slope: 'degrees', aspect: 'degrees from north', flood: 'm above drainage', basins: 'catchment id' }[kind] || '' };
+  if (kind === 'slr') { const r = slrClasses(); return r ? { node: true, data: r.cls, unit: 'scenario flooding the cell (1 = lowest rise)' } : null; }
+  if (kind === 'hist' && M.hist) return { n: M.hist.size, data: M.hist.occ, unit: '% of months under water' };
+  if (['ndvi', 'ndmi', 'ndwi', 'ndbi'].includes(kind) && M.s2) return { n: M.s2.n, data: M.s2[kind], unit: kind.toUpperCase() };
+  if (kind === 'burn' && M.extra.burn && M.extra.burn.dnbr && !M.extra.burn.single) return { n: M.extra.burn.n, data: M.extra.burn.dnbr, unit: 'dNBR' };
+  const gm = GRID_KINDS.includes(kind) ? gridMap(kind) : null; if (!gm || !gm.cls) return null;
+  if (gm.val) return { n: gm.n, data: gm.val, unit: { sunh: 'hours of direct sun a day', irr: 'kWh/m² a day, clear sky', wind: 'wind speed / open-ground speed' }[kind] };
+  const d = new Float32Array(gm.n * gm.n); for (let q = 0; q < d.length; q++) d[q] = gm.cls(q) + 1;
+  return { n: gm.n, data: d, unit: 'class: ' + gm.labels.map((l, i) => `${i + 1} ${l}`).join(', ') };
+}
+// A cell grid (row 0 north) as a GeoTIFF in WGS 84.
+function geoTiffCells(arr, n) {
+  const Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half, M.half), st = 2 * M.half / n;
+  return ATExport.geotiff(Float32Array.from(arr, v => (isNaN(v) ? -9999 : v)), n, n, nw.lng, nw.lat, st / (111320 * Math.cos(M.site.lat * rad)), st / 110540);
+}
 // Outlines of the flood bands, catchments and sea level rise, as polygons in local metres (cached per model).
 function slrPolys(sel) {
   const key = 'slrp' + sel; if (M.cache[key]) return M.cache[key];
@@ -779,6 +1149,17 @@ function analysisPolys() {
   const basins = A.basins.map(b => { const ind = new Float32Array(N); for (let k = 0; k < N; k++) ind[k] = A.basin[k] === b.id ? 1 : 0; return { ...b, polys: ATTerrain.plateRegions(T, 0.5, ind) }; });
   return (M.cache.polys = { flood, basins, slr: ['2050', '2100'].flatMap(slrPolys) });
 }
+// Land cover outlines (nine classes) and, once read, the change and burn outlines (cached per model).
+function lcPolys() {
+  if (!M.lc) return [];
+  return M.cache.lcPolys || (M.cache.lcPolys = ATCover.vectorize(M.lc, { minArea: Math.max(150, SIZE * SIZE / 1e5) }));
+}
+function extraPolys(kind) {
+  const r = M.extra[kind]; if (!r || !r.cls) return [];
+  const key = 'xp' + kind; if (M.cache[key] && M.cache[key].r === r) return M.cache[key].p;
+  const p = ATCover.regions(r, [1, 2, 3, 4, 5], { minArea: Math.max(200, SIZE * SIZE / 5e4) }).map(g => ({ ...g, name: MAPS[kind].labels[g.id - 1] }));
+  M.cache[key] = { r, p }; return p;
+}
 function geoJson() { const g = geoFeatures(); return JSON.stringify({ type: 'FeatureCollection', name: base(), attribution: g.attribution, features: g.features }); }
 function geoFeatures() {
   const Lc = ATUtm.local(M.site), ll = p => { const g = Lc.ll(p[0], p[1]); return [+g.lng.toFixed(7), +g.lat.toFixed(7)]; }, F = [], half = M.half;
@@ -789,14 +1170,19 @@ function geoFeatures() {
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   [...M.lay.water, ...M.lay.sea].forEach(pg => F.push({ type: 'Feature', properties: { layer: 'water', name: pg.name || '' }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
-  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', name: (b.tags && b.tags.name) || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
-  M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
+  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src, height_measured: !!t.measured }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
   AP.flood.forEach(f => f.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'flood_zone', hand_max_m: f.level }, geometry: poly(pg) })));
   AP.basins.forEach(b => b.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'catchment', id: b.id, area_ha: +(b.area / 1e4).toFixed(2) }, geometry: poly(pg) })));
   AP.slr.forEach(l => l.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'sea_level_rise', year: l.year, scenario: l.name, rise_m: l.rise, source: 'IPCC AR6 WGI Table 9.9' }, geometry: poly(pg) })));
-  return { features: F, attribution: '© OpenStreetMap contributors (ODbL)' + (M.overture ? '; Overture Maps Foundation' : '') + '; elevation ' + M.T.src };
+  if (M.parcel) M.parcel.rings.forEach(r => F.push({ type: 'Feature', properties: { layer: 'parcel', name: M.parcel.name, area_m2: r.closed ? Math.round(Math.abs(ATTerrain.signedArea(r))) : 0 }, geometry: r.closed ? { type: 'Polygon', coordinates: [ring(r)] } : { type: 'LineString', coordinates: r.map(ll) } }));
+  (M.places || []).forEach(pl => F.push({ type: 'Feature', properties: { layer: 'place', name: pl.name, kind: pl.kind, source: pl.src, wikidata: pl.id || '', listed: !!pl.listed }, geometry: { type: 'Point', coordinates: ll([pl.x, pl.y]) } }));
+  lcPolys().forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover_s2', class: c.key, name: c.name, code: c.id, area_ha: +(Math.abs(ATTerrain.signedArea(pg.outer)) / 1e4).toFixed(2), scene: M.lc.date }, geometry: poly(pg) })));
+  extraPolys('change').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'change_since_2017', change: c.name, code: c.id, from: M.extra.change.from, to: M.extra.change.to }, geometry: poly(pg) })));
+  extraPolys('burn').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'burn_scar', severity: c.name, code: c.id, before: M.extra.burn.from, after: M.extra.burn.to }, geometry: poly(pg) })));
+  return { features: F, attribution: '© OpenStreetMap contributors (ODbL)' + (M.overture ? '; Overture Maps Foundation' : '') + '; elevation ' + M.T.src + (M.bathy ? '; sea floor ' + M.bathy.credit : '') + (M.s2 ? '; ' + ATSentinel.credit : '') + (M.heritage.length ? '; Wikidata (CC0)' : '') + (M.chm ? '; tree heights ' + M.chm.credit : '') };
 }
 // Shapefiles (WGS 84) of every layer, zipped with a note on the sources.
 async function shapeZip() {
@@ -822,15 +1208,18 @@ async function kmz() {
   const doc = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(base())}</name><open>1</open>
 <description>a_tools Terrain Model. ${esc(geoFeatures().attribution)}.</description>
-${style('site', ['ff3d55c8', 2])}${style('bld', ['ff6b6b6b', 1], 'ffece8e0')}${style('road', ['ffffffff', 2])}${style('path', ['ffcfd8dc', 1])}${style('water', ['ffc2885a', 1], '99d6b07a')}${style('stream', ['ffc2885a', 2])}${style('flow', ['ffe0b070', 2])}${style('flood', ['ffa06a2f', 1], '66a06a2f')}${style('basin', ['ff5a7a4a', 2])}${style('slr', ['ff90662f', 1], '5590662f')}
+${style('site', ['ff3d55c8', 2])}${style('bld', ['ff6b6b6b', 1], 'ffece8e0')}${style('road', ['ffffffff', 2])}${style('path', ['ffcfd8dc', 1])}${style('water', ['ffc2885a', 1], '99d6b07a')}${style('stream', ['ffc2885a', 2])}${style('flow', ['ffe0b070', 2])}${style('flood', ['ffa06a2f', 1], '66a06a2f')}${style('basin', ['ff5a7a4a', 2])}${style('slr', ['ff90662f', 1], '5590662f')}${lcRamp().map((c, i) => style('lc' + (i + 1), ['ff' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3), 1], '99' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3))).join('')}
 <GroundOverlay><name>Plan (${esc($('mapOn').selectedOptions[0].text)})</name><Icon><href>files/plan.png</href></Icon><LatLonBox><north>${nw.lat.toFixed(7)}</north><south>${se.lat.toFixed(7)}</south><east>${se.lng.toFixed(7)}</east><west>${nw.lng.toFixed(7)}</west></LatLonBox></GroundOverlay>
 ${pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co([[-h, -h], [h, -h], [h, h], [-h, h]])}</coordinates></LineString>`, `Site square ${SIZE} m`)}
 ${folder('Buildings', M.buildings.map(b => pm('bld', poly(b, b.z1 - b.z0, true), `${(b.tags && b.tags.name) || 'Building'} · ${Math.round(b.z1 - b.z0)} m`)).join(''))}
 ${folder('Roads', M.lay.roads.filter(r => !r.tunnel).flatMap(r => clipLine(r.pts, half).map(pts => pm(r.car ? 'road' : 'path', line(pts), r.name || r.kind))).join(''))}
 ${folder('Water', [...M.lay.sea, ...M.lay.water].map(pg => pm('water', poly({ outer: clipSquare(pg.outer, half), holes: pg.holes.map(r => clipSquare(r, half)).filter(r => r.length > 2) }, 0), pg.name || 'Water')).join('') + M.lay.waterways.filter(w => !w.tunnel).flatMap(w => clipLine(w.pts, half).map(pts => pm('stream', line(pts), w.name || w.kind))).join(''))}
+${M.parcel ? folder('Parcel', M.parcel.rings.map(r => pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co(r, 0, !!r.closed)}</coordinates></LineString>`, M.parcel.name)).join('')) : ''}
+${folder('Places', (M.places || []).map(pl => `<Placemark><name>${esc(pl.name)}</name><description>${esc(pl.kind || '')}</description><Point><coordinates>${LL([pl.x, pl.y])},0</coordinates></Point></Placemark>`).join(''))}
 ${folder('Flow lines', M.A.streams.map(f => pm('flow', line(f.pts), Math.round(f.area / 1e4) + ' ha')).join(''))}
 ${folder('Flood: under 2 m above water', AP.flood.filter(f => f.level === 2).flatMap(f => f.polys.map(pg => pm('flood', poly(pg, 0)))).join(''))}
 ${folder('Catchments', AP.basins.flatMap(b => b.polys.map(pg => pm('basin', poly(pg, 0), `Catchment ${b.id} · ${ha(b.area)}`))).join(''))}
+${folder('Land cover (Sentinel-2)', lcPolys().map(c => folder(c.name, c.polys.map(pg => pm('lc' + c.id, poly(pg, 0), c.name)).join(''))).join(''))}
 ${folder('Sea level rise 2100 (IPCC AR6)', AP.slr.filter(l => l.year === 2100).flatMap(l => l.polys.map(pg => pm('slr', poly(pg, 0), `${l.name} +${l.rise} m`))).join(''))}
 </Document></kml>
 `;
@@ -872,9 +1261,11 @@ function planSvg() {
   s += `<g clip-path="url(#sq)">\n`;
   s += layerG('Ground', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="${st.ground}"/>`);
   const kind = $('mapOn').value;
-  if (kind && kind !== 'hist' && (kind !== 'ndvi' || M.s2)) {
+  if (kind && kind !== 'hist' && kind !== 'lc') {
     const img = mapImage(kind); if (img) s += layerG('Analysis map', `<image x="${ox}" y="${oy}" width="${side}" height="${side}" preserveAspectRatio="none" href="${img}"/>`);
   }
+  if (M.lc) { const lr = lcRamp(); s += layerG('Land cover (Sentinel-2)', lcPolys().map(c => `<g id="lc-${c.key}" inkscape:label="${c.name}">${c.polys.map(pg => `<path d="${dp(pg)}" fill="${lr[c.id - 1]}" fill-rule="evenodd"/>`).join('')}</g>`).join(''), kind === 'lc' ? '' : 'style="display:none"'); }
+  if (UNDER) { const u = UNDER, w = +$('undW').value * mm, h = w * u.h / u.w, cx = +X(+$('undX').value), cy = +Y(+$('undY').value); s += layerG('Underlay', `<image x="${(cx - w / 2).toFixed(2)}" y="${(cy - h / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="none" transform="rotate(${-(+$('undR').value)} ${cx.toFixed(2)} ${cy.toFixed(2)})" opacity="${$('undOp').value}" href="${u.canvas.toDataURL('image/jpeg', 0.85)}"/>`); }
   s += layerG('Land cover', ['farmland', 'grass', 'park', 'orchard', 'vineyard', 'scrub', 'wood', 'wetland', 'sand'].map(cl => L.cover.filter(p => p.cls === cl).map(p => `<path d="${dp(p)}" fill="${st.cover[cl]}" fill-rule="evenodd"/>`).join('')).join(''), kind ? 'opacity="0.55"' : '');
   s += layerG('Water', [...L.sea, ...L.water].map(p => `<path d="${dp(p)}" fill="${st.water}" fill-rule="evenodd"/>`).join('') +
     L.waterways.filter(w => !w.tunnel).map(w => `<path d="${d(w.pts)}" fill="none" stroke="${st.water}" stroke-width="${Math.max(0.25, w.width * mm).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`).join(''));
@@ -902,6 +1293,8 @@ function planSvg() {
       if (acc >= next) { next += every; let ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0]) / rad; if (ang > 90) ang -= 180; if (ang < -90) ang += 180; labels.push(`<text x="${X(b[0])}" y="${Y(b[1])}" transform="rotate(${ang.toFixed(1)} ${X(b[0])} ${Y(b[1])})" dy="0.7">${Math.round(l.z)}</text>`); }
     }
   });
+  if (M.parcel) s += layerG('Parcel', M.parcel.rings.map(r => `<path d="${d(r)}${r.closed ? 'Z' : ''}"/>`).join(''), `fill="none" stroke="#c8553d" stroke-width="0.5" stroke-dasharray="2.5 1.2"`);
+  s += layerG('Labels', (M.places || []).map(pl => `<circle cx="${X(pl.x)}" cy="${Y(pl.y)}" r="0.5" fill="#1b1b19" stroke="none"/><text x="${(+X(pl.x) + 1.2).toFixed(2)}" y="${(+Y(pl.y) + 0.8).toFixed(2)}">${pl.name.replace(/[<&]/g, '')}</text>`).join(''), `font-size="2.4" fill="#1b1b19" stroke="#ffffff" stroke-width="0.6" paint-order="stroke"`);
   s += layerG('Contour labels', labels.join(''), `font-size="2" fill="#6b6355" text-anchor="middle" stroke="#ffffff" stroke-width="0.6" paint-order="stroke"`);
   s += '</g>\n';
   // Frame, ticks every grid step with local metres.
@@ -927,6 +1320,12 @@ function planSvg() {
   tb += `<g transform="translate(${tx + bw + 16} ${oy + 49})"><path d="M0 -6 L3 4 L0 2 L-3 4 Z" fill="#1b1b19"/><text y="9" font-size="3" text-anchor="middle" font-weight="600">N</text></g>`;
   const legendRows = [['Buildings', '#2b2a27'], ['Trees (mapped or placed by rule)', '#b8c4ad'], ['Water', st.water], ['Woods', st.cover.wood], ['Parks and grass', st.cover.park], ['Fields', st.cover.farmland]];
   legendRows.forEach(([t, c], i) => { tb += `<rect x="${tx}" y="${oy + 64 + i * 6}" width="6" height="4" fill="${c}" stroke="#8d877b" stroke-width="0.1"/>` + txt(oy + 67.2 + i * 6, t, 2.7).replace(`x="${tx}"`, `x="${tx + 9}"`); });
+  // Sun path diagram and the wind rose of the chosen season, 36 mm each.
+  const dy0 = oy + 64 + legendRows.length * 6 + 8;
+  if (dy0 + 48 < ph - 38) {
+    tb += `<g transform="translate(${tx} ${dy0}) scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g>` + txt(dy0 + 40, 'Sun paths: 21 Jun, equinox, 21 Dec', 2.3, 400, '#4a4945');
+    const rs = $('rose').querySelector('svg'); if (rs) tb += `<g transform="translate(${tx + 42} ${dy0}) scale(${36 / 132})">${rs.innerHTML}</g>` + `<text x="${tx + 42}" y="${dy0 + 40}" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
+  }
   tb += txt(ph - 34, 'Data', 2.6, 600) + [`Elevation: ${M.T.src}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', 'Heights: OSM, else GHS-BUILT-H R2023A (EC JRC)', M.s2 ? `Vegetation: Copernicus Sentinel-2, ${M.s2.date}` : '', `Made with a_tools · ${date}`].filter(Boolean).map((t, i) => txt(ph - 29 + i * 4, t, 2.4, 400, '#4a4945')).join('');
   s += layerG('Title', tb);
   return s + '</svg>\n';
@@ -935,7 +1334,7 @@ function planSvg() {
 function mapImage(kind) {
   const c = document.createElement('canvas'), T = M.T, n = T.n; c.width = c.height = n;
   const g = c.getContext('2d'), im = g.createImageData(n, n), hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  if (kind === 'ndvi') { const s = M.s2, m = MAPS.ndvi; c.width = c.height = s.n; const im2 = g.createImageData(s.n, s.n); for (let q = 0; q < s.n * s.n; q++) { const v = s.ndvi[q]; if (isNaN(v)) continue; const [r, gg, b] = hex(m.ramp[classOf(v, m.breaks)]); im2.data.set([r, gg, b, 255], 4 * q); } g.putImageData(im2, 0, 0); return c.toDataURL('image/png'); }
+  if (GRID_KINDS.includes(kind)) { const gm = gridMap(kind); if (!gm || !gm.cls) return null; c.width = c.height = gm.n; const im2 = g.createImageData(gm.n, gm.n); for (let q = 0; q < gm.n * gm.n; q++) { const k = gm.cls(q); if (k < 0 || !gm.ramp[k]) continue; const [r, gg, b] = hex(gm.ramp[k]); im2.data.set([r, gg, b, 255], 4 * q); } g.putImageData(im2, 0, 0); return c.toDataURL('image/png'); }
   const mc = mapColor(kind); if (!mc) return null;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const col = mc((n - 1 - j) * n + i); if (!col) continue; const [r, gg, b] = hex(col); im.data.set([r, gg, b, 255], 4 * (j * n + i)); }
   g.putImageData(im, 0, 0); return c.toDataURL('image/png');
@@ -977,22 +1376,265 @@ function simplify(r, tol) {
 function laser() {
   const p = laserParams(), T = M.T, half = M.half, base = Math.floor(T.min / p.stepM) * p.stepM, nPl = Math.floor((T.max - base) / p.stepM) + 1;
   if (nPl > 150) throw Object.assign(new Error('plates'), { why: `That would be ${nPl} plates. Choose a thicker sheet, a smaller scale or more height exaggeration.` });
-  const toMm = r => simplify(r.map(([x, y]) => [(x + half) * p.mm, (y + half) * p.mm]), 0.08);
+  const toMm = r => simplify(r.map(([x, y]) => [(x + half) * p.mm, (y + half) * p.mm]), 0.08), mmPt = ([x, y]) => [(x + half) * p.mm, (y + half) * p.mm];
   const regions = [];
   for (let k = 0; k < nPl; k++) regions.push(k === 0 ? [{ outer: [[-half, -half], [half, -half], [half, half], [-half, half]], holes: [] }] : ATTerrain.plateRegions(T, base + k * p.stepM));
-  const pieces = [];
+  const pieces = [], byPlate = [];
   regions.forEach((rg, k) => {
-    const next = regions[k + 1] || [], letters = 'abcdefghijklmnopqrstuvwxyz';
+    const next = regions[k + 1] || [], letters = 'abcdefghijklmnopqrstuvwxyz'; byPlate[k] = [];
     rg.filter(pg => Math.abs(ATTerrain.signedArea(pg.outer)) * p.mm * p.mm > 6).forEach((pg, m) => {
       const outer = toMm(pg.outer), holes = pg.holes.map(toMm);
       const score = next.filter(nx => ATTerrain.inside(nx.outer[0], pg.outer)).flatMap(nx => [nx.outer, ...nx.holes]).map(toMm);
       const ip = ATTerrain.interiorPoint(outer) || outer[0];
-      pieces.push({ plate: k, outer, holes, score, label: rg.length > 1 ? `${k}${letters[m % 26]}` : String(k), labelAt: ip });
+      const pc = { plate: k, outer, holes, score, lines: [], cut: [], nums: [], label: rg.length > 1 ? `${k}${letters[m % 26]}` : String(k), labelAt: ip };
+      pieces.push(pc); byPlate[k].push(pc);
     });
   });
+  // The piece of plate k under a point (mm), or null.
+  const plateOf = z => Math.max(0, Math.min(nPl - 1, Math.floor((z - base) / p.stepM + 1e-9)));
+  const pieceAt = (k, q) => byPlate[k].find(pc => ATTerrain.inside(q, pc.outer) && !pc.holes.some(h => ATTerrain.inside(q, h))) || null;
+  // Buildings: scored outline or a hole on the plate they stand on, numbered like the block sheet.
+  const blocks = laserBlocks(), bMode = $('lBld').value;
+  if (bMode !== 'off') blocks.forEach(b => {
+    const ring = b.ring.map(mmPt), c = ATTerrain.interiorPoint(ring) || ring[0], pc = pieceAt(plateOf(b.z0), c) || pieceAt(Math.max(0, plateOf(b.z0) - 1), c);
+    if (!pc) return;
+    (bMode === 'hole' ? pc.cut : pc.score).push(ring);
+    if ($('lNum').checked && b.areaMm > 9) pc.nums.push({ text: String(b.no), at: c, h: Math.min(2.2, Math.sqrt(b.areaMm) / 3) });
+  });
+  // Streets: scored edges (or centre lines), split where they pass from one plate to the next.
+  const rMode = $('lRoad').value;
+  if (rMode !== 'off') M.lay.roads.filter(r => r.car && !r.tunnel && !r.bridge && !r.area).forEach(r => clipLine(r.pts, half).forEach(pts => {
+    const ls = rMode === 'centre' || r.width * p.mm < 0.6 ? [pts] : [offsetLine(pts, r.width / 2), offsetLine(pts, -r.width / 2)];
+    ls.forEach(l => {
+      let run = [], k0 = -1;
+      const flush = () => { if (run.length > 1) { const mid = run[run.length >> 1], pc = pieceAt(k0, mid); if (pc) pc.lines.push(run); } run = []; };
+      ATTerrain.densify(l, Math.max(T.step, 2)).forEach(q => {
+        if (Math.abs(q[0]) > half || Math.abs(q[1]) > half) { flush(); return; }
+        const k = plateOf(ATTerrain.at(T, q[0], q[1])), m = mmPt(q);
+        if (k !== k0) { if (run.length) run.push(m); flush(); k0 = k; }
+        run.push(m);
+      });
+      flush();
+    });
+  }));
+  // Your parcel boundary, scored on the plates it crosses.
+  if (M.parcel) M.parcel.rings.forEach(r => {
+    let run = [], k0 = -1;
+    const flush = () => { if (run.length > 1) { const pc = pieceAt(k0, run[run.length >> 1]); if (pc) pc.lines.push(run); } run = []; };
+    ATTerrain.densify([...r, r[0]], Math.max(T.step, 2)).forEach(q => { if (Math.abs(q[0]) > half || Math.abs(q[1]) > half) { flush(); return; } const k = plateOf(ATTerrain.at(T, q[0], q[1])), m = mmPt(q); if (k !== k0) { if (run.length) run.push(m); flush(); k0 = k; } run.push(m); });
+    flush();
+  });
   const sheets = ATExport.pack(pieces, p.W, p.H);
-  return { sheets, W: p.W, H: p.H, title: `${M.site.name || 'Site'} · 1:${p.scale} · ${p.t} mm sheets · ${nPl} plates`, plates: nPl, pieces: pieces.length };
+  return { sheets, W: p.W, H: p.H, title: `${M.site.name || 'Site'} · 1:${p.scale} · ${p.t} mm sheets · ${nPl} plates`, plates: nPl, pieces: pieces.length, regions, base, stepM: p.stepM, blocks };
+}
+// Exploded preview: the plates as slabs, spread apart, with the buildings on their plates; the model is hidden.
+function explode() {
+  if (!M) return;
+  const on = $('lExplode').checked; $('lExpBox').hidden = !on;
+  if (parts.plates) { world.remove(parts.plates); disposeGroup(parts.plates); parts.plates = null; }
+  const show = { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked };
+  Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = on ? false : v; });
+  if (on) {
+    let L; try { L = laser(); } catch (e) { $('lExplode').checked = false; $('lExpBox').hidden = true; Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); alert(e.why || e.message); return; }
+    const vx = VX(), gap = +$('lGap').value * M.half * 0.9 / Math.max(1, L.regions.length), gr = new THREE.Group(), P = [], C = [], col = new THREE.Color(), B = [];
+    const tone = k => col.set(k % 2 ? '#e8e3d8' : '#f4f1ea');
+    L.regions.forEach((rg, k) => {
+      const z0 = (L.base + k * L.stepM - M.zRef) * vx + k * gap, z1 = z0 + L.stepM * vx; tone(k);
+      rg.forEach(pg => { try { const rings = [pg.outer, ...pg.holes]; [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)].forEach(t => t.forEach(q => { P.push(q[0], q[1], q[2]); C.push(col.r, col.g, col.b); })); } catch (e) {} });
+    });
+    const plateOf = z => Math.max(0, Math.min(L.regions.length - 1, Math.floor((z - L.base) / L.stepM + 1e-9)));
+    if ($('lBld').value !== 'off') L.blocks.forEach(x => { const k = plateOf(x.z0), z0 = (L.base + (k + 1) * L.stepM - M.zRef) * vx + k * gap; try { [...ATModel.walls([x.ring], z0, z0 + x.h), ...ATModel.cap([x.ring], z0 + x.h, true)].forEach(t => t.forEach(q => B.push(q[0], q[1], q[2]))); } catch (e) {} });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); m.castShadow = m.receiveShadow = true; gr.add(m);
+    if (B.length) { const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(B, 3)); bg.computeVertexNormals(); const bm = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: '#fbfaf7', roughness: 1 })); bm.castShadow = bm.receiveShadow = true; gr.add(bm); }
+    parts.plates = gr; world.add(gr);
+  }
+  requestRender();
+}
+$('lExplode').addEventListener('change', explode);
+let gapT = null; $('lGap').addEventListener('input', () => { clearTimeout(gapT); gapT = setTimeout(explode, 120); });
+['lScale', 'lThick', 'lVx', 'lBld', 'lSheet'].forEach(id => $(id).addEventListener('change', () => { if ($('lExplode').checked) explode(); }));
+// Buildings for the laser: numbered from the north-west corner row by row, footprint at the scale, height at the
+// scale (true height; the terrain may be exaggerated).
+function laserBlocks() {
+  const p = laserParams(), half = M.half;
+  const list = M.buildings.map(b => { const ring = simplify(b.outer, 0.3), c = ATTerrain.interiorPoint(ring) || ring[0]; return { b, ring, c, z0: b.z0, h: b.z1 - b.z0, areaMm: Math.abs(ATTerrain.signedArea(ring)) * p.mm * p.mm }; })
+    .filter(x => x.areaMm > 1.5);
+  const row = Math.max(20, 6 / p.mm);   // rows about 6 mm apart on the model
+  list.sort((a, b) => Math.floor((half - a.c[1]) / row) - Math.floor((half - b.c[1]) / row) || a.c[0] - b.c[0]);
+  list.forEach((x, i) => { x.no = i + 1; x.hMm = x.h * p.mm; x.layers = Math.max(1, Math.round(x.hMm / p.t)); x.name = (x.b.tags && x.b.tags.name) || ''; });
+  return list;
+}
+// The block sheet: each footprint as a cut piece with its number and its height at the scale engraved.
+function blockSheets() {
+  const p = laserParams(), bl = laserBlocks();
+  if (!bl.length) throw Object.assign(new Error('none'), { why: 'There are no buildings big enough at this scale.' });
+  const pieces = bl.map(x => {
+    let r = x.ring.map(([a, b]) => [a * p.mm, b * p.mm]); if (ATTerrain.signedArea(r) < 0) r = r.slice().reverse();
+    // Number and height engraved beside the footprint (small footprints have no room inside).
+    const xs = r.map(q => q[0]), ys = r.map(q => q[1]), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), hs = 1.8;
+    const tw = Math.max(String(x.no).length * 1.56 * hs, x.hMm.toFixed(1).length * 1.56 * hs * 0.75), cx = x1 + 1 + tw / 2, cy = (y0 + y1) / 2;
+    return { outer: r, holes: [], score: [], label: String(x.no), labelAt: [cx, cy + hs * 0.65], labelH: hs, nums: [{ text: x.hMm.toFixed(1), at: [cx, cy - hs * 0.75], h: hs * 0.75 }],
+      packBox: [[Math.min(...xs), Math.min(y0, cy - hs * 1.3)], [x1 + 2 + tw, Math.max(y1, cy + hs * 1.3)]] };
+  });
+  return { sheets: ATExport.pack(pieces, p.W, p.H, 2), W: p.W, H: p.H, blocks: bl, title: `${M.site.name || 'Site'} · building blocks 1:${p.scale} · heights in mm` };
+}
+function blockCsv() {
+  const p = laserParams(), q = v => `"${String(v).replace(/"/g, '""')}"`;
+  return 'number,name,height_m,height_mm_at_1_' + p.scale + ',sheets_of_' + p.t + 'mm,base_m_above_sea,height_source\r\n' +
+    laserBlocks().map(x => [x.no, q(x.name), x.h.toFixed(1), x.hMm.toFixed(1), x.layers, x.z0.toFixed(1), x.b.known ? 'osm' : x.b.est || 'default'].join(',')).join('\r\n') + '\r\n';
 }
 
+// ---------- Your files: parcel boundary, reference model, underlay (read in the browser, never uploaded) ----------
+let PARCEL = null, REF = null, UNDER = null;
+// The parcel in local metres around o; a ring is closed when it ends where it starts (or is a polygon of 3+ points
+// from a polygon source).
+function parcelLocal(o) {
+  if (!PARCEL) return null;
+  const Lc = ATUtm.local(o), rings = PARCEL.rings.map(r => {
+    let q = r.map(([la, lo]) => Lc.xy(la, lo)); const a = q[0], b = q[q.length - 1], closed = q.length > 3 && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01;
+    if (closed) q = q.slice(0, -1); q.closed = closed || (PARCEL.polygon && q.length >= 3); return q;
+  });
+  const area = rings.filter(r => r.closed).reduce((a, r) => a + Math.abs(ATTerrain.signedArea(r)), 0);
+  return { name: PARCEL.name, rings, area };
+}
+function filesUi() { $('filesClear').hidden = !(PARCEL || REF || UNDER); $('refBox').hidden = !REF; $('undBox').hidden = !UNDER; }
+$('fParcel').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    PARCEL = await ATImport.boundary(f, M ? M.site : site); PARCEL.polygon = true;   // a parcel closes on itself
+    const P = parcelLocal(M ? M.site : site), h = (M ? M.half : SIZE / 2), out = P.rings.every(r => r.every(([x, y]) => Math.abs(x) > h || Math.abs(y) > h));
+    $('parcelNote').textContent = `${f.name}: ${P.rings.length} outline${P.rings.length === 1 ? '' : 's'}${P.area ? ', ' + ha(P.area) : ''}.` + (out ? ' It lies outside the square: move the site or check the coordinates (DXF: metres from the site, UTM or degrees).' : '');
+    if (M) { M.parcel = P; repaint(); report(); }
+  } catch (err) { PARCEL = null; $('parcelNote').textContent = err.why || 'The file could not be read: ' + err.message; }
+  filesUi();
+});
+// Reference model: OBJ and glTF through three.js loaders, Rhino through rhino3dm (meshes, and the render meshes of
+// polysurfaces and extrusions). Far-off coordinates (UTM, or a CAD origin) are moved to the site centre.
+const refRoot = new THREE.Group(); scene.add(refRoot);
+// The measured tree height option shows only when a proxy is set (assets/atools.js or ?chm=<address>).
+$('chmLabel').hidden = !ATools.chmProxy();
+async function loadRef(f) {
+  const ext = f.name.toLowerCase().split('.').pop(), buf = await f.arrayBuffer(), mat = new THREE.MeshStandardMaterial({ color: '#d98f6a', roughness: 0.8, transparent: true, opacity: 0.92, side: THREE.DoubleSide });
+  let obj = new THREE.Group(), unit = 1, upY = false, note = '';
+  if (ext === 'obj') { const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js'); obj = new OBJLoader().parse(new TextDecoder().decode(buf)); upY = true; }
+  else if (ext === 'glb' || ext === 'gltf') { const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'); obj = (await new GLTFLoader().parseAsync(buf, '')).scene; upY = true; }
+  else if (ext === '3dm') {
+    const rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(new Uint8Array(buf)); if (!doc) throw Object.assign(new Error('3dm'), { why: 'The .3dm file could not be read.' });
+    unit = { [rh.UnitSystem.Millimeters.value]: 0.001, [rh.UnitSystem.Centimeters.value]: 0.01, [rh.UnitSystem.Meters.value]: 1, [rh.UnitSystem.Kilometers.value]: 1000, [rh.UnitSystem.Feet.value]: 0.3048, [rh.UnitSystem.Inches.value]: 0.0254 }[doc.settings().modelUnitSystem.value] || 1;
+    const loader = new THREE.BufferGeometryLoader(), objs = doc.objects(); let skipped = 0;
+    for (let i = 0; i < objs.count; i++) {
+      const g = objs.get(i).geometry(), t = g.objectType, meshes = [];
+      if (t === rh.ObjectType.Mesh) meshes.push(g);
+      else if (t === rh.ObjectType.Brep) { const fs = g.faces(); for (let k = 0; k < fs.count; k++) { const m = fs.get(k).getMesh(rh.MeshType.Any); if (m) meshes.push(m); } }
+      else if (t === rh.ObjectType.Extrusion) { const m = g.getMesh(rh.MeshType.Any); if (m) meshes.push(m); }
+      if (!meshes.length && (t === rh.ObjectType.Brep || t === rh.ObjectType.Extrusion)) skipped++;
+      meshes.forEach(m => { try { obj.add(new THREE.Mesh(loader.parse(m.toThreejsJSON()), mat)); } catch (e) { skipped++; } });
+    }
+    if (skipped) note = ` ${skipped} polysurface${skipped === 1 ? ' was' : 's were'} saved without render meshes and left out: shade them in Rhino before saving, or export a mesh.`;
+  } else throw Object.assign(new Error('type'), { why: 'Use .3dm, .obj or .glb.' });
+  obj.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = o.receiveShadow = true; } });
+  const inner = new THREE.Group(); inner.add(obj);
+  if (upY) obj.rotation.x = Math.PI / 2;
+  obj.scale.multiplyScalar(unit); obj.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(obj); if (bb.isEmpty()) throw Object.assign(new Error('empty'), { why: 'The model has no meshes to show.' });
+  const c = bb.getCenter(new THREE.Vector3()), far = Math.hypot(c.x, c.y) > 5000;
+  if (far) { obj.position.x -= c.x; obj.position.y -= c.y; }
+  obj.position.z -= bb.min.z;
+  const zc = M ? ATTerrain.at(M.T, far ? 0 : c.x, far ? 0 : c.y) : 0;
+  $('refX').value = 0; $('refY').value = 0; $('refZ').value = (far || bb.min.z < (M ? M.T.min - 50 : -1e9) || bb.min.z > (M ? M.T.max + 500 : 1e9)) ? zc.toFixed(1) : bb.min.z.toFixed(1); $('refR').value = 0; $('refS').value = 1; $('refUp').value = upY ? 'y' : 'z';
+  return { obj, inner, upY, name: f.name, size: bb.getSize(new THREE.Vector3()).multiplyScalar(1), far, note };
+}
+function placeRef() {
+  if (!REF) return;
+  const vx = VX(), zRef = M ? M.zRef : 0, up = $('refUp').value === 'y';
+  if (up !== REF.upY) { REF.obj.rotation.x = up ? Math.PI / 2 : 0; REF.upY = up; }
+  refRoot.position.set(+$('refX').value || 0, +$('refY').value || 0, ((+$('refZ').value || 0) - zRef) * vx);
+  refRoot.rotation.z = (+$('refR').value || 0) * rad; const sc = +$('refS').value || 1; refRoot.scale.set(sc, sc, sc * vx);
+  requestRender();
+}
+$('fRef').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('refNote').textContent = 'Reading the model…'; $('refBox').hidden = false;
+  try {
+    if (REF) { refRoot.remove(REF.inner); disposeGroup(REF.inner); }
+    REF = await loadRef(f); refRoot.add(REF.inner); placeRef();
+    $('refNote').textContent = `${f.name}: ${REF.size.x.toFixed(0)} × ${REF.size.y.toFixed(0)} × ${REF.size.z.toFixed(0)} m${REF.far ? ', moved from far-off coordinates to the site centre' : ''}. Shown for reference only; it is not in the downloads.${REF.note}`;
+  } catch (err) { console.error(err); REF = null; $('refNote').textContent = err.why || 'The model could not be read: ' + err.message; }
+  filesUi(); if (!REF) $('refBox').hidden = false;
+});
+['refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'].forEach(id => $(id).addEventListener('input', placeRef));
+$('refUp').addEventListener('change', placeRef);
+$('fUnder').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { UNDER = await ATImport.underlay(f); $('undW').value = M ? 2 * M.half : SIZE; $('undX').value = 0; $('undY').value = 0; $('undR').value = 0; repaint(); }
+  catch (err) { UNDER = null; alert(err.why || 'The file could not be read: ' + err.message); }
+  filesUi();
+});
+$('undOp').addEventListener('input', () => { $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%'; repaint(); });
+['undX', 'undY', 'undW', 'undR'].forEach(id => $(id).addEventListener('input', repaint));
+$('filesClear').addEventListener('click', () => {
+  PARCEL = null; UNDER = null; if (REF) { refRoot.remove(REF.inner); disposeGroup(REF.inner); REF = null; }
+  ['fParcel', 'fRef', 'fUnder'].forEach(id => { $(id).value = ''; }); $('parcelNote').textContent = 'Shown on the model and in every download, scored on the laser plates.';
+  if (M) { M.parcel = null; repaint(); report(); } filesUi(); requestRender();
+});
+
+// ---------- Project file (.atools-terrain): the site, size, settings and your parcel and underlay ----------
+const SETTINGS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'xCrs', 'xVec', 'xTree', 'xStl', 'pPaper', 'pScale',
+  'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
+const SEGS = ['size', 'detail', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
+function projectJson() {
+  const P = { format: 'atools-terrain', version: 1, saved: new Date().toISOString(), site: { ...site }, settings: {}, segs: {} };
+  SETTINGS.forEach(id => { const e = $(id); if (e) P.settings[id] = e.type === 'checkbox' ? e.checked : e.value; });
+  SEGS.forEach(id => { P.segs[id] = segVal(id); });
+  if (M) {
+    P.site = { ...M.site }; P.segs.size = String(2 * M.half);
+    P.data = { s2: M.s2 && M.s2.id, s2w: M.s2w && M.s2w.id, overture: M.overture || null, windYear: M.wind ? M.wind.year : null, dem: M.T.src, built: M.built.toISOString() };
+    P.camera = { position: camera.position.toArray(), target: controls.target.toArray(), zoom: camera.zoom };
+  }
+  if (PARCEL) P.parcel = PARCEL;
+  if (UNDER) P.underlay = { name: UNDER.name, image: UNDER.canvas.toDataURL('image/jpeg', 0.85) };
+  if (REF) P.reference = { name: REF.name, note: 'Open the model file again under Your files: models are not stored in the project.' };
+  return JSON.stringify(P, null, 1);
+}
+async function openProject(text) {
+  const P = JSON.parse(text);
+  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This is not an a_tools Terrain Model project.' });
+  setSite(P.site); pick.fitBounds(square.getBounds(), { padding: [12, 12] });
+  const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
+  press('size', P.segs.size); press('detail', P.segs.detail);
+  Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
+  $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
+  PARCEL = P.parcel || null;
+  UNDER = null;
+  if (P.underlay && P.underlay.image) { const img = new Image(); img.src = P.underlay.image; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); UNDER = { canvas: c, w: c.width, h: c.height, name: P.underlay.name }; }
+  filesUi();
+  $('parcelNote').textContent = PARCEL ? `${PARCEL.name} (from the project).` : $('parcelNote').textContent;
+  $('projNote').textContent = `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}. Building it again from the live data${P.data && P.data.s2 ? `, with the same Sentinel-2 scenes (${P.data.s2.split('_')[2] || P.data.s2})` : ''}…` + (P.reference ? ` ${P.reference.note}` : '');
+  PIN = P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null;
+  await build();
+  // After the build: the look, the view, the camera, the sun and the laser scale as saved.
+  const st = P.settings || {};
+  ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; });
+  press('style', P.segs.style); press('sunDay', P.segs.sunDay); press('secDir', P.segs.secDir); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
+  $('satBox').hidden = segVal('style') !== 'sat';
+  ensureExtra($('mapOn').value);
+  if (P.camera && M) { camera.position.fromArray(P.camera.position); controls.target.fromArray(P.camera.target); if (P.camera.zoom) { camera.zoom = P.camera.zoom; camera.updateProjectionMatrix(); } controls.update(); }
+  if ($('sFlow').checked || $('sShade').checked || $('mapOn').value || UNDER || PARCEL) repaint();
+  if (M) { M.parcel = parcelLocal(M.site); report(); }
+  updateSun(); drawRose(); requestRender();
+  $('projNote').textContent = `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}.` + (P.reference ? ` ${P.reference.note}` : '');
+}
+$('projSave').addEventListener('click', () => {
+  const name = M ? base() : `terrain-${ATools.slug(site.name || `${site.lat.toFixed(4)}-${site.lng.toFixed(4)}`)}-${SIZE}m`;
+  saveBlob(name + '.atools-terrain', projectJson(), 'application/json');
+});
+$('projOpen').addEventListener('click', () => $('projFile').click());
+$('projFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  try { await openProject(await f.text()); } catch (err) { console.error(err); $('projNote').textContent = err.why || 'The project could not be opened: ' + err.message; }
+});
+
 $('build').onclick = build;
-window.TM = { get M() { return M; }, build, exportScene, planSvg, laser, printStl, geoJson, geoTiff, paint, setView, scene, renderer, get camera() { return camera; } };
+window.TM = { projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };

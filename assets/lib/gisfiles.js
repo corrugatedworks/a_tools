@@ -36,6 +36,25 @@ async function zip(files, { now = new Date() } = {}) {
   return out;
 }
 
+// Read a ZIP (KMZ): [{ name, data: Uint8Array }] for stored and deflated entries, from the central directory.
+async function unzip(buf) {
+  const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf), d = new DataView(u.buffer, u.byteOffset, u.byteLength), out = [];
+  let e = u.length - 22; while (e >= 0 && d.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('not a zip file');
+  let p = d.getUint32(e + 16, true); const n = d.getUint16(e + 10, true), dec = new TextDecoder();
+  for (let k = 0; k < n; k++) {
+    if (d.getUint32(p, true) !== 0x02014b50) break;
+    const method = d.getUint16(p + 10, true), size = d.getUint32(p + 20, true), nl = d.getUint16(p + 28, true), xl = d.getUint16(p + 30, true), cl = d.getUint16(p + 32, true), off = d.getUint32(p + 42, true);
+    const name = dec.decode(u.subarray(p + 46, p + 46 + nl)), lh = off + 30 + d.getUint16(off + 26, true) + d.getUint16(off + 28, true), raw = u.subarray(lh, lh + size);
+    let data = raw;
+    if (method === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) data = null;
+    if (data) out.push({ name, data });
+    p += 46 + nl + xl + cl;
+  }
+  return out;
+}
+
 // ---------- Shapefile ----------
 const PRJ_WGS84 = 'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]';
 const KIND = { Point: 1, MultiPoint: 1, LineString: 3, MultiLineString: 3, Polygon: 5, MultiPolygon: 5 };
@@ -129,5 +148,5 @@ function shapefiles(features, prefix = '') {
   return out;
 }
 
-window.ATGis = { zip, crc32, shapefiles, dbf, shp, PRJ_WGS84 };
+window.ATGis = { zip, unzip, crc32, shapefiles, dbf, shp, PRJ_WGS84 };
 })();

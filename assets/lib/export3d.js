@@ -194,7 +194,7 @@ function geotiff(data, w, h, west, north, dLng, dLat, nodata = -9999) {
 // pieces: [{ plate, outer: [[x, y]] mm, holes, score: [[[x, y]]] mm, label }]; shelf-packed onto sheets W × H mm.
 function pack(pieces, W, H, gap = 4) {
   const bb = r => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; r.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 }; };
-  const items = pieces.map(p => ({ p, b: bb(p.outer) })).sort((a, b) => b.b.h - a.b.h);
+  const items = pieces.map(p => ({ p, b: bb(p.packBox || p.outer) })).sort((a, b) => b.b.h - a.b.h);   // packBox: room for labels beside a piece
   const sheets = [];
   items.forEach(it => {
     if (it.b.w > W - 2 * gap || it.b.h > H - 2 * gap) { sheets.push({ items: [{ ...it, dx: gap - it.b.x0, dy: gap - it.b.y0 }], over: true }); return; }

@@ -1,10 +1,13 @@
 // Unit checks for shared libraries (no browser). Run: node tests/unit.js
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
-const ctx = { window: {}, console, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
+const ctx = { window: {}, console, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM } = ctx.window;
+ctx.ATUtm = U; ctx.ATGis = GIS;
+ctx.ATSun = SUN;
+ctx.ATSentinel = S2; ctx.ATTerrain = TR;
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
 const near = (a, b, e) => Math.abs(a - b) <= e;
 
@@ -104,6 +107,76 @@ const zS = new Float32Array(9 * 9).fill(5); for (let i = 0; i < 9; i++) { zS[i] 
 const seaM = new Uint8Array(81); for (let i = 0; i < 9; i++) seaM[i] = 1;
 const fl = TR.inundate({ n: 9, z: zS }, seaM, 1);
 ok(fl[9 + 4] === 1 && fl[27 + 4] === 0 && fl[4] === 0, 'sea level rise: the shore floods, the hollow behind the ridge stays dry, the sea itself is not counted');
+// Land cover by rule on a 40 × 40 Sentinel-2 grid (10 m): evergreen woods (NW), deciduous woods on a slope (NE),
+// water (SW), bare ground with a mapped building block (SE); then outlines, change and burn classes.
+{
+  const nC = 40, N2 = nC * nC, mk = f => { const a = new Float32Array(N2); for (let j = 0; j < nC; j++) for (let i = 0; i < nC; i++) a[j * nC + i] = f(i < 20 ? 'W' : 'E', j < 20 ? 'N' : 'S'); return a; };
+  const quad = (o) => mk((ew, ns) => o[ns + ew]);
+  const sum = { n: nC, step: 10, half: 200, scl: new Uint8Array(N2).fill(4), ndvi: quad({ NW: 0.75, NE: 0.7, SW: -0.2, SE: 0.1 }), ndwi: quad({ NW: -0.5, NE: -0.5, SW: 0.4, SE: -0.1 }), ndbi: quad({ NW: -0.3, NE: -0.3, SW: -0.5, SE: 0.1 }), nbr: quad({ NW: 0.5, NE: 0.5, SW: 0, SE: 0 }) };
+  const win = { ...sum, ndvi: quad({ NW: 0.7, NE: 0.2, SW: -0.2, SE: 0.1 }) };
+  const Tn = { n: 41, step: 10, half: 200 }, An = { slope: new Float32Array(41 * 41).fill(10), twi: new Float32Array(41 * 41).fill(5) };
+  const cov = { at: (x, y) => (x > 100 && y < -100 ? 12 : 0) };
+  const lc = CV.classify({ s2: sum, winter: win, T: Tn, A: An, cover: cov });
+  const at = (x, y) => CV.clsAt(lc, x, y);
+  ok(at(-100, 100) === 1 && at(100, 100) === 1 && at(-100, -100) === 9 && at(150, -150) === 8 && [6, 7].includes(at(50, -50)),
+    `land cover: woods, water, a mapped building and bare or paved ground (${[at(-100, 100), at(100, 100), at(-100, -100), at(150, -150), at(50, -50)]})`);
+  ok(CV.leafAt(lc, -100, 100) === 'conifer' && CV.leafAt(lc, 100, 100) === 'broad', 'land cover: green in winter is evergreen (conifer shapes), bare in winter is deciduous');
+  ok(!lc.cls.some((c, q) => c === 8 && !(q % nC >= 30 && Math.floor(q / nC) >= 30)), 'land cover: buildings only where they are mapped');
+  const vp = CV.vectorize(lc, { minArea: 100 }), tr = vp.find(c => c.key === 'tree'), trA = tr ? tr.polys.reduce((a, pg) => a + Math.abs(TR.signedArea(pg.outer)), 0) : 0;
+  ok(tr && near(trA, 80000, 2500) && vp.find(c => c.key === 'water'), `land cover outlines: the woods cover 8 ha (${(trA / 1e4).toFixed(2)} ha)`);
+  const old = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.7, SW: -0.2, SE: 0.7 }), ndbi: quad({ NW: -0.3, NE: -0.3, SW: -0.5, SE: -0.3 }) };
+  const now2 = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.35, SW: -0.2, SE: 0.1 }) }, ch = CV.change(old, now2, cov);
+  ok(ch.cls[35 * nC + 35] === 1 && ch.cls[25 * nC + 25] === 1 && ch.cls[5 * nC + 30] === 2 && ch.cls[5 * nC + 5] === 0, `change: green turned to roofs and paving is new building, thinned woods are vegetation lost (${ch.count})`);
+  const pre = { ...sum, nbr: quad({ NW: 0.55, NE: 0.6, SW: 0, SE: 0 }) }, post = { ...sum, nbr: quad({ NW: 0.5, NE: -0.2, SW: 0, SE: 0 }) };
+  const bu = CV.burn(pre, post, cov);
+  ok(bu.cls[5 * nC + 30] === 4 && bu.cls[5 * nC + 5] === 0, 'burn: dNBR 0.8 is high severity, 0.05 is unburnt');
+}
+// Sea floor: the bathymetry under the sea mask, never above -0.5 m, deepening off the shore; land untouched.
+{
+  const n = 21, T = { n, step: 50, half: 500, z: new Float32Array(n * n).fill(12) }, sea = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) if (k % n < 10) { sea[k] = 1; T.z[k] = 0; }
+  const B = { z: new Float32Array(n * n).map((_, k) => (k % n < 10 ? 3 - (10 - k % n) * 4 : 5)) };   // coarse data: +3 m at the shore, -37 m far out
+  const d = OD.seaFloor(T, sea, B), row = [...Array(10)].map((_, i) => T.z[10 * n + i]);
+  ok(d < -30 && row.every(v => v <= -0.5) && row.every((v, i) => !i || v >= row[i - 1] - 1e-6) && T.z[10 * n + 15] === 12, `sea floor: below -0.5 m everywhere, deepening offshore to ${d.toFixed(1)} m, land kept (${row.map(v => v.toFixed(1)).join(' ')})`);
+}
+// Sun and wind: a 20 m high east–west wall across a flat 400 m square (4 m cells).
+const sunChecks = (async () => {
+  const nT = 101, Tf = { n: nT, step: 4, half: 200, z: new Float32Array(nT * nT) };
+  const wall = { outer: [[-200, -2], [200, -2], [200, 2], [-200, 2]], holes: [], z0: 0, z1: 20 };
+  const S = SW.surface({ T: Tf, buildings: [wall], trees: [], n: 100 }), at = (x, y) => (Math.floor((200 - y) / 4)) * 100 + Math.floor((x + 200) / 4);
+  const L = SW.lit(S, 30 * Math.PI / 180, Math.PI, new Uint8Array(100 * 100));   // sun in the south, 30° high: shadow 34.6 m to the north
+  ok(L[at(0, -20)] === 1 && L[at(0, 20)] === 0 && L[at(0, 30)] === 0 && L[at(0, 42)] === 1, 'sun: a 20 m wall shades 35 m to the north of it with the sun 30° high in the south, not the south side');
+  const r = await SW.sun(S, 40, 26, [{ Y: 2026, M: 6, D: 21 }], { tz: 3, stepMin: 30 }), w = await SW.sun(S, 40, 26, [{ Y: 2026, M: 12, D: 21 }], { tz: 3, stepMin: 30 });
+  const open = r.hours[at(0, -150)], wOpen = w.hours[at(0, -150)], behind = w.hours[at(0, 10)];
+  ok(open > 14 && open < 15.6 && wOpen > 8.5 && wOpen < 9.8 && behind < 0.6 && r.kwh[at(0, -150)] > 6 && w.kwh[at(0, -150)] < r.kwh[at(0, -150)] / 2,
+    `sun at 40° N: ${open.toFixed(1)} h on open ground on 21 June, ${wOpen.toFixed(1)} h on 21 December and ${behind.toFixed(1)} h just north of the wall; ${r.kwh[at(0, -150)].toFixed(1)} against ${w.kwh[at(0, -150)].toFixed(1)} kWh/m²`);
+  const R = SW.rose([{ month: 0, ws: 6, wd: 180 }, { month: 0, ws: 6, wd: 175 }, { month: 6, ws: 3, wd: 0 }, { month: 0, ws: 0.2, wd: 90 }], [11, 0, 1]);
+  ok(Math.abs(R.freq[4] - 2 / 3) < 1e-9 && Math.abs(R.calm - 1 / 3) < 1e-9 && R.speed[4] === 6, 'wind rose: winter hours only, eight directions, calm hours apart');
+  const E = SW.exposure(S, R, { reach: 200 });
+  ok(E[at(0, 10)] < 0.6 && E[at(0, -10)] > 0.95, `wind from the south: ${Math.round(100 * E[at(0, 10)])}% just north of the wall, ${Math.round(100 * E[at(0, -10)])}% on its windward side`);
+})();
+// Laser files: single-stroke numbers, LightBurn layers and paths, a vector PDF with one page per sheet; boundary files.
+const laserChecks = (async () => {
+  const sq = [[0, 0], [40, 0], [40, 30], [0, 30]], piece = { outer: sq, holes: [[[5, 5], [10, 5], [10, 10], [5, 10]]], score: [[[20, 5], [35, 5], [35, 25], [20, 25]]], lines: [[[2, 28], [38, 28]]], cut: [], label: '12a', labelAt: [20, 15], nums: [{ text: '7', at: [30, 10], h: 2 }] };
+  const sheets = [{ items: [{ p: piece, dx: 5, dy: 5 }] }, { items: [{ p: { ...piece, label: '3' }, dx: 5, dy: 5 }] }];
+  const Ly = LZ.layers(sheets[0]), nums = LZ.strokeText('12a', 0, 0, 6);
+  ok(Ly.cut.length === 2 && Ly.score.length === 2 && Ly.num.length === nums.length + LZ.strokeText('7', 0, 0, 2).length && nums.every(l => l.every(([x, y]) => Math.abs(x) < 9 && Math.abs(y) <= 3.1)), `laser layers: 2 cuts, 2 scores, ${Ly.num.length} number strokes, centred on the label point`);
+  const lb = LZ.lbrn2(sheets, 100, 60, { title: 'Test' }), shapes = (lb.match(/<Shape Type="Path"/g) || []).length;
+  ok(/^<\?xml/.test(lb) && (lb.match(/<CutSetting /g) || []).length === 3 && /<name Value="Numbers"\/>/.test(lb) && shapes === sheets.map(LZ.layers).reduce((a, L) => a + L.cut.length + L.score.length + L.num.length, 0) && /V40\.000 10\.000c0x1c1x1/.test(lb) && lb.includes('<PrimList>L0 1L1 2L2 3L3 0</PrimList>'), `LightBurn file: three layers (Cut, Score, Numbers) and ${shapes} paths, closed rings close`);
+  const pdf = new Uint8Array(await (await LZ.pdf(sheets, 100, 60, { title: 'Test' })).arrayBuffer()), txt = new TextDecoder('latin1').decode(pdf);
+  const xrefAt = +txt.match(/startxref\n(\d+)/)[1], offs = [...txt.slice(xrefAt).matchAll(/^(\d{10}) 00000 n /gm)].map(m => +m[1]);
+  ok(txt.startsWith('%PDF-1.4') && (txt.match(/\/Type \/Page /g) || []).length === 2 && txt.slice(xrefAt).startsWith('xref') && offs.every((o, i) => txt.slice(o).startsWith(`${i + 1} 0 obj`)) && /MediaBox \[0 0 283\.46 170\.08\]/.test(txt), 'laser PDF: one page per sheet at the sheet size, cross-reference offsets point at their objects');
+  const kml = '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>26.40,40.14,0 26.41,40.14,0 26.41,40.15,0 26.40,40.14,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,2 3,3</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></kml>';
+  const kr = IM.fromKml(kml), gj = IM.fromGeoJson({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[26.4, 40.1], [26.5, 40.1], [26.5, 40.2], [26.4, 40.1]]]] } }] });
+  const site = { lat: 40.1467, lng: 26.4086 }, z = U.toUtm(site.lat, site.lng);
+  const dxfL = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', 'P', '90', '3', '70', '1', '10', '0', '20', '0', '10', '100', '20', '0', '10', '100', '20', '50', '0', 'ENDSEC', '0', 'EOF'].join('\n');
+  const dxfU = ['0', 'LWPOLYLINE', '10', String(z.e), '20', String(z.n), '10', String(z.e + 100), '20', String(z.n), '10', String(z.e + 100), '20', String(z.n + 100), '0', 'EOF'].join('\n');
+  const dl = IM.fromDxf(dxfL, site), du = IM.fromDxf(dxfU, site), back = U.local(site).xy(...du[0][2]);
+  ok(kr.length === 1 && kr[0].length === 4 && kr[0][1][0] === 40.14 && kr[0][1][1] === 26.41 && gj.length === 1 && dl.length === 1 && dl[0].length === 3 && near(U.local(site).xy(...dl[0][1])[0], 100, 0.01) && near(back[0], 100, 1.5) && near(back[1], 100, 1.5),
+    'boundaries: KML outer ring (holes left out), GeoJSON multipolygon, DXF in metres from the site and in UTM');
+  const zz = await GIS.zip([{ name: 'doc.kml', data: kml }, { name: 'files/a.txt', data: 'x'.repeat(500) }]), un = await GIS.unzip(zz);
+  ok(un.length === 2 && new TextDecoder().decode(un[0].data) === kml && un[1].data.length === 500, 'KMZ: the ZIP reader gets back what the writer stored and deflated');
+})();
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -117,7 +190,7 @@ ok(new DataView(dbfB.buffer, dbfB.byteOffset).getUint32(4, true) === 1 && new Te
 GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).then(z => {
   const v = new DataView(z.buffer), e = z.length - 22;
   ok(v.getUint32(0, true) === 0x04034b50 && v.getUint32(e, true) === 0x06054b50 && v.getUint16(e + 10, true) === 2 && v.getUint32(14, true) === GIS.crc32(new TextEncoder().encode('hello')), 'ZIP: local header, CRC and central directory with two entries');
-  console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0);
+  Promise.all([sunChecks, laserChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 const rings = LD.assemble([[[0, 0], [10, 0]], [[10, 0], [10, 10], [0, 10]], [[0, 0], [0, 10]]]);
