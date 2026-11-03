@@ -70,7 +70,7 @@
   // Busy servers usually answer again within a minute, and the stand-ins lack most of the detail (land use, stops,
   // landmarks), so: when every mirror fails, keep trying for OSM_WAIT before falling back. With opts.onOsm the
   // fallback answer is used at once, but OpenStreetMap is asked again in the background every OSM_RETRY for a few
-  // minutes, and onOsm(j) gets its answer to redraw with. (Tests set window.ATOOLS_OSM_WAIT / ATOOLS_OSM_RETRY.)
+  // minutes, and onOsm(j) gets its answer to redraw with; opts.onGiveUp() when it never answers. (Tests set window.ATOOLS_OSM_WAIT / ATOOLS_OSM_RETRY.)
   const OSM_WAIT = () => window.ATOOLS_OSM_WAIT != null ? window.ATOOLS_OSM_WAIT : 75000;
   const OSM_RETRY = () => window.ATOOLS_OSM_RETRY != null ? window.ATOOLS_OSM_RETRY : 30000;
   const sleep = t => new Promise(r => setTimeout(r, t));
@@ -104,10 +104,12 @@
     let j;
     try { j = await backup; } catch (e) { throw r.last; }
     if (!j) throw r.last;
-    toast(j.fallback === 'openfreemap' ? `The OpenStreetMap servers are busy, so this map uses OpenFreeMap (updated weekly, with less detail)${opts.onOsm ? '. It is redrawn when OpenStreetMap answers' : ''}.` : 'OpenStreetMap could not be reached, so this map uses Overture Maps data.', 9000);
+    toast(j.fallback === 'openfreemap' ? 'The OpenStreetMap servers are busy, so this map uses OpenFreeMap (updated weekly, with less detail).' : 'OpenStreetMap could not be reached, so this map uses Overture Maps data.', 9000);
     if (opts.onOsm && !hopeless(r.last)) (async () => {
       for (let k = 0; k < 10; k++) { await sleep(OSM_RETRY()); const again = await overpassOnce(q, ms, false); if (again.j) { opts.onOsm(await done(again.j)); return; } }
+      if (opts.onGiveUp) opts.onGiveUp();
     })();
+    else if (opts.onGiveUp) opts.onGiveUp();
     return done(j);
   }
   const merged = (j, q) => dataLayer().then(D => D.mergeBuildings(j, q)).catch(() => j);

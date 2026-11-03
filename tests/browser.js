@@ -596,10 +596,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.goto(ROOT + 'tools/urban-map/index.html'); await p.waitForTimeout(400);
     await runBtn(p).catch(e => p.errs.push(e.message));
     const first = await p.evaluate(() => ({ fb: data && data.fallback || null, n: data && data.buildings.length, toast: (document.getElementById('atToast') || {}).textContent || '' }));
+    const noteBefore = await p.evaluate(() => document.getElementById('osmNote').hidden ? '' : document.getElementById('osmNote').textContent);
     await p.waitForTimeout(label === 'redraws' ? 2500 : 0);
-    const after = await p.evaluate(() => ({ fb: data && data.fallback || null, n: data && data.buildings.length, st: document.getElementById('status').textContent }));
+    const kept = await p.evaluate(() => data && data.fallback || null), hasBtn = !!(await p.$('#osmUpdate'));
+    if (hasBtn) { await p.click('#osmUpdate'); await p.waitForTimeout(200); }
+    const after = await p.evaluate(() => ({ fb: data && data.fallback || null, n: data && data.buildings.length, st: document.getElementById('status').textContent, note: !document.getElementById('osmNote').hidden }));
     if (label === 'waits') ok(!first.fb && first.n > 100 && calls === 4 && !p.errs.length, `OpenStreetMap busy for a moment: the Urban Map waits and tries again rather than drawing from the stand-in (${calls} requests, ${first.n} buildings, "${first.toast.slice(0, 50)}")`);
-    else ok(first.fb === 'openfreemap' && !after.fb && after.n > first.n && /OpenStreetMap answered/.test(after.st) && !p.errs.length, `OpenStreetMap busy for longer: the Urban Map draws from the stand-in (${first.n} buildings), then redraws when OpenStreetMap answers (${after.n}) ${p.errs.slice(0, 2).join(' ')}`);
+    else ok(first.fb === 'openfreemap' && /stand-in/.test(noteBefore) && kept === 'openfreemap' && hasBtn && !after.fb && after.n > first.n && /OpenStreetMap\)/.test(after.st) && !after.note && !p.errs.length, `OpenStreetMap busy for longer: the Urban Map draws from the stand-in (${first.n} buildings) and says so in the card; when OpenStreetMap answers it keeps the sheets until “Update the sheets” is pressed (${after.n}) ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 

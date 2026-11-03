@@ -87,6 +87,7 @@
       <section class="results" id="results" hidden>
         <div class="rc-head">
           <div class="rc-top"><b id="rcTitle">Sheets</b><span class="rc-meta" id="rcMeta"></span></div>
+          <div class="rc-note" id="osmNote" hidden></div>
           <div class="rc-tabs"><button data-tab="counts">Counts</button><button data-tab="drawing">Drawing</button><button data-tab="export">Export</button></div>
         </div>
         <div class="rc-body">
@@ -238,19 +239,27 @@ async function run() {
   try {
     const run0 = ++RUNS, ghP = ATGhsl.load(o, Math.max(w, h) / 2).then(g => g.cells ? g : null).catch(() => null);
     // With the stand-in (OpenStreetMap busy), the sheets are drawn again when OpenStreetMap answers.
+    // With the stand-in, a note at the head of the card says so; when OpenStreetMap answers later, a button there draws
+    // the sheets again with its data (not by itself, so a sheet does not change while it is being read or printed).
+    const note = (html, btn) => { const n = $('osmNote'); n.hidden = !html; n.innerHTML = html || ''; if (btn) { const b = document.createElement('button'); b.className = 'btn'; b.id = 'osmUpdate'; b.textContent = 'Update the sheets'; b.onclick = btn; n.appendChild(document.createElement('br')); n.appendChild(b); } };
+    note('');
     const onOsm = async j2 => {
       if (run0 !== RUNS || !data || !data.fallback) return;
-      data = build(j2, o, w, h, await ghP); data.fallback = j2.fallback;
-      $('status').textContent = `OpenStreetMap answered: ${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.`;
-      $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`; ATools.toast('OpenStreetMap answered: the sheets are drawn again with its data.');
-      if (tab !== 'map') showTab(tab);
+      const g = await ghP; ATools.toast('OpenStreetMap answered: update the sheets with its data from the card.');
+      note('<b>OpenStreetMap answered.</b> Its data has more detail than the stand-in these sheets were drawn from.', () => {
+        data = build(j2, o, w, h, g); data.fallback = j2.fallback; note('');
+        $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks (OpenStreetMap).`;
+        $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`; if (tab !== 'map') showTab(tab);
+      });
     };
-    const [j, gh] = await Promise.all([ATools.overpass(q, 120000, { merge: true, onOsm }), ghP]);
+    const onGiveUp = () => { if (run0 === RUNS && data && data.fallback) note('<b>Drawn from a stand-in</b> (less detail: land use, stops, landmarks). OpenStreetMap did not answer: press “Make the sheets” again later.'); };
+    const [j, gh] = await Promise.all([ATools.overpass(q, 120000, { merge: true, onOsm, onGiveUp }), ghP]);
     $('status').innerHTML = '<span class="spinner"></span>Classifying…';
     await new Promise(r => setTimeout(r, 20));
     data = build(j, o, w, h, gh); data.fallback = j.fallback;
     if (!data.buildings.length && !data.roads.length) { data = null; card.open(false); $('um').classList.remove('with-card'); showTab('map'); document.querySelectorAll('#tabs button').forEach(b => b.disabled = b.dataset.t !== 'map'); $('printAll').disabled = true; $('status').textContent = 'Nothing is mapped in OpenStreetMap inside this frame. Move the frame or pick a larger scale.'; $('run').disabled = false; return; }
-    $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.` + (data.fallback ? ` From ${data.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'}, with less detail: OpenStreetMap is asked again in the background and the sheets are redrawn when it answers.` : '');
+    $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.`;
+    if (data.fallback && $('osmNote').hidden) note(`<b>Drawn from ${data.fallback === 'overture' ? 'Overture Maps' : 'OpenFreeMap'}</b>, a stand-in with less detail (land use, stops, landmarks), because OpenStreetMap is busy. It is asked again in the background; a button here updates the sheets when it answers.`);
     document.querySelectorAll('#tabs button').forEach(b => b.disabled = false);
     $('printAll').disabled = false;
     $('rcTitle').textContent = $('title').value.trim() || o.name || 'Sheets'; $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`;
