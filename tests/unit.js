@@ -278,3 +278,15 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   ok(lp.length === 4 && near(Math.abs(PC.area(lp)), 25.57 * 22.11, 6) && PC.area(lp) > 0, `parcel: a lat/lng ring becomes a counter-clockwise polygon in metres around its middle (${Math.abs(PC.area(lp)).toFixed(0)} m²)`);
 }
 
+// Castles and bridges: a castle drawn as a closed wall stands as wall pieces with merlons and corner towers on
+// the slope; a bridge deck spans straight between its ends over a valley instead of following the ground.
+{
+  const LA = ctx.window.ATLand, sq = [[0, 0], [60, 0], [60, 40], [0, 40], [0, 0]];
+  const W = LA.wallSolids([{ pts: sq, closed: true, kind: LA.wallKind({ barrier: 'wall', historic: 'castle' }), h: 8, w: 2.5, known: false, name: 'Test Kalesi' }], [], (x, y) => 100 + x * 0.1);
+  const pieces = W.filter(b => !b.merlon && b.tags.historic === 'wall'), mer = W.filter(b => b.merlon), tw = W.filter(b => b.tags.historic === 'tower');
+  ok(pieces.length >= 26 && mer.length > 50 && tw.length === 4 && pieces.every(b => b.z1 - b.z0 >= 8 && b.z1 - b.z0 < 9.5) && Math.max(...pieces.map(b => b.z0)) - Math.min(...pieces.map(b => b.z0)) > 5,
+    `castle walls: ${pieces.length} pieces 8 m high following a 6 m slope, ${mer.length} merlons, ${tw.length} corner towers`);
+  const D = LA.bridgeSolids([{ pts: [[0, 0], [40, 0]], width: 7, bridge: true }], (x, y) => x < 5 || x > 35 ? 50 : 38);
+  ok(D.length >= 7 && D.every(b => b.z1 >= 50.2 && b.z1 < 51) && D.every(b => b.z1 - b.z0 > 1), `bridges: a 40 m deck stays at the level of its banks (${Math.min(...D.map(b => b.z1)).toFixed(1)}–${Math.max(...D.map(b => b.z1)).toFixed(1)} m) over a 12 m deep valley`);
+}
+
