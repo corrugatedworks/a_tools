@@ -463,6 +463,29 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     };
     const ob = await orbit();
     ok(ob.hit && ob.moved > 1 && ob.drift < 6 && !p.errs.length, `Site Model viewer: a left-drag orbits around the point under the cursor (it stays within ${ob.drift.toFixed(1)} px; the centre moved ${ob.moved.toFixed(0)} m) ${p.errs.slice(0, 2).join(' ')}`);
+    // View cube, names at a fixed screen size, what is under a click, and measuring between two points.
+    const vc = await p.evaluate(async () => {
+      const out = {}, cube = document.getElementById('cube'), wait = ms => new Promise(r => setTimeout(r, ms));
+      cube.querySelector('[data-face="n"]').click(); await wait(150);
+      const o = TM.camera.position.clone().sub(TM.controls.target); out.n = o.y > 0 && Math.abs(o.x) < 1 && Math.abs(o.z) < 1;
+      cube.querySelector('[data-face="top"]').click(); await wait(150);
+      const o2 = TM.camera.position.clone().sub(TM.controls.target); out.top = o2.z > 0 && Math.hypot(o2.x, o2.y) < o2.z * 0.01;
+      document.getElementById('viewReset').click(); const l = document.getElementById('sLabels'); l.checked = true; l.dispatchEvent(new Event('change')); await wait(150);
+      return out;
+    });
+    const labPx = () => p.evaluate(() => { const s = TM.parts.labels.children.find(c => c.isSprite), V = s.position.constructor, a = s.getWorldPosition(new V()), up = new V().setFromMatrixColumn(TM.camera.matrixWorld, 1), h = document.querySelector('#stage canvas').clientHeight;
+      return Math.round(Math.abs(a.clone().addScaledVector(up, s.scale.y).project(TM.camera).y - a.clone().project(TM.camera).y) / 2 * h); });
+    const cv = await (await p.$('#stage canvas')).boundingBox(), px1 = await labPx();
+    await p.mouse.move(cv.x + cv.width / 2, cv.y + cv.height / 2); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(120); }
+    await p.waitForTimeout(300); const px2 = await labPx();
+    await p.evaluate(() => document.getElementById('viewReset').click()); await p.waitForTimeout(200);
+    await p.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6); await p.waitForTimeout(500);
+    const info = await p.evaluate(() => !document.getElementById('vInfo').hidden && document.getElementById('vInfo').innerText);
+    await p.click('#measureBtn'); await p.mouse.click(cv.x + cv.width * 0.4, cv.y + cv.height * 0.6); await p.waitForTimeout(150); await p.mouse.click(cv.x + cv.width * 0.6, cv.y + cv.height * 0.5); await p.waitForTimeout(300);
+    const ms = await p.evaluate(() => [TM.lastMeasure, document.getElementById('vInfo').innerText, (() => { const a = document.getElementById('vInfo').getBoundingClientRect(), c = document.getElementById('results').getBoundingClientRect(); return a.right <= c.left; })()]);
+    await p.click('#measureBtn');
+    ok(vc.n && vc.top && px1 >= 13 && px1 <= 17 && Math.abs(px2 - px1) <= 1 && /m tall|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
+      `Site Model viewer: the view cube looks from the north and from the top, names stay ${px1} px tall when zooming in (${px2} px), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, beside the card ${p.errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => document.getElementById('viewReset').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
     // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.

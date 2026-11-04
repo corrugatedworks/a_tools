@@ -547,7 +547,7 @@ const world = new THREE.Group(); scene.add(world);
 const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (!need) return; need = false; renderer.render(scene, camera); updateNorth(); }
+function loop() { requestAnimationFrame(loop); if (!need) return; need = false; if (M) fitLabels(); renderer.render(scene, camera); updateCube(); }
 loop();
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
@@ -600,7 +600,7 @@ function buildScene() {
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = SIZE / 2000;
   if (sun.shadow.map && sun.shadow.map.width !== 4096) { sun.shadow.map.dispose(); sun.shadow.map = null; }   // made at 512 px before the first model: make it again at the new size
   renderer.shadowMap.enabled = $('sShadow').checked;
-  $('north').hidden = false; $('scaleNote').hidden = false;
+  $('cube').hidden = false; $('scaleNote').hidden = false; clearPins(); $('vInfo').hidden = true;
   $('scaleNote').textContent = `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square · ${M.T.src} · contours ${contourInterval() || 'off'}${contourInterval() ? ' m' : ''}${vx > 1 ? ' · heights ×' + vx : ''}`;
   setView(segVal('view') || 'persp', !M.viewSet); M.viewSet = true;
   updateSun(); placeRef();
@@ -650,7 +650,7 @@ function label(text, size, ink = '#4a4945') {
   const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 44; g.font = `500 ${fs}px Inter, sans-serif`;
   const w = Math.ceil(g.measureText(text).width) + 8; c.width = w; c.height = fs + 12; g.font = `500 ${fs}px Inter, sans-serif`; g.fillStyle = ink; g.textBaseline = 'middle'; g.fillText(text, 4, c.height / 2);
   const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); s.scale.set(size * w / c.height, size, 1); s.renderOrder = 10; return s;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); s.scale.set(size * w / c.height, size, 1); s.renderOrder = 10; s.userData.aspect = w / c.height; return s;
 }
 // ---------- Sun ----------
 const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);
@@ -775,12 +775,6 @@ function setView(v, reset = true) {
 }
 seg('view', v => setView(v));
 $('viewReset').addEventListener('click', () => setView(segVal('view') || 'persp', true));
-$('north').addEventListener('click', () => {   // north up, keeping the distance and the height of the eye
-  if (!M) return;
-  if (segVal('view') === 'plan') return setView('plan', true);
-  const o = camera.position.clone().sub(controls.target), r = Math.hypot(o.x, o.y);
-  camera.position.set(controls.target.x, controls.target.y - r, controls.target.z + o.z); controls.update(); requestRender();
-});
 const VXS = [1, 1.5, 2, 3];
 $('vxBtn').addEventListener('click', () => { const e = $('vx'), i = VXS.findIndex(x => x >= +e.value + 0.01); e.value = VXS[i < 0 ? 0 : i]; e.dispatchEvent(new Event('input')); });
 
@@ -844,6 +838,115 @@ window.addEventListener('atools:theme', () => {
   scene.background = new THREE.Color(viewBg()); stage.parentElement.style.background = viewBg();
   world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame); requestRender();
 });
+
+// ---------- View cube: turns with the camera; a face turns the view to look from that side ----------
+const CUBE = { top: [0, 0, 1], n: [0, 1, 0], s: [0, -1, 0], e: [1, 0, 0], w: [-1, 0, 0] };
+function updateCube() {
+  const el = $('cubeBox'); if (!el) return;
+  // world (x east, y north, z up) to the screen: the camera's rotation, with y flipped for CSS (y down)
+  const e = camera.matrixWorldInverse.elements, m = [];
+  for (let c = 0; c < 3; c++) m.push(e[c * 4], -e[c * 4 + 1], e[c * 4 + 2], 0);
+  m.push(0, 0, 0, 1);
+  el.style.transform = `matrix3d(${m.map(v => +v.toFixed(5)).join(',')})`;
+}
+$('cube').addEventListener('click', e => {
+  const f = e.target.closest('[data-face]'); if (!f || !M) return;
+  if (segVal('view') !== 'persp') document.querySelector('#view button[data-v="persp"]').click();
+  const [x, y, z] = CUBE[f.dataset.face], t = controls.target, d = camera.position.distanceTo(t);
+  camera.position.set(t.x + x * d + (z ? 0 : 0), t.y + y * d - (z ? d * 1e-3 : 0), t.z + z * d);   // from the top: north up
+  camera.lookAt(t); controls.update(); requestRender();
+});
+
+// ---------- Names stand at the same size on the screen, whatever the zoom ----------
+const LABEL_PX = 15;   // height of a name's sprite in screen pixels (the text is about 12 px)
+function fitLabels() {
+  if (!parts.labels || !parts.labels.visible) return;
+  const h = renderer.domElement.clientHeight || 600, v = new THREE.Vector3();
+  parts.labels.children.forEach(s => {
+    if (!s.isSprite) return;
+    const upp = camera.isPerspectiveCamera ? 2 * camera.position.distanceTo(s.getWorldPosition(v)) * Math.tan(camera.fov * rad / 2) / h : (camera.top - camera.bottom) / camera.zoom / h;
+    s.scale.set(LABEL_PX * upp * s.userData.aspect, LABEL_PX * upp, 1);
+  });
+}
+
+// ---------- Click: what is there; Measure: the distance between two points ----------
+const pinLayer = new THREE.Group(); scene.add(pinLayer);
+const compass8 = a => DIR8[Math.round(((a % 360) + 360) % 360 / 45) % 8];
+function mapAt(kind, x, y) {   // the shown map's value under a point, as text
+  if (!kind) return '';
+  const name = (GL_ROWS[kind] || {}).name || kind, T = M.T, half = M.half;
+  const gm = GRID_KINDS.includes(kind) ? gridMap(kind) : null;
+  if (gm && gm.cls && gm.labels) {
+    const i = Math.min(gm.n - 1, Math.max(0, Math.floor((x + half) / (2 * half) * gm.n))), j = Math.min(gm.n - 1, Math.max(0, Math.floor((half - y) / (2 * half) * gm.n))), c = gm.cls(j * gm.n + i);
+    return c >= 0 ? `${name}: ${gm.labels[c]}` : '';
+  }
+  const v = mapValues(kind); if (!v) return '';
+  let q;
+  if (v.node) { const i = Math.round((x + half) / T.step), j = Math.round((y + half) / T.step); q = Math.min(T.n - 1, Math.max(0, j)) * T.n + Math.min(T.n - 1, Math.max(0, i)); }
+  else { const i = Math.floor((x + half) / (2 * half) * v.n), j = Math.floor((half - y) / (2 * half) * v.n); q = Math.min(v.n - 1, Math.max(0, j)) * v.n + Math.min(v.n - 1, Math.max(0, i)); }
+  const val = v.data[q]; if (val == null || Number.isNaN(val)) return '';
+  return `${name}: ${Math.abs(val) >= 100 ? Math.round(val) : (+val).toFixed(Math.abs(val) < 1 ? 2 : 1)} ${v.unit.replace(/^class:.*/, '')}`.trim();
+}
+function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
+  const vx = VX(), x = p.x, y = p.y, b = M.buildings.find(m => !m.bridge && ATFabric.inside([x, y], m.outer));
+  const ground = ATTerrain.at(M.T, x, y), lines = [];
+  if (b) {
+    const h = b.height || b.z1 - b.z0, t = b.tags || {};
+    lines.push(`<b>${escH(b.landmark || t.name || (b.wall ? 'Wall' : 'Building'))}</b>`);
+    lines.push(`${h.toFixed(1)} m tall${t['building:levels'] ? ` · ${t['building:levels']} floors` : ''}`);
+    lines.push(b.known ? 'Height from OpenStreetMap' : b.est === 'wikidata' ? 'Height from Wikidata' : b.est === 'ghsl' ? 'Height estimated from GHSL' : 'Height estimated');
+    lines.push(`Ground ${ground.toFixed(1)} m · roof ${(b.z0 + h).toFixed(1)} m above sea`);
+  } else {
+    const n = M.T.n, i = Math.round((x + M.half) / M.T.step), j = Math.round((y + M.half) / M.T.step), k = Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i));
+    const sl = M.A.slope[k], as = M.A.aspect[k];
+    lines.push(`<b>Ground · ${ground.toFixed(1)} m</b>`);
+    lines.push(`Slope ${Math.round(Math.tan(sl * rad) * 100)}% (${sl.toFixed(0)}°)${as >= 0 && Math.tan(sl * rad) >= 0.03 ? ', facing ' + compass8(as) : ''}`);
+  }
+  const mv = mapAt($('mapOn').value, x, y); if (mv) lines.push(escH(mv));
+  return lines.join('<br>');
+}
+const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function pin(p, col = 0xc8553d) {
+  const r = M.half * 0.006, s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
+  s.position.copy(p); s.renderOrder = 12; pinLayer.add(s); return s;
+}
+function clearPins() { pinLayer.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); pinLayer.clear(); }
+function popup(html, ev) {
+  const el = $('vInfo'), r = $('stage').getBoundingClientRect();
+  el.innerHTML = html; el.hidden = false;
+  // beside the click, on the side away from the results card
+  const card = $('results'), right = card.hidden ? r.width : card.getBoundingClientRect().left - r.left - 8, x = ev.clientX - r.left;
+  el.style.left = (x + 262 > right ? Math.max(8, x - 262) : x + 12) + 'px'; el.style.top = Math.min(r.height - 120, Math.max(8, ev.clientY - r.top - 12)) + 'px';
+}
+let measuring = false, mA = null, clickT = 0;
+$('measureBtn').addEventListener('click', () => {
+  measuring = !measuring; mA = null; clearPins(); $('vInfo').hidden = true;
+  $('measureBtn').classList.toggle('on', measuring); $('viewHint').textContent = measuring ? 'Measure: click a first point, then a second · click Measure again to stop' : HINT;
+  requestRender();
+});
+const HINT = $('viewHint').textContent;
+// A click is a press and release that hardly moved; a double-click (focus) cancels the info of its first click.
+let down = null;
+// (on the stage, in the capture phase: the orbit handler on the canvas stops the event for others)
+stage.addEventListener('pointerdown', e => { down = e.button === 0 && e.target === renderer.domElement ? [e.clientX, e.clientY] : null; }, true);
+stage.addEventListener('pointerup', e => {
+  if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  const p = hitAt(e); clearTimeout(clickT);
+  if (!p) { if (!measuring) $('vInfo').hidden = true; return; }
+  if (measuring) {
+    if (!mA || mA.done) { clearPins(); mA = { p: p.clone() }; pin(p); popup('First point. Click the second.', e); }
+    else {
+      const a = mA.p, vx = VX(), dz = (p.z - a.z) / vx, dh = Math.hypot(p.x - a.x, p.y - a.y), d = Math.hypot(dh, dz);
+      pin(p); const g = new THREE.BufferGeometry().setFromPoints([a, p]); const ln = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xc8553d, depthTest: false })); ln.renderOrder = 12; pinLayer.add(ln);
+      mA.done = true; M.lastMeasure = { d, dh, dz };
+      popup(`<b>${d >= 1000 ? (d / 1000).toFixed(2) + ' km' : d.toFixed(1) + ' m'}</b><br>Plan ${dh.toFixed(1)} m · height ${dz >= 0 ? '+' : ''}${dz.toFixed(1)} m<br>Slope ${dh ? Math.round(dz / dh * 100) : 0}%`, e);
+    }
+    requestRender(); return;
+  }
+  clickT = setTimeout(() => popup(infoAt(p), e), 260);
+});
+renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); $('vInfo').hidden = true; }, { capture: true });
+addEventListener('keydown', e => { if (e.key === 'Escape') { $('vInfo').hidden = true; if (measuring) $('measureBtn').click(); } });
 seg('secDir', () => setView('section'));
 $('secPos').addEventListener('input', () => { section(); requestRender(); });
 // Cut the model with a vertical plane and close the cut with a section face (ground and buildings).
@@ -878,12 +981,6 @@ function section() {
   const off = ns ? [0, 0.02, 0] : [0.02, 0, 0];
   const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: st.section, side: THREE.DoubleSide }));
   mesh.position.set(...off); parts.cut.add(mesh);
-}
-function updateNorth() {
-  // Screen direction of world north at the centre of the model.
-  const a = new THREE.Vector3(0, 0, 0).project(camera), b = new THREE.Vector3(0, M ? M.half * 0.2 : 100, 0).project(camera);
-  const ang = Math.atan2(b.x - a.x, (b.y - a.y) * (camera.isPerspectiveCamera ? 1 / camera.aspect : (ortho.top - ortho.bottom) / (ortho.right - ortho.left)));
-  const svg = $('north').querySelector('svg'); if (svg && isFinite(ang)) svg.style.transform = `rotate(${ang / rad}deg)`;
 }
 
 // ---------- Look controls ----------
@@ -1816,4 +1913,4 @@ function layoutAfterBuild() {
 function filesStep() { ATools.stepDone($('gFiles'), !!(PARCEL || REF || UNDER)); }
 
 $('build').onclick = () => { pick.atFull && pick.atFull(false); build(); };
-window.TM = { hitAt, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
