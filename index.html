@@ -14,6 +14,8 @@
   .hub { --rule: var(--ink); --hair: var(--line); --hf: Archivo, system-ui, sans-serif; --hm: 'IBM Plex Mono', ui-monospace, monospace;
     max-width: 1360px; margin: 0 auto; padding: 0 24px 40px; font-family: var(--hf); }
   .hub a { text-decoration: none; color: inherit; }
+  /* The top bar lines up with the page: the logo with the headline, the links and the site with the Start button. */
+  .hubpage .topbar { padding: 0 max(24px, calc((100% - 1360px) / 2 + 24px)); }
   .h-hero { display: grid; grid-template-columns: 1fr 420px; border-bottom: 1px solid var(--rule); }
   .h-hero > div { padding: 54px 40px 40px 0; }
   .h-hero > div + div { border-left: 1px solid var(--rule); padding: 54px 0 40px 32px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
@@ -76,7 +78,7 @@
   }
 </style>
 </head>
-<body>
+<body class="hubpage">
 <header class="topbar">
   <a class="brand" href="index.html"><span class="brand-mark"></span>a_tools</a>
   <span class="spacer"></span>
