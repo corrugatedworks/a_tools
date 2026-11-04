@@ -216,18 +216,9 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 .at-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- Dark theme ----------
-   A page takes part with <html data-themes>: it follows the system setting until the top bar switch picks one
-   (remembered as atools.theme). Pages without the attribute stay light while they move to the new layout.
+   A page takes part with <html data-themes>: it opens light and the top bar switch picks dark
+   (remembered as atools.theme); the system setting is not followed. Pages without the attribute stay light while they move to the new layout.
    Prints and drawing sheets stay light: the dark tokens are for the screen only. */
-@media screen and (prefers-color-scheme: dark) {
-  :root[data-themes]:not([data-theme="light"]) {
-    --bg: #1c1b19; --surface: #1f1e1c; --surface-2: #2a2926; --ink: #ecebe6; --ink-2: #bdbbb4; --muted: #8b8983;
-    --line: #353430; --accent: #e07a5c; --blue: #6f9fd1; --green: #8bb766; --red: #e0675a;
-    --on-ink: #1c1b19; --on-ink-2: rgba(28,27,25,.65); --ink-hover: #d4d2cb; --focus: rgba(236,235,230,.14);
-    --note-bg: #2c2618; --note-line: #4a3e22; --note-ink: #e5cf9f; --map-bg: #33312d;
-    --float: 0 12px 34px rgba(0,0,0,.45); --switch-off: #3a3935; --knob-off: #77756f; color-scheme: dark;
-  }
-}
 @media screen {
   :root[data-themes][data-theme="dark"] {
     --bg: #1c1b19; --surface: #1f1e1c; --surface-2: #2a2926; --ink: #ecebe6; --ink-2: #bdbbb4; --muted: #8b8983;

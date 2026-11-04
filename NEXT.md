@@ -34,7 +34,7 @@ A handover note for the next working session (a person or Claude). Read this fir
 
 Static mock-ups were shown; the owner approved this direction. It applies to every tool, with Site Model first.
 
-1. **Themes:** light and dark, both. Default from the system setting, a switch in the top bar. Sheets and prints stay
+1. **Themes:** light and dark, both. Light by default (not the system setting), a switch in the top bar. Sheets and prints stay
    light. One accent colour (terracotta). Fonts: Inter and JetBrains Mono.
 2. **Left panel = setup only**, in numbered steps (Site, Data, Shape the ground, Your files). Done steps get a ✓.
    - Toggles are switches in a plain two-column grid, **without frames** around each one, aligned.
@@ -88,7 +88,9 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    sheet" fixed), Walkability (Within reach · Network · Export). Climate (key figures above the
    charts), Site Sheet (the board stays paper in the dark theme). Programme (areas above
    the diagram), Precedents (the board as step 3; its result grid had the card's class name). **All tools are done.** Sheets that read figures from the page now read them from the card or the figures row.
-4. The hub with real images.
+4. ~~The hub with real images~~ **done**: "Site analysis in seconds", adjacent cells on thin rules with square corners,
+   Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
+   `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
 ## Later (open items)
 
