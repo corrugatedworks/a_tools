@@ -107,19 +107,23 @@
     <div class="tm-stage" id="stage">
       <div class="tm-empty" id="empty"><b>Pick a site and press "Build model".</b><span>Ground, roads, water, trees and buildings come from open data in about half a minute.</span></div>
       <div class="tm-progress" id="progress" hidden></div>
+      <div class="v-info" id="vInfo" hidden></div>
     </div>
     <div class="view-tools" id="viewTools" hidden>
       <div class="seg" id="view"><button data-v="persp" class="on">3D</button><button data-v="axo">Axo</button><button data-v="plan">Plan</button><button data-v="section">Section</button></div>
       <button class="vbtn" id="viewReset" title="Back to the starting view">⟲ Reset</button>
       <button class="vbtn" id="vxBtn" title="Heights × 1, 1.5, 2, 3">Exaggeration ×1</button>
+      <button class="vbtn" id="measureBtn" title="Distance, height difference and slope between two points">Measure</button>
       <div class="tm-sec vbtn" id="secBox" hidden>
         <div class="seg" id="secDir"><button data-v="ns" class="on">N–S</button><button data-v="ew">E–W</button></div>
         <input type="range" id="secPos" min="-1" max="1" step="0.01" value="0" aria-label="Section position">
       </div>
     </div>
-    <button class="compass" id="north" title="North up" hidden><svg viewBox="-20 -20 40 40" width="30" height="30"><path d="M0 -15 L5 4 L0 1 L-5 4 Z" fill="var(--accent)"/><path d="M0 15 L5 -4 L0 -1 L-5 -4 Z" fill="currentColor" opacity=".35"/></svg><span>N</span></button>
+    <div class="vcube" id="cube" hidden title="Look from a side"><div class="vcube-box" id="cubeBox">
+      <div class="f top" data-face="top">TOP</div><div class="f n" data-face="n">N</div><div class="f s" data-face="s">S</div>
+      <div class="f e" data-face="e">E</div><div class="f w" data-face="w">W</div><div class="f bottom"></div></div></div>
     <div class="tm-scale" id="scaleNote" hidden></div>
-    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Double-click: focus</p>
+    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Click: what is there · Double-click: focus</p>
 
     <section class="results" id="results" hidden>
       <div class="rc-head">

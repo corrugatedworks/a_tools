@@ -100,3 +100,22 @@
 #parcelNote:empty { display: none; }
 .action-bar #status { margin: 0; font-size: 11.5px; max-height: 6.2em; overflow-y: auto; }
 .action-bar #status:empty { display: none; }
+
+/* View cube: turns with the camera; a face turns the view to look from that side */
+.vcube { position: absolute; z-index: 15; top: 66px; left: 22px; width: 58px; height: 58px; perspective: 400px; }
+.vcube[hidden] { display: none; }
+.vcube-box { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+.vcube .f { position: absolute; width: 40px; height: 40px; left: -20px; top: -20px; display: grid; place-items: center; font: 700 10px var(--font); letter-spacing: .04em;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--ink-2); cursor: pointer; backface-visibility: hidden; user-select: none; }
+.vcube .f:hover { background: var(--accent); color: var(--accent-ink); }
+.vcube .top { transform: translateZ(20px); }
+.vcube .bottom { transform: rotateY(180deg) translateZ(20px); cursor: default; }
+.vcube .n { transform: rotateX(-90deg) translateZ(20px) rotateZ(180deg); }
+.vcube .s { transform: rotateX(90deg) translateZ(20px); }
+.vcube .e { transform: rotateY(90deg) translateZ(20px) rotateZ(90deg); }
+.vcube .w { transform: rotateY(-90deg) translateZ(20px) rotateZ(-90deg); }
+/* What is under a click, and a measurement */
+.v-info { position: absolute; z-index: 16; max-width: 240px; padding: 8px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: var(--float); font-size: 12px; line-height: 1.45; pointer-events: none; }
+.v-info[hidden] { display: none; }
+.vbtn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
