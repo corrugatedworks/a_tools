@@ -281,13 +281,14 @@
     window.addEventListener('resize', () => { const w = parseInt(tool.style.getPropertyValue('--panel-w')) || W0; if (w > max()) set(w); });
   }
   // ---------- Theme: light or dark, on pages with <html data-themes> ----------
-  // The system setting until the top bar switch picks one (remembered). Sheets and prints stay light (atools.css).
-  const TKEY = 'atools.theme', root = document.documentElement, dark = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  // Light until the top bar switch picks dark (remembered); the system setting is not followed. Sheets and prints stay
+  // light (atools.css).
+  const TKEY = 'atools.theme', root = document.documentElement;
   const themed = () => root.hasAttribute('data-themes');
   function theme() { return root.getAttribute('data-theme') || 'light'; }
   function setTheme(t, keep = true) {
     if (!themed()) return;
-    if (t !== 'light' && t !== 'dark') { try { t = localStorage.getItem(TKEY); } catch { t = null; } if (t !== 'light' && t !== 'dark') t = dark && dark.matches ? 'dark' : 'light'; keep = false; }
+    if (t !== 'light' && t !== 'dark') { try { t = localStorage.getItem(TKEY); } catch { t = null; } if (t !== 'light' && t !== 'dark') t = 'light'; keep = false; }
     root.setAttribute('data-theme', t);
     if (keep) try { localStorage.setItem(TKEY, t); } catch {}
     const b = document.querySelector('.theme-btn');
@@ -302,7 +303,6 @@
     setTheme();
   }
   setTheme();   // as early as possible, before the page paints
-  if (dark && dark.addEventListener) dark.addEventListener('change', () => { let t = null; try { t = localStorage.getItem(TKEY); } catch {} if (!t) setTheme(); });
 
   // ---------- Layout helpers (atools.css: steps, folds, results card) ----------
   // A setup step is done: its number becomes a tick. el: the step's .group (or the .step itself).

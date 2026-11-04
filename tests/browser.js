@@ -103,8 +103,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   // 1e. The hub in the order of a project, Brief linked: a programme template opens the precedent search for that type.
   {
     const p = await page(browser, 'index.html');
-    const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.group-h')].map(h => h.childNodes[1].textContent.trim()), cards: [...document.querySelectorAll('a.tcard')].map(a => a.getAttribute('href').split('/')[1]), live: document.querySelectorAll('.tag.live').length }));
-    ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 11 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live, `Hub: five steps of a project, eleven tools, no New/Live badges ${JSON.stringify(hub)}`);
+    const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.hub-row .lab h2')].map(h => h.textContent.trim()), cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), live: document.querySelectorAll('.tag.live').length, imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, foot: document.querySelector('footer').textContent, cellH: Math.round(document.querySelector('a.htool').getBoundingClientRect().height), grip: !!document.querySelector('.panel-grip') }));
+    ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 11 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live && hub.imgs.length === 11 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s)) && /Site analysisin seconds/.test(hub.headline) && /open data - read live - nothing stored/.test(hub.foot) && hub.cellH < 420 && !hub.grip, `Hub: "Site analysis in seconds", five steps of a project, eleven tools each with a picture of its output, no New/Live badges ${JSON.stringify(hub.cards)}`);
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
@@ -206,8 +206,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const kept = await p.evaluate(() => ATools.theme());
     await p.emulateMedia({ media: 'print' }); await p.evaluate(() => ATools.setTheme('dark'));
     const printBg = await bg(); await p.emulateMedia({ media: 'screen' }); await p.evaluate(() => ATools.setTheme('light'));
-    ok(sys === 'dark' && sysBg === 'rgb(28, 27, 25)' && picked[0] === 'light' && picked[1] === 'light' && lightBg === 'rgb(246, 245, 241)' && kept === 'light' && printBg === 'rgb(255, 255, 255)',
-      `Theme: system dark (${sys}, ${sysBg}), the switch picks light (${picked}) and keeps it (${kept}); print stays white (${printBg})`);
+    ok(sys === 'light' && sysBg === 'rgb(246, 245, 241)' && picked[0] === 'dark' && picked[1] === 'dark' && lightBg === 'rgb(28, 27, 25)' && kept === 'dark' && printBg === 'rgb(255, 255, 255)',
+      `Theme: light even with a dark system setting (${sys}, ${sysBg}), the switch picks dark (${picked}) and keeps it (${kept}); print stays white (${printBg})`);
     const sw = await p.evaluate(() => { const i = document.getElementById('dTrees'); i.parentNode.click(); const s = getComputedStyle(i); return [i.checked, s.width, s.appearance]; });
     ok(sw[0] && sw[1] === '26px' && sw[2] === 'none', `Switches: a label click turns it on, drawn as a 26 px switch (${sw})`);
     const fixed = await p.evaluate(() => { const b = document.getElementById('build'), y = b.getBoundingClientRect().top, body = document.querySelector('.panel-body'); body.scrollTop = 600;
