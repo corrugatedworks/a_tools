@@ -35,9 +35,9 @@
   .h-facts b { display: block; font: 750 26px var(--hf); font-stretch: 108%; }
   .h-facts span { font: 400 10.5px var(--hm); color: var(--ink-2); text-transform: uppercase; letter-spacing: .08em; }
   .h-flow { display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--rule); }
-  /* Hover: one slow, even second in and out (the colours stay as they were). */
-  .h-flow a { padding: 16px 18px 18px; transition: background 1s ease-in-out, color 1s ease-in-out; }
-  .h-flow a p, .h-flow a .n { transition: color 1s ease-in-out; }
+  /* Hover: 0.6 s in and out, the same everywhere; a tool cell goes dark like the steps strip. */
+  .h-flow a { padding: 16px 18px 18px; transition: background .6s ease-in-out, color .6s ease-in-out; }
+  .h-flow a p, .h-flow a .n { transition: color .6s ease-in-out; }
   .h-flow a + a { border-left: 1px solid var(--rule); }
   .h-flow a:hover { background: var(--ink); color: var(--on-ink); }
   .h-flow a:hover p { color: var(--on-ink-2); }
@@ -49,16 +49,19 @@
   .lab .n { font: 800 56px/1 var(--hf); font-stretch: 108%; letter-spacing: -.03em; }
   .lab h2 { margin: 6px 0 0; font: 600 16px var(--hf); }
   .lab p { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
-  a.htool { flex: 1; border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-width: 0; }
+  a.htool { flex: 1; border-left: 1px solid var(--rule); display: flex; flex-direction: column; min-width: 0; transition: background .6s ease-in-out, color .6s ease-in-out; }
+  a.htool:hover, a.htool:focus-visible { background: var(--ink); color: var(--on-ink); }
+  a.htool:hover .ft p, a.htool:hover .tag, a.htool:focus-visible .ft p, a.htool:focus-visible .tag { color: var(--on-ink-2); }
+  .htool .ft p, .htool .tag { transition: color .6s ease-in-out; }
   .htool .hd { display: flex; align-items: baseline; gap: 10px; padding: 12px 14px 10px; border-bottom: 1px solid var(--hair); }
   .htool .no { font: 500 11px var(--hm); color: var(--accent); }
   .htool h4 { margin: 0; font: 600 17px var(--hf); letter-spacing: -.01em; flex: 1; }
-  .htool .go { font-size: 15px; transition: transform .35s; }
+  .htool .go { font: 400 15px var(--hm); font-variant-emoji: text; transition: transform .6s ease-in-out; }   /* a plain arrow, not the colour emoji */
   .htool:hover .go { transform: translate(2px, -2px); }
   .htool .img { height: 216px; overflow: hidden; border-bottom: 1px solid var(--hair); background: #fff; }
   .htool .img img { width: 100%; height: 100%; object-fit: cover; display: block; filter: grayscale(1) contrast(1.04); transform: scale(1);
-    transition: filter 1s ease-in-out, transform 1s ease-in-out; }
-  .htool:hover .img img, .htool:focus-visible .img img { filter: grayscale(0) contrast(1); transform: scale(1.05); }
+    transition: filter .6s ease-in-out, transform .6s ease-in-out; }
+  .htool:hover .img img, .htool:focus-visible .img img { filter: grayscale(0) contrast(1); transform: scale(1.1); }
   .htool .ft { padding: 10px 14px 14px; display: flex; justify-content: space-between; gap: 14px; }
   .htool .ft p { margin: 0; font-size: 12.5px; color: var(--ink-2); }
   .htool .tag { font: 400 10.5px var(--hm); color: var(--muted); white-space: nowrap; text-transform: uppercase; letter-spacing: .06em; }
