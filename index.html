@@ -14,6 +14,8 @@
   .hub { --rule: var(--ink); --hair: var(--line); --hf: Archivo, system-ui, sans-serif; --hm: 'IBM Plex Mono', ui-monospace, monospace;
     max-width: 1360px; margin: 0 auto; padding: 0 24px 40px; font-family: var(--hf); }
   .hub a { text-decoration: none; color: inherit; }
+  /* The top bar lines up with the page: the logo with the headline, the links and the site with the Start button. */
+  .hubpage .topbar { padding: 0 max(24px, calc((100% - 1360px) / 2 + 24px)); }
   .h-hero { display: grid; grid-template-columns: 1fr 420px; border-bottom: 1px solid var(--rule); }
   .h-hero > div { padding: 54px 40px 40px 0; }
   .h-hero > div + div { border-left: 1px solid var(--rule); padding: 54px 0 40px 32px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
@@ -33,7 +35,9 @@
   .h-facts b { display: block; font: 750 26px var(--hf); font-stretch: 108%; }
   .h-facts span { font: 400 10.5px var(--hm); color: var(--ink-2); text-transform: uppercase; letter-spacing: .08em; }
   .h-flow { display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--rule); }
-  .h-flow a { padding: 16px 18px 18px; transition: background .25s, color .25s; }
+  /* Hover: one slow, even second in and out (the colours stay as they were). */
+  .h-flow a { padding: 16px 18px 18px; transition: background 1s ease-in-out, color 1s ease-in-out; }
+  .h-flow a p, .h-flow a .n { transition: color 1s ease-in-out; }
   .h-flow a + a { border-left: 1px solid var(--rule); }
   .h-flow a:hover { background: var(--ink); color: var(--on-ink); }
   .h-flow a:hover p { color: var(--on-ink-2); }
@@ -53,7 +57,7 @@
   .htool:hover .go { transform: translate(2px, -2px); }
   .htool .img { height: 216px; overflow: hidden; border-bottom: 1px solid var(--hair); background: #fff; }
   .htool .img img { width: 100%; height: 100%; object-fit: cover; display: block; filter: grayscale(1) contrast(1.04); transform: scale(1);
-    transition: filter .7s cubic-bezier(.3,.1,.2,1), transform .7s cubic-bezier(.3,.1,.2,1); }
+    transition: filter 1s ease-in-out, transform 1s ease-in-out; }
   .htool:hover .img img, .htool:focus-visible .img img { filter: grayscale(0) contrast(1); transform: scale(1.05); }
   .htool .ft { padding: 10px 14px 14px; display: flex; justify-content: space-between; gap: 14px; }
   .htool .ft p { margin: 0; font-size: 12.5px; color: var(--ink-2); }
@@ -65,7 +69,7 @@
   .h-pilot button:hover { background: var(--ink); color: var(--on-ink); }
   .h-foot { display: flex; justify-content: space-between; gap: 16px; padding-top: 16px; font: 400 11px var(--hm); color: var(--ink-2); }
   .h-foot a { text-decoration: underline; }
-  @media (prefers-reduced-motion: reduce) { .htool .img img { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .htool .img img, .h-flow a, .h-flow a p, .h-flow a .n { transition: none; } }
   @media (max-width: 980px) {
     .h-hero { grid-template-columns: 1fr; } .h-hero > div + div { border-left: 0; border-top: 1px solid var(--rule); padding: 24px 0; }
     .h-flow { grid-template-columns: 1fr 1fr; } .h-flow a { border-top: 1px solid var(--rule); }
@@ -74,7 +78,7 @@
   }
 </style>
 </head>
-<body>
+<body class="hubpage">
 <header class="topbar">
   <a class="brand" href="index.html"><span class="brand-mark"></span>a_tools</a>
   <span class="spacer"></span>
