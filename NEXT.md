@@ -81,7 +81,7 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Report · Export), ground layer picker with legend icons, viewer (orbit around the point, Shift / middle pan,
    trackpad pan, zoom to cursor, double-click focus, no right button), Reset, heights button, compass, hint line,
    dark view. Open: in the dark theme the model itself keeps its light style colours (a dark clay style would need
-   the plan and PNG exports to keep using the light one); a view cube was left out (the compass turns north up).
+   the plan and PNG exports to keep using the light one); the view cube was added afterwards (with a click-to-inspect and Measure).
 3. The same pattern for the other tools. **Done:** Urban Map, Iso Map, Site Section (card: Counts · Drawing · Export,
    Drawing · Export, Result · Export; the sheet area leaves room for the card), Sun Study (the card follows the mode:
    shadows, sun hours, facades; each mode's main action at the foot), Zoning (figures above the drawings, "Make the
