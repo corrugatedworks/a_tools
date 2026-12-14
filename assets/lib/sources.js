@@ -33,6 +33,14 @@ const S = [
   { id: 'osm-tiles', name: 'OpenStreetMap standard tiles', licence: 'ODbL · OSMF tile policy', tools: ['all'],
     probe: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', tile: 12, cors: false } },
 
+  // ---------- National data (assets/lib/opendata.js adapters, only where the site lies in the country) ----------
+  { id: '3dbag', name: '3DBAG API (Netherlands, LoD 2.2 buildings)', licence: 'CC BY 4.0', tools: ['site-model'],
+    credit: '3DBAG by the 3D geoinformation group, TU Delft, and 3DGI (CC BY 4.0), from BAG and AHN',
+    probe: { url: 'https://api.3dbag.nl/collections/pand/items?bbox=84600,447000,84650,447050&limit=1' } },
+  { id: 'tkgm', name: 'TKGM parcel query (Türkiye)', licence: 'public query, no open licence stated; one parcel on request', tools: ['site-model'],
+    credit: 'Parcel: TKGM parcel query (Tapu ve Kadastro Genel Müdürlüğü)',
+    probe: { url: 'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/parsel/{lat}/{lng}/' } },
+
   // ---------- Building heights and people ----------
   { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study'],
     credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)',

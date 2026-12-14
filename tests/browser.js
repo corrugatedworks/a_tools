@@ -759,7 +759,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const at = { offs: offsAt, cnts: cntsAt, scale: scaleAt, tie: tieAt }[v]; if (at !== undefined) head.writeUInt32LE(at, e + 8); else if (ty === 3) head.writeUInt16LE(v, e + 8); else head.writeUInt32LE(v, e + 8); });
     tiles.forEach((t, k) => { head.writeUInt32LE(dataAt + k * TS * TS, offsAt + 4 * k); head.writeUInt32LE(TS * TS, cntsAt + 4 * k); });
     [px, px, 0].forEach((v, k) => head.writeDoubleLE(v, scaleAt + 8 * k)); [0, 0, 0, x0, y0, 0].forEach((v, k) => head.writeDoubleLE(v, tieAt + 8 * k));
-    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0, gemHits = 0, mirrorHits = 0;
+    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0, gemHits = 0, mirrorHits = 0, tkgmAsked = '';
     const gem = Buffer.from(require('./fixtures/tiff.js').floatTiff({ W: 300, H: 300, T: 128, f: i => 20 + 0.05 * i, epsg: 4326, sx: 1 / 7200, x0: lng0 - 150 / 7200, y0: lat0 + 150 / 7200 }));
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
     await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
@@ -775,6 +775,9 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], tif.length - 1) : tif.length - 1;
         return r.fulfill({ status: 206, body: tif.subarray(a, b + 1), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/${tif.length}`, 'Content-Type': 'image/tiff' } });
       }
+      if (q.startsWith('https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/parsel/')) { tkgmAsked = q; const d = 0.0003;
+        return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[lng0 - d, lat0 - d], [lng0 + d, lat0 - d], [lng0 + d, lat0 + d], [lng0 - d, lat0 + d], [lng0 - d, lat0 - d]]] },
+          properties: { ilAd: 'İstanbul', ilceAd: 'Kadıköy', mahalleAd: 'Test', adaNo: '7', parselNo: '3', alan: '2.535,00', nitelik: 'Arsa' } }) }); }
       if (/climate-and-sustainability\/gem-15_v1\.1\.0\/p40_p20\/w29s40\/dtm\/zall\/mosaic\.tif$/.test(q)) {
         gemHits++; const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], gem.length - 1) : gem.length - 1;
         return r.fulfill({ status: 206, body: gem.subarray(a, b + 1), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Range': `bytes ${a}-${b}/${gem.length}`, 'Content-Type': 'image/tiff' } });
@@ -791,6 +794,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const shown = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && ATools.chmProxy());
     await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.querySelector('#ground button[data-v="bare"]').click(); document.getElementById('build').click(); });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    // In Türkiye: the TKGM parcel button (mocked service) and no 3DBAG switch or progress row.
+    const tk = await p.evaluate(async () => { const b = document.getElementById('tkgmBtn'), vis = !b.hidden; b.click(); for (let i = 0; i < 50 && /Asking/.test(document.getElementById('parcelNote').textContent); i++) await new Promise(r => setTimeout(r, 100));
+      return { vis, lod: document.getElementById('lod2Label').hidden && document.getElementById('p-lod2').hidden, note: document.getElementById('parcelNote').textContent, area: TM.M.parcel && Math.round(TM.M.parcel.area),
+        gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'parcel').length, attr: /TKGM parcel query/.test(JSON.parse(TM.geoJson()).attribution), project: /"source": "tkgm"/.test(TM.projectJson()) }; });
+    ok(tk.vis && tk.lod && /parsel\/40\.990000\/29\.028000\/$/.test(tkgmAsked) && /TKGM parcel Test 7\/3, Kadıköy, İstanbul, 2,535 m² \(Arsa\)/.test(tk.note) && tk.area > 2500 && tk.area < 3600 && tk.gj === 1 && tk.attr && tk.project,
+      `Site Model in Türkiye: + TKGM takes the parcel at the site centre (mocked), shown, in the GeoJSON with its credit and in the project; no 3DBAG switch or row ${JSON.stringify(tk)}`);
     const bg = await p.evaluate(() => { const T = TM.M.T, N = TM.M.T0 || T, w = N.z[100 * T.n + 20], e = N.z[100 * T.n + 180];
       return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('buildSum').textContent, link: TM.linkHash() }; });
     ok(bg.ground === 'bare' && bg.src === 'GEM-15 DTM · bare ground (15 m)' && gemHits > 0 && Math.abs(bg.rise - 0.05 * 400 / (111320 * Math.cos(lat0 * Math.PI / 180) / 7200)) < 0.1 && /GEM-15 DTM · bare ground · 201×201/.test(bg.step) && /Elevation: GEM-15 DTM · bare ground \(15 m\)/.test(bg.rep) && /bare ground/.test(bg.sum) && /(^|&)ground=bare(&|$)/.test(bg.link),
@@ -809,6 +818,52 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const mi = await p.evaluate(() => { const M = TM.M, west = M.trees.filter(t => t.x < -20); return { via: M.chm && M.chm.via, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, credit: M.chm && M.chm.credit }; });
     ok(off && mi.via === 'mirror' && mirrorHits > 0 && mi.west > 50 && Math.abs(mi.westH - 15) < 0.01 && /copy on Source Cooperative/.test(mi.credit) && !p.errs.length,
       `Site Model: ?chm= with no address turns the proxy off; the switch stays and the trees read the open copy on Source Cooperative (${mirrorHits} range requests) ${JSON.stringify(mi)} ${p.errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
+  }
+
+  // 7c. Netherlands: 3DBAG roof shapes (mocked API, gable-roofed houses around the bbox centre), one crossing the edge.
+  {
+    const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png'), { bagPage } = require('./fixtures/bag.js');
+    const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
+    const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: 52.0116, lng: 4.3571, name: 'Delft' });
+    const p = await ctx.newPage(); p.errs = []; let bagAsked = 0;
+    p.on('pageerror', e => p.errs.push(e.message));
+    p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
+    await p.route('**/*', r => {
+      const u = r.request().url(), q = u.split('?')[0]; let m;
+      if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
+      if (q === 'https://api.3dbag.nl/collections/pand/items') {
+        bagAsked++; const s = new URL(u).searchParams, [x0, y0, x1, y1] = s.get('bbox').split(',').map(Number), off = +s.get('offset') || 0;
+        const page = off ? { ...bagPage({ cx: 0, cy: 0, houses: [] }), numberMatched: 6 } : bagPage({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, houses: [{ id: '1', ox: 0, oy: 0, w: 12, d: 8, e: 6, r: 3 }, { id: '2', ox: 40, oy: -30, w: 8, d: 10, e: 9, r: 4 }, { id: '3', ox: 122, oy: 0, w: 10, d: 8, e: 5, r: 2 }] });
+        return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(page) });
+      }
+      if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
+      if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
+      if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (/overpass|interpreter/.test(u)) return json(r, { elements: [] });
+      return r.abort();
+    });
+    await p.goto('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(500);
+    const ui0 = await p.evaluate(() => ({ lod: !document.getElementById('lod2Label').hidden, tk: document.getElementById('tkgmBtn').hidden }));
+    await p.evaluate(() => { document.querySelector('#size button[data-v="250"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    const bag = await p.evaluate(() => {
+      const M = TM.M, row = document.getElementById('p-lod2'), X = TM.exportScene(), ms = X.meshes.filter(m => /roof 3DBAG/.test(m.name)), b1 = M.buildings.find(b => b.gid === 'nl1');
+      const zr = m => { let lo = Infinity, hi = -Infinity; for (let i = 2; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); } return [lo, hi]; };
+      const mid = m => { let x = 0, y = 0; for (let i = 0; i < m.pos.length; i += 3) { x += m.pos[i]; y += m.pos[i + 1]; } return Math.hypot(x, y) / (m.pos.length / 3); };
+      const m1 = ms.find(m => mid(m) < 2), [lo, hi] = m1 ? zr(m1) : [0, 0], gj = JSON.parse(TM.geoJson());   // the house at the centre
+      const out = { row: !row.hidden && row.textContent, lod2: M.lod2, shapes: M.buildings.filter(b => b.lod2).length, edge: M.buildings.filter(b => b.bag && !b.lod2).map(b => b.gid).join(), meshes: ms.length, rise: +(hi - b1.z0).toFixed(2), zm: +(b1.zm - b1.z0).toFixed(2), foot: +(lo - b1.z0).toFixed(2),
+        gj: gj.features.filter(f => f.properties.bag_id).map(f => f.properties.roof_shape + ':' + f.properties.height_source).join(), attr: /3DBAG/.test(gj.attribution), rep: /Buildings with their roof shape \(3DBAG LoD 2\.2\)/.test(document.getElementById('stats').textContent), info: TM.infoAt({ x: 0, y: 0, z: 0 }).replace(/<[^>]+>/g, ' ') };
+      TM.setHeight(b1, 18); const m2 = TM.exportScene().meshes.find(m => /\(edited\) · roof 3DBAG/.test(m.name)); out.edited = m2 ? +(zr(m2)[1] - b1.z0).toFixed(2) : null;
+      return out;
+    });
+    ok(ui0.lod && ui0.tk && bagAsked > 0 && /3 buildings/.test(bag.row) && bag.lod2 && bag.lod2.n === 2 && bag.lod2.all === 3 && bag.shapes === 2 && bag.edge === 'nl3' && bag.meshes === 2 && Math.abs(bag.rise - bag.zm - 9) < 0.05 && Math.abs(bag.foot + 0.3) < 0.05 && bag.edited === 18
+      && bag.gj === 'true:3dbag,true:3dbag,false:3dbag' && bag.attr && bag.rep && /roof shape from 3DBAG/.test(bag.info) && !p.errs.length,
+      `Site Model in the Netherlands: the 3DBAG switch shows (no TKGM), two houses keep their roof shapes (the one crossing the edge is a plain block), 9 m to the ridge in the 3D file, an edited height stretches the roof to 18 m; GeoJSON, credit, report and the building info say 3DBAG ${JSON.stringify(bag)} ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 

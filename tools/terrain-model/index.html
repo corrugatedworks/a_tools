@@ -47,6 +47,7 @@
           <label class="switch" title="JRC Global Surface Water, 1984–2021"><input type="checkbox" id="dHist" checked>Water history</label>
           <label class="switch" title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
           <label class="switch" id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, from its open copy on Source Cooperative"><input type="checkbox" id="dChm" checked>Measured tree heights</label>
+          <label class="switch" id="lod2Label" title="3DBAG LoD 2.2 (TU Delft, CC BY 4.0): the real roof shapes of every building in the Netherlands, up to 1 km squares" hidden><input type="checkbox" id="dLod2" checked>Roof shapes (3DBAG)</label>
         </div>
         <p class="label" style="margin:14px 0 6px">Ground detail</p>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
@@ -69,7 +70,7 @@
 
       <div class="group" id="gFiles">
         <p class="group-title"><span class="step">4</span>Your files <span class="opt">· optional, stay in this browser</span></p>
-        <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><label class="add">+ Add<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden></label></div>
+        <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><button type="button" class="add" id="tkgmBtn" title="The cadastral parcel at the site centre, from the TKGM parcel query (Türkiye)" hidden>+ TKGM</button><label class="add">+ Add<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden></label></div>
         <p class="hint" id="parcelNote"></p>
         <div class="file-row"><div><b>Reference model</b><small>.3dm .obj .glb</small></div><label class="add">+ Add<input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf" hidden></label></div>
         <div id="refBox" hidden>

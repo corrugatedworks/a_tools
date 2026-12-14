@@ -285,6 +285,35 @@ const bareChecks = ghslChecks.then(async () => {
     ok(/^GEDTM30 · bare ground \(30 m\)$/.test(T2.src) && near(T2.z[25 * 51 + 25], 1000.2, 0.1), `bare ground: outside GEM-15 the grid is all GEDTM30 ("${T2.src}")`);
   } finally { delete ctx.fetch; }
 });
+// National adapters: RD New, 3DBAG pages in local metres with closed roof solids, the TKGM parcel (mocked services).
+const nationalChecks = bareChecks.then(async () => {
+  const [ax, ay] = OD.toRd(52.1551744, 5.38720621), back = OD.fromRd(...OD.toRd(52.0116, 4.3571)), dl = Math.hypot((back.lat - 52.0116) * 111200, (back.lng - 4.3571) * 68500);
+  ok(near(ax, 155000, 0.01) && near(ay, 463000, 0.01) && dl < 0.5, `RD New: Amersfoort is the origin (${ax.toFixed(2)}, ${ay.toFixed(2)}); Delft there and back within ${dl.toFixed(3)} m`);
+  const ids = s => OD.national(s).map(a => a.id).join();
+  ok(ids({ lat: 52.0116, lng: 4.3571 }) === 'nl-3dbag' && ids({ lat: 40.9875, lng: 29.0263 }) === 'tr-tkgm' && ids({ lat: 40.6098, lng: 43.093 }) === 'tr-tkgm' && ids({ lat: 48.85, lng: 2.35 }) === '' && ids({ lat: -23.5, lng: -46.6 }) === '',
+    'national adapters: 3DBAG in the Netherlands, TKGM in Türkiye, none in Paris or São Paulo');
+  const hole = OD.faceTris([[[0, 0, 0], [10, 0, 0], [10, 0, 10], [0, 0, 10]], [[4, 0, 4], [4, 0, 6], [6, 0, 6], [6, 0, 4]]]), area = hole.reduce((s, [a, b, c]) => s + Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2, 0);
+  ok(near(area, 96, 1e-6) && hole.every(([a, b, c]) => ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])) < 0), `a vertical wall face with a window: ${hole.length} triangles, ${area} m², all turned the way the face is`);
+  const site = { lat: 52.0116, lng: 4.3571 }, [cx, cy] = OD.toRd(site.lat, site.lng), L = U.local(site);
+  const page = require('./fixtures/bag.js').bagPage({ cx, cy, houses: [{ id: '1', ox: 0, oy: 0, w: 12, d: 8, e: 6, r: 3 }, { id: '2', ox: 40, oy: -20, w: 8, d: 10, e: 9, r: 4 }] });
+  const B = OD.bagParse(page, L), vol = t => t.reduce((s, [a, b, c]) => s + (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
+  const sa = r => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2, c0 = B[0] && B[0].outer.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
+  // The local plane (ATUtm.local) takes 110 540 m a degree of latitude, so plans come out about 0.7% short north–south
+  // at 52° N: the volumes are checked against the footprint as drawn.
+  ok(B.length === 2 && B[0].id === '1' && near(vol(B[0].tris), sa(B[0].outer) * (6 + 3 / 2), 0.05) && near(vol(B[1].tris), sa(B[1].outer) * (9 + 4 / 2), 0.05) && near(B[0].top - B[0].ground, 9, 1e-6) && sa(B[0].outer) > 0 && near(sa(B[0].outer), 96, 1) && Math.hypot(...c0) < 1.5 && Math.min(...B[0].tris.flat().map(p => p[2])) > -1e-6,
+    `3DBAG page: two houses in local metres (centre ${c0.map(v => v.toFixed(2))}), closed roof solids facing out (${vol(B[0].tris).toFixed(1)} and ${vol(B[1].tris).toFixed(1)} m³), heights above their ground, footprint anticlockwise`);
+  let answer = { status: 200, body: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[29.02617, 40.98761], [29.02606, 40.98746], [29.02632, 40.98738], [29.02639, 40.98756], [29.02617, 40.98761]]] },
+    properties: { ilAd: 'İstanbul', ilceAd: 'Kadıköy', mahalleAd: 'Caferağa', adaNo: '146', parselNo: '12', alan: '1.454,50', nitelik: 'Kargir Apartman ' } } }, asked = '';
+  ctx.fetch = async u => { asked = u; return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }; };
+  try {
+    const p = await OD.tkgmParcel(40.9875, 29.0263);
+    ok(/parsel\/40\.987500\/29\.026300\/$/.test(asked) && p.name === 'Caferağa 146/12' && p.area === 1454.5 && p.use === 'Kargir Apartman' && near(p.rings[0][0][0], 40.98761, 1e-9) && near(p.rings[0][0][1], 29.02617, 1e-9) && /TKGM/.test(p.credit),
+      `TKGM parcel: name, area (1.454,50 → ${p.area} m²), use and the ring as lat/lng`);
+    answer = { status: 403, body: 'Günlük sorgu limitini aştınız.,.' };
+    const e = await OD.tkgmParcel(40.9875, 29.0263).then(() => null, e => e);
+    ok(e && /a few parcel queries a day/.test(e.why), 'TKGM parcel: the daily limit (403) is said plainly');
+  } finally { delete ctx.fetch; }
+});
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -304,7 +333,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
-  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
