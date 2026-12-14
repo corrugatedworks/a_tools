@@ -272,13 +272,13 @@ const contourInterval = () => { const v = $('cInt').value; return v === 'auto' ?
 
 // ---------- Styles ----------
 const STYLE = {
-  clay: { bg: '#e9e7e1', ground: '#efece6', cover: { farmland: '#ebe8e0', grass: '#e9e9e1', park: '#e6e7dd', orchard: '#e8e8de', vineyard: '#ebe7df', scrub: '#e6e6dc', wood: '#e3e4d9', wetland: '#e4e8e6', sand: '#f2efe6' },
+  clay: { bg: '#e9e7e1', ground: '#efece6', cover: { farmland: '#ebe8e0', grass: '#e9e9e1', park: '#e6e7dd', orchard: '#e8e8de', vineyard: '#ebe7df', scrub: '#e6e6dc', wood: '#e3e4d9', wetland: '#e4e8e6', sand: '#f2efe6', sport: '#e8e9df' },
     water: '#cdd8de', waterLine: '#b3c4cd', road: '#faf9f5', roadEdge: '#d6d2c8', path: '#dcd8cf', rail: '#9b978e', contour: 'rgba(70,66,58,0.28)', index: 'rgba(70,66,58,0.55)', build: '#d8d4ca',
     house: '#fbfaf7', tree: '#f4f3ee', conifer: '#efeee8', shrub: '#f1f0ea', base: '#d9d5cc', section: '#3b3934' },
-  atlas: { bg: '#e8e6df', ground: '#f0eee6', cover: { farmland: '#ebe5cf', grass: '#e0e6cf', park: '#d4dfc2', orchard: '#d8dfbd', vineyard: '#e3dbc3', scrub: '#d2dbbb', wood: '#c1cfac', wetland: '#d2e0da', sand: '#eee4c9' },
+  atlas: { bg: '#e8e6df', ground: '#f0eee6', cover: { farmland: '#ebe5cf', grass: '#e0e6cf', park: '#d4dfc2', orchard: '#d8dfbd', vineyard: '#e3dbc3', scrub: '#d2dbbb', wood: '#c1cfac', wetland: '#d2e0da', sand: '#eee4c9', sport: '#d9e3c4' },
     water: '#b3cad8', waterLine: '#8fb0c6', road: '#ffffff', roadEdge: '#cbc5b7', path: '#cfc8b8', rail: '#8a857a', contour: 'rgba(120,98,60,0.30)', index: 'rgba(120,98,60,0.60)', build: '#cfc9bb',
     house: '#f3f0e9', tree: '#9db08a', conifer: '#7f9a78', shrub: '#b7c39c', base: '#cfcabf', section: '#4a4337' },
-  ink: { bg: '#f1f0ec', ground: '#fbfaf7', cover: { farmland: '#fbfaf7', grass: '#fbfaf7', park: '#f4f4f1', orchard: '#f4f4f1', vineyard: '#f4f4f1', scrub: '#f1f1ee', wood: '#ececea', wetland: '#f1f3f3', sand: '#fbfaf7' },
+  ink: { bg: '#f1f0ec', ground: '#fbfaf7', cover: { farmland: '#fbfaf7', grass: '#fbfaf7', park: '#f4f4f1', orchard: '#f4f4f1', vineyard: '#f4f4f1', scrub: '#f1f1ee', wood: '#ececea', wetland: '#f1f3f3', sand: '#fbfaf7', sport: '#f7f7f4' },
     water: '#e3e7ea', waterLine: '#1b1b19', road: '#ffffff', roadEdge: '#1b1b19', path: '#5c5b57', rail: '#1b1b19', contour: 'rgba(27,27,25,0.35)', index: 'rgba(27,27,25,0.75)', build: '#1b1b19',
     house: '#ffffff', tree: '#ffffff', conifer: '#ffffff', shrub: '#ffffff', base: '#ffffff', section: '#1b1b19' },
 };
@@ -466,7 +466,7 @@ function paint(px, { trees = false, buildings = true } = {}) {
   const sat = style === 'sat' ? satImage() : null;
   if (sat) { const s = sat; grid((i, j) => { const q = 4 * (j * s.n + i); return [s.rgb[q], s.rgb[q + 1], s.rgb[q + 2], s.rgb[q + 3]]; }, s.n, true); }
   else {
-    ['farmland', 'grass', 'park', 'orchard', 'vineyard', 'scrub', 'wood', 'wetland', 'sand'].forEach(cl => L.cover.filter(p => p.cls === cl).forEach(p => poly(p, st.cover[cl])));
+    ATLand.paintOrder(L.cover).forEach(p => poly(p, st.cover[p.cls]));
   }
   const mc = mapColor(kind);
   if (mc) { const cache = {}, a = ['basins', 'slr', 'flood'].includes(kind) ? 200 : 235; grid((i, j) => { const col = mc(j * T.n + i); return col ? cache[col] || (cache[col] = [...hex(col), a]) : null; }, T.n, true, true); }
@@ -1468,7 +1468,7 @@ function planSvg() {
   }
   if (M.lc) { const lr = lcRamp(); s += layerG('Land cover (Sentinel-2)', lcPolys().map(c => `<g id="lc-${c.key}" inkscape:label="${c.name}">${c.polys.map(pg => `<path d="${dp(pg)}" fill="${lr[c.id - 1]}" fill-rule="evenodd"/>`).join('')}</g>`).join(''), kind === 'lc' ? '' : 'style="display:none"'); }
   if (UNDER) { const u = UNDER, w = +$('undW').value * mm, h = w * u.h / u.w, cx = +X(+$('undX').value), cy = +Y(+$('undY').value); s += layerG('Underlay', `<image x="${(cx - w / 2).toFixed(2)}" y="${(cy - h / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="none" transform="rotate(${-(+$('undR').value)} ${cx.toFixed(2)} ${cy.toFixed(2)})" opacity="${$('undOp').value}" href="${u.canvas.toDataURL('image/jpeg', 0.85)}"/>`); }
-  s += layerG('Land cover', ['farmland', 'grass', 'park', 'orchard', 'vineyard', 'scrub', 'wood', 'wetland', 'sand'].map(cl => L.cover.filter(p => p.cls === cl).map(p => `<path d="${dp(p)}" fill="${st.cover[cl]}" fill-rule="evenodd"/>`).join('')).join(''), kind ? 'opacity="0.55"' : '');
+  s += layerG('Land cover', ATLand.paintOrder(L.cover).map(p => `<path d="${dp(p)}" fill="${st.cover[p.cls]}" fill-rule="evenodd"/>`).join(''), kind ? 'opacity="0.55"' : '');
   s += layerG('Water', [...L.sea, ...L.water].map(p => `<path d="${dp(p)}" fill="${st.water}" fill-rule="evenodd"/>`).join('') +
     L.waterways.filter(w => !w.tunnel).map(w => `<path d="${d(w.pts)}" fill="none" stroke="${st.water}" stroke-width="${Math.max(0.25, w.width * mm).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`).join(''));
   s += layerG('Contours', lines.map(l => `<path d="${d(l.pts)}${l.closed ? 'Z' : ''}" fill="none" stroke="#6b6355" stroke-opacity="${isIdx(l.z) ? 0.8 : 0.45}" stroke-width="${isIdx(l.z) ? 0.25 : 0.1}"/>`).join(''));

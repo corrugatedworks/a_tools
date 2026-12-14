@@ -681,6 +681,37 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await ctx.close();
   }
 
+  // 7b. Trees stay off sports grounds: a made-up forest multipolygon covers a stadium with a grass pitch, a park and
+  //     a running track drawn as an open line (as on a campus wood). Smaller polygons are painted over larger ones,
+  //     so the stadium and the pitch win; no trees on them, from the cover or from a land cover that says "trees"
+  //     everywhere (a watered pitch is as green as woods); the forest and the park around keep theirs.
+  {
+    const p = await page(browser, 'tools/terrain-model/index.html', { osm: null, elev: null });
+    const r = await p.evaluate(() => {
+      const o = { lat: 39.8915, lng: 32.7854 }, Lc = ATUtm.local(o), half = 250;
+      const geom = pts => pts.map(([x, y]) => { const q = Lc.ll(x, y); return { lat: q.lat, lon: q.lng }; });
+      const ring = (x0, y0, x1, y1) => geom([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]);
+      const els = [
+        { type: 'relation', id: 1, tags: { type: 'multipolygon', landuse: 'forest', name: 'Campus wood' }, members: [{ type: 'way', role: 'outer', geometry: ring(-260, -260, 260, 260) }] },
+        { type: 'way', id: 2, tags: { leisure: 'stadium' }, geometry: ring(-90, -70, 90, 70) },
+        { type: 'way', id: 3, tags: { leisure: 'pitch', sport: 'multi', surface: 'grass' }, geometry: ring(-50, -32, 50, 32) },
+        { type: 'way', id: 4, tags: { leisure: 'track' }, geometry: geom([[-120, 100], [0, 120], [120, 100]]) },
+        { type: 'way', id: 5, tags: { golf: 'green' }, geometry: ring(150, -200, 190, -160) },
+        { type: 'way', id: 6, tags: { leisure: 'park' }, geometry: ring(-220, 150, -120, 230) }];
+      const lay = ATLand.parse({ elements: els }, o, half), cover = ATLand.raster(lay, [], half, 512);
+      const n = 50, lc = { n, step: 10, half, cls: new Uint8Array(n * n).fill(1), leaf: new Uint8Array(n * n) };
+      const T = ATLand.trees(lay, cover, half, { lc });
+      const C = ATLand.COVER, inBox = (t, x0, y0, x1, y1) => t.x > x0 && t.x < x1 && t.y > y0 && t.y < y1;
+      return { classes: lay.cover.map(c => c.cls).join(), at: [cover.at(0, 0), cover.at(70, 0), cover.at(170, -180), cover.at(-170, 190), cover.at(0, 110), cover.at(200, 200)].join(),
+        code: [C.sport, C.wood, C.park].join(), onSport: T.filter(t => inBox(t, -90, -70, 90, 70) || inBox(t, 150, -200, 190, -160)).length,
+        wood: T.filter(t => !inBox(t, -95, -75, 95, 75) && t.src === 'cover').length, park: T.filter(t => inBox(t, -215, 155, -125, 225)).length, track: T.filter(t => inBox(t, -100, 105, 100, 115)).length };
+    });
+    const [sport, wood, park] = r.code.split(',');
+    ok(r.classes === 'wood,sport,sport,sport,park' && r.at === [sport, sport, sport, park, wood, wood].join() && r.onSport === 0 && r.wood > 2000 && r.park > 0 && r.track > 0,
+      `Trees: none on a stadium, its pitch and a golf green inside a forest; the forest and a park in it keep theirs; an open track line is not an area (${JSON.stringify(r)})`);
+    await p.context().close();
+  }
+
   // 8. OpenStreetMap busy (last: it calls the fixture again, which moves the shared random seed) for a moment: the tool waits and tries again instead of falling back; busy for longer:
   //      it draws from the stand-in and redraws when OpenStreetMap answers in the background.
   for (const [failN, wait, label] of [[3, 60000, 'waits'], [6, 0, 'redraws']]) {

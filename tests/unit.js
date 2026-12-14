@@ -124,6 +124,9 @@ ok(fl[9 + 4] === 1 && fl[27 + 4] === 0 && fl[4] === 0, 'sea level rise: the shor
   ok(!lc.cls.some((c, q) => c === 8 && !(q % nC >= 30 && Math.floor(q / nC) >= 30)), 'land cover: buildings only where they are mapped');
   const vp = CV.vectorize(lc, { minArea: 100 }), tr = vp.find(c => c.key === 'tree'), trA = tr ? tr.polys.reduce((a, pg) => a + Math.abs(TR.signedArea(pg.outer)), 0) : 0;
   ok(tr && near(trA, 80000, 2500) && vp.find(c => c.key === 'water'), `land cover outlines: the woods cover 8 ha (${(trA / 1e4).toFixed(2)} ha)`);
+  // A sports ground (code 13) is grass however green: a watered pitch reads as dense as woods.
+  const lcS = CV.classify({ s2: sum, winter: win, T: Tn, A: An, cover: { at: (x, y) => (y > 0 ? LD.COVER.sport : 0) } });
+  ok(CV.clsAt(lcS, -100, 100) === 3 && CV.clsAt(lcS, 100, 100) === 3 && !lcS.cls.some((c, q) => q < 20 * nC && c === 1), `land cover: a green sports ground stays grass, never trees (${[CV.clsAt(lcS, -100, 100), CV.clsAt(lcS, 100, 100)]})`);
   const old = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.7, SW: -0.2, SE: 0.7 }), ndbi: quad({ NW: -0.3, NE: -0.3, SW: -0.5, SE: -0.3 }) };
   const now2 = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.35, SW: -0.2, SE: 0.1 }) }, ch = CV.change(old, now2, cov);
   ok(ch.cls[35 * nC + 35] === 1 && ch.cls[25 * nC + 25] === 1 && ch.cls[5 * nC + 30] === 2 && ch.cls[5 * nC + 5] === 0, `change: green turned to roofs and paving is new building, thinned woods are vegetation lost (${ch.count})`);
@@ -275,6 +278,11 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   Promise.all([sunChecks, laserChecks, ghslChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
+// Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
+ok(['pitch', 'stadium', 'track', 'sports_centre'].every(l => LD.coverClass({ leisure: l }) === 'sport') && LD.coverClass({ golf: 'fairway' }) === 'sport' && LD.coverClass({ leisure: 'park' }) === 'park' && LD.coverClass({ landuse: 'grass' }) === 'grass' && LD.COVER.sport * 18 <= 255,
+  'cover classes: sports grounds are their own class, parks and grass stay, the raster code fits a byte');
+{ const sq = (r, cls, h) => ({ outer: [[-r, -r], [r, -r], [r, r], [-r, r]], holes: h ? [[[-h, -h], [h, -h], [h, h], [-h, h]]] : [], cls });
+  ok(LD.paintOrder([sq(10, 'sport'), sq(100, 'wood'), sq(40, 'park'), sq(60, 'farmland', 55)]).map(p => p.cls).join() === 'wood,park,farmland,sport', 'cover polygons paint largest area first (holes counted out), so a pitch inside a forest ends on top'); }
 const rings = LD.assemble([[[0, 0], [10, 0]], [[10, 0], [10, 10], [0, 10]], [[0, 0], [0, 10]]]);
 ok(rings.length === 1 && rings[0].length === 4, 'multipolygon ways joined into one ring');
 // GeoTIFF header and geo keys.

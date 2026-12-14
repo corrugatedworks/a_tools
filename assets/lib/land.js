@@ -4,9 +4,12 @@
 (function () {
 const rad = Math.PI / 180;
 
-// Cover classes. Order matters when painting: later classes cover earlier ones.
-const COVER = { none: 0, farmland: 1, grass: 2, park: 3, orchard: 4, vineyard: 5, scrub: 6, wood: 7, wetland: 8, sand: 9, water: 10, road: 11, building: 12 };
+// Cover classes and their raster codes. Cover polygons are painted largest first, so a smaller polygon inside a
+// larger one wins (a pitch or park inside a forest, a clearing inside woods); water, roads and buildings go on top.
+// sport: pitches, stadiums, running tracks, sports centres and golf fairways and greens, never planted with trees.
+const COVER = { none: 0, farmland: 1, grass: 2, park: 3, orchard: 4, vineyard: 5, scrub: 6, wood: 7, wetland: 8, sand: 9, water: 10, road: 11, building: 12, sport: 13 };
 const COVER_NAMES = Object.keys(COVER);
+const CODE_STEP = 18;   // raster code v is painted as red = v × 18 (13 × 18 = 234 fits a byte)
 
 const ROAD_W = { motorway: 14, trunk: 12, primary: 10, secondary: 8.5, tertiary: 7, residential: 6, unclassified: 5.5, living_street: 5,
   service: 4, pedestrian: 5, track: 3, busway: 7, road: 5, motorway_link: 6, trunk_link: 6, primary_link: 6, secondary_link: 6, tertiary_link: 5,
@@ -33,7 +36,8 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
      way["natural"~"^(wood|scrub|heath|grassland)$"];relation["natural"~"^(wood|scrub|heath|grassland)$"];
      way["landuse"~"^(forest|orchard|vineyard|grass|meadow|cemetery|farmland|allotments|recreation_ground|village_green|plant_nursery)$"];
      relation["landuse"~"^(forest|orchard|vineyard|meadow|farmland|grass)$"];
-     way["leisure"~"^(park|garden|pitch|golf_course|nature_reserve|playground)$"];relation["leisure"~"^(park|garden|golf_course)$"];)->.g; .g out geom;
+     way["leisure"~"^(park|garden|pitch|stadium|track|sports_centre|golf_course|nature_reserve|playground)$"];
+     relation["leisure"~"^(park|garden|pitch|stadium|track|sports_centre|golf_course)$"];way["golf"~"^(fairway|green|tee|driving_range)$"];)->.g; .g out geom;
     ${FORTS}`;
   if (part === 'buildings') return head + B;
   if (part === 'rest') return head + rest;
@@ -104,13 +108,14 @@ function polygons(el, P) {
 function coverClass(t) {
   if (t.natural === 'water' || t.waterway === 'riverbank' || t.waterway === 'dock' || t.landuse === 'reservoir' || t.landuse === 'basin') return 'water';
   if (t.natural === 'wetland') return 'wetland';
+  if (/^(pitch|stadium|track|sports_centre)$/.test(t.leisure || '') || /^(fairway|green|tee|driving_range)$/.test(t.golf || '')) return 'sport';
   if (t.natural === 'wood' || t.landuse === 'forest') return 'wood';
   if (t.natural === 'scrub' || t.natural === 'heath') return 'scrub';
   if (t.landuse === 'orchard' || t.landuse === 'plant_nursery') return 'orchard';
   if (t.landuse === 'vineyard') return 'vineyard';
   if (t.landuse === 'farmland' || t.landuse === 'allotments') return 'farmland';
   if (/^(park|garden|golf_course|nature_reserve|playground)$/.test(t.leisure || '') || t.landuse === 'cemetery' || t.landuse === 'recreation_ground' || t.landuse === 'village_green') return 'park';
-  if (t.leisure === 'pitch' || t.landuse === 'grass' || t.landuse === 'meadow' || t.natural === 'grassland') return 'grass';
+  if (t.landuse === 'grass' || t.landuse === 'meadow' || t.natural === 'grassland') return 'grass';
   if (/^(beach|sand|bare_rock|scree)$/.test(t.natural || '')) return 'sand';
   return null;
 }
@@ -143,6 +148,8 @@ function parse(j, o, half) {
       return;
     }
     const cls = coverClass(t); if (!cls) return;
+    // A running track drawn as an open line is not an area.
+    if (cls === 'sport' && el.type === 'way' && el.geometry && (el.geometry.length < 4 || Math.hypot(el.geometry[0].lat - el.geometry[el.geometry.length - 1].lat, el.geometry[0].lon - el.geometry[el.geometry.length - 1].lon) > 1e-7)) return;
     polygons(el, P).forEach(pg => {
       if (!near(pg.outer)) return;
       if (cls === 'water') out.water.push({ ...pg, name: t.name || '' });
@@ -153,28 +160,31 @@ function parse(j, o, half) {
   return out;
 }
 
+// Cover polygons in painting order: largest area (outer minus holes) first, so smaller, more specific ones end on top.
+const coverArea = p => Math.abs(area(p.outer)) - (p.holes || []).reduce((a, h) => a + Math.abs(area(h)), 0);
+const paintOrder = cover => cover.map(p => [coverArea(p), p]).sort((a, b) => b[0] - a[0]).map(e => e[1]);
+
 // Land-cover raster (size × size, row 0 = north) painted from the layers; buildings and roads on top.
 function raster(layers, buildings, half, size) {
   const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
   const g = c.getContext('2d', { willReadFrequently: true }), k = size / (2 * half);
   const X = x => (x + half) * k, Y = y => (half - y) * k;
-  const fill = (pg, v) => { g.beginPath(); [pg.outer, ...(pg.holes || [])].forEach(r => { r.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.closePath(); }); g.fillStyle = `rgb(${v * 20},0,0)`; g.fill('evenodd'); };
+  const fill = (pg, v) => { g.beginPath(); [pg.outer, ...(pg.holes || [])].forEach(r => { r.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.closePath(); }); g.fillStyle = `rgb(${v * CODE_STEP},0,0)`; g.fill('evenodd'); };
   g.fillStyle = 'rgb(0,0,0)'; g.fillRect(0, 0, size, size);
-  const order = ['farmland', 'grass', 'park', 'orchard', 'vineyard', 'scrub', 'wood', 'wetland', 'sand'];
-  order.forEach(cl => layers.cover.filter(p => p.cls === cl).forEach(p => fill(p, COVER[cl])));
+  paintOrder(layers.cover).forEach(p => fill(p, COVER[p.cls]));
   layers.sea.forEach(p => fill(p, COVER.water));
   layers.water.forEach(p => fill(p, COVER.water));
   g.lineCap = 'round'; g.lineJoin = 'round';
-  layers.waterways.filter(w => !w.tunnel).forEach(w => { g.strokeStyle = `rgb(${COVER.water * 20},0,0)`; g.lineWidth = Math.max(1, w.width * k); g.beginPath(); w.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
-  layers.roads.filter(r => !r.tunnel).forEach(r => { g.strokeStyle = `rgb(${COVER.road * 20},0,0)`; g.lineWidth = Math.max(1, r.width * k); g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
+  layers.waterways.filter(w => !w.tunnel).forEach(w => { g.strokeStyle = `rgb(${COVER.water * CODE_STEP},0,0)`; g.lineWidth = Math.max(1, w.width * k); g.beginPath(); w.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
+  layers.roads.filter(r => !r.tunnel).forEach(r => { g.strokeStyle = `rgb(${COVER.road * CODE_STEP},0,0)`; g.lineWidth = Math.max(1, r.width * k); g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
   buildings.forEach(b => fill({ outer: b.outer, holes: b.holes }, COVER.building));
   const d = g.getImageData(0, 0, size, size).data, cls = new Uint8Array(size * size);
   // Canvas paths are anti-aliased: an edge pixel blends two codes. Keep a pixel only when it is an exact code
-  // (multiples of 20) that a neighbour shares; blended edge pixels become "none".
+  // (multiples of CODE_STEP) that a neighbour shares; blended edge pixels become "none".
   for (let q = 0; q < cls.length; q++) {
-    const v = d[4 * q]; if (v % 20) continue;
+    const v = d[4 * q]; if (v % CODE_STEP) continue;
     const i = q % size, same = (i > 0 && d[4 * (q - 1)] === v) || (i < size - 1 && d[4 * (q + 1)] === v) || (q >= size && d[4 * (q - size)] === v) || (q < cls.length - size && d[4 * (q + size)] === v);
-    if (same) cls[q] = v / 20;
+    if (same) cls[q] = v / CODE_STEP;
   }
   return { size, half, cls, at: (x, y) => { const i = Math.floor((x + half) * k), j = Math.floor((half - y) * k); return i < 0 || j < 0 || i >= size || j >= size ? 0 : cls[j * size + i]; } };
 }
@@ -219,20 +229,24 @@ function trees(layers, cover, half, { s2 = null, lc = null, max = 50000, satelli
   rowGrid(base.orchard * f, base.orchard * f, code.orchard, (x, y) => { const h = 3.5 + 1.5 * hash(x, y, 3); return { x, y, h, r: h * 0.45, kind: 'broad', src: 'cover' }; });
   rowGrid(base.vineyard * f * 0.7, base.vineyard * f, code.vineyard, (x, y) => ({ x, y, h: 1.4, r: 0.7, kind: 'shrub', src: 'cover' }));
   // Satellite: trees and maquis of the land cover (or dense green) where OSM maps nothing (or a park, or grass),
-  // never on fields, roads, roofs or water.
+  // never on fields, sports grounds, roads, roofs or water. A "none" pixel can be the blended edge of a path across a
+  // sports ground: none next to one counts as part of it.
+  const AROUND = [1.5, 3].flatMap(d => [[d, 0], [-d, 0], [0, d], [0, -d], [d * 0.7, d * 0.7], [-d * 0.7, d * 0.7], [d * 0.7, -d * 0.7], [-d * 0.7, -d * 0.7]]);
+  const nearSport = (x, y) => AROUND.some(([dx, dy]) => cover.at(x + dx, y + dy) === code.sport);
+  const satOk = v => v === code.park || v === code.grass || v === code.none;
   if (lc && satellite && window.ATCover) {
     grid(base.sat * f, (x, y) => {
-      const v = cover.at(x, y); if (v !== code.none && v !== code.park && v !== code.grass) return;
+      const v = cover.at(x, y); if (!satOk(v) || (v === code.none && nearSport(x, y))) return;
       if (ATCover.clsAt(lc, x, y) !== 1 || hash(x, y, 7) > 0.8) return;
       if (v === code.park && hash(x, y, 5) < 0.25) return;   // already placed above
       const h = 6 + 7 * hash(x, y, 3), k = leaf(x, y); out.push({ x, y, h: k === 'conifer' ? h * 1.15 : h, r: h * (k === 'conifer' ? 0.3 : 0.36), kind: k || 'broad', src: 'satellite' });
     });
     grid(base.scrub * f * 1.4, (x, y) => {
-      if (cover.at(x, y) !== code.none || ATCover.clsAt(lc, x, y) !== 2 || hash(x, y, 8) > 0.55) return;
+      if (cover.at(x, y) !== code.none || ATCover.clsAt(lc, x, y) !== 2 || hash(x, y, 8) > 0.55 || nearSport(x, y)) return;
       const h = 1.2 + 2.2 * hash(x, y, 3); out.push({ x, y, h, r: h * 0.6, kind: 'shrub', src: 'satellite' });
     });
   } else if (s2 && satellite) grid(base.sat * f, (x, y) => {
-    const v = cover.at(x, y); if (v !== code.none && v !== code.park && v !== code.grass) return;
+    const v = cover.at(x, y); if (!satOk(v) || (v === code.none && nearSport(x, y))) return;
     const nd = ndvi(x, y); if (!(nd > 0.5)) return;
     if (hash(x, y, 7) > Math.min(1, (nd - 0.5) / 0.2) * 0.8) return;
     if (v === code.park && hash(x, y, 5) < 0.25) return;   // already placed above
@@ -301,5 +315,5 @@ function bridgeSolids(roads, ground) {
   return out;
 }
 
-window.ATLand = { wallSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { wallSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

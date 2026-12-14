@@ -97,7 +97,18 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: GHS-BUILT-C and Photon (14.12.2026)
+## Last done: no trees on sports grounds (14.12.2026)
+
+- Seen at ODTÜ Devrim Stadyumu: the campus forest multipolygon was painted over the pitch and filled with trees.
+  `ATLand.raster` now paints cover polygons largest first (`ATLand.paintOrder`, also used by the ground and plan SVG
+  drawings), so the smaller polygon wins; water, roads and buildings stay on top. New cover class **sport** (code 13;
+  raster codes are now `v × 18`): `leisure=pitch|stadium|track|sports_centre` and `golf=fairway|green|tee|driving_range`;
+  an open `leisure=track` line is not an area. No cover or satellite trees on it, nor on blended edge pixels next to it;
+  the land cover keeps it grass or bare (`landcover.js`), the canopy step adds no tree there (`canopy.js`).
+- Live: ODTÜ 500 m, no tree on the field, track or stadium, 640 in the campus woods. Kars Kalesi built without errors,
+  but the only Overpass mirror answering that day had no walls there (not this change).
+
+## Earlier: GHS-BUILT-C and Photon (14.12.2026)
 
 - Part A of "Next options" below (`RD.md` §0 item 6, §3.2, §3.9). Both are in the registry (`assets/lib/sources.js`: `ghsl-c`,
   `photon`, with a `credit` line) and on `sources.html`; the nightly check covers them.
