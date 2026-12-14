@@ -50,6 +50,8 @@
         </div>
         <p class="label" style="margin:14px 0 6px">Ground detail</p>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
+        <p class="label" style="margin:14px 0 6px">Ground</p>
+        <div class="seg" id="ground"><button data-v="surface" class="on" title="As the terrain tiles give it: Copernicus GLO-30 (roofs and trees raise it in towns and woods), or national lidar where there is some">Surface</button><button data-v="bare" title="Roofs and trees taken off: GEM-15 (15 m), else GEDTM30 (30 m); national lidar where there is some">Bare ground</button></div>
         <div class="grid-2" style="margin-top:12px">
           <div class="field"><label for="bDefH">Buildings with no height <span class="unit">m</span></label><input id="bDefH" type="number" min="2" max="200" step="0.5" value="9"></div>
           <div class="field"><label for="bFloorH">Height per floor <span class="unit">m</span></label><input id="bFloorH" type="number" min="2" max="6" step="0.1" value="3"></div>

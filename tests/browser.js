@@ -742,7 +742,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   }
 
   // 7. Site Model with a tree height proxy (?chm=): a synthetic canopy tile, 15 m in the west half and bare in the
-  //    east, served with range requests and CORS from another origin; trees take its heights.
+  //    east, served with range requests and CORS from another origin; trees take its heights. The same build uses the
+  //    bare ground: a made-up GEM-15 cell (a slope rising 0.05 m a pixel to the east), named in the progress and report.
   {
     const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
     const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
@@ -758,7 +759,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const at = { offs: offsAt, cnts: cntsAt, scale: scaleAt, tie: tieAt }[v]; if (at !== undefined) head.writeUInt32LE(at, e + 8); else if (ty === 3) head.writeUInt16LE(v, e + 8); else head.writeUInt32LE(v, e + 8); });
     tiles.forEach((t, k) => { head.writeUInt32LE(dataAt + k * TS * TS, offsAt + 4 * k); head.writeUInt32LE(TS * TS, cntsAt + 4 * k); });
     [px, px, 0].forEach((v, k) => head.writeDoubleLE(v, scaleAt + 8 * k)); [0, 0, 0, x0, y0, 0].forEach((v, k) => head.writeDoubleLE(v, tieAt + 8 * k));
-    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0;
+    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0, gemHits = 0;
+    const gem = Buffer.from(require('./fixtures/tiff.js').floatTiff({ W: 300, H: 300, T: 128, f: i => 20 + 0.05 * i, epsg: 4326, sx: 1 / 7200, x0: lng0 - 150 / 7200, y0: lat0 + 150 / 7200 }));
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
     await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
     const p = await ctx.newPage(); p.errs = [];
@@ -773,6 +775,10 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], tif.length - 1) : tif.length - 1;
         return r.fulfill({ status: 206, body: tif.subarray(a, b + 1), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/${tif.length}`, 'Content-Type': 'image/tiff' } });
       }
+      if (/climate-and-sustainability\/gem-15_v1\.1\.0\/p40_p20\/w29s40\/dtm\/zall\/mosaic\.tif$/.test(q)) {
+        gemHits++; const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], gem.length - 1) : gem.length - 1;
+        return r.fulfill({ status: 206, body: gem.subarray(a, b + 1), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Range': `bytes ${a}-${b}/${gem.length}`, 'Content-Type': 'image/tiff' } });
+      }
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
@@ -783,8 +789,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     });
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm=https://chm.test/'); await p.waitForTimeout(500);
     const shown = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && ATools.chmProxy());
-    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.querySelector('#ground button[data-v="bare"]').click(); document.getElementById('build').click(); });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    const bg = await p.evaluate(() => { const T = TM.M.T, N = TM.M.T0 || T, w = N.z[100 * T.n + 20], e = N.z[100 * T.n + 180];
+      return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('buildSum').textContent, link: TM.linkHash() }; });
+    ok(bg.ground === 'bare' && bg.src === 'GEM-15 DTM · bare ground (15 m)' && gemHits > 0 && Math.abs(bg.rise - 0.05 * 400 / (111320 * Math.cos(lat0 * Math.PI / 180) / 7200)) < 0.1 && /GEM-15 DTM · bare ground · 201×201/.test(bg.step) && /Elevation: GEM-15 DTM · bare ground \(15 m\)/.test(bg.rep) && /bare ground/.test(bg.sum) && /(^|&)ground=bare(&|$)/.test(bg.link),
+      `Site Model: Ground › Bare ground builds on GEM-15 (made up, ${gemHits} range requests), named in the build progress and the report, in the button summary and the link ${JSON.stringify(bg)}`);
     const ch = await p.evaluate(async () => {
       const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));
       const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');

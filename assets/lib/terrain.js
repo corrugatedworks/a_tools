@@ -7,6 +7,12 @@
 const rad = Math.PI / 180;
 const MAPTERHORN = (z, x, y) => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
 const TERRARIUM = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+// Bare ground (roofs and trees taken off): GEM-15 DTM, 15 m, one cloud-optimised GeoTIFF per 1° cell in the cell's UTM
+// zone (CC BY 4.0, "This dataset is produced by Google"), and GEDTM30 v1.2, 30 m, one world file in lat/lng (CC BY 4.0,
+// OpenGeoHub). Both on EGM2008 heights, like Copernicus GLO-30. Cells: folder of ten degrees, then w<lng>s<lat>, minus as m.
+const GEM15 = (lat, lng) => { const a = Math.floor(lat), b = Math.floor(lng), t = v => (v < 0 ? 'm' : 'p') + Math.abs(Math.floor(v / 10) * 10), c = v => (v < 0 ? 'm' : '') + Math.abs(v);
+  return `https://storage.googleapis.com/climate-and-sustainability/gem-15_v1.1.0/${t(a)}_${t(b)}/w${c(b)}s${c(a)}/dtm/zall/mosaic.tif`; };
+const GEDTM30 = 'https://s3.opengeohub.org/global/dtm/v1.2/gedtm_rf_m_30m_s_20060101_20151231_go_epsg.4326.3855_v1.2.tif';
 
 // ---------- Tiles ----------
 const tx = (lng, z) => (lng + 180) / 360 * 2 ** z;
@@ -70,8 +76,43 @@ function bicubic(px, gx, gy) {
   return ws > 0.5 ? s / ws : near;
 }
 
-// Elevation grid for the square |x|, |y| <= half around o. n: nodes per side.
-async function load(o, half, { n = 301, onStep = () => {}, source = 'auto' } = {}) {
+// Heights at points from a cloud-optimised GeoTIFF in lat/lng (4326) or UTM (326xx / 327xx), bicubic, NaN where it has
+// none. pts: [{ lat, lng }], out: Float32Array of the same length (only NaN entries are filled). step: metres between
+// points (picks the overview). Returns how many points it filled.
+async function cogHeights(url, pts, idx, out, step) {
+  const img = await ATCog.open(url), e = img.epsg || 4326;
+  const utm = e > 32600 && e < 32761, deg = e === 4326;
+  if (!utm && !deg) throw new Error('crs ' + e);
+  const xy = utm ? (lat, lng) => { const u = ATUtm.toUtm(lat, lng, e % 100, e > 32700); return [u.e, u.n]; } : (lat, lng) => [lng, lat];
+  const unit = deg ? 1 / 111320 : 1;
+  let lv = img.levels[0]; for (const l of img.levels) if (Math.abs(l.sx) <= step * unit * 0.75) lv = l;
+  const P = idx.map(k => { const [X, Y] = xy(pts[k].lat, pts[k].lng); return ATCog.pixel(lv, X, Y); });
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  P.forEach(([gx, gy]) => { x0 = Math.min(x0, gx); x1 = Math.max(x1, gx); y0 = Math.min(y0, gy); y1 = Math.max(y1, gy); });
+  if (x1 < 0 || y1 < 0 || x0 >= lv.W || y0 >= lv.H) return 0;
+  const win = await ATCog.read(lv, x0 - 3, y0 - 3, x1 + 4, y1 + 4, { maxTiles: 64 }), nd = img.nodata;
+  const px = (i, j) => { i -= win.x0; j -= win.y0; if (i < 0 || j < 0 || i >= win.w || j >= win.h) return NaN; const v = win.data[j * win.w + i]; return v === nd || !(v > -500 && v < 9000) ? NaN : v; };
+  let got = 0;
+  idx.forEach((k, m) => { if (!isNaN(out[k])) return; const v = bicubic(px, P[m][0], P[m][1]); if (!isNaN(v)) { out[k] = v; got++; } });
+  return got;
+}
+// Bare ground at the points: GEM-15 per 1° cell, then GEDTM30 where GEM-15 has nothing (outside its cover, water and
+// low-texture masks). Returns { z, gem, ged } (counts filled by each).
+async function bareHeights(pts, step, onStep = () => {}) {
+  const z = new Float32Array(pts.length).fill(NaN), cells = new Map();
+  pts.forEach((p, k) => { const u = GEM15(p.lat, p.lng); if (!cells.has(u)) cells.set(u, []); cells.get(u).push(k); });
+  let gem = 0, ged = 0;
+  onStep('Elevation · GEM-15 bare ground');
+  await Promise.all([...cells].map(([u, idx]) => cogHeights(u, pts, idx, z, step).then(c => { gem += c; }, () => {})));
+  const rest = []; z.forEach((v, k) => { if (isNaN(v)) rest.push(k); });
+  if (rest.length) { onStep('Elevation · GEDTM30 bare ground'); try { ged = await cogHeights(GEDTM30, pts, rest, z, step); } catch (e) { /* not reached */ } }
+  return { z, gem, ged };
+}
+
+// Elevation grid for the square |x|, |y| <= half around o. n: nodes per side. ground: 'surface' (roofs and trees in,
+// as the tiles give it) or 'bare' (GEM-15, else GEDTM30; national lidar from Mapterhorn is kept where there is some).
+// The grid notes where its heights came from in T.src (with the resolution) and T.ground.
+async function load(o, half, { n = 301, onStep = () => {}, source = 'auto', ground = 'surface' } = {}) {
   const L = ATUtm.local(o), pad = 4 * 2 * half / (n - 1) + 60;
   const sw = L.ll(-half - pad, -half - pad), ne = L.ll(half + pad, half + pad), box = { w: sw.lng, s: sw.lat, e: ne.lng, n: ne.lat };
   const step = 2 * half / (n - 1), cos = Math.cos(o.lat * rad);
@@ -81,18 +122,30 @@ async function load(o, half, { n = 301, onStep = () => {}, source = 'auto' } = {
     while (z > 8 && (Math.floor(tx(box.e, z)) - Math.floor(tx(box.w, z)) + 1) * (Math.floor(ty(box.s, z)) - Math.floor(ty(box.n, z)) + 1) > 36) z--;
     return z;
   };
-  let M = null, label = '', res = 0;
-  if (source !== 'terrarium') {
+  let M = null, label = '', res = 0, zmax = 12;
+  // Bare ground first, unless Mapterhorn has a national lidar model here (finer, and a ground model already).
+  let bare = null;
+  if (ground === 'bare') {
+    if (source !== 'terrarium') zmax = await mapterhornMaxZoom(o.lat, o.lng).catch(() => 12);
+    if (zmax < 13) {
+      const pts = [];
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) pts.push(L.ll(-half + i * step, -half + j * step));
+      try { bare = await bareHeights(pts, step, onStep); } catch (e) { bare = null; }
+      if (bare && bare.gem + bare.ged < pts.length * 0.5) bare = null;   // not this site: the surface model, said so below
+    }
+  }
+  if (source !== 'terrarium' && !(bare && bare.gem + bare.ged === n * n)) {
     try {
       onStep('Elevation · Mapterhorn');
-      const zmax = await mapterhornMaxZoom(o.lat, o.lng), z = zoomFor(512, zmax);
+      if (ground !== 'bare') zmax = await mapterhornMaxZoom(o.lat, o.lng);
+      const z = zoomFor(512, zmax);
       M = await mosaic(MAPTERHORN, z, box, 4, (d, t) => onStep(`Elevation · Mapterhorn ${d}/${t}`));
       if (M.missing > M.total * 0.1) throw new Error('gaps');
       res = zmax >= 13 ? 40075016.686 * cos / (2 ** zmax * 512) : 30;
       label = zmax >= 13 ? `Mapterhorn · national lidar (~${res < 2 ? res.toFixed(1) : Math.round(res)} m)` : 'Mapterhorn · Copernicus GLO-30 (30 m)';
     } catch (e) { M = null; }
   }
-  if (!M) {
+  if (!M && !(bare && bare.gem + bare.ged === n * n)) {
     onStep('Elevation · Terrarium');
     const z = zoomFor(256, 15);
     M = await mosaic(TERRARIUM, z, box, 4, (d, t) => onStep(`Elevation · Terrarium ${d}/${t}`));
@@ -100,16 +153,23 @@ async function load(o, half, { n = 301, onStep = () => {}, source = 'auto' } = {
     res = /eudem/.test(s) ? 25 : /ned|3dep|usgs/.test(s) ? 10 : /srtm/.test(s) ? 30 : 30;
     label = `Terrarium tiles${s ? ' · ' + s.replace(/eudem/, 'EU-DEM').replace(/srtm/, 'SRTM').replace(/gmted/, 'GMTED') : ''} (~${res} m)`;
   }
-  const zz = new Float32Array(n * n), sc = 2 ** M.z * M.ts;
-  let bad = 0, sum = 0, cnt = 0;
+  const zz = bare ? bare.z : new Float32Array(n * n).fill(NaN), sc = M ? 2 ** M.z * M.ts : 0;
+  let bad = 0, sum = 0, cnt = 0, fill = 0;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const ll = L.ll(-half + i * step, -half + j * step);
-    const v = bicubic(M.px, (ll.lng + 180) / 360 * sc, ty(ll.lat, M.z) / 2 ** M.z * sc);
-    zz[j * n + i] = v; if (isNaN(v)) bad++; else { sum += v; cnt++; }
+    const k = j * n + i;
+    if (isNaN(zz[k]) && M) { const ll = L.ll(-half + i * step, -half + j * step); zz[k] = bicubic(M.px, (ll.lng + 180) / 360 * sc, ty(ll.lat, M.z) / 2 ** M.z * sc); if (bare) fill++; }
+    const v = zz[k]; if (isNaN(v)) bad++; else { sum += v; cnt++; }
   }
+  let kind = 'surface';
+  if (bare) {   // say which bare-ground model gave most of the grid, and what filled its gaps
+    const N = n * n, main = bare.gem >= bare.ged ? 'GEM-15 DTM' : 'GEDTM30', r0 = main === 'GEM-15 DTM' ? 15 : 30;
+    const parts = [bare.gem && main !== 'GEM-15 DTM' ? `GEM-15 ${Math.round(100 * bare.gem / N)}%` : '', bare.ged && main !== 'GEDTM30' ? `GEDTM30 ${Math.round(100 * bare.ged / N)}%` : '', fill ? `surface model ${Math.round(100 * fill / N)}%` : ''].filter(Boolean);
+    label = `${main} · bare ground${parts.length ? ', gaps from ' + parts.join(', ') : ''} (${r0} m)`; res = r0; kind = 'bare';
+  } else if (ground === 'bare' && zmax >= 13) { kind = 'bare'; label = label.replace(' (', ' · bare ground (') }   // national lidar: a ground model already
+  else if (ground === 'bare') label = label.replace(' (', ' · no bare-ground model here (');
   if (!cnt) throw Object.assign(new Error('elevation'), { why: 'No elevation data was found for this place.' });
   if (bad) for (let k = 0; k < zz.length; k++) if (isNaN(zz[k])) zz[k] = sum / cnt;
-  const T = { n, step, half, z: zz, src: label, res, site: { lat: o.lat, lng: o.lng } };
+  const T = { n, step, half, z: zz, src: label, res, ground: kind, site: { lat: o.lat, lng: o.lng } };
   return stats(T);
 }
 function stats(T) { let mn = Infinity, mx = -Infinity; for (const v of T.z) { if (v < mn) mn = v; if (v > mx) mx = v; } T.min = mn; T.max = mx; return T; }
@@ -460,5 +520,5 @@ function report(T, A) {
   return { min: T.min, max: T.max, mean: sum / N, relief: T.max - T.min, meanSlope: sl / N, classes: cls.map(c => c / N), aspects: asp.map(c => c / N) };
 }
 
-window.ATTerrain = { TERRARIUM, mosaic, bicubic, load, at, pads, benches, channels, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
+window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, benches, channels, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
 })();

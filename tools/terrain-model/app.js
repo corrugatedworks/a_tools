@@ -47,6 +47,7 @@ seg('size', v => { SIZE = +v; drawSquare(); pick.fitBounds(square.getBounds(), {
 function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/index.html?size=${[300, 500, 700, 1000].find(v => v >= Math.min(SIZE, 1000)) || 1000}`; }
 isoLink();
 seg('detail', v => { DETAIL = +v; });
+seg('ground', () => {});
 seg('dlTab', v => document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v));
 
 // ---------- Progress card ----------
@@ -97,7 +98,7 @@ async function build() {
   progress(`Building model · ${SIZE >= 1000 ? +(SIZE * SIZE / 1e6).toFixed(2) + ' km²' : +(SIZE * SIZE / 1e4).toFixed(2) + ' ha'}`);
   const n = SIZE <= 500 && DETAIL > 401 ? 401 : DETAIL;
   step('dem', 'run');
-  const dem = ATTerrain.load(o, half, { n, onStep: s => step('dem', 'run', s) }).then(T => { step('dem', 'ok', `${T.src.split(' (')[0]} · ${n}×${n}`); return T; }, e => { step('dem', 'fail', e.why || e.message); throw e; });
+  const dem = ATTerrain.load(o, half, { n, ground: segVal('ground') || 'surface', onStep: s => step('dem', 'run', s) }).then(T => { step('dem', 'ok', `${T.src.split(' (')[0]} · ${n}×${n}`); return T; }, e => { step('dem', 'fail', e.why || e.message); throw e; });
   const needOsm = want.b || want.r || want.w || want.t;
   if (needOsm) step('osm', 'run'); else step('osm', 'skip', 'off');
   const osm = needOsm ? ATLand.load(o, half, { buildings: want.b }).then(j => { step('osm', j.failed.length || j.forts === 'missing' ? 'fail' : 'ok', `${j.elements.length.toLocaleString('en-US')} features` + (j.failed.length ? ` · ${j.failed.join(', ')} not reached` : '') + (j.fallback ? ` · from ${j.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'} (OpenStreetMap busy)` : '') + (j.forts === 'missing' ? ' · castle walls and bridges missing: press Rebuild' : '')); return j; }, e => { step('osm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
@@ -535,6 +536,11 @@ function satImage() {
   return M.s2 && M.s2.rgb ? M.s2 : null;
 }
 
+// Credit of the bare-ground models the ground came from ('' for the surface tiles, credited as before).
+function demCredit() {
+  const s = M ? M.T.src : '';
+  return [/GEM-15/.test(s) ? 'GEM-15 DTM (CC BY 4.0, this dataset is produced by Google)' : '', /GEDTM30/.test(s) ? 'GEDTM30 v1.2 (OpenGeoHub, CC BY 4.0)' : ''].filter(Boolean).join(', ');
+}
 // Credit line of the image under the ground layer, when one is shown ('' otherwise).
 function imgCredit() {
   if (!M || segVal('style') !== 'sat') return '';
@@ -1270,7 +1276,7 @@ function report() {
   const s2 = M.s2 ? `Sentinel-2 ${M.s2.date}. ` : '';
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers) ? ` Overture Maps ${M.overture.slice(0, 10)}: ${M.from.overtureBuildings.toLocaleString('en-US')} buildings traced from imagery or other sources${M.from.overtureLayers ? ', roads, water and land cover' : ''}.` : '';
   const more = [M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `${M.places.length} place names from Wikidata (${M.heritage.length} listed or historic items) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial image: ${M.oam.credit}.` : '', M.eox && M.eox.rgb ? ATSentinel.eoxCredit + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; small details can be invented by the model).' : ''].filter(Boolean).join(' ');
-  $('sources').textContent = `Elevation: ${M.T.src}. ${s2}OpenStreetMap ${M.osmTime ? 'as of ' + M.osmTime.slice(0, 10) : ''}.${ov} Unknown building heights from GHSL where built (${ATGhsl.names(M.ghsl) || 'none reached'}). ${more}`;
+  $('sources').textContent = `Elevation: ${M.T.src}${demCredit() ? ` from ${demCredit()}` : ''}. ${s2}OpenStreetMap ${M.osmTime ? 'as of ' + M.osmTime.slice(0, 10) : ''}.${ov} Unknown building heights from GHSL where built (${ATGhsl.names(M.ghsl) || 'none reached'}). ${more}`;
 }
 
 // ---------- Export scene ----------
@@ -1536,7 +1542,7 @@ function geoFeatures() {
   lcPolys().forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover_s2', class: c.key, name: c.name, code: c.id, area_ha: +(Math.abs(ATTerrain.signedArea(pg.outer)) / 1e4).toFixed(2), scene: M.lc.date }, geometry: poly(pg) })));
   extraPolys('change').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'change_since_2017', change: c.name, code: c.id, from: M.extra.change.from, to: M.extra.change.to }, geometry: poly(pg) })));
   extraPolys('burn').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'burn_scar', severity: c.name, code: c.id, before: M.extra.burn.from, after: M.extra.burn.to }, geometry: poly(pg) })));
-  return { features: F, attribution: '© OpenStreetMap contributors (ODbL)' + (M.overture ? '; Overture Maps Foundation' : '') + '; elevation ' + M.T.src + (M.bathy ? '; sea floor ' + M.bathy.credit : '') + (M.s2 ? '; ' + ATSentinel.credit : '') + (M.heritage.length ? '; Wikidata (CC0)' : '') + (M.chm ? '; tree heights ' + M.chm.credit : '') + (imgCredit() ? '; imagery ' + imgCredit() : '') };
+  return { features: F, attribution: '© OpenStreetMap contributors (ODbL)' + (M.overture ? '; Overture Maps Foundation' : '') + '; elevation ' + M.T.src + (demCredit() ? ' from ' + demCredit() : '') + (M.bathy ? '; sea floor ' + M.bathy.credit : '') + (M.s2 ? '; ' + ATSentinel.credit : '') + (M.heritage.length ? '; Wikidata (CC0)' : '') + (M.chm ? '; tree heights ' + M.chm.credit : '') + (imgCredit() ? '; imagery ' + imgCredit() : '') };
 }
 // Shapefiles (WGS 84) of every layer, zipped with a note on the sources.
 async function shapeZip() {
@@ -1675,7 +1681,7 @@ function titleBlock(pw, ph, scale, ci, st) {
   lg += `<g transform="translate(0 ${lh})"><g transform="scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g><text y="40" font-size="2.3" fill="#4a4945">Sun paths: 21 Jun, equinox, 21 Dec</text>`;
   const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 132})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
   lg += '</g>'; lh += 43;
-  const src = [`Elevation: ${M.T.src}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : ''].filter(Boolean).join('; ');
+  const src = [`Elevation: ${M.T.src}${demCredit() ? ', ' + demCredit() : ''}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : ''].filter(Boolean).join('; ');
   const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · site plan', title: M.site.name || 'Site', subtitle: `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square. Contours every ${ci} m, every fifth labelled (m above sea level).`,
     site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, legend: lg, legendW: 80, legendH: lh, paper: '#ffffff',
     notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, 'Ticks on the frame: local metres from the south-west corner.'],
@@ -1936,7 +1942,7 @@ $('filesClear').addEventListener('click', () => {
 const SETTINGS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
-const SEGS = ['size', 'detail', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
+const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
 const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference model: not in the link
 function stateOf() {
   const P = { format: 'atools-terrain', version: 1, saved: new Date().toISOString(), site: { ...site }, settings: {}, segs: {} };
@@ -1991,7 +1997,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
   try {
     setSite(P.site); pick.fitBounds(square.getBounds(), { padding: [12, 12] });
     const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
-    press('size', P.segs.size); press('detail', P.segs.detail);
+    press('size', P.segs.size); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
     $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
     if (files) {
@@ -2071,7 +2077,7 @@ const sizeText = () => SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m';
 // lit when a setting that the build reads (site, size, detail, data, shaping) differs from the model's.
 const strip = ATools.panelStrip('.tool > .panel');
 const BUILD_IDS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
-const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
+const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 let builtSig = null;
 function buildState() {
   const b = $('build'), done = !!M && builtSig != null, dirty = done && buildSig() !== builtSig;
@@ -2080,8 +2086,8 @@ function buildState() {
   b.title = dirty ? 'A setting changed since the model was built: build it again' : done ? 'Build the same model again from the live data' : '';
 }
 ['click', 'change', 'input'].forEach(t => document.addEventListener(t, () => setTimeout(buildState)));
-function buildSum() { $('buildSum').textContent = `${sizeText()} · ${(document.querySelector('#detail button.on') || {}).textContent || ''}`.toLowerCase(); }
-document.querySelectorAll('#size button, #detail button').forEach(b => b.addEventListener('click', buildSum));
+function buildSum() { $('buildSum').textContent = `${sizeText()} · ${(document.querySelector('#detail button.on') || {}).textContent || ''}${segVal('ground') === 'bare' ? ' · bare ground' : ''}`.toLowerCase(); }
+document.querySelectorAll('#size button, #detail button, #ground button').forEach(b => b.addEventListener('click', buildSum));
 buildSum();
 ATools.stepDone($('gSite'));
 // Ground layer: the maps by category, each with its own legend as the icon. 'img:' rows are the imagery textures.

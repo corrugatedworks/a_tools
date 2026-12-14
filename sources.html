@@ -108,6 +108,12 @@
       <div class="item"><h3><a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a><span class="lic">open, per source (Mapzen)</span></h3>
         <div class="what">The same kind of ground model, used when Mapterhorn does not answer.</div>
         <div class="where"><b>Read from</b> Amazon S3 (elevation-tiles-prod).<div class="tools"><span>as a stand-in</span></div></div></div>
+      <div class="item"><h3>GEM-15 bare-ground model (Google)<span class="lic">CC BY 4.0</span></h3>
+        <div class="what">Ground levels at 15 m with roofs and trees taken off, for the <i>Bare ground</i> choice. An elevation model, not imagery.</div>
+        <div class="where"><b>Read from</b> the public climate-and-sustainability bucket on Google Cloud Storage.<div class="tools"><span>Site Model</span></div></div></div>
+      <div class="item"><h3><a href="https://zenodo.org/records/14900180" target="_blank" rel="noopener">GEDTM30</a> (OpenGeoHub)<span class="lic">CC BY 4.0</span></h3>
+        <div class="what">A 30 m bare-ground model of the world, used for <i>Bare ground</i> where GEM-15 has no data.</div>
+        <div class="where"><b>Read from</b> s3.opengeohub.org.<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3><a href="https://open-meteo.com/en/docs/elevation-api" target="_blank" rel="noopener">Open-Meteo elevation</a><span class="lic">CC BY 4.0</span></h3>
         <div class="what">Copernicus 90 m ground levels for single points, the last fallback for a section.</div>
         <div class="where"><b>Read from</b> api.open-meteo.com.<div class="tools"><span>Site Section</span></div></div></div>

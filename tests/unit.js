@@ -3,11 +3,11 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, setTimeout, clearTimeout, AbortController, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js', 'assets/lib/ghsl.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/cog.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js', 'assets/lib/ghsl.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
 const { ATGhsl: GH, ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
 ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
-ctx.ATSentinel = S2; ctx.ATTerrain = TR;
+ctx.ATSentinel = S2; ctx.ATTerrain = TR; ctx.ATCog = ctx.window.ATCog;
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
 const near = (a, b, e) => Math.abs(a - b) <= e;
 
@@ -258,6 +258,33 @@ const ghslChecks = (async () => {
       `GHS-BUILT-C reader: ${n} points mid-stripe all read their class over 2.4 km (${bad} wrong), ${c.cells} built cells, ${asked} range requests`);
   } finally { delete ctx.fetch; }
 })();
+const { floatTiff } = require('./fixtures/tiff.js');
+// Bare ground: GEM-15 (15 m, UTM) with a lake masked out, GEDTM30 (30 m, lat/lng, predictor 2) filling the lake.
+const bareChecks = ghslChecks.then(async () => {
+  const site = { lat: 40.9875, lng: 29.0263 }, u = U.toUtm(site.lat, site.lng, 35, false), gx0 = Math.floor(u.e) - 3000, gy0 = Math.floor(u.n) + 3000;
+  const Lc = U.local(site), lake = (lat, lng) => { const [x, y] = Lc.xy(lat, lng); return Math.hypot(x - 200, y) < 150; };
+  const gemF = (i, j) => { const X = gx0 + (i + 0.5) * 15, Y = gy0 - (j + 0.5) * 15, ll = U.fromUtm(X, Y, 35, false); return lake(ll.lat, ll.lng) ? NaN : 50 + 0.01 * (X - gx0); };
+  const files = { [TR.GEM15(site.lat, site.lng)]: floatTiff({ W: 400, H: 400, T: 128, f: gemF, epsg: 32635, sx: 15, x0: gx0, y0: gy0 }),
+    [TR.GEDTM30]: floatTiff({ W: 400, H: 400, T: 128, f: i => 1000 + 0.001 * i, epsg: 4326, sx: 1 / 3600, x0: site.lng - 200 / 3600, y0: site.lat + 200 / 3600, pred: 2 }) };
+  let asked = 0;
+  ctx.fetch = async (url, o = {}) => {
+    if (o.method === 'HEAD') return { ok: false, status: 404 };
+    const b = files[url]; if (!b) return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+    const [a, z] = o.headers.Range.slice(6).split('-').map(Number); asked++;
+    return { ok: true, status: 206, arrayBuffer: async () => b.slice(a, Math.min(z + 1, b.byteLength)) };
+  };
+  try {
+    const urls = [TR.GEM15(40.9875, 29.0263), TR.GEM15(52.0116, 4.3571), TR.GEM15(-0.5, -90.5)].map(s => s.split('gem-15_v1.1.0/')[1]).join(' ');
+    ok(urls === 'p40_p20/w29s40/dtm/zall/mosaic.tif p50_p0/w4s52/dtm/zall/mosaic.tif m10_m100/wm91sm1/dtm/zall/mosaic.tif', 'GEM-15 cell addresses (ten-degree folder, then w<lng>s<lat>, minus as m): ' + urls);
+    const T = await TR.load(site, 500, { n: 51, ground: 'bare' }), at = (x, y) => T.z[Math.round((y + 500) / T.step) * T.n + Math.round((x + 500) / T.step)];
+    const ue = U.toUtm(Lc.ll(-300, 0).lat, Lc.ll(-300, 0).lng, 35, false).e, plane = 50 + 0.01 * (ue - gx0);
+    ok(T.ground === 'bare' && /^GEM-15 DTM · bare ground, gaps from GEDTM30 \d+% \(15 m\)$/.test(T.src) && near(at(-300, 0), plane, 0.05) && near(at(200, 0), 1000.2, 0.1) && near(at(500, 400), 50 + 0.01 * (U.toUtm(Lc.ll(500, 400).lat, Lc.ll(500, 400).lng, 35, false).e - gx0), 0.05),
+      `bare ground: GEM-15 gives the ground (${at(-300, 0).toFixed(2)} m, plane ${plane.toFixed(2)}), GEDTM30 (read with its float predictor) fills the lake GEM-15 masks (${at(200, 0).toFixed(2)} m); "${T.src}", ${asked} range requests`);
+    delete files[TR.GEM15(site.lat, site.lng)];
+    const T2 = await TR.load(site, 500, { n: 51, ground: 'bare' });
+    ok(/^GEDTM30 · bare ground \(30 m\)$/.test(T2.src) && near(T2.z[25 * 51 + 25], 1000.2, 0.1), `bare ground: outside GEM-15 the grid is all GEDTM30 ("${T2.src}")`);
+  } finally { delete ctx.fetch; }
+});
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -277,7 +304,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
-  Promise.all([sunChecks, laserChecks, ghslChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
