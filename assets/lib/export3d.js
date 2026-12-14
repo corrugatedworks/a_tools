@@ -26,13 +26,14 @@ const rhino = () => rhinoFactory().then(f => f({ locateFile: n => RHINO + n }));
 
 async function write3dm(X) {
   const rh = await rhino(), doc = new rh.File3dm();
-  const idx = {};
-  X.layers.forEach(([path, c]) => {
+  const idx = {}, own = new Map(X.layers);
+  X.layers.forEach(([path]) => {
     const parts = path.split('::'); let parent = null, acc = '';
     parts.forEach(name => {
       acc = acc ? acc + '::' + name : name;
       if (idx[acc] == null) {
-        const L = new rh.Layer(); L.name = name; L.color = { r: c[0], g: c[1], b: c[2], a: 255 };
+        // A parent made for its first sub-layer takes its own colour when it has one, else a neutral grey.
+        const c = own.get(acc) || [128, 128, 128], L = new rh.Layer(); L.name = name; L.color = { r: c[0], g: c[1], b: c[2], a: 255 };
         if (parent != null) L.parentLayerId = doc.layers().findIndex(parent).id;
         idx[acc] = doc.layers().add(L);
       }
@@ -87,6 +88,14 @@ async function write3dm(X) {
     add(new rh.InstanceReference(ids[t.block], xf), attr(t.layer)); xf.delete();
   });
   doc.settings().modelUnitSystem = rh.UnitSystem.Meters; doc.settings().modelBasepoint = [0, 0, 0];
+  // Rhino's location of the model (Document Properties › Location, used by sun and climate plug-ins): the site point,
+  // its model coordinates and true north.
+  if (X.site) try {
+    const ea = doc.settings().earthAnchorPoint, b = X.P(0, 0, 0), nn = X.north || [0, 1];
+    ea.earthBasepointLatitude = X.site.lat; ea.earthBasepointLongitude = X.site.lng; ea.earthBasepointElevation = 0;
+    ea.modelBasePoint = [b[0], b[1], 0]; ea.modelNorth = [nn[0], nn[1], 0]; ea.modelEast = [nn[1], -nn[0], 0];
+    ea.name = X.title || 'Site'; doc.settings().earthAnchorPoint = ea;
+  } catch (err) {}
   return doc.toByteArray();
 }
 
@@ -156,17 +165,7 @@ function writeObj(X) {
   };
   X.meshes.forEach(m => put(m.name, m.layer, m.pos, m.idx, X.P));
   // Trees: copies of the block geometry.
-  const byBlock = {};
-  (X.inserts || []).forEach(t => (byBlock[t.block + '|' + t.layer] = byBlock[t.block + '|' + t.layer] || []).push(t));
-  Object.entries(byBlock).forEach(([key, list]) => {
-    const [name, layer] = key.split('|'), b = X.blocks[name], nv = b.pos.length / 3;
-    const pos = new Float64Array(list.length * b.pos.length), ix = new Uint32Array(list.length * b.idx.length);
-    list.forEach((t, k) => {
-      for (let i = 0; i < nv; i++) { pos[k * nv * 3 + 3 * i] = t.p[0] + b.pos[3 * i] * t.s[0]; pos[k * nv * 3 + 3 * i + 1] = t.p[1] + b.pos[3 * i + 1] * t.s[1]; pos[k * nv * 3 + 3 * i + 2] = t.p[2] + b.pos[3 * i + 2] * t.s[2]; }
-      for (let i = 0; i < b.idx.length; i++) ix[k * b.idx.length + i] = b.idx[i] + k * nv;
-    });
-    put(name.toLowerCase() + 's', layer, pos, ix, X.P);
-  });
+  insertMeshes(X).forEach(m => put(m.name, m.layer, m.pos, m.idx, X.P));
   X.lines.forEach(l => {
     if (l.pts.length < 2) return;
     out.push('g ' + dxfName(l.layer));
@@ -175,6 +174,208 @@ function writeObj(X) {
     out.push('l ' + ids.join(' ')); n += l.pts.length;
   });
   return out.join('\n') + '\n';
+}
+
+// ---------- Shared pieces of the newer writers (glTF, Collada, 3MF, IFC) ----------
+// Trees and other inserts as one mesh per block and layer, in scene coordinates (as the OBJ writes them).
+function insertMeshes(X) {
+  const by = {};
+  (X.inserts || []).forEach(t => (by[t.block + '|' + t.layer] = by[t.block + '|' + t.layer] || []).push(t));
+  return Object.entries(by).map(([key, list]) => {
+    const [name, layer] = key.split('|'), b = X.blocks[name], nv = b.pos.length / 3;
+    const pos = new Float64Array(list.length * b.pos.length), idx = new Uint32Array(list.length * b.idx.length);
+    list.forEach((t, k) => {
+      for (let i = 0; i < nv; i++) for (let c = 0; c < 3; c++) pos[k * nv * 3 + 3 * i + c] = t.p[c] + b.pos[3 * i + c] * t.s[c];
+      for (let i = 0; i < b.idx.length; i++) idx[k * b.idx.length + i] = b.idx[i] + k * nv;
+    });
+    return { name: name.toLowerCase() + 's', layer, pos, idx, count: list.length };
+  });
+}
+// The scene's points near 0, 0: with UTM chosen, X.P gives full eastings and northings, which float32 files (glTF,
+// 3MF) and most modelling programs cannot hold to the millimetre, so these writers take X.origin off and record it.
+const centred = X => { const o = X.origin || [0, 0]; return (x, y, z) => { const q = X.P(x, y, z); return [q[0] - o[0], q[1] - o[1], q[2]]; }; };
+// Vertices that share a position (to 0.1 mm) become one: closed solids for 3MF and IFC. tris: [[[x, y, z] × 3]].
+function weld(tris, round = 1e4) {
+  const map = new Map(), pos = [], idx = [];
+  tris.forEach(t => t.forEach(p => {
+    const k = Math.round(p[0] * round) + ',' + Math.round(p[1] * round) + ',' + Math.round(p[2] * round);
+    let i = map.get(k); if (i == null) { i = pos.length / 3; map.set(k, i); pos.push(p[0], p[1], p[2]); }
+    idx.push(i);
+  }));
+  // Drop triangles that welding made degenerate.
+  const out = []; for (let i = 0; i < idx.length; i += 3) if (idx[i] !== idx[i + 1] && idx[i + 1] !== idx[i + 2] && idx[i] !== idx[i + 2]) out.push(idx[i], idx[i + 1], idx[i + 2]);
+  return { pos, idx: out };
+}
+const trisOf = (pos, idx, P) => { const t = []; for (let i = 0; i < idx.length; i += 3) t.push([0, 1, 2].map(c => P(pos[3 * idx[i + c]], pos[3 * idx[i + c] + 1], pos[3 * idx[i + c] + 2]))); return t; };
+const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const leaf = path => path.split('::').pop();
+const colourOf = (X, path) => { const l = X.layers.find(([p]) => p === path); return l ? l[1] : [200, 200, 200]; };
+
+// ---------- glTF 2.0 binary (.glb): metres, Y up, north is −Z; a material per layer, a node per layer ----------
+function writeGlb(X) {
+  const P = centred(X), lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const J = { asset: { version: '2.0', generator: 'a_tools Site Model', copyright: X.credit || '' }, scene: 0, scenes: [{ name: X.title || 'Site', nodes: [0] }],
+    nodes: [{ name: X.title || 'Site', children: [], extras: { note: X.note, crs: X.crs || 'local', origin: X.origin || [0, 0], units: 'metres', up: 'Y', north: '-Z' } }],
+    meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [{ byteLength: 0 }] };
+  const bin = []; let len = 0;
+  const view = (arr, target) => { const b = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength); J.bufferViews.push({ buffer: 0, byteOffset: len, byteLength: b.length, ...(target ? { target } : {}) }); bin.push(b); len += b.length; const pad = (4 - len % 4) % 4; if (pad) { bin.push(new Uint8Array(pad)); len += pad; } return J.bufferViews.length - 1; };
+  const acc = (arr, type, ctype, target, mm) => { J.accessors.push({ bufferView: view(arr, target), componentType: ctype, count: arr.length / (type === 'VEC3' ? 3 : 1), type, ...(mm || {}) }); return J.accessors.length - 1; };
+  const v3 = (pos, P2) => { const out = new Float32Array(pos.length), mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < pos.length; i += 3) { const q = P2(pos[i], pos[i + 1], pos[i + 2]), g = [q[0], q[2], -q[1]]; for (let c = 0; c < 3; c++) { out[i + c] = g[c]; mn[c] = Math.min(mn[c], out[i + c]); mx[c] = Math.max(mx[c], out[i + c]); } }
+    return { arr: out, mm: { min: mn, max: mx } }; };
+  const mats = {}, mat = path => { if (mats[path] == null) { const c = colourOf(X, path); J.materials.push({ name: path.replace(/::/g, ' / '), pbrMetallicRoughness: { baseColorFactor: [lin(c[0]), lin(c[1]), lin(c[2]), 1], metallicFactor: 0, roughnessFactor: 0.9 }, doubleSided: true }); mats[path] = J.materials.length - 1; } return mats[path]; };
+  const groups = {}, group = path => {
+    if (groups[path] != null) return groups[path];
+    const parts = path.split('::'), parent = parts.length > 1 ? group(parts.slice(0, -1).join('::')) : 0;
+    J.nodes.push({ name: parts[parts.length - 1], children: [] }); const k = J.nodes.length - 1; J.nodes[parent].children.push(k); return (groups[path] = k);
+  };
+  const node = (path, nd) => { J.nodes.push(nd); J.nodes[group(path)].children.push(J.nodes.length - 1); };
+  // Smooth where the mesh shares vertices (the ground), flat where it does not (buildings: a corner per face).
+  const normals = (a, ix) => { const n = new Float32Array(a.length);
+    for (let i = 0; i < ix.length; i += 3) { const [p, q, r] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3], ux = a[q] - a[p], uy = a[q + 1] - a[p + 1], uz = a[q + 2] - a[p + 2], wx = a[r] - a[p], wy = a[r + 1] - a[p + 1], wz = a[r + 2] - a[p + 2];
+      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; [p, q, r].forEach(o => { n[o] += nx; n[o + 1] += ny; n[o + 2] += nz; }); }
+    for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; if (!(l > 1e-12)) n[i + 1] = 1; } return n; };
+  [...X.meshes, ...insertMeshes(X)].forEach(m => {
+    if (!m.idx.length) return;
+    const p = v3(m.pos, P), ix = m.idx instanceof Uint32Array ? m.idx : Uint32Array.from(m.idx);
+    J.meshes.push({ name: m.name, primitives: [{ attributes: { POSITION: acc(p.arr, 'VEC3', 5126, 34962, p.mm), NORMAL: acc(normals(p.arr, ix), 'VEC3', 5126, 34962) }, indices: acc(Uint32Array.from(ix), 'SCALAR', 5125, 34963), material: mat(m.layer) }] });
+    node(m.layer, { name: m.name, mesh: J.meshes.length - 1, ...(m.props ? { extras: m.props } : {}) });
+  });
+  // Lines: one LINES primitive per layer; points: named empties for labels, a POINTS primitive for the rest.
+  const byL = {}; X.lines.forEach(l => { if (l.pts.length > 1) (byL[l.layer] = byL[l.layer] || []).push(l); });
+  Object.entries(byL).forEach(([L, ls]) => {
+    const pos = [], ix = []; ls.forEach(l => { const s = pos.length / 3; l.pts.forEach(q => pos.push(q[0], q[1], q[2] || 0)); for (let i = 0; i + 1 < l.pts.length; i++) ix.push(s + i, s + i + 1); if (l.closed) ix.push(s + l.pts.length - 1, s); });
+    const p = v3(pos, P);
+    J.meshes.push({ name: leaf(L) + ' lines', primitives: [{ attributes: { POSITION: acc(p.arr, 'VEC3', 5126, 34962, p.mm) }, indices: acc(Uint32Array.from(ix), 'SCALAR', 5125, 34963), material: mat(L), mode: 1 }] });
+    node(L, { name: leaf(L) + ' lines', mesh: J.meshes.length - 1 });
+  });
+  const byP = {}; X.points.forEach(pt => (byP[pt.layer] = byP[pt.layer] || []).push(pt));
+  Object.entries(byP).forEach(([L, pts]) => {
+    if (/^Labels/.test(L)) { pts.forEach(pt => { const q = P(...pt.p); node(L, { name: pt.name || 'label', translation: [q[0], q[2], -q[1]] }); }); return; }
+    const p = v3(pts.flatMap(pt => pt.p), P);
+    J.meshes.push({ name: leaf(L) + ' points', primitives: [{ attributes: { POSITION: acc(p.arr, 'VEC3', 5126, 34962, p.mm) }, material: mat(L), mode: 0 }] });
+    node(L, { name: leaf(L) + ' points', mesh: J.meshes.length - 1 });
+  });
+  J.buffers[0].byteLength = len;
+  const js = new TextEncoder().encode(JSON.stringify(J)), jl = js.length + (4 - js.length % 4) % 4, total = 12 + 8 + jl + 8 + len;
+  const out = new Uint8Array(total), dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
+  dv.setUint32(12, jl, true); dv.setUint32(16, 0x4E4F534A, true); out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + jl);
+  dv.setUint32(20 + jl, len, true); dv.setUint32(24 + jl, 0x004E4942, true);
+  let o = 28 + jl; bin.forEach(b => { out.set(b, o); o += b.length; });
+  return out.buffer;
+}
+
+// ---------- COLLADA 1.4.1 (.dae) for SketchUp: metres, Z up; a material per layer, a node per layer ----------
+function writeDae(X) {
+  const P = centred(X), now = new Date().toISOString().replace(/\.\d+Z$/, 'Z'), geo = [], mats = {}, nodes = { '': { name: X.title || 'Site', kids: [], items: [] } };
+  const mat = path => { if (mats[path] == null) mats[path] = Object.keys(mats).length; return 'm' + mats[path]; };
+  const group = path => { if (nodes[path]) return nodes[path]; const parts = path.split('::'), par = group(parts.slice(0, -1).join('::')); nodes[path] = { name: parts[parts.length - 1], kids: [], items: [] }; par.kids.push(nodes[path]); return nodes[path]; };
+  const src = (id, pos) => { const a = []; for (let i = 0; i < pos.length; i += 3) { const q = P(pos[i], pos[i + 1], pos[i + 2]); a.push(f3(q[0]), f3(q[1]), f3(q[2])); }
+    return `<source id="${id}-p"><float_array id="${id}-pa" count="${a.length}">${a.join(' ')}</float_array><technique_common><accessor source="#${id}-pa" count="${a.length / 3}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source><vertices id="${id}-v"><input semantic="POSITION" source="#${id}-p"/></vertices>`; };
+  const add = (layer, name, body) => { const id = 'g' + geo.length, m = mat(layer); geo.push(`<geometry id="${id}" name="${xmlEsc(name)}"><mesh>${body(id, m)}</mesh></geometry>`); group(layer).items.push({ id, name, m }); };
+  [...X.meshes, ...insertMeshes(X)].forEach(m => { if (m.idx.length) add(m.layer, m.name, (id, mt) => src(id, m.pos) + `<triangles material="${mt}" count="${m.idx.length / 3}"><input semantic="VERTEX" source="#${id}-v" offset="0"/><p>${Array.prototype.join.call(m.idx, ' ')}</p></triangles>`); });
+  const byL = {}; X.lines.forEach(l => { if (l.pts.length > 1) (byL[l.layer] = byL[l.layer] || []).push(l); });
+  Object.entries(byL).forEach(([L, ls]) => {
+    const pos = [], ix = []; ls.forEach(l => { const s = pos.length / 3; l.pts.forEach(q => pos.push(q[0], q[1], q[2] || 0)); for (let i = 0; i + 1 < l.pts.length; i++) ix.push(s + i, s + i + 1); if (l.closed) ix.push(s + l.pts.length - 1, s); });
+    add(L, leaf(L) + ' lines', (id, mt) => src(id, pos) + `<lines material="${mt}" count="${ix.length / 2}"><input semantic="VERTEX" source="#${id}-v" offset="0"/><p>${ix.join(' ')}</p></lines>`);
+  });
+  const fx = Object.entries(mats).map(([path, k]) => { const c = colourOf(X, path).map(v => (v / 255).toFixed(4)).join(' ');
+    return `<effect id="e${k}"><profile_COMMON><technique sid="common"><lambert><diffuse><color sid="diffuse">${c} 1</color></diffuse></lambert></technique></profile_COMMON></effect>`; });
+  const ml = Object.entries(mats).map(([path, k]) => `<material id="m${k}" name="${xmlEsc(path.replace(/::/g, ' - '))}"><instance_effect url="#e${k}"/></material>`);
+  let nid = 0;
+  const nodeXml = nd => `<node id="n${nid++}" name="${xmlEsc(nd.name)}">` + nd.items.map(it => `<node id="n${nid++}" name="${xmlEsc(it.name)}"><instance_geometry url="#${it.id}"><bind_material><technique_common><instance_material symbol="${it.m}" target="#${it.m}"/></technique_common></bind_material></instance_geometry></node>`).join('') + nd.kids.map(nodeXml).join('') + '</node>';
+  return `<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><contributor><authoring_tool>a_tools Site Model</authoring_tool><comments>${xmlEsc(X.note)}${X.origin ? ` Site 0,0 = ${X.crs} ${X.origin[0].toFixed(3)} E, ${X.origin[1].toFixed(3)} N.` : ''}</comments></contributor><created>${now}</created><modified>${now}</modified><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
+<library_effects>${fx.join('')}</library_effects>
+<library_materials>${ml.join('')}</library_materials>
+<library_geometries>
+${geo.join('\n')}
+</library_geometries>
+<library_visual_scenes><visual_scene id="scene" name="${xmlEsc(X.title || 'Site')}">${nodeXml(nodes[''])}</visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>
+`;
+}
+
+// ---------- 3MF (3D print): millimetres; objects: [{ name, color: [r, g, b], shells: [tris] }], each shell closed ----------
+async function write3mf(objects, { title = 'a_tools model' } = {}) {
+  const num = v => (+v.toFixed(4)).toString(), hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase() + 'FF';
+  const body = objects.map((o, k) => {
+    const vs = [], ts = []; let base = 0;
+    o.shells.forEach(tris => { const w = weld(tris); for (let i = 0; i < w.pos.length; i += 3) vs.push(`<vertex x="${num(w.pos[i])}" y="${num(w.pos[i + 1])}" z="${num(w.pos[i + 2])}"/>`); for (let i = 0; i < w.idx.length; i += 3) ts.push(`<triangle v1="${w.idx[i] + base}" v2="${w.idx[i + 1] + base}" v3="${w.idx[i + 2] + base}"/>`); base += w.pos.length / 3; });
+    return ts.length ? `<object id="${k + 2}" type="model" name="${xmlEsc(o.name)}" pid="1" pindex="${k}"><mesh><vertices>${vs.join('')}</vertices><triangles>${ts.join('')}</triangles></mesh></object>` : '';
+  });
+  const model = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<metadata name="Title">${xmlEsc(title)}</metadata><metadata name="Application">a_tools Site Model</metadata>
+<resources><basematerials id="1">${objects.map(o => `<base name="${xmlEsc(o.name)}" displaycolor="${hex(o.color)}"/>`).join('')}</basematerials>
+${body.join('\n')}
+</resources>
+<build>${body.map((b, k) => b ? `<item objectid="${k + 2}"/>` : '').join('')}</build>
+</model>
+`;
+  return window.ATGis.zip([
+    { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n' },
+    { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>\n' },
+    { name: '3D/3dmodel.model', data: model }]);
+}
+
+// ---------- IFC4 (.ifc) for ArchiCAD, Revit and other BIM programs ----------
+// The ground on the IfcSite, each building (and wall, tower, bridge) an IfcBuildingElementProxy with its height in a
+// property set, trees as one IfcGeographicElement. Metres; with UTM chosen the file sits near 0, 0 and an
+// IfcMapConversion places it on the map (X.crs, X.origin). Lines and labels are left out.
+function writeIfc(X, { file = 'site.ifc' } = {}) {
+  const P = centred(X), L = [], ids = { n: 0 };
+  const e = s => { L.push(`#${++ids.n}=${s};`); return '#' + ids.n; };
+  const str = s => s == null ? '$' : "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]/g, ch => '\\X2\\' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '\\X0\\') + "'";
+  const r = v => { const s = (+(+v).toFixed(4)).toString(); return /[.e]/.test(s) ? s.replace('e', 'E') : s + '.'; };
+  // GlobalIds: 22 characters of IFC base 64, from a counter hashed with the site (the same file each time).
+  const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
+  let seed = 2166136261; for (const ch of X.note || '') seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const guid = () => { let s = B64[(seed = Math.imul(seed ^ 0x9e3779b9, 2246822519) >>> 0) & 3]; for (let i = 0; i < 21; i++) { seed = Math.imul(seed ^ (seed >>> 15), 2246822519) >>> 0; seed = (seed ^ (seed >>> 13)) >>> 0; s += B64[seed & 63]; } return "'" + s + "'"; };
+  const o = e('IFCCARTESIANPOINT((0.,0.,0.))'), dz = e('IFCDIRECTION((0.,0.,1.))'), dx = e('IFCDIRECTION((1.,0.,0.))'), ax = e(`IFCAXIS2PLACEMENT3D(${o},${dz},${dx})`);
+  const north = X.north || [0, 1];
+  const ctx = e(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,${ax},${e(`IFCDIRECTION((${r(north[0])},${r(north[1])}))`)})`);
+  const body = e(`IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,${ctx},$,.MODEL_VIEW.,$)`);
+  const metre = e('IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)');
+  const units = e(`IFCUNITASSIGNMENT((${metre},${e('IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)')},${e('IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)')},${e('IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)')}))`);
+  const proj = e(`IFCPROJECT(${guid()},$,${str(X.title || 'Site')},${str('a_tools Site Model')},$,$,$,(${ctx}),${units})`);
+  if (X.crs && /^EPSG:/.test(X.crs) && X.origin) {
+    const crs = e(`IFCPROJECTEDCRS(${str(X.crs)},${str(X.crsName || X.crs)},${str('WGS84')},$,${str('UTM')},${str(X.zone || '')},${metre})`);
+    e(`IFCMAPCONVERSION(${ctx},${crs},${r(X.origin[0])},${r(X.origin[1])},0.,1.,0.,1.)`);
+  }
+  const sitePl = e(`IFCLOCALPLACEMENT($,${ax})`), elPl = () => e(`IFCLOCALPLACEMENT(${sitePl},${ax})`);
+  const styles = {}, style = layer => { if (styles[layer]) return styles[layer]; const c = colourOf(X, layer); return (styles[layer] = e(`IFCSURFACESTYLE(${str(layer.replace(/::/g, ' - '))},.BOTH.,(${e(`IFCSURFACESTYLESHADING(${e(`IFCCOLOURRGB($,${r(c[0] / 255)},${r(c[1] / 255)},${r(c[2] / 255)})`)},0.)`)}))`)); };
+  const shape = (meshes, layer) => {
+    const items = meshes.map(m => {
+      const w = weld(trisOf(m.pos, m.idx, P)); if (!w.idx.length) return null;
+      const pts = []; for (let i = 0; i < w.pos.length; i += 3) pts.push(`(${r(w.pos[i])},${r(w.pos[i + 1])},${r(w.pos[i + 2])})`);
+      const tri = []; for (let i = 0; i < w.idx.length; i += 3) tri.push(`(${w.idx[i] + 1},${w.idx[i + 1] + 1},${w.idx[i + 2] + 1})`);
+      const fs = e(`IFCTRIANGULATEDFACESET(${e(`IFCCARTESIANPOINTLIST3D((${pts.join(',')}))`)},$,$,(${tri.join(',')}),$)`);
+      e(`IFCSTYLEDITEM(${fs},(${style(layer)}),$)`); return fs;
+    }).filter(Boolean);
+    return items.length ? e(`IFCPRODUCTDEFINITIONSHAPE($,$,(${e(`IFCSHAPEREPRESENTATION(${body},'Body','Tessellation',(${items.join(',')}))`)}))`) : '$';
+  };
+  const dms = v => { const s = Math.sign(v) || 1, a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), sec = (a - d - m / 60) * 3600, si = Math.floor(sec), mic = Math.round((sec - si) * 1e6); return `(${[d, m, si, mic].map(x => s * x).join(',')})`; };
+  const ground = X.meshes.filter(m => /^Terrain/.test(m.layer));
+  const site = e(`IFCSITE(${guid()},$,${str(X.title || 'Site')},${str(X.note)},$,${sitePl},${shape(ground, 'Terrain')},$,.ELEMENT.,${X.site ? dms(X.site.lat) : '$'},${X.site ? dms(X.site.lng) : '$'},0.,$,$)`);
+  e(`IFCRELAGGREGATES(${guid()},$,$,$,${proj},(${site}))`);
+  const els = [];
+  X.meshes.filter(m => !/^Terrain/.test(m.layer)).forEach(m => {
+    const kind = /^Bridges/.test(m.layer) ? 'Bridge' : /Walls and towers/.test(m.layer) ? 'Wall or tower' : 'Context building';
+    const pr = e(`IFCBUILDINGELEMENTPROXY(${guid()},$,${str(m.name)},$,${str(kind)},${elPl()},${shape([m], m.layer)},$,.NOTDEFINED.)`); els.push(pr);
+    const p = m.props; if (!p) return;
+    const v = [['Height', p.height != null && `IFCLENGTHMEASURE(${r(p.height)})`], ['BaseElevation', p.base != null && `IFCLENGTHMEASURE(${r(p.base)})`], ['HeightSource', p.source && `IFCLABEL(${str(p.source)})`], ['EditedByHand', p.edited != null && `IFCBOOLEAN(${p.edited ? '.T.' : '.F.'})`], ['Use', p.use && `IFCLABEL(${str(p.use)})`]]
+      .filter(([, x]) => x).map(([k, x]) => e(`IFCPROPERTYSINGLEVALUE(${str(k)},$,${x},$)`));
+    if (v.length) e(`IFCRELDEFINESBYPROPERTIES(${guid()},$,$,$,(${pr}),${e(`IFCPROPERTYSET(${guid()},$,'ATools_Context',$,(${v.join(',')}))`)})`);
+  });
+  const tm = insertMeshes(X);
+  if (tm.length) { const byL = {}; tm.forEach(m => (byL[m.layer] = byL[m.layer] || []).push(m)); Object.entries(byL).forEach(([layer, ms]) => els.push(e(`IFCGEOGRAPHICELEMENT(${guid()},$,${str(leaf(layer))},${str(ms.reduce((s, m) => s + m.count, 0) + ' plants')},${str('Vegetation')},${elPl()},${shape(ms, layer)},$,.USERDEFINED.)`))); }
+  if (els.length) e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${guid()},$,'Site context',$,(${els.join(',')}),${site})`);
+  const now = new Date().toISOString().replace(/\.\d+Z$/, '');
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(${str(file)},'${now}',('a_tools'),('a_tools'),'a_tools Site Model','a_tools Site Model','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${L.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
 }
 
 // ---------- GeoTIFF: one float32 band, rows from the north, EPSG:4326 ----------
@@ -260,5 +461,5 @@ function laserDxf(sheets, W, H) {
   return o.join('\n') + '\n';
 }
 
-window.ATExport = { rhino, write3dm, writeDxf, writeObj, geotiff, pack, laserSvg, laserDxf, aci };
+window.ATExport = { rhino, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, laserSvg, laserDxf, aci };
 })();

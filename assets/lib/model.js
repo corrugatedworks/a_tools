@@ -111,7 +111,7 @@ function dxf(m) {
 }
 function stl(m) {
   const tris = m.parts.flatMap(p => p.tris), buf = new ArrayBuffer(84 + tris.length * 50), dv = new DataView(buf);
-  const head = 'a_tools model, metres, Z up, (c) OpenStreetMap contributors';
+  const head = (m.head || 'a_tools model, metres, Z up, (c) OpenStreetMap contributors').slice(0, 80);
   for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
   dv.setUint32(80, tris.length, true);
   tris.forEach((t, i) => {
