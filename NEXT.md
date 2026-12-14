@@ -92,6 +92,19 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
+## Last done: Site Model shareable link (PR #33, merged 14.12.2026)
+
+- R&D road map item 2 (`RD.md` §0, Phase 0). The address keeps the model in its `#` part:
+  `#at=lat,lng&n=name&size=1000&mapOn=slope&…&cam=x,y,z,tx,ty,tz,zoom&pin=s2~s2w~overture~windYear`.
+- Made from the same state as the project file (`stateOf()`, `linkHash()`, `stateFromHash()`, `applyState()` in
+  `tools/terrain-model/app.js`); only settings that differ from the page defaults go in. The address follows layer,
+  style, contours and camera (debounced `history.replaceState`).
+- **Share** on the results card copies it. Opening a link builds the model and restores the camera; 3 km and 5 km wait
+  for *Build model*. Parcel, underlay and reference model are not in links (the toast says so). No `#at=` → as before.
+- Check in `tests/browser.js` (Kadıköy 1 km, Slope, turned camera, reopened in a fresh load).
+- Open: a QR code drawn in the page (optional, no outside service); `RD.md` and the data source registry are still in
+  PR #32 (`data-source-check`), not on `main`. Next road map items: see `RD.md` §0 and §7.
+
 ## Later (open items)
 
 - New data sources still to add: CORINE land cover (EEA ArcGIS, CORS echoes origin), annual land cover 2017–2023
