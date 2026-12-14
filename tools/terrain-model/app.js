@@ -22,7 +22,7 @@ function drawSquare() {
 function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
   $('where').textContent = (s.name ? s.name + ' · ' : '') + s.lat.toFixed(5) + ', ' + s.lng.toFixed(5);
-  if (save) { ATools.setSite(s); queueHash(); }
+  if (save) { ATools.setSite(s); queueHash(); buildState(); }
 }
 setSite(site, false);
 pick.fitBounds(square.getBounds(), { padding: [12, 12] });
@@ -91,7 +91,7 @@ async function waterHistory(o, half, size = 512) {
 // ---------- Build ----------
 const lineInBox = (pts, h) => pts.some(([x, y]) => Math.abs(x) <= h && Math.abs(y) <= h);
 async function build() {
-  const o = { ...site }, half = SIZE / 2, want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
+  const sig = buildSig(), o = { ...site }, half = SIZE / 2, want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
   progress(`Building model · ${SIZE >= 1000 ? +(SIZE * SIZE / 1e6).toFixed(2) + ' km²' : +(SIZE * SIZE / 1e4).toFixed(2) + ' ha'}`);
@@ -100,7 +100,7 @@ async function build() {
   const dem = ATTerrain.load(o, half, { n, onStep: s => step('dem', 'run', s) }).then(T => { step('dem', 'ok', `${T.src.split(' (')[0]} · ${n}×${n}`); return T; }, e => { step('dem', 'fail', e.why || e.message); throw e; });
   const needOsm = want.b || want.r || want.w || want.t;
   if (needOsm) step('osm', 'run'); else step('osm', 'skip', 'off');
-  const osm = needOsm ? ATLand.load(o, half, { buildings: want.b }).then(j => { step('osm', j.failed.length || j.forts === 'missing' ? 'fail' : 'ok', `${j.elements.length.toLocaleString('en-US')} features` + (j.failed.length ? ` · ${j.failed.join(', ')} not reached` : '') + (j.fallback ? ` · from ${j.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'} (OpenStreetMap busy)` : '') + (j.forts === 'missing' ? ' · castle walls and bridges missing: press Build model again' : '')); return j; }, e => { step('osm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const osm = needOsm ? ATLand.load(o, half, { buildings: want.b }).then(j => { step('osm', j.failed.length || j.forts === 'missing' ? 'fail' : 'ok', `${j.elements.length.toLocaleString('en-US')} features` + (j.failed.length ? ` · ${j.failed.join(', ')} not reached` : '') + (j.fallback ? ` · from ${j.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'} (OpenStreetMap busy)` : '') + (j.forts === 'missing' ? ' · castle walls and bridges missing: press Rebuild' : '')); return j; }, e => { step('osm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   // Overture Maps: buildings OpenStreetMap lacks (traced from satellite imagery), and roads, water and land cover when OpenStreetMap is not reached.
   const themes = [want.b && 'buildings', want.r && 'transportation', (want.w || want.t || want.s) && 'base', want.p && 'places'].filter(Boolean);
   if (themes.length) step('ovt', 'run'); else step('ovt', 'skip', 'off');
@@ -193,9 +193,12 @@ async function build() {
   $('build').disabled = false;
   const osmGone = needOsm && (!jo || jo.failed.length), miss = [j || !needOsm ? '' : 'OpenStreetMap and Overture', S2 || !want.s ? '' : 'Sentinel-2'].filter(Boolean);
   $('status').textContent = `Model ready.` + (osmGone && OV ? ' OpenStreetMap did not answer, so roads, water and land cover come from Overture Maps.' : '') +
-    (miss.length ? ` ${miss.join(' and ')} could not be loaded, so the model has less detail. Press "Build model" again to retry.` : '') +
-    (jo && jo.fallback ? ` OpenStreetMap was busy, so roads, water and land cover come from ${jo.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'}${jo.forts === 'missing' ? '; castle walls, towers and bridges need OpenStreetMap itself and are missing: press "Build model" again in a minute' : ''}.` : '');
+    (miss.length ? ` ${miss.join(' and ')} could not be loaded, so the model has less detail. Press "Rebuild" to try again.` : '') +
+    (jo && jo.fallback ? ` OpenStreetMap was busy, so roads, water and land cover come from ${jo.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'}${jo.forts === 'missing' ? '; castle walls, towers and bridges need OpenStreetMap itself and are missing: press "Rebuild" in a minute' : ''}.` : '');
   setTimeout(() => { $('progress').hidden = true; }, miss.length || osmGone ? 2500 : 700);
+  builtSig = sig; buildState();
+  strip.fold(true);   // the setup folds to its strip; the notes of the build would be hidden with it
+  if (strip.folded() && $('status').textContent !== 'Model ready.') ATools.toast($('status').textContent, 9000);
   ATools.track('terrain-model/build/' + SIZE);
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
@@ -1889,6 +1892,19 @@ $('share').addEventListener('click', async () => {
 // ---------- Layout: setup steps, the results card, the ground layer picker ----------
 const card = ATools.resultsCard('#results');
 const sizeText = () => SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m';
+// The setup panel folds to a strip of its steps once there is a model. The main action then says Rebuild, and is
+// lit when a setting that the build reads (site, size, detail, data, shaping) differs from the model's.
+const strip = ATools.panelStrip('.tool > .panel');
+const BUILD_IDS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
+const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
+let builtSig = null;
+function buildState() {
+  const b = $('build'), done = !!M && builtSig != null, dirty = done && buildSig() !== builtSig;
+  $('buildLabel').textContent = done ? 'Rebuild' : 'Build model';
+  b.classList.toggle('quiet', done && !dirty); b.classList.toggle('dirty', dirty);
+  b.title = dirty ? 'A setting changed since the model was built: build it again' : done ? 'Build the same model again from the live data' : '';
+}
+['click', 'change', 'input'].forEach(t => document.addEventListener(t, () => setTimeout(buildState)));
 function buildSum() { $('buildSum').textContent = `${sizeText()} · ${(document.querySelector('#detail button.on') || {}).textContent || ''}`.toLowerCase(); }
 document.querySelectorAll('#size button, #detail button').forEach(b => b.addEventListener('click', buildSum));
 buildSum();

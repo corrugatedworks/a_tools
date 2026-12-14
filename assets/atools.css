@@ -307,6 +307,32 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 .action-more > * { border: 0; background: none; padding: 2px 0; font: 400 12px var(--mono); color: var(--ink-2); cursor: pointer; }
 .action-more > *:hover { color: var(--accent); }
 .panel .action-bar .credit { margin: 0; padding: 0; border: 0; text-align: center; font-size: 11px; }
+/* After the first result the main action can say "Rebuild": quiet while it would build the same thing, accent with a ring
+   (.dirty) once a setting has changed since. */
+.btn.main.quiet { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+.btn.main.quiet:hover { background: var(--surface-2); border-color: var(--ink-2); filter: none; }
+.btn.main.dirty { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+
+/* ---------- The panel folded to a strip of steps ----------
+   ATools.panelStrip(panel) adds the strip and a ‹ button; .tool.strip shows the strip (56 px) instead of the panel.
+   A step opens the panel at that step; ↻ is the main action. */
+.panel.staged { position: relative; }
+.panel-fold { position: absolute; top: 10px; right: 10px; z-index: 2; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface); color: var(--ink-2); font: 600 15px var(--font); line-height: 1; cursor: pointer; }
+.panel-fold:hover { background: var(--surface-2); color: var(--ink); }
+.step-strip { display: none; }
+.tool.strip { grid-template-columns: 56px 1fr; }
+.tool.strip .panel-grip, .tool.strip .panel-fold, .tool.strip .panel.staged > .panel-body, .tool.strip .panel.staged > .action-bar { display: none; }
+.tool.strip .step-strip { display: flex; flex-direction: column; align-items: center; gap: 8px; height: 100%; padding: 12px 0; }
+.step-strip button { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--ink-2); font: 600 15px var(--font); cursor: pointer; }
+.step-strip button:hover { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+.step-strip .step { width: 22px; height: 22px; font-size: 11px; }
+.step-strip .strip-open { margin-bottom: 4px; }
+.step-strip .strip-main { margin-top: auto; background: var(--surface-2); border-color: var(--line); color: var(--ink); font-size: 17px; }
+.step-strip .strip-main.dirty { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.step-strip .strip-main:disabled { opacity: .5; cursor: default; }
+@media (max-width: 820px) { .panel-fold { display: none; } }
 @media (max-width: 820px) {
   .panel.staged, .panel.staged > .panel-body { overflow: visible; }
   .action-bar { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -6px 18px rgba(0,0,0,.06); }
@@ -349,7 +375,9 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 /* ---------- Over the view: tool bar, compass, hint line ----------
    <div class="view-tools"><div class="seg">…</div><button class="vbtn">⟲ Reset</button></div>
    <div class="compass">N</div> <p class="view-hint">Drag: orbit around the point · …</p> */
-.view-tools { position: absolute; top: 14px; left: 14px; z-index: 15; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* The tool bar wraps rather than run under the results card: --rc-space is the card's width (ATools.resultsCard). */
+.view-tools { position: absolute; top: 14px; left: 14px; right: calc(14px + var(--rc-space, 0px)); z-index: 15; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; }
+.view-tools > * { pointer-events: auto; }
 .view-tools .seg, .vbtn { background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
 .view-tools .seg { padding: 3px; }
 .view-tools .seg button { flex: none; padding: 0 12px; }
