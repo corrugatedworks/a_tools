@@ -557,6 +557,26 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(pj.format === 'atools-terrain' && pj.data && pj.data.s2 === 'fake' && pj.parcel && pj.underlay && proj.length < 3e6, `Site Model: the project file holds the site, settings, scenes, parcel and underlay (${(proj.length / 1e3).toFixed(0)} kB)`);
     ok(reopened.size === 500 && reopened.mapOn === 'lc' && reopened.cInt === '2' && reopened.style === 'atlas' && reopened.trees && reopened.parcel && reopened.under && reopened.asked.includes('fake'), `Site Model: opening the project builds the same model with the same settings and scenes ${JSON.stringify(reopened)}`);
     ok(!p.errs.length, `Site Model: project file without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // Shared link: Kadıköy 1 km with the Slope layer and a turned camera; Share copies the address, which opens the same
+    // model, layer and view in a fresh load (the site comes from the link, not from the browser's stored site).
+    const shared = await p.evaluate(async ([la, ln]) => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      document.getElementById('q').value = `${la},${ln}`; document.getElementById('go').click();
+      document.querySelector('#size button[data-v="1000"]').click();
+      await TM.build();
+      document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k="slope"]').click();
+      const c = TM.camera, t = TM.controls.target; c.position.set(t.x + 900, t.y - 400, t.z + 600); TM.controls.update();
+      await wait(600); const auto = location.hash;
+      document.getElementById('share').click(); await wait(300);
+      return { url: location.href, auto, toast: document.getElementById('atToast').textContent, cam: c.position.toArray(), half: TM.M.half };
+    }, [lat0 + 0.002, lng0 + 0.002]);
+    await p.goto(shared.url.replace('index.html#', 'index.html?link#'));   // a full load of the copied address
+    await p.waitForFunction(() => window.TM && TM.M && !TM.applying, null, { timeout: 120000 }).catch(e => p.errs.push('link: ' + e.message));
+    const opened = await p.evaluate(() => ({ lat: TM.M.site.lat, lng: TM.M.site.lng, size: 2 * TM.M.half, mapOn: document.getElementById('mapOn').value, row: (document.querySelector('#glList .gl-row.on') || {}).dataset?.k, cInt: document.getElementById('cInt').value, style: document.querySelector('#style button.on').dataset.v, cam: TM.camera.position.toArray(), hash: location.hash, note: document.getElementById('projNote').textContent }));
+    const camOff = Math.max(...opened.cam.map((v, i) => Math.abs(v - shared.cam[i])));
+    ok(/mapOn=slope/.test(shared.auto) && /cam=/.test(shared.auto) && /Link copied|Copy the address/.test(shared.toast) && /not in the link/.test(shared.toast), `Site Model: the address follows the layer and the camera, and Share copies it (${shared.url.length} characters) "${shared.toast.slice(0, 40)}"`);
+    ok(Math.abs(opened.lat - (lat0 + 0.002)) < 1e-5 && Math.abs(opened.lng - (lng0 + 0.002)) < 1e-5 && opened.size === 1000 && opened.mapOn === 'slope' && opened.row === 'slope' && opened.cInt === '2' && opened.style === 'atlas' && camOff < 0.2 && /shared link/.test(opened.note), `Site Model: a shared link opens in a fresh load to the same site, size, layer, settings and view (camera within ${camOff.toFixed(2)} m) ${JSON.stringify({ ...opened, cam: undefined, hash: undefined })}`);
+    ok(!p.errs.length, `Site Model: shared link without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await ctx.close();
   }
 
