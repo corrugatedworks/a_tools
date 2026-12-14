@@ -279,8 +279,12 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
-ok(['pitch', 'stadium', 'track', 'sports_centre'].every(l => LD.coverClass({ leisure: l }) === 'sport') && LD.coverClass({ golf: 'fairway' }) === 'sport' && LD.coverClass({ leisure: 'park' }) === 'park' && LD.coverClass({ landuse: 'grass' }) === 'grass' && LD.COVER.sport * 18 <= 255,
-  'cover classes: sports grounds are their own class, parks and grass stay, the raster code fits a byte');
+ok(['pitch', 'stadium', 'track', 'sports_centre'].every(l => LD.coverClass({ leisure: l }) === 'sport') && LD.coverClass({ golf: 'fairway' }) === 'sport' && LD.coverClass({ leisure: 'park' }) === 'park' && LD.coverClass({ landuse: 'grass' }) === 'grass' ,
+  'cover classes: sports grounds are their own class, parks and grass stay');
+{ // Raster code colours: no blend of two codes (an anti-aliased edge) comes within 6 of a third.
+  const P = LD.CODE_RGB, segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  let worst = 1e9; P.forEach((a, i) => P.forEach((b, j) => { if (j > i) P.forEach((c, k) => { if (k !== i && k !== j) worst = Math.min(worst, segD(c, a, b)); }); }));
+  ok(P.length === Object.keys(LD.COVER).length && P.every(([r, g]) => r <= 255 && g <= 255) && worst >= 6, `cover raster: a blended edge pixel never reads as another class (closest ${worst.toFixed(1)})`); }
 { const sq = (r, cls, h) => ({ outer: [[-r, -r], [r, -r], [r, r], [-r, r]], holes: h ? [[[-h, -h], [h, -h], [h, h], [-h, h]]] : [], cls });
   ok(LD.paintOrder([sq(10, 'sport'), sq(100, 'wood'), sq(40, 'park'), sq(60, 'farmland', 55)]).map(p => p.cls).join() === 'wood,park,farmland,sport', 'cover polygons paint largest area first (holes counted out), so a pitch inside a forest ends on top'); }
 const rings = LD.assemble([[[0, 0], [10, 0]], [[10, 0], [10, 10], [0, 10]], [[0, 0], [0, 10]]]);

@@ -9,7 +9,13 @@ const rad = Math.PI / 180;
 // sport: pitches, stadiums, running tracks, sports centres and golf fairways and greens, never planted with trees.
 const COVER = { none: 0, farmland: 1, grass: 2, park: 3, orchard: 4, vineyard: 5, scrub: 6, wood: 7, wetland: 8, sand: 9, water: 10, road: 11, building: 12, sport: 13 };
 const COVER_NAMES = Object.keys(COVER);
-const CODE_STEP = 18;   // raster code v is painted as red = v × 18 (13 × 18 = 234 fits a byte)
+// Raster code v is painted as the red and green of CODE_RGB[v]. Canvas edges are anti-aliased, so an edge pixel blends
+// two codes; the points are spread so that no blend of two (a point on the segment between them) comes within 8 of a
+// third, and a blended pixel never reads as another class (with red = v × 20, the edge of a pitch on empty ground was a
+// line of vineyard).
+const CODE_RGB = [[0, 0], [78, 58], [240, 128], [193, 224], [28, 203], [234, 49], [154, 252], [138, 41], [90, 127], [59, 228], [155, 148], [33, 91], [222, 38], [5, 156]];
+const CODE_OF = new Map(CODE_RGB.map(([r, g], v) => [r * 256 + g, v]));
+const codeColor = v => `rgb(${CODE_RGB[v][0]},${CODE_RGB[v][1]},0)`;
 
 const ROAD_W = { motorway: 14, trunk: 12, primary: 10, secondary: 8.5, tertiary: 7, residential: 6, unclassified: 5.5, living_street: 5,
   service: 4, pedestrian: 5, track: 3, busway: 7, road: 5, motorway_link: 6, trunk_link: 6, primary_link: 6, secondary_link: 6, tertiary_link: 5,
@@ -169,22 +175,23 @@ function raster(layers, buildings, half, size) {
   const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
   const g = c.getContext('2d', { willReadFrequently: true }), k = size / (2 * half);
   const X = x => (x + half) * k, Y = y => (half - y) * k;
-  const fill = (pg, v) => { g.beginPath(); [pg.outer, ...(pg.holes || [])].forEach(r => { r.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.closePath(); }); g.fillStyle = `rgb(${v * CODE_STEP},0,0)`; g.fill('evenodd'); };
+  const fill = (pg, v) => { g.beginPath(); [pg.outer, ...(pg.holes || [])].forEach(r => { r.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.closePath(); }); g.fillStyle = codeColor(v); g.fill('evenodd'); };
   g.fillStyle = 'rgb(0,0,0)'; g.fillRect(0, 0, size, size);
   paintOrder(layers.cover).forEach(p => fill(p, COVER[p.cls]));
   layers.sea.forEach(p => fill(p, COVER.water));
   layers.water.forEach(p => fill(p, COVER.water));
   g.lineCap = 'round'; g.lineJoin = 'round';
-  layers.waterways.filter(w => !w.tunnel).forEach(w => { g.strokeStyle = `rgb(${COVER.water * CODE_STEP},0,0)`; g.lineWidth = Math.max(1, w.width * k); g.beginPath(); w.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
-  layers.roads.filter(r => !r.tunnel).forEach(r => { g.strokeStyle = `rgb(${COVER.road * CODE_STEP},0,0)`; g.lineWidth = Math.max(1, r.width * k); g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
+  layers.waterways.filter(w => !w.tunnel).forEach(w => { g.strokeStyle = codeColor(COVER.water); g.lineWidth = Math.max(1, w.width * k); g.beginPath(); w.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
+  layers.roads.filter(r => !r.tunnel).forEach(r => { g.strokeStyle = codeColor(COVER.road); g.lineWidth = Math.max(1, r.width * k); g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); });
   buildings.forEach(b => fill({ outer: b.outer, holes: b.holes }, COVER.building));
   const d = g.getImageData(0, 0, size, size).data, cls = new Uint8Array(size * size);
-  // Canvas paths are anti-aliased: an edge pixel blends two codes. Keep a pixel only when it is an exact code
-  // (multiples of CODE_STEP) that a neighbour shares; blended edge pixels become "none".
+  // Canvas paths are anti-aliased: an edge pixel blends two codes. Keep a pixel only when it is an exact code colour
+  // that a neighbour shares; blended edge pixels become "none".
+  const rg = q => d[4 * q] * 256 + d[4 * q + 1];
   for (let q = 0; q < cls.length; q++) {
-    const v = d[4 * q]; if (v % CODE_STEP) continue;
-    const i = q % size, same = (i > 0 && d[4 * (q - 1)] === v) || (i < size - 1 && d[4 * (q + 1)] === v) || (q >= size && d[4 * (q - size)] === v) || (q < cls.length - size && d[4 * (q + size)] === v);
-    if (same) cls[q] = v / CODE_STEP;
+    const c = rg(q), v = CODE_OF.get(c); if (!v) continue;
+    const i = q % size, same = (i > 0 && rg(q - 1) === c) || (i < size - 1 && rg(q + 1) === c) || (q >= size && rg(q - size) === c) || (q < cls.length - size && rg(q + size) === c);
+    if (same) cls[q] = v;
   }
   return { size, half, cls, at: (x, y) => { const i = Math.floor((x + half) * k), j = Math.floor((half - y) * k); return i < 0 || j < 0 || i >= size || j >= size ? 0 : cls[j * size + i]; } };
 }
@@ -315,5 +322,5 @@ function bridgeSolids(roads, ground) {
   return out;
 }
 
-window.ATLand = { wallSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { wallSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

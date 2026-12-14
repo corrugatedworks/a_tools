@@ -97,18 +97,20 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: no trees on sports grounds (14.12.2026)
+## Last done: no trees on sports grounds (PR #39, merged 14.12.2026)
 
 - Seen at ODTÜ Devrim Stadyumu: the campus forest multipolygon was painted over the pitch and filled with trees.
   `ATLand.raster` now paints cover polygons largest first (`ATLand.paintOrder`, also used by the ground and plan SVG
-  drawings), so the smaller polygon wins; water, roads and buildings stay on top. New cover class **sport** (code 13;
-  raster codes are now `v × 18`): `leisure=pitch|stadium|track|sports_centre` and `golf=fairway|green|tee|driving_range`;
+  drawings), so the smaller polygon wins; water, roads and buildings stay on top. New cover class **sport** (code 13).
+  Raster codes are now two-channel colours (`ATLand.CODE_RGB`) spread so that an anti-aliased edge never reads as
+  another class (with `v × 20` the straight edge of a track on empty ground read as a line of vineyard). Sport: `leisure=pitch|stadium|track|sports_centre` and `golf=fairway|green|tee|driving_range`;
   an open `leisure=track` line is not an area. No cover or satellite trees on it, nor on blended edge pixels next to it;
   the land cover keeps it grass or bare (`landcover.js`), the canopy step adds no tree there (`canopy.js`).
-- Live: ODTÜ 500 m, no tree on the field, track or stadium, 640 in the campus woods. Kars Kalesi built without errors,
+- Live: ODTÜ 500 m, no tree on the field, track or stadium, 640 in the campus woods. No tree on any sports polygon at
+  ODTÜ (12 tennis courts, basketball, volleyball, football), Atatürk Olimpiyat Stadyumu 1 km and Şükrü Saracoğlu 1 km. Kars Kalesi built without errors,
   but the only Overpass mirror answering that day had no walls there (not this change).
 
-## Earlier: GHS-BUILT-C and Photon (14.12.2026)
+## Earlier: GHS-BUILT-C and Photon (PR #38 with #37, merged 14.12.2026)
 
 - Part A of "Next options" below (`RD.md` §0 item 6, §3.2, §3.9). Both are in the registry (`assets/lib/sources.js`: `ghsl-c`,
   `photon`, with a `credit` line) and on `sources.html`; the nightly check covers them.
@@ -161,8 +163,8 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 ## Next options, ranked (updated 14.12.2026, kept at the owner's request)
 
 Value: H / M / L. Size: S / M / L. The owner's order: **the data sources first (A), then building height editing
-(item 1)**. Done so far from the earlier list: PR #32 on `main` (registry, nightly check, `RD.md`) and the Site Model
-step strip (PR #36).
+(item 1)**. Done and on `main`: PR #32 (registry, nightly check, `RD.md`), the Site Model step strip (PR #36),
+GHS-BUILT-C and Photon (PR #38), no trees on sports grounds (PR #39). **Next: item 1** (started 14.12.2026).
 
 **A. Data sources (state on 14.12.2026).** The registry `assets/lib/sources.js` lists only the 34 sources the tools
 already used; none of the new sources researched in `RD.md` (§3, CORS results in Ek A) is in use yet.
@@ -182,7 +184,7 @@ already used; none of the new sources researched in `RD.md` (§3, CORS results i
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
-| 1 | **Edit building heights in the 3D view**: click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | the owner wants it right after the data sources |
+| 1 | **Edit building heights in the 3D view**: click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
 | 2 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
 | 3 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, a short choice before the first build | H / M | – |
 | 4 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
