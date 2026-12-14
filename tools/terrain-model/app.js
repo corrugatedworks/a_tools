@@ -2013,6 +2013,9 @@ $('projSave').addEventListener('click', () => {
   saveBlob(name + '.atools-terrain', projectJson(), 'application/json');
 });
 $('projOpen').addEventListener('click', () => $('projFile').click());
+// The same two on the results card (Export), where they stay in reach while the setup is folded to its strip.
+$('projSave2').addEventListener('click', () => $('projSave').click());
+$('projOpen2').addEventListener('click', () => $('projFile').click());
 $('projFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
   try { await openProject(await f.text()); } catch (err) { console.error(err); $('projNote').textContent = err.why || 'The project could not be opened: ' + err.message; }
@@ -2037,7 +2040,7 @@ $('share').addEventListener('click', async () => {
     const t = document.createElement('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
     try { done = document.execCommand('copy'); } catch {} t.remove();
   }
-  ATools.toast((done ? 'Link copied.' : 'Copy the address in the address bar.') + ' It opens this site, size, layer and view. Your parcel, underlay and reference model are not in the link: use Save project for those.', 9000);
+  ATools.toast((done ? 'Link copied.' : 'Copy the address in the address bar.') + ' It opens this site, size, layer and view. Your parcel, underlay and reference model are not in the link: use Save project (top of Export) for those.', 9000);
   ATools.track('terrain-model/share');
 });
 
