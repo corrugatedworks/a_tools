@@ -60,7 +60,7 @@ async function tile(h, k) {
   return inflate(d.buffer, h.bits);
 }
 async function load(site, R, { url = URL_, max = 500 } = {}) {
-  const h = await header(url), dLat = R / 110540, dLng = R / (111320 * Math.cos(site.lat * rad));
+  const h = await header(url), dLat = R / ATUtm.mpd(site.lat)[1], dLng = R / ATUtm.mpd(site.lat)[0];
   const px = lng => (lng - h.x0) / h.sx, py = lat => (h.y0 - lat) / h.sy;
   const X0 = Math.floor(px(site.lng - dLng)), X1 = Math.floor(px(site.lng + dLng)), Y0 = Math.floor(py(site.lat + dLat)), Y1 = Math.floor(py(site.lat - dLat));
   const TA = Math.ceil(h.W / h.TW), keys = new Set();
@@ -70,7 +70,7 @@ async function load(site, R, { url = URL_, max = 500 } = {}) {
   const val = (x, y) => { const t = tiles[Math.floor(y / h.TH) * TA + Math.floor(x / h.TW)]; const v = t ? t[(y % h.TH) * h.TW + (x % h.TW)] : 0; return v > 0 && v < max ? v : 0; };
   const vals = []; for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const v = val(x, y); if (v) vals.push(v); }
   vals.sort((a, b) => a - b);
-  const mLng = 1 / (111320 * Math.cos(site.lat * rad)), mLat = 1 / 110540;
+  const mLng = 1 / ATUtm.mpd(site.lat)[0], mLat = 1 / ATUtm.mpd(site.lat)[1];
   return { median: vals.length ? vals[vals.length >> 1] : 0, cells: vals.length,
     at: (x, y) => val(Math.floor(px(site.lng + x * mLng)), Math.floor(py(site.lat + y * mLat))),
     // Every cell of the square: its middle in local metres and its value.
@@ -90,7 +90,7 @@ function moll(lat, lng) {
 // → { cells (built cells), at(x, y) → class code, of(ring) → bin of the class most cells under the footprint have
 //   (else of the cells round its middle) or null, share: { residential, 'non-residential' } built cells }.
 async function classes(site, R) {
-  const h = await header(CLS), mLng = 1 / (111320 * Math.cos(site.lat * rad)), mLat = 1 / 110540, e = 50;
+  const h = await header(CLS), mLng = 1 / ATUtm.mpd(site.lat)[0], mLat = 1 / ATUtm.mpd(site.lat)[1], e = 50;
   const [X, Y] = moll(site.lat, site.lng), [Xe, Ye] = moll(site.lat, site.lng + e * mLng), [Xn, Yn] = moll(site.lat + e * mLat, site.lng);
   const a = (Xe - X) / e, b = (Xn - X) / e, c = (Ye - Y) / e, d = (Yn - Y) / e;
   const col = (x, y) => (X + a * x + b * y - h.x0) / h.sx, row = (x, y) => (h.y0 - (Y + c * x + d * y)) / h.sy;

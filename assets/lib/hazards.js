@@ -4,7 +4,7 @@
 // ATHazards.svg(Q, F, km) → a map; ATHazards.notes(Q, F) → plain sentences.
 (function () {
 const rad = Math.PI / 180;
-const xy = (o, lat, lng) => [(lng - o.lng) * 111.32 * Math.cos(o.lat * rad), (lat - o.lat) * 110.54];
+const xy = (o, lat, lng) => { const [kx, ky] = ATUtm.mpd(o.lat); return [(lng - o.lng) * kx / 1000, (lat - o.lat) * ky / 1000]; };
 async function quakes(site, km = 150) {
   const url = 'https://earthquake.usgs.gov/fdsnws/event/1/query?' + new URLSearchParams({ format: 'geojson', latitude: site.lat.toFixed(4), longitude: site.lng.toFixed(4), maxradiuskm: km, minmagnitude: 4.5, starttime: '1900-01-01', orderby: 'magnitude', limit: 400 });
   const j = await ATools.fetchJson(url, {}, 30000);
@@ -16,7 +16,7 @@ let gemP = null;
 const first = v => { const m = /\(?\s*([-\d.]+)/.exec(String(v || '')); return m ? +m[1] : null; };
 function segKm(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]); }
 function nearFaults(gj, site, km) {
-  const out = [], dLat = km / 110.54, dLng = km / (111.32 * Math.cos(site.lat * rad));
+  const out = [], dLat = km * 1000 / ATUtm.mpd(site.lat)[1], dLng = km * 1000 / ATUtm.mpd(site.lat)[0];
   (gj.features || []).forEach(f => {
     const g = f.geometry; if (!g) return;
     const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];

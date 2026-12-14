@@ -1037,7 +1037,7 @@ addEventListener('keydown', e => {
 const ED = { site: null, h: new Map(), undo: [] };
 let SEL = null, SEL_P = null;
 const editable = b => !!(b && b.gid && !b.wall && !b.bridge);
-const sameSite = (a, b) => !!(a && b) && Math.hypot((a.lat - b.lat) * 110540, (a.lng - b.lng) * 111320 * Math.cos(a.lat * rad)) < 50;
+const sameSite = (a, b) => !!(a && b) && Math.hypot((a.lat - b.lat) * ATUtm.mpd(a.lat)[1], (a.lng - b.lng) * ATUtm.mpd(a.lat)[0]) < 50;
 const floorH = () => +$('bFloorH').value || 3;
 const fmtH = h => String(+h.toFixed(1));
 function applyEdits() {   // edited buildings take their height, the others their own
@@ -1520,7 +1520,7 @@ function printStl(scale) {
 
 function geoTiff(arr) {
   const T = M.T, n = T.n, Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half - T.step / 2, M.half + T.step / 2);
-  const dLng = T.step / (111320 * Math.cos(M.site.lat * rad)), dLat = T.step / 110540, data = new Float32Array(n * n);
+  const dLng = T.step / ATUtm.mpd(M.site.lat)[0], dLat = T.step / ATUtm.mpd(M.site.lat)[1], data = new Float32Array(n * n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = arr[(n - 1 - j) * n + i];
   return ATExport.geotiff(data, n, n, nw.lng, nw.lat, dLng, dLat);
 }
@@ -1541,7 +1541,7 @@ function mapValues(kind) {
 // A cell grid (row 0 north) as a GeoTIFF in WGS 84.
 function geoTiffCells(arr, n) {
   const Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half, M.half), st = 2 * M.half / n;
-  return ATExport.geotiff(Float32Array.from(arr, v => (isNaN(v) ? -9999 : v)), n, n, nw.lng, nw.lat, st / (111320 * Math.cos(M.site.lat * rad)), st / 110540);
+  return ATExport.geotiff(Float32Array.from(arr, v => (isNaN(v) ? -9999 : v)), n, n, nw.lng, nw.lat, st / ATUtm.mpd(M.site.lat)[0], st / ATUtm.mpd(M.site.lat)[1]);
 }
 // Outlines of the flood bands, catchments and sea level rise, as polygons in local metres (cached per model).
 function slrPolys(sel) {
@@ -1900,7 +1900,7 @@ function parcelLocal(o) {
 }
 // The parcel another tool loaded (ATools.getParcel), when it lies within 2 km of the site.
 (() => { const sp = ATools.getParcel(); if (!sp || !sp.rings || !sp.rings[0]) return; const p0 = sp.rings[0][0], s0 = site;
-  if (Math.hypot((p0[0] - s0.lat) * 110540, (p0[1] - s0.lng) * 111320 * Math.cos(s0.lat * rad)) < 2000) { PARCEL = { name: sp.name, rings: sp.rings, polygon: true }; setTimeout(() => { $('parcelNote').textContent = `${sp.name || 'Parcel'} (from the other tools).`; filesUi(); }, 0); } })();
+  if (Math.hypot((p0[0] - s0.lat) * ATUtm.mpd(s0.lat)[1], (p0[1] - s0.lng) * ATUtm.mpd(s0.lat)[0]) < 2000) { PARCEL = { name: sp.name, rings: sp.rings, polygon: true }; setTimeout(() => { $('parcelNote').textContent = `${sp.name || 'Parcel'} (from the other tools).`; filesUi(); }, 0); } })();
 function filesUi() { $('filesClear').hidden = !(PARCEL || REF || UNDER); $('refBox').hidden = !REF; $('undBox').hidden = !UNDER; filesStep(); }
 $('fParcel').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;

@@ -27,7 +27,7 @@ function areaOf(q) {
   let m = /\[bbox:\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\]/.exec(q) || /\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)/.exec(q);
   if (m) {
     const [s, w, n, e] = m.slice(1, 5).map(Number), o = { lat: (s + n) / 2, lng: (w + e) / 2 };
-    return { o, half: Math.max((n - s) * 110540, (e - w) * 111320 * Math.cos(o.lat * rad)) / 2 };
+    return { o, half: Math.max((n - s) * ATUtm.mpd(o.lat)[1], (e - w) * ATUtm.mpd(o.lat)[0]) / 2 };
   }
   let r = 0, o = null;
   for (const a of q.matchAll(/around:\s*([\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)/g)) { r = Math.max(r, +a[1]); o = { lat: +a[2], lng: +a[3] }; }
@@ -160,7 +160,7 @@ const WD = 'https://query.wikidata.org/sparql?format=json&query=';
 const KINDS = /castle|fortress|fort\b|citadel|tower|mosque|church|cathedral|basilica|chapel|synagogue|monastery|madrasa|türbe|tomb|mausoleum|minaret|bridge|aqueduct|palace|lighthouse|monument|memorial|clock tower|bath|hammam|caravanserai|han\b|inn|theatre|museum|archaeological|ruin|city walls|gate|kiosk/i;
 const wdCache = new Map();
 async function heritage(o, R) {
-  const dLat = R / 110540, dLng = R / (111320 * Math.cos(o.lat * rad)), B = { w: o.lng - dLng, s: o.lat - dLat, e: o.lng + dLng, n: o.lat + dLat };
+  const dLat = R / ATUtm.mpd(o.lat)[1], dLng = R / ATUtm.mpd(o.lat)[0], B = { w: o.lng - dLng, s: o.lat - dLat, e: o.lng + dLng, n: o.lat + dLat };
   const ck = [B.w, B.s, B.e, B.n].map(v => v.toFixed(4)).join(','); if (wdCache.has(ck)) return wdCache.get(ck);
   const q = `SELECT ?item ?itemLabel ?coord ?heritage ?h ?floors (GROUP_CONCAT(DISTINCT ?instL; separator="|") AS ?kinds) WHERE {
   SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSouthWest "Point(${B.w} ${B.s})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerNorthEast "Point(${B.e} ${B.n})"^^geo:wktLiteral. }
@@ -171,7 +171,7 @@ async function heritage(o, R) {
   SERVICE wikibase:label { bd:serviceParam wikibase:language "tr,en". }
 } GROUP BY ?item ?itemLabel ?coord ?heritage ?h ?floors LIMIT 3000`;
   const p = ATools.fetchJson(WD + encodeURIComponent(q), { headers: { Accept: 'application/sparql-results+json' } }, 25000).then(j => {
-    const byId = new Map(), xy = (lat, lng) => [(lng - o.lng) * 111320 * Math.cos(o.lat * rad), (lat - o.lat) * 110540];
+    const byId = new Map(), xy = (lat, lng) => [(lng - o.lng) * ATUtm.mpd(o.lat)[0], (lat - o.lat) * ATUtm.mpd(o.lat)[1]];
     (j.results && j.results.bindings || []).forEach(b => {
       const id = b.item.value.split('/').pop(), m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.coord.value); if (!m) return;
       const kinds = (b.kinds && b.kinds.value) || '', listed = !!b.heritage;

@@ -28,11 +28,25 @@ function fromUtm(e, nn, zone, south) {
 }
 const epsg = u => (u.south ? 32700 : 32600) + u.zone;
 
-// Local site plane (the same as ATFabric.xy): x east, y north in metres from the site point.
-const local = o => ({
-  xy: (lat, lng) => [(lng - o.lng) * 111320 * Math.cos(o.lat * rad), (lat - o.lat) * 110540],
-  ll: (x, y) => ({ lat: o.lat + y / 110540, lng: o.lng + x / (111320 * Math.cos(o.lat * rad)) })
-});
+// Metres per degree of longitude and of latitude at a latitude on the WGS84 ellipsoid: [east, north]. The prime
+// vertical radius gives the parallel (N cos φ), the meridian radius M the north–south length (110 574 m a degree at the
+// equator, 111 035 m at 40°, 111 250 m at 52°). The last answer is kept: callers ask for the same latitude many times.
+const e2 = f * (2 - f);
+let mpdLat = NaN, mpdVal = null;
+function mpd(lat) {
+  if (lat === mpdLat) return mpdVal;
+  const s = Math.sin(lat * rad), w = 1 - e2 * s * s;
+  mpdLat = lat; mpdVal = [a * Math.cos(lat * rad) / Math.sqrt(w) * rad, a * (1 - e2) / (w * Math.sqrt(w)) * rad];
+  return mpdVal;
+}
+
+// Local site plane: x east, y north in metres from the site point, with the ellipsoid's scale at the site's latitude
+// (true to a few parts in a million north–south; east–west a 5 km square is off by at most 0.03 % at its north and
+// south edges, where the parallels are shorter or longer). Every tool and library goes through mpd for this plane.
+const local = o => {
+  const [kx, ky] = mpd(o.lat);
+  return { kx, ky, xy: (lat, lng) => [(lng - o.lng) * kx, (lat - o.lat) * ky], ll: (x, y) => ({ lat: o.lat + y / ky, lng: o.lng + x / kx }) };
+};
 
 // Sentinel-2 tile (MGRS 100 km square), e.g. "35TMK", for the square whose tile covers the point.
 // Tiles are 109.8 km wide from the square's west and north edges, so pass the area's north-west corner.
@@ -44,5 +58,5 @@ function mgrs(lat, lng) {
   return { zone: u.zone, band, sq: col + row, id: u.zone + band + col + row };
 }
 
-window.ATUtm = { toUtm, fromUtm, zoneOf, epsg, local, mgrs };
+window.ATUtm = { toUtm, fromUtm, zoneOf, epsg, mpd, local, mgrs };
 })();

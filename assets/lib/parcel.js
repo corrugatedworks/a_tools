@@ -14,7 +14,7 @@ const area = r => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; retur
 
 function local(parcel, o) {
   if (!parcel || !parcel.rings || !parcel.rings.length) return null;
-  const kx = 111320 * Math.cos(o.lat * rad), ky = 110540;
+  const kx = ATUtm.mpd(o.lat)[0], ky = ATUtm.mpd(o.lat)[1];
   const rings = parcel.rings.map(r => r.map(([la, lo]) => [(lo - o.lng) * kx, (la - o.lat) * ky])).map(r => {
     const a = r[0], b = r[r.length - 1]; return r.length > 3 && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.05 ? r.slice(0, -1) : r;
   }).filter(r => r.length >= 3);
@@ -29,7 +29,7 @@ function local(parcel, o) {
 function centroid(r) { let a = 0, x = 0, y = 0; r.forEach((p, i) => { const q = r[(i + 1) % r.length], c = p[0] * q[1] - q[0] * p[1]; a += c; x += (p[0] + q[0]) * c; y += (p[1] + q[1]) * c; }); return a ? [x / (3 * a), y / (3 * a)] : r[0]; }
 function middle(parcel) {
   const r = parcel.rings[0], o = { lat: r[0][0], lng: r[0][1] }, c = centroid(local(parcel, o));
-  return { lat: o.lat + c[1] / 110540, lng: o.lng + c[0] / (111320 * Math.cos(o.lat * rad)) };
+  return { lat: o.lat + c[1] / ATUtm.mpd(o.lat)[1], lng: o.lng + c[0] / ATUtm.mpd(o.lat)[0] };
 }
 function edges(poly) {
   return poly.map((a, i) => {

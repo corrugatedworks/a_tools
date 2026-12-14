@@ -96,6 +96,7 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
+<script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -156,7 +157,7 @@ async function load() {
   $('load').disabled = false;
 }
 
-const xy = (lat, lng) => [(lng - site.lng) * 111320 * Math.cos(site.lat * rad), (lat - site.lat) * 110540];
+const xy = (lat, lng) => [(lng - site.lng) * ATUtm.mpd(site.lat)[0], (lat - site.lat) * ATUtm.mpd(site.lat)[1]];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 // Dead ends within JOIN metres of another street are joined to it: to its nearest point, splitting that edge there.
 function joinEnds(edges, nodes, JOIN = 6) {
