@@ -108,6 +108,7 @@
       <div class="tm-empty" id="empty"><b>Pick a site and press "Build model".</b><span>Ground, roads, water, trees and buildings come from open data in about half a minute.</span></div>
       <div class="tm-progress" id="progress" hidden></div>
       <div class="v-info" id="vInfo" hidden></div>
+      <button type="button" class="b-arrow" id="bArrow" hidden title="Drag up or down to change the height" aria-label="Drag to change the building height"><svg viewBox="0 0 16 28" aria-hidden="true"><path d="M8 1 L14 9 H10 V19 H14 L8 27 L2 19 H6 V9 H2 Z"/></svg></button>
     </div>
     <div class="view-tools" id="viewTools" hidden>
       <div class="seg" id="view"><button data-v="persp" class="on">3D</button><button data-v="axo">Axo</button><button data-v="plan">Plan</button><button data-v="section">Section</button></div>
@@ -123,7 +124,7 @@
       <div class="f top" data-face="top">TOP</div><div class="f n" data-face="n">N</div><div class="f s" data-face="s">S</div>
       <div class="f e" data-face="e">E</div><div class="f w" data-face="w">W</div><div class="f bottom"></div></div></div>
     <div class="tm-scale" id="scaleNote" hidden></div>
-    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Click: what is there · Double-click: focus</p>
+    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Click: what is there, or a building to edit its height · Double-click: focus</p>
 
     <section class="results" id="results" hidden>
       <div class="rc-head">

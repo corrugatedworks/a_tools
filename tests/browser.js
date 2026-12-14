@@ -626,6 +626,107 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await ctx.close();
   }
 
+  // 6b. Site Model: building heights by hand. A click selects a building; 30 m typed, another dragged by its arrow;
+  //     (the mock answers every Overpass part with all of it, so each outline comes twice: the same id, both edited)
+  //     the heights reach the GeoJSON, an OBJ, the plan SVG, the report, a saved project opened again and a shared link
+  //     opened fresh; undo and reset all; a new site clears the edits.
+  {
+    const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
+    const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
+    const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+    await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
+    const osm = F.osm(), errs = [];
+    await ctx.route('**/*', r => {
+      const u = r.request().url(), q = u.split('?')[0]; let m;
+      if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
+      if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
+      if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
+      if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (/overpass|interpreter/.test(u)) return json(r, osm);
+      if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
+      return r.abort();
+    });
+    const open = async url => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(url); return p; };
+    const p = await open('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(400);
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => errs.push('build: ' + e.message));
+    await p.waitForFunction(() => document.getElementById('progress').hidden, null, { timeout: 10000 }).catch(() => {});   // the build card covers the view a moment
+    // A building whose roof is clear on the screen (left of the card), and the click lands on it.
+    const pick = skip => p.evaluate(skip => {
+      const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = document.getElementById('results').getBoundingClientRect(), vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
+      const list = M.buildings.filter(b => b.gid && !b.wall && !b.bridge && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
+      for (const b of list) {
+        const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], s = new V(c[0], c[1], (b.z0 - M.zRef) * vx + (b.z1 - b.z0)).project(TM.camera);
+        const x = cv.left + (s.x + 1) / 2 * cv.width, y = cv.top + (1 - s.y) / 2 * cv.height;
+        if (x < cv.left + 300 || x > rc.left - 300 || y < cv.top + 140 || y > cv.bottom - 160) continue;
+        const h = TM.hitAt({ clientX: x, clientY: y }); if (h && ATFabric.inside([h.x, h.y], b.outer)) return { x, y };
+      }
+      return null;
+    }, skip);
+    const sel = () => p.evaluate(() => TM.SEL && { gid: TM.SEL.gid, h: TM.SEL.height, z: TM.SEL.z1 - TM.SEL.z0, info: document.getElementById('vInfo').innerText, field: !!document.getElementById('beM'), arrow: !document.getElementById('bArrow').hidden });
+    const a = await pick([]); if (a) { await p.mouse.click(a.x, a.y); await p.waitForTimeout(500); }
+    const A0 = await sel();
+    if (A0) { await p.fill('#beM', '30'); await p.press('#beM', 'Enter'); await p.waitForTimeout(200); }
+    const A1 = await sel();
+    const b = await pick(A0 ? [A0.gid] : []); if (b) { await p.mouse.click(b.x, b.y); await p.waitForTimeout(500); }
+    const B0 = await sel();
+    const drag = async dy => { const r = await (await p.$('#bArrow')).boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await p.mouse.down(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2 - dy, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(200); };
+    if (B0 && B0.arrow) await drag(60);
+    const B1 = await sel();
+    ok(A0 && A0.field && A0.arrow && A1.h === 30 && Math.abs(A1.z - 30) < 1e-6 && /edited by hand/.test(A1.info) && /Was [\d.]+ m: Height/.test(A1.info) && B0 && B0.gid !== A0.gid && B1 && B1.h > B0.h + 2 && !errs.length,
+      `Site Model heights: a click selects a building (${A0 && A0.info.split('\n')[0]}), 30 m typed (${A1 && A1.h} m), another dragged up by its arrow from ${B0 && B0.h} to ${B1 && B1.h} m ${errs.slice(0, 2).join(' ')}`);
+    await p.click('#beUndo'); await p.waitForTimeout(100); const U = await p.evaluate(() => ({ e: TM.edits, h: TM.SEL.height }));
+    if (B0) await drag(60);
+    const B2 = await sel();
+    ok(U.h === B0.h && Object.keys(U.e).length === 1 && U.e[A0.gid] === 30 && B2.h > B0.h + 2, `Site Model heights: Undo takes the drag back (${U.h} m) and keeps the typed 30 m; dragged again to ${B2 && B2.h} m`);
+    // Every file: GeoJSON, an OBJ (its object named with the height, 30.3 m from the sunk base to the roof), the plan SVG, the report.
+    const files = await p.evaluate(([ga, gb]) => {
+      const g = JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'building' && f.properties.edited);
+      const svg = TM.planSvg(), X = TM.exportScene(), N = TM.exportScene({ nurbs: true });
+      return { gj: [...new Set(g.map(f => f.properties.height))].sort((x, y) => x - y), svg: (svg.match(/id="Heights edited by hand"[^]*?<\/g>/) || [''])[0], mesh: X.meshes.filter(m => / \(edited\)$/.test(m.name)).map(m => m.name), ext: N.extrusions.filter(e => / \(edited\)$/.test(e.name)).map(e => +(e.z1 - e.z0).toFixed(1)),
+        stl: (() => { const s = TM.printStl(1000); return s && (s.byteLength || s.length) > 0; })(), stats: document.getElementById('stats').innerText, blocks: TM.blockCsv().split(/\r?\n/).filter(l => /,edited$/.test(l)).length };
+    }, [A0.gid, B0.gid]);
+    const [odl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="obj"]').click())]);
+    const objTxt = fs.readFileSync(await odl.path(), 'utf8'), objH = [];
+    { let cur = null, ys = []; const end = () => { if (cur && ys.length) objH.push([cur, +(Math.max(...ys) - Math.min(...ys)).toFixed(2)]); ys = []; };
+      for (const ln of objTxt.split('\n')) { if (ln.startsWith('o ')) { end(); cur = ln.slice(2); } else if (ln.startsWith('v ') && cur) ys.push(+ln.split(' ')[2]); } end(); }
+    const edObj = objH.filter(([n]) => /\(edited\)$/.test(n));
+    const hb = B2.h;
+    ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height edited by hand/.test(files.stats) && files.stl,
+      `Site Model heights: the edits reach the GeoJSON (${files.gj.join(', ')} m, edited: true), the OBJ (${edObj.map(e => e.join(' ')).join('; ')}), the NURBS .3dm (${files.ext.join(', ')}), the plan SVG, the 3D print and the site report`);
+    // Project file and shared link: both carry the edits; reset all and undo; the project opened again brings them back.
+    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave').click())]);
+    const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
+    await p.evaluate(() => document.getElementById('share').click()); await p.waitForTimeout(300);
+    const url = await p.evaluate(() => location.href);
+    const R = await p.evaluate(async text => {
+      const out = {}, hOf = id => TM.M.buildings.find(b => b.gid === id), ids = Object.keys(TM.edits);
+      TM.resetEdits(); out.reset = [Object.keys(TM.edits).length, ids.every(id => !hOf(id).edited), hOf(ids[0]).height];
+      TM.undoEdit(); out.undo = Object.keys(TM.edits).length;
+      TM.resetEdits(); await TM.openProject(text);
+      out.opened = TM.edits; out.heights = ids.map(id => +(hOf(id).z1 - hOf(id).z0).toFixed(1));
+      return out;
+    }, proj);
+    ok(pj.edits && pj.edits[A0.gid] === 30 && R.reset[0] === 0 && R.reset[1] && R.reset[2] !== 30 && R.undo === 2 && R.opened[A0.gid] === 30 && R.heights.includes(30) && R.heights.includes(+hb.toFixed(1)),
+      `Site Model heights: Reset all brings the own heights back (${R.reset[2]} m), Undo the two edits; the project file holds them and opened again builds them (${R.heights.join(', ')} m)`);
+    const q = await open(url.replace('index.html#', 'index.html?link#'));
+    await q.waitForFunction(() => window.TM && TM.M && !TM.applying, null, { timeout: 120000 }).catch(e => errs.push('link: ' + e.message));
+    const L = await q.evaluate(ids => ({ hash: location.hash, e: TM.edits, h: ids.map(id => { const b = TM.M.buildings.find(x => x.gid === id); return b && +(b.z1 - b.z0).toFixed(1); }) }), [A0.gid, B0.gid]);
+    const bh = (new URLSearchParams(url.split('#')[1]).get('bh') || '');
+    ok(bh.split('_').length === 2 && bh.length < 40 && L.h[0] === 30 && L.h[1] === +hb.toFixed(1) && L.e[A0.gid] === 30, `Site Model heights: the shared link carries them in ${bh.length} characters (bh=${bh}) and opens fresh with the same heights (${L.h.join(', ')} m)`);
+    // Rebuild of the same site keeps them; another site clears them.
+    const N = await q.evaluate(async ([la, ln]) => {
+      await TM.build(); const kept = Object.keys(TM.edits).length, n1 = new Set(TM.M.buildings.filter(b => b.edited).map(b => b.gid)).size;
+      document.getElementById('q').value = `${la},${ln}`; document.getElementById('go').click(); await new Promise(r => setTimeout(r, 300));
+      await TM.build(); return { kept, n1, after: Object.keys(TM.edits).length, n2: TM.M.buildings.filter(b => b.edited).length };
+    }, [lat0 + 0.01, lng0 + 0.01]);
+    ok(N.kept === 2 && N.n1 === 2 && N.after === 0 && N.n2 === 0 && !errs.length, `Site Model heights: a Rebuild keeps the edits (${N.n1} buildings), a new site clears them (${N.after}) ${errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
+  }
+
   // 7. Site Model with a tree height proxy (?chm=): a synthetic canopy tile, 15 m in the west half and bare in the
   //    east, served with range requests and CORS from another origin; trees take its heights.
   {
