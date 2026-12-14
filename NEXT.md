@@ -15,7 +15,8 @@ A handover note for the next working session (a person or Claude). Read this fir
 - Site language is English; the owner speaks Turkish (answer in Turkish, short and plain).
 - Rules: everything is read live in the browser (no server, no stored data); no non-commercial data
   (GlobalBuildingAtlas, FABDEM, MERIT, EOX cloudless 2017+); nothing drawn from Esri, Google or Mapbox imagery; check
-  CORS before adding a source; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
+  CORS before adding a source; GEM-15 (Google's 15 m elevation model, CC BY 4.0) may be used: the owner decided on
+  14.12.2026 that it is an elevation model, not imagery, so the imagery rule does not apply to it; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
   Never name other 3D map or site-model products or websites (ones looked at for ideas) in files, commits, PR titles
   or bodies, or issues; write the ideas as our own. A removal commit or PR does not say what was removed.
 - When the owner says so in chat, Claude may merge a PR.
@@ -108,9 +109,8 @@ One commit per item; all read live in the browser, CORS and Range checked first 
   bucket `climate-and-sustainability/gem-15_v1.1.0/<p40_p20>/w<lng>s<lat>/dtm/zall/mosaic.tif`, UTM, float), else
   GEDTM30 v1.2 (30 m, one world COG; float with predictor 2, which `cog.js` now reads); national lidar from Mapterhorn
   (zoom ≥ 13) is kept; gaps from the surface tiles. Progress, report, credits name the source and shares
-  (`ATTerrain.load(..., { ground })`, `bareHeights`, `cogHeights`, `T.ground`). The brief said the owner allowed GEM-15
-  on 14.12.2026 (an elevation model, not imagery); the rule line about it in "How to work" was not written here: the
-  owner should confirm it and add it.
+  (`ATTerrain.load(..., { ground })`, `bareHeights`, `cogHeights`, `T.ground`). The owner allowed GEM-15 on 14.12.2026
+  (an elevation model, not imagery); the rule is in "How to work".
 - **Measured tree heights without the proxy**: `ATCanopy.MIRROR` = `data.source.coop/tge-labs/meta-chm-v2` (same quadkey
   names, CORS); the switch is always shown and on; a proxy (`chmProxy`, `?chm=`) is used instead when set.
 - **National adapters** (`ATOpen.national(site)` in `assets/lib/opendata.js`): Netherlands 3DBAG LoD 2.2 roofs (switch
