@@ -69,11 +69,11 @@ function applyTo(trees, c, { cover = null, max = 60000 } = {}) {
   const sp = 5, grid = new Map(), key = (x, y) => Math.floor(x / 6) + ',' + Math.floor(y / 6);
   out.forEach(t => { const k = key(t.x, t.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(t); });
   const free = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const t of grid.get((Math.floor(x / 6) + a) + ',' + (Math.floor(y / 6) + b)) || []) if (Math.hypot(t.x - x, t.y - y) < 6) return false; return true; };
-  const BUILD = 12, ROAD = 11, WATER = 10;
+  const BUILD = 12, ROAD = 11, WATER = 10, SPORT = 13;
   for (let y = -c.half + sp / 2; y < c.half && out.length < max; y += sp) for (let x = -c.half + sp / 2; x < c.half && out.length < max; x += sp) {
     const m = maxNear(c, x, y, sp / 2); if (!(m >= 4)) continue;
     if (maxNear(c, x, y, sp * 1.2) > m + 0.5) continue;   // not the local top
-    if (cover) { const v = cover.at(x, y); if (v === BUILD || v === ROAD || v === WATER) continue; }
+    if (cover) { const v = cover.at(x, y); if (v === BUILD || v === ROAD || v === WATER || v === SPORT) continue; }
     if (!free(x, y)) continue;
     const t = { x, y, h: Math.min(m, 45), r: Math.max(1, Math.min(10, m * 0.36)), kind: 'broad', src: 'chm', measured: true };
     out.push(t); added++; const k = key(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(t);

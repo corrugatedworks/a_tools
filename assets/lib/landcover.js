@@ -11,7 +11,7 @@ const CLASSES = [null,
   { id: 4, key: 'crop', name: 'Fields, crops' }, { id: 5, key: 'wetland', name: 'Wetland' }, { id: 6, key: 'bare', name: 'Bare ground, sand, rock' },
   { id: 7, key: 'paved', name: 'Paved, sealed ground' }, { id: 8, key: 'building', name: 'Buildings' }, { id: 9, key: 'water', name: 'Water' }];
 // OpenStreetMap cover codes of ATLand.COVER.
-const C = { farmland: 1, grass: 2, park: 3, orchard: 4, vineyard: 5, scrub: 6, wood: 7, wetland: 8, sand: 9, water: 10, road: 11, building: 12 };
+const C = { farmland: 1, grass: 2, park: 3, orchard: 4, vineyard: 5, scrub: 6, wood: 7, wetland: 8, sand: 9, water: 10, road: 11, building: 12, sport: 13 };
 
 // Sample a value grid on a node grid (T: n nodes, row 0 south) at local x, y (nearest node).
 const nodeAt = (T, arr, x, y) => { const i = Math.round((x + T.half) / T.step), j = Math.round((y + T.half) / T.step); return arr[Math.max(0, Math.min(T.n - 1, j)) * T.n + Math.max(0, Math.min(T.n - 1, i))]; };
@@ -42,9 +42,10 @@ function classify({ s2, winter = null, T = null, A = null, cover = null }) {
     if (o === C.building) c = 8;
     else if (o === C.water || (sc === 6 && !(ndwi < -0.1)) || ndwi > 0.15) c = o === C.road ? 7 : 9;
     else if (o === C.road) c = 7;
-    else if (isNaN(v)) c = { [C.wood]: 1, [C.scrub]: 2, [C.grass]: 3, [C.park]: 3, [C.farmland]: 4, [C.vineyard]: 4, [C.orchard]: 4, [C.wetland]: 5, [C.sand]: 6 }[o] || 0;
-    else if (o === C.wetland || (twi > 11 && slope < 3 && ndwi > -0.25 && v > 0.15 && v < 0.6)) c = 5;
+    else if (isNaN(v)) c = { [C.wood]: 1, [C.scrub]: 2, [C.grass]: 3, [C.park]: 3, [C.farmland]: 4, [C.vineyard]: 4, [C.orchard]: 4, [C.wetland]: 5, [C.sand]: 6, [C.sport]: 3 }[o] || 0;
+    else if (o === C.wetland || (o !== C.sport && twi > 11 && slope < 3 && ndwi > -0.25 && v > 0.15 && v < 0.6)) c = 5;
     else if (v < 0.18) c = o === C.sand ? 6 : (urban(q) > 0.25 || (urban(q) > 0.1 && ndbi > 0)) ? 7 : 6;
+    else if (o === C.sport) c = 3;   // a watered pitch is as green as woods: grass all the same
     else if (o === C.farmland || o === C.vineyard) c = v > 0.65 && vw > 0.55 ? 1 : 4;
     else if (o === C.orchard) c = v > 0.45 ? 1 : 4;
     else if (o === C.wood) c = v > 0.38 ? 1 : v > 0.28 ? 2 : 3;
@@ -72,6 +73,7 @@ function classify({ s2, winter = null, T = null, A = null, cover = null }) {
     cnt.fill(0); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) cnt[cls[q + dj * n + di]]++;
     let best = cls[q]; for (let k = 1; k < 10; k++) if (cnt[k] > cnt[best] && cnt[k] >= 5) best = k;
     if (best === 8 || (best === 7 && osm[q] !== C.road && cls[q] !== 7)) continue;   // never invent a building
+    if (osm[q] === C.sport && (best === 1 || best === 2)) continue;   // nor trees on a sports ground
     out[q] = best;
   }
   const count = new Array(10).fill(0); out.forEach(c => count[c]++);
