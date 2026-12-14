@@ -1,10 +1,10 @@
 // Unit checks for shared libraries (no browser). Run: node tests/unit.js
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
-const ctx = { window: {}, console, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
+const ctx = { window: {}, console, setTimeout, clearTimeout, AbortController, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
-const { ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js', 'assets/lib/ghsl.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+const { ATGhsl: GH, ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
 ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
 ctx.ATSentinel = S2; ctx.ATTerrain = TR;
@@ -198,6 +198,61 @@ const laserChecks = (async () => {
     T('poi', { subclass: 'cafe', name: 'X' }, 1).amenity === 'cafe' && T('poi', { class: 'shop', subclass: 'supermarket' }, 1).shop === 'supermarket' && T('water', { class: 'ocean' }, 3).water === 'sea',
     'data layer: OpenFreeMap features read as OSM tags (5 m is the unknown-height default, so it is dropped)');
 }
+// GHS-BUILT-C (10 m classes): a building with no OSM height stays inside the height band of its class and takes its use.
+{
+  const site = { lat: 40.99, lng: 29.03 }, mL = 1 / 110540, mG = 1 / (111320 * Math.cos(40.99 * Math.PI / 180));
+  const sq = (x, y, w, id, tags = { building: 'yes' }) => ({ type: 'way', id, tags, geometry: [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => ({ lat: site.lat + b * mL, lon: site.lng + a * mG })) });
+  const els = [sq(0, 0, 20, 1), sq(100, 0, 20, 2), sq(-100, 0, 20, 3), sq(0, 100, 20, 4, { building: 'yes', 'building:levels': '7' }), sq(0, -100, 6, 5)];
+  // Classes by x: east of 50 m non-residential 15–30 m, west of -50 m residential up to 3 m, else residential 6–15 m.
+  const cls = { of: ring => GH.bin(ring[0][0] > 50 ? 24 : ring[0][0] < -50 ? 11 : 13) };
+  const H = F.masses({ elements: els }, site, 300, { ghsl: { at: () => 9, cls } }), C = F.masses({ elements: els }, site, 300, { ghsl: { at: () => 0, cls } }), O = F.masses({ elements: els }, site, 300, { ghsl: { at: () => 9 } });
+  const by = (ms, i) => ms.find(m => Math.abs(m.outer[0][0] - [0, 100, -100, 0, 0][i]) < 1 && Math.abs(m.outer[0][1] - [0, 0, 0, 100, -100][i]) < 1);
+  ok(by(H, 1).height >= 15 && by(H, 1).height <= 30 && by(O, 1).height < 15 && by(H, 2).height === 3 && by(O, 2).height > 3 && by(H, 0).height === by(O, 0).height && by(H, 0).est === 'ghsl-c' && by(O, 0).est === 'ghsl',
+    `GHS-BUILT-C bounds the 90 m estimate: a 15–30 m class lifts ${by(O, 1).height} m to ${by(H, 1).height} m, an up-to-3 m class lowers ${by(O, 2).height} m to 3 m, 6–15 m keeps ${by(H, 0).height} m`);
+  ok(by(C, 0).height >= 6 && by(C, 0).height <= 15 && by(C, 1).height >= 15 && by(C, 1).height <= 30 && by(C, 4).height === 6 && by(C, 0).est === 'ghsl-c',
+    `GHS-BUILT-C alone (no 90 m average): ${by(C, 0).height} m in 6–15 m, ${by(C, 1).height} m in 15–30 m, a 36 m² shed at the band's bottom (${by(C, 4).height} m)`);
+  ok(by(H, 1).use === 'non-residential' && by(H, 0).use === 'residential' && by(H, 1).band === '15–30 m' && by(H, 3).known && by(H, 3).height === 21 && by(H, 3).use === 'residential' && !by(O, 0).use,
+    'GHS-BUILT-C use: residential or non-residential on each building; OSM levels stay as tagged');
+  const B = [11, 12, 13, 14, 15, 21, 25, 5, 0].map(GH.bin);
+  ok(B[0].hi === 3 && B[2].lo === 6 && B[4].hi === Infinity && B[5].use === 'non-residential' && B[6].label === 'over 30 m' && !B[7] && !B[8] && F.band(B[2], 3).join() === '2,5' && F.band(B[3], 3.2).join() === '5,9',
+    'GHS-BUILT-C classes: 11–15 residential, 21–25 non-residential, five height bands; open space and no data give none');
+  const [x0, y0] = GH.moll(0, 0), [xe] = GH.moll(0, 180), [, yn] = GH.moll(90, 0);
+  ok(x0 === 0 && y0 === 0 && near(xe, 18040095.7, 1) && near(yn, 9020047.8, 1), 'Mollweide (ESRI:54009): origin, the edge at 180°, the pole');
+}
+// GHS-BUILT-C reader against a made-up 10 m file: tiles read by range, local metres to cells within a few metres.
+const ghslChecks = (async () => {
+  const zlib = require('zlib'), W = 3608200, OFFS = 1e6, CNTS = 3e8, DATA = 4e9, NT = Math.ceil(W / 512) * Math.ceil(1800000 / 512);
+  // Cells in 50 m stripes by column: 24 (non-residential 15–30 m), then 13 (residential 6–15 m).
+  const raw = new Uint8Array(512 * 512); for (let i = 0; i < raw.length; i++) raw[i] = Math.floor((i % 512) / 5) % 2 ? 13 : 24;
+  const tileZ = zlib.deflateSync(raw), head = new DataView(new ArrayBuffer(4096)), le = true;
+  head.setUint16(0, 0x4949); head.setUint16(2, 43, le); head.setUint16(4, 8, le); head.setBigUint64(8, 16n, le);
+  const tags = [[256, 4, 1, W], [257, 4, 1, 1800000], [258, 3, 1, 8], [259, 3, 1, 8], [317, 3, 1, 1], [322, 3, 1, 512], [323, 3, 1, 512], [324, 16, NT, OFFS], [325, 4, NT, CNTS], [33550, 12, 3, 1000], [33922, 12, 6, 1100]];
+  head.setBigUint64(16, BigInt(tags.length), le);
+  tags.forEach(([id, type, cnt, v], i) => { const e = 24 + i * 20; head.setUint16(e, id, le); head.setUint16(e + 2, type, le); head.setBigUint64(e + 4, BigInt(cnt), le); if (type === 3) head.setUint16(e + 12, v, le); else if (type === 4) head.setUint32(e + 12, v, le); else head.setBigUint64(e + 12, BigInt(v), le); });
+  [10, 10, 0].forEach((v, i) => head.setFloat64(1000 + 8 * i, v, le)); [0, 0, 0, -18041000, 9000000, 0].forEach((v, i) => head.setFloat64(1100 + 8 * i, v, le));
+  let asked = 0;
+  ctx.fetch = async (u, o) => {
+    const [a, b] = o.headers.Range.slice(6).split('-').map(Number), out = new DataView(new ArrayBuffer(b - a + 1)); asked++;
+    if (a === 0) new Uint8Array(out.buffer).set(new Uint8Array(head.buffer, 0, b + 1));
+    else if (a >= OFFS && a < CNTS) out.setBigUint64(0, BigInt(DATA), le);
+    else if (a >= CNTS && a < DATA) out.setUint32(0, tileZ.length, le);
+    else new Uint8Array(out.buffer).set(tileZ);
+    return { status: 206, arrayBuffer: async () => out.buffer };
+  };
+  try {
+    const site = { lat: 40.9875, lng: 29.0263 }, R = 1200, c = await GH.classes(site, R), mG = 1 / (111320 * Math.cos(site.lat * Math.PI / 180));
+    // Points in the middle of a stripe (by the exact projection) must read that stripe's class.
+    let n = 0, bad = 0;
+    for (let y = -R + 50; y < R; y += 400) for (let x = -R + 10; x < R - 10; x += 1.3) {
+      const [X] = GH.moll(site.lat + y / 110540, site.lng + x * mG), col = (X + 18041000) / 10, f = col % 5;
+      if (f < 2 || f > 3) continue;
+      n++; if (c.at(x, y) !== (Math.floor((Math.floor(col) % 512) / 5) % 2 ? 13 : 24)) bad++;
+    }
+    const b = c.of([[-8, -8], [8, -8], [8, 8], [-8, 8]]);
+    ok(n > 500 && !bad && c.cells > 50000 && c.share.residential && c.share['non-residential'] && b && /^(residential|non-residential)$/.test(b.use) && asked < 30,
+      `GHS-BUILT-C reader: ${n} points mid-stripe all read their class over 2.4 km (${bad} wrong), ${c.cells} built cells, ${asked} range requests`);
+  } finally { delete ctx.fetch; }
+})();
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -217,7 +272,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
-  Promise.all([sunChecks, laserChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 const rings = LD.assemble([[[0, 0], [10, 0]], [[10, 0], [10, 10], [0, 10]], [[0, 0], [0, 10]]]);

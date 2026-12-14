@@ -3,7 +3,8 @@
 // origin, as a browser would, and opens an issue when one stops answering or stops sending CORS headers.
 // Later: sources.html, sheet credits and the report's source list can be made from this list too.
 //
-// Entry: { id, name, licence, tools: [...], probe: { url, tile, range, post, cors }, group, known }
+// Entry: { id, name, licence, credit, tools: [...], probe: { url, tile, range, post, cors }, group, known }
+// - credit: the line to print where the source is used (when it asks for one).
 // - probe.url: a small request that shows the source works. {lat} {lng} are the test site (Kadıköy), {z}/{x}/{y} its
 //   tile at probe.tile, {today} today's date.
 // - probe.range: ask for the first kilobyte (cloud-optimised files); 206 or 200 both count.
@@ -27,12 +28,18 @@ const S = [
     probe: { url: 'https://overturemaps-extras-us-west-2.s3.amazonaws.com/?list-type=2&prefix=tiles/&delimiter=/' } },
   { id: 'nominatim', name: 'Nominatim (place search)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Kad%C4%B1k%C3%B6y' } },
+  { id: 'photon', name: 'Photon (place search stand-in, komoot)', licence: 'ODbL', credit: 'Place search by Photon (komoot), © OpenStreetMap contributors', tools: ['all'],
+    probe: { url: 'https://photon.komoot.io/api/?limit=1&q=Kad%C4%B1k%C3%B6y' } },
   { id: 'osm-tiles', name: 'OpenStreetMap standard tiles', licence: 'ODbL · OSMF tile policy', tools: ['all'],
     probe: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', tile: 12, cors: false } },
 
   // ---------- Building heights and people ----------
   { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study'],
+    credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
+  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study', 'zoning'],
+    credit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)',
+    probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
   { id: 'ghsl-pop', name: 'GHSL GHS-POP', licence: 'CC BY 4.0', tools: ['walkability'],
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
   { id: 'wikidata-sparql', name: 'Wikidata Query Service', licence: 'CC0', tools: ['site-model', 'precedents', 'all'],

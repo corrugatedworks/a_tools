@@ -250,7 +250,7 @@ async function run() {
   if (osm.status === 'fulfilled') {
     const j = osm.value, ms = ATFabric.masses(j, o, L0 + depth + 60, {   // coordinates are from A, so the box must reach past B
       defH: +$('defH').value || 9, floorH: 3, ghsl: G, heritage: C && C.heritage });
-    usedGhsl = ms.some(m => m.est === 'ghsl');
+    usedGhsl = ms.some(m => /^ghsl/.test(m.est || '')) ? ATGhsl.names(G) : '';
     ms.forEach(m => {
       const iv = cutIntervals(m, L0, b), h = m.z1 - m.z0, lv = m.tags && m.tags['building:levels'] ? +m.tags['building:levels'] : null, name = m.tags && m.tags.name || '';
       iv.forEach(([t0, t1]) => cut.push({ t0, t1, h, known: m.known, lv, name, z: Math.min(zAt(t0), zAt(t1), zAt((t0 + t1) / 2)) }));
@@ -441,7 +441,7 @@ $('print').onclick = () => { if (!result) return; ATSheet.dialog({ title: 'Site 
     site: (ATools.getSite() || {}).name || r.name || 'Site', coords: `A ${r.A.lat.toFixed(5)}, ${r.A.lng.toFixed(5)} → B ${r.B.lat.toFixed(5)}, ${r.B.lng.toFixed(5)}`,
     scale: pg.fits && vex === 1 ? S : null, scaleBar: pg.fits ? { scale: S } : null, north: false,
     notes: [pg.fits ? '' : `At 1:${S} the section does not fit this paper, so it is drawn smaller: choose Auto or a larger paper for a true scale.`, `${r.cut.length} buildings cut, ${r.beyond.length} seen beyond (${r.depth} m behind).`, r.hw ? `Street H/W at ${r.hw.name || 'the street'}: ${(r.hw.H / r.hw.W).toFixed(2)} (W ${f1(r.hw.W)} m).` : '', 'Early design and education use; survey before construction.'].filter(Boolean),
-    sources: `Buildings and streets © OpenStreetMap contributors (ODbL); heights from tags${usedGhsl ? ', else GHS-BUILT-H 2018, EC JRC (CC BY 4.0)' : ''}, else ${$('defH').value} m. Terrain: ${terrSrc}. Made with a_tools.`,
+    sources: `Buildings and streets © OpenStreetMap contributors (ODbL); heights from tags${usedGhsl ? `, else ${usedGhsl} 2018, EC JRC (CC BY 4.0)` : ''}, else ${$('defH').value} m. Terrain: ${terrSrc}. Made with a_tools.`,
     draw: A => ATSheet.atScale(svg, pg.A, pg.fits) });
 } }); };
 </script>

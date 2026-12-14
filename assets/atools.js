@@ -125,10 +125,46 @@
   // One-line message for a failed load, e.g. errorText(e, 'buildings').
   const errorText = (e, what) => `Could not load ${what}. ${(e && e.why) || 'Something went wrong.'} Try again in a minute${/too big/.test((e && e.why) || '') ? ' or pick a smaller area' : ''}.`;
 
-  async function geocode(q) {
+  // Place search: Nominatim, with Photon (komoot, the same OpenStreetMap data) as a stand-in when Nominatim fails,
+  // finds nothing, or has not answered within GEO_SLOW; then whichever finds the place first. → { lat, lng, name, by }
+  // or null when neither finds it. A toast says when Photon answered. (Tests set window.ATOOLS_GEO_SLOW.)
+  const GEO_SLOW = () => window.ATOOLS_GEO_SLOW != null ? window.ATOOLS_GEO_SLOW : 4000;
+  async function nominatim(q) {
     const j = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {}, 15000);
     if (!j[0]) return null;
-    return { lat: +j[0].lat, lng: +j[0].lon, name: j[0].display_name.split(',').slice(0, 2).join(',').trim() };
+    return { lat: +j[0].lat, lng: +j[0].lon, name: j[0].display_name.split(',').slice(0, 2).join(',').trim(), by: 'nominatim' };
+  }
+  async function photon(q) {
+    const j = await fetchJson('https://photon.komoot.io/api/?limit=5&q=' + encodeURIComponent(q), {}, 12000), fs = ((j && j.features) || []).filter(f => f.geometry);
+    if (!fs.length) return null;
+    // Photon does not rank places by size: when the first answer is a settlement, take the largest settlement of
+    // that name ("Kadıköy": the Istanbul district, not a village of that name). Other answers (a castle) stay first.
+    const RANK = ['city', 'town', 'borough', 'suburb', 'quarter', 'neighbourhood', 'village', 'hamlet'], rk = f => { const i = RANK.indexOf((f.properties || {}).osm_value); return i < 0 ? 99 : i; };
+    const f = rk(fs[0]) === 99 ? fs[0] : fs.filter(g => rk(g) < 99 && (g.properties || {}).name === fs[0].properties.name).reduce((a, g) => rk(g) < rk(a) ? g : a);
+    const p = f.properties || {}, [lng, lat] = f.geometry.coordinates;
+    const name = [p.name, p.district, p.city || p.county, p.state].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 2).join(', ');
+    return { lat: +lat, lng: +lng, name: name || q, by: 'photon' };
+  }
+  // The first of the promises to give a place; null when all give none; throws when all fail.
+  const firstHit = ps => new Promise((res, rej) => {
+    let left = ps.length, err = null, none = false;
+    const one = () => { if (!--left) none || !err ? res(null) : rej(err); };
+    ps.forEach(p => p.then(r => { if (r) res(r); else { none = true; one(); } }, e => { err = err || e; one(); }));
+  });
+  async function geocode(q) {
+    const n = nominatim(q); n.catch(() => {});
+    let timer, first;
+    try { first = await Promise.race([n, new Promise(r => { timer = setTimeout(() => r('slow'), GEO_SLOW()); })]); }
+    catch (e) { first = e; }
+    finally { clearTimeout(timer); }
+    if (first && first.by) return first;
+    const p = photon(q);
+    let hit;
+    try { hit = await (first === 'slow' ? firstHit([n, p]) : firstHit([p])); }
+    catch (e) { if (first === null) return null; throw first instanceof Error ? first : e; }
+    if (hit && hit.by === 'photon')
+      toast(first === null ? 'Nominatim found nothing, so this place was found with Photon (OpenStreetMap data).' : 'The place search (Nominatim) is busy, so this place was found with Photon (OpenStreetMap data).', 7000);
+    return hit;
   }
 
   function download(name, text, type) {

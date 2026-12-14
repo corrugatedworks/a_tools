@@ -73,16 +73,22 @@
       <div class="item"><h3><a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a> and OpenStreetMap map tiles<span class="lic">ODbL · OSMF tile policy</span></h3>
         <div class="what">Finding a place by name, and the grey background map you tap to choose a site.</div>
         <div class="where"><b>Read from</b> nominatim.openstreetmap.org and tile.openstreetmap.org.<div class="tools"><span>every tool</span></div></div></div>
+      <div class="item"><h3><a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> (komoot)<span class="lic">OSM data, ODbL</span></h3>
+        <div class="what">A second place search over the same OpenStreetMap data. Used automatically when Nominatim is busy, slow or finds nothing; a short message then says the place was found here.</div>
+        <div class="where"><b>Read from</b> photon.komoot.io.<div class="tools"><span>every tool, as a stand-in</span></div></div></div>
     </div>
   </section>
 
   <section id="heights">
     <h2><span class="no">02</span>Building heights</h2>
-    <p class="lead2">All tools give a building the same height, in this order: what OpenStreetMap says, else the satellite estimate, else a landmark rule.</p>
+    <p class="lead2">All tools give a building the same height, in this order: what OpenStreetMap says, else a landmark's own height or rule, else the satellite estimate.</p>
     <div class="src">
       <div class="item"><h3><a href="https://human-settlement.emergency.copernicus.eu" target="_blank" rel="noopener">GHSL · GHS-BUILT-H</a><span class="lic">CC BY 4.0 · EC JRC</span></h3>
         <div class="what">The average height of buildings in every 90 m square, worked out from satellite data by the European Commission's Joint Research Centre. A building with no height in OpenStreetMap takes the local average, with a floor more or less so a street does not look flat.</div>
         <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Site Model</span><span>Isometric</span><span>Urban Analysis</span><span>Site Section</span><span>Sun Study</span><span>Zoning</span><span>Site Sheet</span></div></div></div>
+      <div class="item"><h3><a href="https://human-settlement.emergency.copernicus.eu/ghs_buC2023.php" target="_blank" rel="noopener">GHSL · GHS-BUILT-C</a><span class="lic">CC BY 4.0 · EC JRC</span></h3>
+        <div class="what">Every 10 m square marked residential or non-residential, with a height band (up to 3, 3–6, 6–15, 15–30, over 30 m). A building with no height in OpenStreetMap stays inside the band of the squares it covers, and takes their use; Site Model shows the use in the building's info, the report and the GeoJSON export.</div>
+        <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Site Model</span><span>Isometric</span><span>Site Section</span><span>Sun Study</span><span>Zoning</span><span>Site Sheet</span></div></div></div>
       <div class="item"><h3><a href="https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php" target="_blank" rel="noopener">GHSL · GHS-POP</a><span class="lic">CC BY 4.0 · EC JRC</span></h3>
         <div class="what">How many people live in every 90 m square (2025 estimate), so Walkability can say how many people live within a 5, 10 and 15 minute walk.</div>
         <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Walkability</span></div></div></div>
