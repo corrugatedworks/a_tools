@@ -22,7 +22,7 @@ function drawSquare() {
 function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
   $('where').textContent = (s.name ? s.name + ' · ' : '') + s.lat.toFixed(5) + ', ' + s.lng.toFixed(5);
-  if (save) ATools.setSite(s);
+  if (save) { ATools.setSite(s); queueHash(); }
 }
 setSite(site, false);
 pick.fitBounds(square.getBounds(), { padding: [12, 12] });
@@ -538,7 +538,7 @@ function newControls() {
   const c = new OrbitControls(camera, renderer.domElement);
   c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
   c.zoomToCursor = true; c.enableDamping = false;
-  c.addEventListener('change', () => requestRender());
+  c.addEventListener('change', () => { requestRender(); if (M) queueHash(); });   // the shared link follows the camera
   return c;
 }
 const hemi = new THREE.HemisphereLight(0xffffff, 0xb8b2a6, 1.35); hemi.position.set(0, 0, 1); scene.add(hemi);
@@ -1760,12 +1760,15 @@ $('filesClear').addEventListener('click', () => {
   if (M) { M.parcel = null; repaint(); report(); } filesUi(); requestRender();
 });
 
-// ---------- Project file (.atools-terrain): the site, size, settings and your parcel and underlay ----------
+// ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
+// The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
+// camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
-function projectJson() {
+const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference model: not in the link
+function stateOf() {
   const P = { format: 'atools-terrain', version: 1, saved: new Date().toISOString(), site: { ...site }, settings: {}, segs: {} };
   SETTINGS.forEach(id => { const e = $(id); if (e) P.settings[id] = e.type === 'checkbox' ? e.checked : e.value; });
   SEGS.forEach(id => { P.segs[id] = segVal(id); });
@@ -1774,38 +1777,81 @@ function projectJson() {
     P.data = { s2: M.s2 && M.s2.id, s2w: M.s2w && M.s2w.id, overture: M.overture || null, windYear: M.wind ? M.wind.year : null, dem: M.T.src, built: M.built.toISOString() };
     P.camera = { position: camera.position.toArray(), target: controls.target.toArray(), zoom: camera.zoom };
   }
+  return P;
+}
+const DEFAULTS = stateOf();   // the page as it opens: the link carries only what differs from it
+function projectJson() {
+  const P = stateOf();
   if (PARCEL) P.parcel = PARCEL;
   if (UNDER) P.underlay = { name: UNDER.name, image: UNDER.canvas.toDataURL('image/jpeg', 0.85) };
   if (REF) P.reference = { name: REF.name, note: 'Open the model file again under Your files: models are not stored in the project.' };
   return JSON.stringify(P, null, 1);
 }
-async function openProject(text) {
-  const P = JSON.parse(text);
-  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This is not an a_tools Site Model project.' });
-  setSite(P.site); pick.fitBounds(square.getBounds(), { padding: [12, 12] });
-  const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
-  press('size', P.segs.size); press('detail', P.segs.detail);
-  Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
-  $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
-  PARCEL = P.parcel || null;
-  UNDER = null;
-  if (P.underlay && P.underlay.image) { const img = new Image(); img.src = P.underlay.image; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); UNDER = { canvas: c, w: c.width, h: c.height, name: P.underlay.name }; }
-  filesUi();
-  $('parcelNote').textContent = PARCEL ? `${PARCEL.name} (from the project).` : $('parcelNote').textContent;
-  $('projNote').textContent = `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}. Building it again from the live data${P.data && P.data.s2 ? `, with the same Sentinel-2 scenes (${P.data.s2.split('_')[2] || P.data.s2})` : ''}…` + (P.reference ? ` ${P.reference.note}` : '');
-  PIN = P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null;
-  await build();
-  // After the build: the look, the view, the camera, the sun and the laser scale as saved.
-  const st = P.settings || {};
+// The link: #at=lat,lng&n=name&size=1000&mapOn=slope&…&cam=x,y,z,tx,ty,tz,zoom&pin=s2~s2w~overture~windYear
+function linkHash(P = stateOf()) {
+  const q = new URLSearchParams(), r = v => +(+v).toFixed(1);
+  q.set('at', `${(+P.site.lat).toFixed(5)},${(+P.site.lng).toFixed(5)}`); if (P.site.name) q.set('n', P.site.name);
+  SEGS.forEach(id => { if (P.segs[id] != null && (P.segs[id] !== DEFAULTS.segs[id] || id === 'size')) q.set(id, P.segs[id]); });
+  SETTINGS.forEach(id => { const v = P.settings[id]; if (!FILE_ONLY.test(id) && v != null && v !== DEFAULTS.settings[id]) q.set(id, typeof v === 'boolean' ? +v : v); });
+  if (P.camera) q.set('cam', [...P.camera.position.map(r), ...P.camera.target.map(r), +(+P.camera.zoom || 1).toFixed(3)].join(','));
+  if (P.data && (P.data.s2 || P.data.s2w || P.data.overture || P.data.windYear)) q.set('pin', [P.data.s2, P.data.s2w, P.data.overture, P.data.windYear].map(v => v || '').join('~'));
+  return q.toString();
+}
+function stateFromHash(h) {
+  const q = new URLSearchParams(h.replace(/^#/, '')), at = (q.get('at') || '').split(',').map(Number);
+  if (at.length !== 2 || !at.every(Number.isFinite) || Math.abs(at[0]) > 85 || Math.abs(at[1]) > 180) return null;
+  const P = { site: { lat: at[0], lng: at[1] }, segs: { ...DEFAULTS.segs }, settings: {} };
+  if (q.get('n')) P.site.name = q.get('n');
+  SEGS.forEach(id => { if (q.has(id)) P.segs[id] = q.get(id); });
+  SETTINGS.forEach(id => { if (FILE_ONLY.test(id)) return; const d = DEFAULTS.settings[id], v = q.has(id) ? q.get(id) : d; P.settings[id] = typeof d === 'boolean' ? v === true || v === '1' : v; });
+  const c = (q.get('cam') || '').split(',').map(Number);
+  if (c.length === 7 && c.every(Number.isFinite)) P.camera = { position: c.slice(0, 3), target: c.slice(3, 6), zoom: c[6] };
+  const pin = (q.get('pin') || '').split('~');
+  if (q.has('pin')) P.data = { s2: pin[0] || null, s2w: pin[1] || null, overture: pin[2] || null, windYear: +pin[3] || null };
+  return P;
+}
+let applying = false, AFTER = null;   // AFTER: a large shared model waits for Build model, then takes its layer and view
+// Sets the site and settings, builds, then the look, the view and the camera. files: false keeps your own files (a link).
+async function applyState(P, { files = true, ask = false, note = '' } = {}) {
+  applying = true;
+  try {
+    setSite(P.site); pick.fitBounds(square.getBounds(), { padding: [12, 12] });
+    const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
+    press('size', P.segs.size); press('detail', P.segs.detail);
+    Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
+    $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
+    if (files) {
+      PARCEL = P.parcel || null;
+      UNDER = null;
+      if (P.underlay && P.underlay.image) { const img = new Image(); img.src = P.underlay.image; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); UNDER = { canvas: c, w: c.width, h: c.height, name: P.underlay.name }; }
+      filesUi();
+      $('parcelNote').textContent = PARCEL ? `${PARCEL.name} (from the project).` : $('parcelNote').textContent;
+    }
+    PIN = P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null;
+    buildSum();
+    if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; ATools.toast(`Shared link: ${P.site.name || 'a site'}, ${sizeText()}. Press Build model to build it.`, 9000); return; }
+    $('projNote').textContent = `${note} Building it again from the live data${P.data && P.data.s2 ? `, with the same Sentinel-2 scenes (${P.data.s2.split('_')[2] || P.data.s2})` : ''}…`;
+    await build();
+    afterState(P, files);
+    $('projNote').textContent = note;
+  } finally { applying = false; queueHash(); }
+}
+// After the build: the look, the view, the camera, the sun and the laser scale as saved.
+function afterState(P, files = true) {
+  const st = P.settings || {}, press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
   ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; });
   press('style', P.segs.style); press('sunDay', P.segs.sunDay); press('secDir', P.segs.secDir); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
   $('satBox').hidden = segVal('style') !== 'sat';
   ensureExtra($('mapOn').value);
   if (P.camera && M) { camera.position.fromArray(P.camera.position); controls.target.fromArray(P.camera.target); if (P.camera.zoom) { camera.zoom = P.camera.zoom; camera.updateProjectionMatrix(); } controls.update(); }
   if ($('sFlow').checked || $('sShade').checked || $('mapOn').value || UNDER || PARCEL) repaint();
-  if (M) { M.parcel = parcelLocal(M.site); report(); }
+  if (M && files) { M.parcel = parcelLocal(M.site); report(); }
   updateSun(); drawRose(); requestRender(); glDraw(); foldSums(); buildSum();
-  $('projNote').textContent = `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}.` + (P.reference ? ` ${P.reference.note}` : '');
+}
+async function openProject(text) {
+  const P = JSON.parse(text);
+  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This is not an a_tools Site Model project.' });
+  await applyState(P, { note: `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}.` + (P.reference ? ` ${P.reference.note}` : '') });
 }
 $('projSave').addEventListener('click', () => {
   const name = M ? base() : `terrain-${ATools.slug(site.name || `${site.lat.toFixed(4)}-${site.lng.toFixed(4)}`)}-${SIZE}m`;
@@ -1815,6 +1861,29 @@ $('projOpen').addEventListener('click', () => $('projFile').click());
 $('projFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
   try { await openProject(await f.text()); } catch (err) { console.error(err); $('projNote').textContent = err.why || 'The project could not be opened: ' + err.message; }
+});
+// The address follows the model (replaceState: no new history entry per change), so it can be copied at any time.
+let hashT = 0;
+function writeHash() { if (applying || AFTER) return; const h = '#' + linkHash(); if (h !== location.hash) history.replaceState(history.state, '', h); }
+function queueHash() { clearTimeout(hashT); hashT = setTimeout(writeHash, 400); }
+['click', 'change', 'input'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('#atToast, #q')) queueHash(); }, true));
+async function openLink(h) {
+  const P = stateFromHash(h); if (!P) return false;
+  const big = +P.segs.size >= 3000, note = `Opened a shared link to ${P.site.name || 'a site'}. Your own files (parcel, underlay, reference model) are not in links.`;
+  try { await applyState(P, { files: false, ask: big, note }); } catch (err) { console.error(err); $('projNote').textContent = 'The link could not be opened: ' + (err.why || err.message); }
+  return true;
+}
+window.addEventListener('hashchange', () => { if (location.hash.slice(1) !== linkHash()) openLink(location.hash); });
+$('share').addEventListener('click', async () => {
+  clearTimeout(hashT); writeHash();
+  const url = location.href;
+  let done = false;
+  try { await navigator.clipboard.writeText(url); done = true; } catch {
+    const t = document.createElement('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
+    try { done = document.execCommand('copy'); } catch {} t.remove();
+  }
+  ATools.toast((done ? 'Link copied.' : 'Copy the address in the address bar.') + ' It opens this site, size, layer and view. Your parcel, underlay and reference model are not in the link: use Save project for those.', 9000);
+  ATools.track('terrain-model/share');
 });
 
 // ---------- Layout: setup steps, the results card, the ground layer picker ----------
@@ -1908,9 +1977,15 @@ function layoutAfterBuild() {
   const first = $('results').hidden; card.open(true); if (first) card.show('layers');
   ['viewTools', 'viewHint'].forEach(id => { $(id).hidden = false; });
   ATools.stepDone($('gData')); ATools.stepDone($('gShape'));
-  glDraw(); foldSums();
+  glDraw(); foldSums(); queueHash();
 }
 function filesStep() { ATools.stepDone($('gFiles'), !!(PARCEL || REF || UNDER)); }
 
-$('build').onclick = () => { pick.atFull && pick.atFull(false); build(); };
-window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+$('build').onclick = async () => {
+  pick.atFull && pick.atFull(false);
+  const P = AFTER; AFTER = null; await build();
+  if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
+};
+window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+// A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
+if (location.hash.length > 1) openLink(location.hash);

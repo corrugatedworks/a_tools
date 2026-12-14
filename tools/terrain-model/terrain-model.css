@@ -119,3 +119,7 @@
   box-shadow: var(--float); font-size: 12px; line-height: 1.45; pointer-events: none; }
 .v-info[hidden] { display: none; }
 .vbtn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+/* Share: copies the link to the model (the address keeps its state) */
+.rc-share { flex: none; align-self: center; margin-left: 8px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink-2); font: 500 12px var(--font); cursor: pointer; }
+.rc-share:hover { background: var(--surface-2); color: var(--ink); }
+.rc-share + .rc-min { margin-left: 2px; }

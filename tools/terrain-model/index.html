@@ -93,7 +93,7 @@
         </div>
         <button id="filesClear" class="btn" style="margin-top:8px" hidden>Remove my files</button>
       </div>
-      <p class="hint" id="projNote">Save project keeps the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server.</p>
+      <p class="hint" id="projNote">Save project keeps the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server. Share (on the results card) copies a link to the model instead: the site, size, settings, layer and view, but not your parcel, underlay or reference model.</p>
     </div>
     <div class="action-bar">
       <p class="hint" id="status" aria-live="polite"></p>
@@ -127,7 +127,7 @@
 
     <section class="results" id="results" hidden>
       <div class="rc-head">
-        <div class="rc-top"><b id="rcTitle">Site</b><span class="rc-meta" id="rcMeta"></span></div>
+        <div class="rc-top"><b id="rcTitle">Site</b><span class="rc-meta" id="rcMeta"></span><button type="button" class="rc-share" id="share" title="Copy a link to this model: site, size, layer and view">Share</button></div>
         <div class="rc-tabs"><button data-tab="layers">Layers</button><button data-tab="view">View</button><button data-tab="analysis">Analysis</button><button data-tab="report">Report</button><button data-tab="export">Export</button></div>
       </div>
       <div class="rc-body">
