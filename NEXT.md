@@ -105,6 +105,31 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 - Open: a QR code drawn in the page (optional, no outside service); `RD.md` and the data source registry are still in
   PR #32 (`data-source-check`), not on `main`. Next road map items: see `RD.md` §0 and §7.
 
+## Next options, ranked (14.12.2026, kept at the owner's request)
+
+Value: H / M / L. Size: S / M / L. ★ = recommended top 3. The owner picks; nothing here is started.
+
+| # | Work | Value / size | Depends on |
+|---|---|---|---|
+| ★1 | Review and merge PR #32: data source registry, nightly CORS check, `RD.md` on `main` | H / S | – (the owner merges) |
+| ★2 | Site Model: left panel folds to a thin step strip after building; results card folds; card no longer covers Reset at 1280 px | H / S | – |
+| ★3 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
+| 4 | GHS-BUILT-C (10 m): better height and use for untagged buildings | H / S | #32 (add to the registry) |
+| 5 | Fault, earthquake and population lines in the Site Model report (code exists) | M–H / S | – |
+| 6 | Photon fallback for place search | M / S | – |
+| 7 | QR code for Share, drawn in the page, no outside service | M / S | PR #33 (merged) |
+| 8 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, offered as a short "starting style" choice before the first build | H / M | – |
+| 9 | Export by target program, plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM by default; absolute, or centred with the offset kept in the file) | H / M–L | – |
+| 10 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
+| 11 | Urban heat map (Landsat surface temperature, Planetary Computer) | H / M | #32 advised; free token |
+| 12 | CORINE land cover layer | M / S–M | #32 advised |
+| 13 | Iso Map bridges as decks, as in Site Model | M / S–M | – |
+| 14 | OpenAerialMap via the proxy (`chmProxy`) | L–M / S | the owner deploys the Netlify proxy (free tier) |
+| 15 | Dark clay style for the model in the dark theme (exports stay light) | L / M | – |
+
+After these (road map phase 2, size L): GEDTM30 bare-ground option, sky view factor and viewshed. Smaller ideas: a
+frame and label for printed models; a page that shows which data covers a given place (built from the registry).
+
 ## Later (open items)
 
 - New data sources still to add: CORINE land cover (EEA ArcGIS, CORS echoes origin), annual land cover 2017–2023
