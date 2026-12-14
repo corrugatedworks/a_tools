@@ -523,11 +523,23 @@ function satImage() {
     if (!M.oam) { const m0 = M; m0.oam = { loading: true }; $('status').textContent = 'Looking for an open drone or aerial image on OpenAerialMap…';
       ATOpen.aerial(m0.site, m0.half, { px: SIZE <= 1000 ? 2048 : 1536 }).then(r => { m0.oam = r; $('status').textContent = `Aerial image: ${r.credit}.`; }, e => { m0.oam = { error: e.why }; $('status').textContent = (e.why || 'OpenAerialMap could not be reached from this browser.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
+  if ($('satSrc').value === 'satlas') {
+    if (M.satlas && M.satlas.rgb) return M.satlas;
+    if (!M.satlas) { const m0 = M; m0.satlas = { loading: true }; $('status').textContent = 'Loading the Satlas 2.5 m image…';
+      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(SIZE / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'Satlas 2023: Sentinel-2 sharpened by AI to about 2.5 m. Small details can be invented; check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
+  }
   if ($('satSrc').value === 'eox') {
     if (M.eox && M.eox.rgb) return M.eox;
     if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(SIZE / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; }).then(() => { if (M === m0) repaint(); }); }
   }
   return M.s2 && M.s2.rgb ? M.s2 : null;
+}
+
+// Credit line of the image under the ground layer, when one is shown ('' otherwise).
+function imgCredit() {
+  if (!M || segVal('style') !== 'sat') return '';
+  const s = satImage();
+  return !s ? '' : s === M.satlas ? ATSentinel.satlasCredit : s === M.eox ? ATSentinel.eoxCredit : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2 && M.s2.date ? ', ' + M.s2.date : '');
 }
 
 // ---------- 3D scene ----------
@@ -1257,7 +1269,7 @@ function report() {
   $('stats').innerHTML += siteSummary(stat);
   const s2 = M.s2 ? `Sentinel-2 ${M.s2.date}. ` : '';
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers) ? ` Overture Maps ${M.overture.slice(0, 10)}: ${M.from.overtureBuildings.toLocaleString('en-US')} buildings traced from imagery or other sources${M.from.overtureLayers ? ', roads, water and land cover' : ''}.` : '';
-  const more = [M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `${M.places.length} place names from Wikidata (${M.heritage.length} listed or historic items) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial image: ${M.oam.credit}.` : '', M.eox && M.eox.rgb ? ATSentinel.eoxCredit + '.' : ''].filter(Boolean).join(' ');
+  const more = [M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `${M.places.length} place names from Wikidata (${M.heritage.length} listed or historic items) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial image: ${M.oam.credit}.` : '', M.eox && M.eox.rgb ? ATSentinel.eoxCredit + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; small details can be invented by the model).' : ''].filter(Boolean).join(' ');
   $('sources').textContent = `Elevation: ${M.T.src}. ${s2}OpenStreetMap ${M.osmTime ? 'as of ' + M.osmTime.slice(0, 10) : ''}.${ov} Unknown building heights from GHSL where built (${ATGhsl.names(M.ghsl) || 'none reached'}). ${more}`;
 }
 
@@ -1400,7 +1412,7 @@ async function download(kind, btn) {
     if (kind === 'pdf') printPlan();
     if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Site plan added to the board of the Site Board.'); }
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
-    if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => paint(4096, { trees: true }).toBlob(r)), 'image/png');
+    if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(paint(4096, { trees: true })).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
       const k = $('mapOn').value, v = k ? mapValues(k) : null;
@@ -1423,6 +1435,14 @@ async function download(kind, btn) {
 }
 document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => download(b.dataset.x, b)));
 
+// The plan PNG carries its credit line at the foot, the imagery's when one is shown.
+function creditStrip(c) {
+  const g = c.getContext('2d'), px = c.width, fs = Math.round(px / 160), txt = [imgCredit(), '© OpenStreetMap contributors', ATools.CREDIT || ''].filter(Boolean).join(' · ');
+  g.font = `${fs}px Inter, Arial, sans-serif`; const w = g.measureText(txt).width;
+  g.fillStyle = 'rgba(255,255,255,0.82)'; g.fillRect(0, px - fs * 1.8, w + fs * 1.4, fs * 1.8);
+  g.fillStyle = '#2b2a27'; g.fillText(txt, fs * 0.7, px - fs * 0.55);
+  return c;
+}
 async function viewPng() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
   scene.background = new THREE.Color(sty().bg);   // drawings stay light in the dark theme
@@ -1516,7 +1536,7 @@ function geoFeatures() {
   lcPolys().forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover_s2', class: c.key, name: c.name, code: c.id, area_ha: +(Math.abs(ATTerrain.signedArea(pg.outer)) / 1e4).toFixed(2), scene: M.lc.date }, geometry: poly(pg) })));
   extraPolys('change').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'change_since_2017', change: c.name, code: c.id, from: M.extra.change.from, to: M.extra.change.to }, geometry: poly(pg) })));
   extraPolys('burn').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'burn_scar', severity: c.name, code: c.id, before: M.extra.burn.from, after: M.extra.burn.to }, geometry: poly(pg) })));
-  return { features: F, attribution: '© OpenStreetMap contributors (ODbL)' + (M.overture ? '; Overture Maps Foundation' : '') + '; elevation ' + M.T.src + (M.bathy ? '; sea floor ' + M.bathy.credit : '') + (M.s2 ? '; ' + ATSentinel.credit : '') + (M.heritage.length ? '; Wikidata (CC0)' : '') + (M.chm ? '; tree heights ' + M.chm.credit : '') };
+  return { features: F, attribution: '© OpenStreetMap contributors (ODbL)' + (M.overture ? '; Overture Maps Foundation' : '') + '; elevation ' + M.T.src + (M.bathy ? '; sea floor ' + M.bathy.credit : '') + (M.s2 ? '; ' + ATSentinel.credit : '') + (M.heritage.length ? '; Wikidata (CC0)' : '') + (M.chm ? '; tree heights ' + M.chm.credit : '') + (imgCredit() ? '; imagery ' + imgCredit() : '') };
 }
 // Shapefiles (WGS 84) of every layer, zipped with a note on the sources.
 async function shapeZip() {
@@ -2071,7 +2091,7 @@ const GL = [
   ['veg', 'Vegetation', [['ndvi', 'Vegetation', 'NDVI, Sentinel-2'], ['lc', 'Land cover', 'Nine classes, by rule'], ['leaf', 'Evergreen and deciduous', 'Summer against winter'], ['chm', 'Tree height', 'Meta / WRI canopy, 1 m'], ['ndmi', 'Moisture', 'NDMI: leaves and soil'], ['ndwi', 'Water index', 'NDWI: open and wet ground'], ['ndbi', 'Built-up', 'NDBI: roofs, paving, rock'], ['wc', 'ESA WorldCover', '2021, compared with ours']]],
   ['change', 'Change', [['change', 'Change since 2017', 'New building, green lost or gained'], ['burn', 'Burn scars', 'Fires of the last year or two']]],
   ['sun', 'Sun & wind', [['sunh', 'Sun hours', 'Direct sun in the chosen season'], ['irr', 'Irradiation', 'Sun energy, clear sky'], ['wind', 'Wind exposure', 'Sheltered and exposed ground']]],
-  ['img', 'Imagery', [['img:s2', 'Sentinel-2', 'Latest clear summer scene, 10 m'], ['img:eox', 'EOX cloudless', 'Sentinel-2 mosaic of 2016'], ['img:oam', 'Aerial image', 'OpenAerialMap, where there is one']]],
+  ['img', 'Imagery', [['img:satlas', 'Satlas 2.5 m', 'Sentinel-2 2023, sharpened by AI'], ['img:s2', 'Sentinel-2', 'Latest clear summer scene, 10 m'], ['img:eox', 'EOX cloudless', 'Sentinel-2 mosaic of 2016'], ['img:oam', 'Aerial image', 'OpenAerialMap, where there is one']]],
 ];
 const GL_ROWS = Object.fromEntries(GL.flatMap(([cat, , rows]) => rows.map(([k, name, desc]) => [k, { cat, name, desc }])));
 // The icon is the map's own legend: a strip for continuous maps, squares for classes, the wheel for aspect,
@@ -2079,7 +2099,7 @@ const GL_ROWS = Object.fromEntries(GL.flatMap(([cat, , rows]) => rows.map(([k, n
 function glIcon(k) {
   const m = MAPS[k], base = m && (m.base || m.ramp), strip = cs => `<span class="gl-ico">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>`;
   if (k === '') return strip([STYLE.clay.ground, STYLE.clay.build, STYLE.clay.ground]);
-  if (k.startsWith('img:')) return strip({ 'img:s2': ['#5d6b4a', '#8a8a6a', '#b6a98a', '#6f7d5a'], 'img:eox': ['#6c7a55', '#9b9377', '#c4b89a', '#7d8a63'], 'img:oam': ['#7b7468', '#a49c8c', '#c9c0ae', '#8f8676'] }[k]);
+  if (k.startsWith('img:')) return strip({ 'img:satlas': ['#6a6f58', '#a39a80', '#d0c6ad', '#59624a'], 'img:s2': ['#5d6b4a', '#8a8a6a', '#b6a98a', '#6f7d5a'], 'img:eox': ['#6c7a55', '#9b9377', '#c4b89a', '#7d8a63'], 'img:oam': ['#7b7468', '#a49c8c', '#c9c0ae', '#8f8676'] }[k]);
   if (k === 'aspect') return `<span class="gl-ico wheel" style="background:conic-gradient(${base.slice(0, 8).concat(base[0]).join(',')})"></span>`;
   if (k === 'flood' || k === 'slr') return `<span class="gl-ico"><svg viewBox="0 0 34 22" preserveAspectRatio="none"><rect width="34" height="22" fill="#f1efe8"/><path d="M0 9 H34 V22 H0Z" fill="${base[1]}" opacity=".55"/><path d="M0 14 C7 14 9 6 15 6 C21 6 22 17 27 17 C30 17 32 12 34 11 V22 H0Z" fill="#c9b99a"/><path d="M0 9 H34" stroke="${base[0]}" stroke-width="1.5"/></svg></span>`;
   const cs = k === 'lc' ? LC_RAMP.atlas : k === 'wc' ? LC_RAMP.atlas.slice(0, 7) : base || [];

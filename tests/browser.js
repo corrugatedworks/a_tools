@@ -387,7 +387,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     p.on('pageerror', e => p.errs.push(e.message));
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
     p.on('dialog', d => { p.errs.push('dialog: ' + d.message()); d.dismiss(); });
-    const osm = F.osm();
+    const osm = F.osm(); let satlasHits = 0;
     await p.route('**/*', r => {
       const u = r.request().url(), q = u.split('?')[0];
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
@@ -398,6 +398,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
       if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (u.includes('se-tile-api.allen.ai/mosaic/superres/sr2023/')) { satlasHits++; return r.fulfill({ path: DEM, contentType: 'image/webp' }); }   // any picture will do
       if (/overpass|interpreter/.test(u)) return json(r, osm);
       if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
       if (u.includes('query.wikidata.org')) return json(r, { results: { bindings: [
@@ -495,8 +496,20 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
       return out;
     });
-    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Site Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
+    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery4/.test(ui.chips), `Site Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
     ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
+    // Satlas 2.5 m imagery: the first imagery row, read from its tiles (mocked), credited in the exports that use it.
+    const sl = await p.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), row = k => document.querySelector(`#glList [data-k="${k}"]`);
+      document.querySelector('#glCats [data-cat="img"]').click(); const rows = [...document.querySelectorAll('#glList .gl-row')].map(b => b.dataset.k).join();
+      row('img:satlas').click(); for (let i = 0; i < 100 && !(TM.M.satlas && (TM.M.satlas.rgb || TM.M.satlas.error)); i++) await wait(100);
+      const s = TM.M.satlas || {}, out = { rows, src: document.getElementById('satSrc').value, rgb: !!s.rgb, err: s.error || '', cover: s.cover, year: s.year, sum: document.querySelector('#fGround .fold-sum').textContent,
+        attr: JSON.parse(TM.geoJson()).attribution, desc: row('img:satlas').textContent || '' };
+      row('img:satlas').click(); await wait(100); out.after = document.getElementById('satSrc').value + ',' + document.querySelector('#style button.on').dataset.v;
+      return out;
+    });
+    ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits > 0 && /Satlas 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
+      `Site Model: Satlas 2.5 m is the first imagery row (above Sentinel-2, said to be sharpened by AI), read from its tiles (${satlasHits}), credited in the GeoJSON; pressed again it goes back ${JSON.stringify(sl)}`);
     ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
     // Left-drag orbits around the point under the cursor: that point stays put on the screen, the centre moves.
     const orbit = async () => {

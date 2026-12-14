@@ -156,32 +156,51 @@ function at(s, arr, x, y) {
   return i < 0 || j < 0 || i >= s.n || j >= s.n ? NaN : arr[j * s.n + i];
 }
 
-// EOX Sentinel-2 cloudless 2016 (CC BY 4.0; later years are non-commercial), web-mercator JPEG tiles, CORS open.
-// Returns { n, step, half, rgb } on the same kind of grid as load(), or throws.
-const EOX = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
-async function cloudless(o, half, { n = 512 } = {}) {
+// Web-mercator image tiles over the square, resampled to an n × n RGB grid (row 0 north), like load(). z is the finest
+// zoom worth reading; it steps down until at most 36 tiles cover the square. ts: the tiles' size in pixels.
+async function xyzGrid(o, half, url, { n = 512, z = 15, ts = 256, why = 'The image could not be loaded.' } = {}) {
   const L = ATUtm.local(o), sw = L.ll(-half, -half), ne = L.ll(half, half), rad = Math.PI / 180;
   const tx = (lng, z) => (lng + 180) / 360 * 2 ** z, ty = (lat, z) => { const s = Math.sin(lat * rad); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** z; };
-  let z = 15;   // about 4.8 m at the equator; the layer is 10 m, finer zooms only upsample
   while (z > 9 && (Math.floor(tx(ne.lng, z)) - Math.floor(tx(sw.lng, z)) + 1) * (Math.floor(ty(sw.lat, z)) - Math.floor(ty(ne.lat, z)) + 1) > 36) z--;
   const X0 = Math.floor(tx(sw.lng, z)), X1 = Math.floor(tx(ne.lng, z)), Y0 = Math.floor(ty(ne.lat, z)), Y1 = Math.floor(ty(sw.lat, z));
-  const W = (X1 - X0 + 1) * 256, H = (Y1 - Y0 + 1) * 256, c = new OffscreenCanvas(W, H), g = c.getContext('2d');
+  const W = (X1 - X0 + 1) * ts, H = (Y1 - Y0 + 1) * ts, c = new OffscreenCanvas(W, H), g = c.getContext('2d');
   let got = 0;
   await Promise.all([...Array((X1 - X0 + 1) * (Y1 - Y0 + 1))].map(async (_, k) => {
     const x = X0 + k % (X1 - X0 + 1), y = Y0 + Math.floor(k / (X1 - X0 + 1));
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
-    try { const r = await fetch(EOX(z, x, y), { signal: ctl.signal }); if (!r.ok) return; g.drawImage(await createImageBitmap(await r.blob()), (x - X0) * 256, (y - Y0) * 256); got++; } catch (e) {} finally { clearTimeout(t); }
+    try { const r = await fetch(url(z, x, y), { signal: ctl.signal }); if (!r.ok) return; g.drawImage(await createImageBitmap(await r.blob()), (x - X0) * ts, (y - Y0) * ts, ts, ts); got++; } catch (e) {} finally { clearTimeout(t); }
   }));
-  if (!got) throw Object.assign(new Error('eox'), { why: 'The EOX cloudless image could not be loaded.' });
+  if (!got) throw Object.assign(new Error('tiles'), { why });
   const px = g.getImageData(0, 0, W, H).data, step = 2 * half / n, rgb = new Uint8ClampedArray(n * n * 4);
+  let filled = 0;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const ll = L.ll(-half + (i + 0.5) * step, half - (j + 0.5) * step), u = Math.floor((tx(ll.lng, z) - X0) * 256), v = Math.floor((ty(ll.lat, z) - Y0) * 256);
+    const ll = L.ll(-half + (i + 0.5) * step, half - (j + 0.5) * step), u = Math.floor((tx(ll.lng, z) - X0) * ts), v = Math.floor((ty(ll.lat, z) - Y0) * ts);
     if (u < 0 || v < 0 || u >= W || v >= H) continue;
-    const s = 4 * (v * W + u), q = 4 * (j * n + i); rgb[q] = px[s]; rgb[q + 1] = px[s + 1]; rgb[q + 2] = px[s + 2]; rgb[q + 3] = 255;
+    const s = 4 * (v * W + u); if (!px[s + 3]) continue;
+    const q = 4 * (j * n + i); rgb[q] = px[s]; rgb[q + 1] = px[s + 1]; rgb[q + 2] = px[s + 2]; rgb[q + 3] = 255; filled++;
   }
-  return { n, step, half, rgb, z, year: 2016 };
+  return { n, step, half, rgb, z, cover: filled / (n * n) };
 }
 
-window.ATSentinel = { load, at, indices, cloudless, months, seasonWindow, credit: 'Contains modified Copernicus Sentinel data (Sentinel-2 L2A via Element 84 Earth Search)',
-  eoxCredit: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0' };
+// EOX Sentinel-2 cloudless 2016 (CC BY 4.0; later years are non-commercial), web-mercator JPEG tiles, CORS open.
+// Returns { n, step, half, rgb } on the same kind of grid as load(), or throws.
+const EOX = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
+async function cloudless(o, half, { n = 512 } = {}) {
+  // z 15 is about 4.8 m at the equator; the layer is 10 m, finer zooms only upsample.
+  return { ...await xyzGrid(o, half, EOX, { n, z: 15, why: 'The EOX cloudless image could not be loaded.' }), year: 2016 };
+}
+
+// Satlas super-resolution 2023 (Allen Institute for AI, ODC-By): Sentinel-2 sharpened four times by a neural network to
+// about 2.5 m. WebP tiles of 512 px, finest at zoom 15 (finer zooms are the same pixels cut smaller), CORS open.
+// It is AI-sharpened: small things (cars, thin lines, text) can be invented; outlines are good for context only.
+const SATLAS = (z, x, y) => `https://se-tile-api.allen.ai/mosaic/superres/sr2023/tci/${z}/${x}/${y}.webp`;
+async function satlas(o, half, { n = 1024 } = {}) {
+  const r = await xyzGrid(o, half, SATLAS, { n, z: 15, ts: 512, why: 'Satlas has no sharpened image here, or it could not be reached.' });
+  if (r.cover < 0.05) throw Object.assign(new Error('satlas'), { why: 'Satlas has no sharpened image over this square.' });
+  return { ...r, year: 2023 };
+}
+
+window.ATSentinel = { load, at, indices, cloudless, satlas, xyzGrid, SATLAS, months, seasonWindow, credit: 'Contains modified Copernicus Sentinel data (Sentinel-2 L2A via Element 84 Earth Search)',
+  eoxCredit: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0',
+  satlasCredit: 'Satlas super-resolution 2023, Allen Institute for AI (ODC-By), AI-sharpened from Copernicus Sentinel-2' };
 })();
