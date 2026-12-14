@@ -188,11 +188,11 @@ async function heritage(o, R) {
   wdCache.set(ck, p); p.catch(() => wdCache.delete(ck));
   return p;
 }
-// What ATFabric.masses needs for heights beyond OSM: GHSL (built height from satellite data) and Wikidata landmarks.
-// Either part may be missing; heights then fall back as before.
+// What ATFabric.masses needs for heights beyond OSM: GHSL (90 m built height and the 10 m height and use classes, from
+// satellite data, ATGhsl.built) and Wikidata landmarks. Any part may be missing; heights then fall back as before.
 async function context(o, R, { ghsl = true, wikidata = true } = {}) {
-  const [g, h] = await Promise.allSettled([ghsl && window.ATGhsl ? ATGhsl.load(o, R) : null, wikidata ? heritage(o, R) : null]);
-  const G = g.status === 'fulfilled' && g.value && g.value.cells ? g.value : null;
+  const [g, h] = await Promise.allSettled([ghsl && window.ATGhsl ? ATGhsl.built(o, R) : null, wikidata ? heritage(o, R) : null]);
+  const G = g.status === 'fulfilled' && g.value ? g.value : null;
   return { ghsl: G, heritage: h.status === 'fulfilled' && h.value ? h.value : [], site: o };
 }
 

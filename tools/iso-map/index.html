@@ -193,7 +193,8 @@ async function run() {
       hidden.clear(); data.blds.forEach(b => Object.assign(b, heightOf(b, $('hmode').value)));
       const bl = data.blds.filter(b => !b.wall), est = bl.filter(b => !b.known).length;
       $('status').textContent = `${bl.length.toLocaleString('en-GB')} buildings (${Math.round(100 * est / Math.max(1, bl.length))}% without a height in OSM), ${data.labels.length} named places. `
-        + (data.ghsl ? `Local average building height ${data.ghsl.median.toFixed(0)} m (GHSL). ` : '')
+        + (data.ghsl && data.ghsl.cells ? `Local average building height ${data.ghsl.median.toFixed(0)} m (GHSL). ` : '')
+        + (data.ghsl && data.ghsl.cls ? 'Height bands of unmapped buildings from the 10 m GHSL classes. ' : '')
         + (data.terr ? `Ground ${Math.round(data.terr.min)}–${Math.round(data.terr.min + data.terr.range)} m (${data.terr.src.split(' (')[0]}).` : 'Terrain could not be loaded, so the ground is flat.');
       $('title').placeholder = o.name || 'Place name';
       document.querySelector('#tabs button[data-t="draw"]').disabled = false;
@@ -446,14 +447,19 @@ function heightOf(b, mode) {
   if (b.part) return { h: Math.max(m + 3.2, b.parent ? heightOf(b.parent, mode).h : 9), m, known: false };
   let fl;
   const g = mode === 'est' && data && data.ghsl ? data.ghsl.at(b.c[0], b.c[1]) : 0;
-  if (g > 0) {
+  // The 10 m GHS-BUILT-C class under the footprint bounds the floors to its height band (ATFabric.inBand).
+  const bin = mode === 'est' && data && data.ghsl && data.ghsl.cls ? (b.bin !== undefined ? b.bin : (b.bin = data.ghsl.cls.of(b.outer))) : null;
+  if (!(g > 0) && bin && !/^(garage|garages|shed|kiosk|roof|hut|carport)$/.test(t.building || '')) {
+    fl = ATFabric.bandFloors(bin, 3.2, b.a, ATFabric.posKey(D_LAT(b.c), D_LNG(b.c)) % 3);
+    if (/^(house|bungalow|detached|semidetached_house)$/.test(t.building || '')) fl = Math.min(fl, 2);
+  } else if (g > 0) {
     // GHSL average building height of the 90 m cell, scaled by footprint (small sheds lower, large blocks higher), ±1 floor of jitter.
     // ±1 floor tied to the building's position (ATFabric.posKey), so it matches the other tools whatever the source.
     const r = ATFabric.posKey(D_LAT(b.c), D_LNG(b.c)), k = b.a < 50 ? 0.6 : b.a < 150 ? 0.9 : b.a < 600 ? 1 : 1.1;
     fl = Math.max(b.a >= 80 ? 2 : 1, Math.round(Math.min(12, Math.max(1, g / 3.1 * k))) + (r % 3) - 1);
     // Under 5 m GHSL averages houses with empty ground (Şirince reads 3 m): a house there is two storeys.
     if (g < 5) fl = b.a >= 40 ? 2 : 1;
-    if (/^(garage|garages|shed|kiosk|roof|hut|carport)$/.test(t.building || '')) fl = 1;
+    if (/^(garage|garages|shed|kiosk|roof|hut|carport)$/.test(t.building || '')) fl = 1; else fl = ATFabric.inBand(fl, bin, 3.2);
     if (/^(house|bungalow|detached|semidetached_house)$/.test(t.building || '')) fl = Math.min(fl, 2);
   } else if (mode === 'est') {
     const r = ATFabric.posKey(D_LAT(b.c), D_LNG(b.c));
@@ -783,7 +789,7 @@ function drawing(bare = false) {
     `${bl.length.toLocaleString('en-GB')} buildings. ${pct}% have no height in OSM;`,
     mode !== 'est' ? `these are drawn at ${mode} floors` : D.ghsl ? 'these are estimated from the local average' : 'these are estimated from footprint size',
     mode !== 'est' ? '(3.2 m each).' : D.ghsl ? 'building height (GHSL) and footprint size.' : '(1 to 6 floors of 3.2 m).', '',
-    'Data © OpenStreetMap contributors (ODbL).', ...(D.ghsl && mode === 'est' ? ['Heights: GHS-BUILT-H 2018, EC JRC (CC BY 4.0).'] : []), `Drawn with a_tools, ${new Date().toISOString().slice(0, 10)}.`].filter((x, i) => x !== '' || i === 5);
+    'Data © OpenStreetMap contributors (ODbL).', ...(D.ghsl && mode === 'est' ? [`Heights: ${ATGhsl.names(D.ghsl)} 2018, EC JRC (CC BY 4.0).`] : []), `Drawn with a_tools, ${new Date().toISOString().slice(0, 10)}.`].filter((x, i) => x !== '' || i === 5);
   drawing.info = { leg, notes, C, title, sub };
   if (bare) return o + '</svg>';
   o += `<text x="${PX}" y="${yy}" font-size="12" letter-spacing="2" font-weight="700" fill="${C.ink}">NOTES</text>`;
@@ -832,7 +838,7 @@ $('print').onclick = () => ATSheet.dialog({ title: 'Isometric site map', name: f
   const legend = I.leg.map(([t, c1, c2], i) => `<rect x="0" y="${i * 5}" width="6" height="3.6" rx=".4" fill="${c1}" stroke="${c2}" stroke-width=".25"/><text x="9" y="${i * 5 + 2.9}" font-size="2.8">${ATSheet.esc(t)}</text>`).join('');
   const notes = I.notes.filter(n => n && !/^(Data|Heights:|Drawn)/.test(n)), joined = []; notes.forEach(n => { if (joined.length && /^(these|\()/.test(n)) joined[joined.length - 1] += ' ' + n; else joined.push(n); });
   return ATSheet.page({ w: p.w, h: p.h, kicker: 'Isometric site map', title: I.title, subtitle: I.sub, site: D.o.name || I.title, coords: ATSheet.coords(D.o.lat, D.o.lng), north: false,
-    legend, legendW: 70, legendH: I.leg.length * 5, notes: joined, sources: 'Data © OpenStreetMap contributors (ODbL)' + (D.ghsl ? '; heights GHS-BUILT-H 2018, EC JRC (CC BY 4.0)' : '') + (D.terr && D.terr.src ? '; terrain ' + D.terr.src : '') + '. Made with a_tools.',
+    legend, legendW: 70, legendH: I.leg.length * 5, notes: joined, sources: 'Data © OpenStreetMap contributors (ODbL)' + (D.ghsl ? `; heights ${ATGhsl.names(D.ghsl)} 2018, EC JRC (CC BY 4.0)` : '') + (D.terr && D.terr.src ? '; terrain ' + D.terr.src : '') + '. Made with a_tools.',
     sheet: '01', of: '01', panels: [{ body: svg }] });
 } });
 </script>

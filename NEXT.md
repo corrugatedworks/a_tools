@@ -31,7 +31,9 @@ A handover note for the next working session (a person or Claude). Read this fir
   walls and bridges in a small direct query (`{ direct: true }`), and Walkability builds its network from geometry.
 - Open-Meteo weighs requests by data size and limits per minute and per day. Keep requests small; answers are kept in
   `sessionStorage` (`ATClimate` `cached`). The climate projection loads only on demand (two decades).
-- GHSL files (heights 32-bit, population 64-bit) are read by range requests in `assets/lib/ghsl.js`.
+- GHSL files (heights 32-bit, population 64-bit, 4326; built-up classes 8-bit, 10 m, Mollweide) are read by range
+  requests in `assets/lib/ghsl.js`.
+- Photon (place search stand-in) has no size ranking and no country bias: plain "Kadıköy" puts a village first.
 
 ## Decided UI / UX direction (approved by the owner, not built yet)
 
@@ -95,7 +97,33 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: Site Model step strip and Rebuild (14.12.2026)
+## Last done: GHS-BUILT-C and Photon (14.12.2026)
+
+- Options 4 and 6 below (`RD.md` §0 item 6, §3.2, §3.9). Both are in the registry (`assets/lib/sources.js`: `ghsl-c`,
+  `photon`, with a `credit` line) and on `sources.html`; the nightly check covers them.
+- **GHS-BUILT-C** (10 m, 2018, CC BY 4.0): the **MSZ** file (`ghs-built-c-msz/…_54009_10_V1_0.tif`), not FUN: MSZ has
+  both the use and the height band (11–15 residential, 21–25 non-residential; ≤3, 3–6, 6–15, 15–30, >30 m); FUN has
+  only the use. Mollweide, one byte per cell, deflate, 512 px tiles (about 40 kB). `ATGhsl.classes(site, R)` reads only
+  the tiles around the site and maps local metres to cells with one affine step (checked: right within a few metres
+  over 2.4 km); `ATGhsl.built` = H with the classes on `.cls`, used by `ATData.context`, so every tool that calls it
+  gets it. A dropped GHSL range request is tried once more (a build failed once on the first try).
+- Heights (`ATFabric.estimate` / `masses`): order unchanged (OSM → Wikidata / landmark rule → type rules → GHSL), same
+  position jitter; the GHSL-H estimate is clamped to the band of the class most cells under the footprint have, or the
+  band alone gives it (`ATFabric.band`, `inBand`, `bandFloors`). Masses carry `use`, `band`; `est` is `ghsl-c` when the
+  class was used. Iso Map has its own copy of the height code and uses the same helpers. Urban Analysis still uses
+  GHS-BUILT-H alone (its floor count; not asked for).
+- Site Model: two build steps (H 90 m, C 10 m with the use mix), the building info and GeoJSON (`use`, `height_band`)
+  show the use, the site report adds "Buildings with a height band" and "Residential by GHSL use class". Credit lines
+  in Site Model, Iso Map, Site Section, Site Sheet and Sun Study name GHS-BUILT-C when it was used (`ATGhsl.names`).
+  Seen live in Kadıköy: GHSL marks the centre 99% residential (few non-residential cells).
+- **Photon** (`ATools.geocode`): Nominatim first; Photon when Nominatim fails, finds nothing or has not answered in 4 s
+  (`window.ATOOLS_GEO_SLOW` in tests), then whichever finds the place first; a toast says so. Photon does not rank by
+  size, so of the answers with the first one's name the largest settlement wins (else "Kadıköy" is a village near
+  Ankara). The result carries `by: 'nominatim' | 'photon'`.
+- Checks: `tests/unit.js` (bands, use, Mollweide, the reader against a made-up file), `tests/browser.js` (place search
+  down / empty / slow / not found). Search-as-you-type with Photon (`RD.md` §3.9) is not done.
+
+## Earlier: Site Model step strip and Rebuild (14.12.2026)
 
 - Option 2 below (`RD.md` §0 item 3, §6.2 "Yerleşim"). After a build the setup panel folds to a 56 px strip of its step
   numbers (a step opens the panel at that step; ‹ folds it; ↻ is the main action). Not under 820 px.
@@ -125,12 +153,13 @@ Value: H / M / L. Size: S / M / L. ★ = recommended top 3. The owner picks; not
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
+| ★0 | Edit building heights in the 3D view: click a building, drag an arrow or click it and type a value (m or floors); edits go to every export, the project file and the Share link; undo / reset all (the owner wants this next) | H / M | – |
 | ~~★1~~ | ~~Review and merge PR #32: data source registry, nightly CORS check, `RD.md` on `main`~~ **done** (merged 14.12.2026) | H / S | – |
 | ~~★2~~ | ~~Site Model: left panel folds to a thin step strip after building; results card folds; card no longer covers Reset at 1280 px~~ **done** (14.12.2026) | H / S | – |
 | ★3 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
-| 4 | GHS-BUILT-C (10 m): better height and use for untagged buildings | H / S | #32 (add to the registry) |
+| ~~4~~ | ~~GHS-BUILT-C (10 m): better height and use for untagged buildings~~ **done** (14.12.2026) | H / S | #32 (add to the registry) |
 | 5 | Fault, earthquake and population lines in the Site Model report (code exists) | M–H / S | – |
-| 6 | Photon fallback for place search | M / S | – |
+| ~~6~~ | ~~Photon fallback for place search~~ **done** (14.12.2026) | M / S | – |
 | 7 | QR code for Share, drawn in the page, no outside service | M / S | PR #33 (merged) |
 | 8 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, offered as a short "starting style" choice before the first build | H / M | – |
 | 9 | Export by target program, plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM by default; absolute, or centred with the offset kept in the file) | H / M–L | – |

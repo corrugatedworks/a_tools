@@ -105,7 +105,9 @@ function osmHeight(t, defH, floorH) {
 const GENERIC = /^(feribot|ferry|iskele|pier|cami|camii|mescit|mosque|kilise|church|park|parkı|otopark|parking|meydan|meydanı|square|okul|school|kütüphane|library|müze|museum|kule|tower|anıt|monument|memorial|çeşme|fountain|heykel|statue|büst|bust|türbe|tomb|mezarlık|cemetery|bahçe|garden|playground|oyun parkı|çay bahçesi|wc|tuvalet|toilets)$/i;
 function genericName(n = '') { const s = n.trim().toLocaleLowerCase('tr'); return GENERIC.test(s) || (/^[a-zçğıöşüâîû]+$/.test(n.trim()) && n.trim().length < 12); }
 
-function estimate(t, a, id, g, defH, floorH = 3) {
+// bin (from ATGhsl.classes .of, the 10 m GHS-BUILT-C class under the footprint) bounds the result to its height band;
+// with no GHSL-H average it gives the floors on its own (the middle of the band, ±1 floor).
+function estimate(t, a, id, g, defH, floorH = 3, bin = null) {
   const tt = t['tower:type'] || '';
   if (tt === 'minaret' || t['building:part'] === 'minaret') return 45;
   if (t.man_made === 'tower' || t.building === 'tower') return tt === 'clock' ? 18 : 14;
@@ -113,13 +115,30 @@ function estimate(t, a, id, g, defH, floorH = 3) {
   if (t.building === 'mosque' || (t.amenity === 'place_of_worship' && t.religion === 'muslim')) return Math.round(Math.min(24, Math.max(9, 4 + Math.sqrt(a) * 0.2)));
   if (/^(church|cathedral|chapel|synagogue)$/.test(t.building || '')) return 14;
   if (/^(garage|garages|shed|kiosk|roof|hut|carport)$/.test(t.building || '')) return Math.min(3, defH);
-  if (!(g > 0)) return defH;
-  const k = a < 50 ? 0.6 : a < 150 ? 0.9 : a < 600 ? 1 : 1.1, r = Math.abs(Math.round(+String(id).replace(/\D/g, '').slice(-6) || 0)) % 3;
-  let fl = Math.max(a >= 80 ? 2 : 1, Math.round(Math.min(12, Math.max(1, g / 3.1 * k))) + r - 1);
-  // Under 5 m GHSL averages houses with empty ground (villages read about 3 m): a house there is two storeys.
-  if (g < 5) fl = a >= 40 ? 2 : 1;
+  if (!(g > 0) && !bin) return defH;
+  const r = Math.abs(Math.round(+String(id).replace(/\D/g, '').slice(-6) || 0)) % 3;
+  let fl;
+  if (g > 0) {
+    const k = a < 50 ? 0.6 : a < 150 ? 0.9 : a < 600 ? 1 : 1.1;
+    fl = Math.max(a >= 80 ? 2 : 1, Math.round(Math.min(12, Math.max(1, g / 3.1 * k))) + r - 1);
+    // Under 5 m GHSL averages houses with empty ground (villages read about 3 m): a house there is two storeys.
+    if (g < 5) fl = a >= 40 ? 2 : 1;
+  } else fl = bandFloors(bin, floorH, a, r);
+  fl = inBand(fl, bin, floorH);
   if (/^(house|bungalow|detached|semidetached_house)$/.test(t.building || '')) fl = Math.min(fl, 2);
   return fl * floorH;
+}
+// Floors a GHS-BUILT-C height band allows: ≤3 m one, 3–6 m one or two, 6–15 m two to five (3 m floors)…
+function band(bin, floorH = 3) {
+  const lo = Math.max(1, Math.ceil(bin.lo / floorH - 0.05)), hi = bin.hi === Infinity ? Infinity : Math.max(lo, Math.floor(bin.hi / floorH + 0.05));
+  return [lo, hi];
+}
+const inBand = (fl, bin, floorH = 3) => { if (!bin) return fl; const [lo, hi] = band(bin, floorH); return Math.min(hi, Math.max(lo, fl)); };
+// Floors from the band alone: its middle (over 30 m: two floors above the bottom), small footprints at the bottom, ±1 floor of jitter r (0–2).
+function bandFloors(bin, floorH = 3, a = 100, r = 1) {
+  const [lo, hi] = band(bin, floorH);
+  if (a < 50) return lo;
+  return inBand((hi === Infinity ? lo + 2 : Math.round((lo + hi) / 2)) + r - 1, bin, floorH);
 }
 
 // Buildings (and optionally streets) with tags, in a square of half-size R metres.
@@ -145,8 +164,9 @@ const landmarkRule = (w, a) => { const r = LANDMARK.find(([re]) => re.test(w.kin
 const posKey = (lat, lng) => Math.abs(Math.round(lat * 1e4) * 7919 + Math.round(lng * 1e4) * 104729) % 1000003;
 
 // Overpass JSON → [{ outer, holes, z0, z1, known, est, landmark }] in local metres; ground(x, y) gives the terrain height;
-// ghsl (from ATGhsl.load) estimates unknown heights, est says which source was used: 'ghsl', 'default', 'wikidata' or
-// 'landmark rule'; heritage (from ATData.heritage, items in the same local metres or with lat/lng) lifts landmarks.
+// ghsl (from ATGhsl.built or .load) estimates unknown heights, est says which source was used: 'ghsl' (90 m average),
+// 'ghsl-c' (the 10 m class, alone or bounding the average), 'default', 'wikidata' or 'landmark rule'; use and band are
+// the 10 m class's use ('residential' / 'non-residential') and height band ('6–15 m'), or null; heritage (from ATData.heritage, items in the same local metres or with lat/lng) lifts landmarks.
 // ATData.context(site, R) gives { ghsl, heritage } for one call.
 function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = null, heritage = null } = {}) {
   const P = g => xy(g.lat, g.lon, site), polys = [];
@@ -188,16 +208,17 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
     const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
     let h = oh.h, est = null, landmark = null;
+    const bin = ghsl && ghsl.cls ? ghsl.cls.of(outer) : null;
     if (!oh.known) {
       const cx = outer.reduce((s, q) => s + q[0], 0) / outer.length, cy = outer.reduce((s, q) => s + q[1], 0) / outer.length;
       const w = claim.get(pg);
       if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name; }
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
-        h = estimate(t, a, posKey(site.lat + cy / 110540, site.lng + cx / (111320 * Math.cos(site.lat * rad))), g, defH, floorH); est = g > 0 ? 'ghsl' : 'default';
+        h = estimate(t, a, posKey(site.lat + cy / 110540, site.lng + cx / (111320 * Math.cos(site.lat * rad))), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
       }
     }
-    return { outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark };
+    return { outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null };
   });
 }
 
@@ -314,5 +335,5 @@ function seaRings(ways, R) {   // ways in local metres; R = half-size of the squ
   return rings;
 }
 
-window.ATFabric = { LANDMARK, landmarkRule, posKey, seaRings, estimate, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { LANDMARK, landmarkRule, posKey, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

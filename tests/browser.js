@@ -100,6 +100,32 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.context().close();
   }
 
+  // 1d2. Place search: Nominatim first; Photon when Nominatim fails, finds nothing or is slow, with a toast.
+  {
+    const ctx = await browser.newContext(); let mode = 'ok', photon = 0;
+    await ctx.addInitScript(() => { window.ATOOLS_GEO_SLOW = 300; });
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
+    await p.route('**/*', async r => { const u = r.request().url();
+      if (u.includes('nominatim.openstreetmap.org')) {
+        if (mode === 'down') return r.abort();
+        if (mode === 'slow') await new Promise(res => setTimeout(res, 1500));
+        return json(r, mode === 'none' ? [] : [{ lat: '40.6098', lon: '43.0930', display_name: 'Kars Kalesi, Kaleiçi, Kars' }]);
+      }
+      if (u.includes('photon.komoot.io')) { photon++; const F_ = (name, osm_value, x, y, more = {}) => ({ type: 'Feature', properties: { name, osm_value, ...more }, geometry: { type: 'Point', coordinates: [x, y] } });
+        return json(r, { type: 'FeatureCollection', features: /Kad/.test(decodeURIComponent(u)) ? [F_('Kadıköy', 'village', 32.48, 39.47, { state: 'Ankara' }), F_('Kadıköy', 'town', 29.02, 40.99, { state: 'İstanbul' })]
+          : [F_('Kars Kalesi', 'castle', 43.0899, 40.6134, { district: 'Kaleiçi', city: 'Kars' }), F_('Kars Kalesi', 'village', 43.5, 40.5)] }); }
+      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+    await p.goto(ROOT + 'index.html'); await p.waitForTimeout(300);
+    const ask = async m => { mode = m; const res = await p.evaluate(async () => { const el = document.getElementById('atToast'); if (el) el.textContent = ''; const s = await ATools.geocode('Kars Kalesi'); return { s, toast: (document.getElementById('atToast') || {}).textContent || '' }; }); return res; };
+    const A = await ask('ok'), nA = photon, B = await ask('down'), C = await ask('none'), D = await ask('slow');
+    mode = 'down'; const K = await p.evaluate(() => ATools.geocode('Kadıköy'));
+    ok(A.s.by === 'nominatim' && !nA && !A.toast && B.s.by === 'photon' && B.s.name === 'Kars Kalesi, Kaleiçi' && /busy.*Photon/.test(B.toast) && C.s.by === 'photon' && /found nothing.*Photon/.test(C.toast) && D.s.by === 'photon' && Math.abs(D.s.lat - 40.6134) < 1e-6 && K.lng === 29.02 && !p.errs.length,
+      `Place search: Nominatim when it answers (Photon not asked); Photon when Nominatim is down, finds nothing or is slow, with a toast ("${B.toast}"); Photon's "Kadıköy" is the town, not the village (${K.name})`);
+    mode = 'none'; await p.route(/photon/, r => r.abort());
+    ok(await p.evaluate(() => ATools.geocode('nowhere')) === null, 'Place search: nothing found anywhere gives null ("Place not found")');
+    await ctx.close();
+  }
+
   // 1e. The hub in the order of a project, Brief linked: a programme template opens the precedent search for that type.
   {
     const p = await page(browser, 'index.html');

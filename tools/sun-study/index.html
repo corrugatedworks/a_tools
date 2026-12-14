@@ -132,7 +132,7 @@
         </div>
       </div>
     <div class="group noprint">
-      <p class="hint">Buildings and heights © OpenStreetMap contributors (or OpenFreeMap / Overture when OpenStreetMap is busy); heights are often missing and are estimated from GHS-BUILT-H (EC JRC, CC BY 4.0) and Wikidata landmarks, else the default. Tap a grey building to set its real height. Radiation: Open-Meteo, ERA5. Flat roofs, no trees. Early design guidance.</p>
+      <p class="hint">Buildings and heights © OpenStreetMap contributors (or OpenFreeMap / Overture when OpenStreetMap is busy); heights are often missing and are estimated from GHS-BUILT-H and GHS-BUILT-C (EC JRC, CC BY 4.0) and Wikidata landmarks, else the default. Tap a grey building to set its real height. Radiation: Open-Meteo, ERA5. Flat roofs, no trees. Early design guidance.</p>
     </div>
     </div>
     <div class="action-bar noprint">
@@ -295,7 +295,7 @@ $('pick').onclick = async () => {
   pickLayer.clearLayers();
   list.forEach(m => L.polygon(m.outer.map(p => toLL(p, at)), { color: '#1b1b19', weight: 1, fillColor: '#8a8882', fillOpacity: .35 })
     .on('click', ev => { L.DomEvent.stopPropagation(ev); stopModes(); pickLayer.clearLayers(); setFootprint(m.outer.map(p => toLL(p, at)), m.height || m.z1 - m.z0);
-      $('nbInfo').textContent = `Picked a mapped building, ${m.known ? 'height from OpenStreetMap' : m.landmark ? 'a landmark with its own height' : m.est === 'ghsl' ? 'height estimated from local building heights' : 'height unknown, set to the default'}. Check the height.`; })
+      $('nbInfo').textContent = `Picked a mapped building, ${m.known ? 'height from OpenStreetMap' : m.landmark ? 'a landmark with its own height' : /^ghsl/.test(m.est || '') ? `height estimated from local building heights${m.band ? ` (${m.use}, ${m.band})` : ''}` : 'height unknown, set to the default'}. Check the height.`; })
     .addTo(pickLayer));
   $('nbInfo').textContent = list.length ? `${list.length} buildings shown. Tap yours.` : 'No mapped buildings here. Draw the footprint instead.';
 };
@@ -760,7 +760,7 @@ function sunSheet() {
     const notes = ATSheet.stats(document.getElementById('results'));
     if (mode === 'facades') document.querySelectorAll('#notesGroup li, #fNotes li').forEach(li => notes.push(li.textContent.trim()));
     return ATSheet.page({ w: p.w, h: p.h, kicker: 'Sun study', title: ttl, subtitle: sub, site: nm, coords: ATSheet.coords(c.lat, c.lng), north: mode !== 'facades', legend: legend || undefined, legendW: 60, legendH,
-      notes, sources: `Buildings © OpenStreetMap contributors (ODbL); unknown heights from GHS-BUILT-H 2018, EC JRC (CC BY 4.0)${mode === 'facades' && F.result && F.result.year != null ? '; radiation Open-Meteo (ERA5)' : ''}. Sun positions NOAA. Early design guidance. Made with a_tools.`, panels });
+      notes, sources: `Buildings © OpenStreetMap contributors (ODbL); unknown heights from GHS-BUILT-H and GHS-BUILT-C 2018, EC JRC (CC BY 4.0)${mode === 'facades' && F.result && F.result.year != null ? '; radiation Open-Meteo (ERA5)' : ''}. Sun positions NOAA. Early design guidance. Made with a_tools.`, panels });
   } });
 }
 

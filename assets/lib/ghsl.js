@@ -2,17 +2,33 @@
 // from the JRC Global Human Settlement Layer, read straight from its cloud-optimised GeoTIFF with range requests.
 // Licence CC BY 4.0: credit "GHS-BUILT-H R2023A, European Commission JRC". No API key, CORS open.
 // ATGhsl.load(site, R) → { at(x, y) → metres or 0 where nothing is built, median } in local metres around the site.
+// ATGhsl.classes(site, R) → the 10 m GHS-BUILT-C classes (residential / non-residential × height band), see below.
 (function () {
 const URL_ = 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif';
 // Population (GHS-POP R2023A, residents per ~90 m cell, 2025): the same kind of file.
 const POP = 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0.tif';
+// Built-up classes (GHS-BUILT-C MSZ R2023A, 10 m, 2018, Mollweide ESRI:54009, one byte per cell): 11–15 residential,
+// 21–25 non-residential, by building height ≤3, 3–6, 6–15, 15–30, >30 m; 1–5 open spaces; 0 no data. Licence CC BY 4.0.
+const CLS = 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif';
+const BANDS = [[0, 3], [3, 6], [6, 15], [15, 30], [30, Infinity]];
+// Class code → { lo, hi (metres), use, label } or null for open space and no data.
+function bin(code) {
+  const u = code >= 11 && code <= 15 ? 'residential' : code >= 21 && code <= 25 ? 'non-residential' : null;
+  if (!u) return null;
+  const [lo, hi] = BANDS[code % 10 - 1];
+  return { code, lo, hi, use: u, label: hi === Infinity ? `over ${lo} m` : lo ? `${lo}–${hi} m` : `up to ${hi} m` };
+}
 const rad = Math.PI / 180;
-async function range(a, b, url = URL_) {
+// One range of a file; a dropped connection (seen now and then while a build asks many servers at once) is tried again once.
+async function range(a, b, url = URL_, again = true) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
   try {
     const r = await fetch(url, { headers: { Range: `bytes=${a}-${b}` }, signal: ctl.signal });
     if (r.status !== 206) throw new Error('GHSL: no range support (' + r.status + ')');
     return new DataView(await r.arrayBuffer());
+  } catch (e) {
+    if (again && e.name === 'TypeError') return range(a, b, url, false);
+    throw e;
   } finally { clearTimeout(t); }
 }
 const heads = {};
@@ -26,14 +42,14 @@ async function header(url = URL_) {
     const e = ifd + 8 + i * 20, id = d.getUint16(e, le), type = d.getUint16(e + 2, le), cnt = u64(e + 4);
     tag[id] = { type, cnt, v: type === 3 ? d.getUint16(e + 12, le) : type === 4 ? d.getUint32(e + 12, le) : u64(e + 12) };
   }
-  if (tag[259].v !== 8 || (tag[258].v !== 32 && tag[258].v !== 64) || (tag[317] && tag[317].v !== 1)) throw new Error('GHSL: unexpected compression');
+  if (tag[259].v !== 8 || ![8, 32, 64].includes(tag[258].v) || (tag[317] && tag[317].v !== 1)) throw new Error('GHSL: unexpected compression');
   const sc = tag[33550].v, tp = tag[33922].v;
   return heads[url] = { W: tag[256].v, TW: tag[322].v, TH: tag[323].v, offs: tag[324].v, offT: tag[324].type, cnts: tag[325].v, cntT: tag[325].type,
     sx: d.getFloat64(sc, le), sy: d.getFloat64(sc + 8, le), x0: d.getFloat64(tp + 24, le), y0: d.getFloat64(tp + 32, le), le, url, bits: tag[258].v };
 }
 async function inflate(buf, bits = 32) {
   const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate')), a = await new Response(s).arrayBuffer();
-  return bits === 64 ? new Float64Array(a) : new Float32Array(a);
+  return bits === 8 ? new Uint8Array(a) : bits === 64 ? new Float64Array(a) : new Float32Array(a);
 }
 async function tile(h, k) {
   const ob = h.offT === 16 ? 8 : 4, cb = h.cntT === 16 ? 8 : 4;
@@ -62,5 +78,60 @@ async function load(site, R, { url = URL_, max = 500 } = {}) {
 }
 // Residents per cell around the site (GHS-POP 2025).
 const population = (site, R) => load(site, R, { url: POP, max: 1e6 });
-window.ATGhsl = { load, population, url: URL_, popUrl: POP, popCredit: 'GHS-POP R2023A (2025), European Commission JRC (CC BY 4.0)', credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)' };
+
+// Mollweide (ESRI:54009, sphere of radius a): lat/lng → metres.
+function moll(lat, lng) {
+  const p = lat * rad, s = Math.PI * Math.sin(p); let t = p;
+  for (let i = 0; i < 40; i++) { const f = 2 * t + Math.sin(2 * t) - s, d = 2 + 2 * Math.cos(2 * t); if (Math.abs(f) < 1e-12 || d < 1e-12) break; t -= f / d; }
+  const A = 6378137; return [A * 2 * Math.SQRT2 / Math.PI * lng * rad * Math.cos(t), A * Math.SQRT2 * Math.sin(t)];
+}
+// The 10 m classes around the site. Over a few kilometres Mollweide is near enough linear, so local metres (x east,
+// y north, as ATFabric.xy) go to file cells by one affine step worked out at the site.
+// → { cells (built cells), at(x, y) → class code, of(ring) → bin of the class most cells under the footprint have
+//   (else of the cells round its middle) or null, share: { residential, 'non-residential' } built cells }.
+async function classes(site, R) {
+  const h = await header(CLS), mLng = 1 / (111320 * Math.cos(site.lat * rad)), mLat = 1 / 110540, e = 50;
+  const [X, Y] = moll(site.lat, site.lng), [Xe, Ye] = moll(site.lat, site.lng + e * mLng), [Xn, Yn] = moll(site.lat + e * mLat, site.lng);
+  const a = (Xe - X) / e, b = (Xn - X) / e, c = (Ye - Y) / e, d = (Yn - Y) / e;
+  const col = (x, y) => (X + a * x + b * y - h.x0) / h.sx, row = (x, y) => (h.y0 - (Y + c * x + d * y)) / h.sy;
+  const cs = [[-R, -R], [R, -R], [-R, R], [R, R]], cx = cs.map(([x, y]) => col(x, y)), cy = cs.map(([x, y]) => row(x, y));
+  const X0 = Math.floor(Math.min(...cx)), X1 = Math.floor(Math.max(...cx)), Y0 = Math.floor(Math.min(...cy)), Y1 = Math.floor(Math.max(...cy));
+  const TA = Math.ceil(h.W / h.TW), keys = new Set();
+  for (let ty = Math.floor(Y0 / h.TH); ty <= Math.floor(Y1 / h.TH); ty++) for (let tx = Math.floor(X0 / h.TW); tx <= Math.floor(X1 / h.TW); tx++) keys.add(ty * TA + tx);
+  if (keys.size > 9) throw new Error('GHSL: area too large');
+  const tiles = {}; await Promise.all([...keys].map(async k => { tiles[k] = await tile(h, k); }));
+  const cell = (C, Rw) => { const t = tiles[Math.floor(Rw / h.TH) * TA + Math.floor(C / h.TW)]; return t ? t[(Rw % h.TH) * h.TW + (C % h.TW)] : 0; };
+  const at = (x, y) => cell(Math.floor(col(x, y)), Math.floor(row(x, y)));
+  const share = { residential: 0, 'non-residential': 0 }; let cells = 0;
+  for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const v = bin(cell(x, y)); if (v) { cells++; share[v.use]++; } }
+  const mode = n => { let best = 0, bn = 0; for (const k in n) if (n[k] > bn) { bn = n[k]; best = +k; } return best; };
+  function of(ring) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, mx = 0, my = 0;
+    ring.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); mx += x / ring.length; my += y / ring.length; });
+    const n = {};
+    for (let y = y0 + 5; y < y1; y += 10) for (let x = x0 + 5; x < x1; x += 10) if (inside([x, y], ring)) { const v = at(x, y); if (bin(v)) n[v] = (n[v] || 0) + 1; }
+    let k = mode(n);
+    if (!k) { for (let dy = -10; dy <= 10; dy += 10) for (let dx = -10; dx <= 10; dx += 10) { const v = at(mx + dx, my + dy); if (bin(v)) n[v] = (n[v] || 0) + (dx || dy ? 1 : 2); } k = mode(n); }
+    return bin(k);
+  }
+  return { cells, share, at, of };
+}
+function inside(p, r) {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+    if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+  return c;
+}
+// Heights and classes together, as ATFabric.masses takes them: the GHS-BUILT-H reader with the classes on .cls.
+// Either part may fail; with only the classes, at() gives 0. null when neither has a built cell.
+async function built(site, R) {
+  const [H, C] = await Promise.allSettled([load(site, R), classes(site, R)]);
+  const g = H.status === 'fulfilled' && H.value.cells ? H.value : null, c = C.status === 'fulfilled' && C.value.cells ? C.value : null;
+  if (!g && !c) return null;
+  return Object.assign(g || { median: 0, cells: 0, at: () => 0, each: () => {} }, { cls: c });
+}
+// The GHSL products behind a built() result, for credit lines: 'GHS-BUILT-H and GHS-BUILT-C' or one of them.
+const names = g => !g ? '' : [g.cells ? 'GHS-BUILT-H' : '', g.cls ? 'GHS-BUILT-C' : ''].filter(Boolean).join(' and ');
+const creditOf = g => g ? `${names(g)} R2023A (2018), European Commission JRC (CC BY 4.0)` : '';
+window.ATGhsl = { load, classes, built, bin, moll, names, creditOf, population, url: URL_, clsUrl: CLS, popUrl: POP, popCredit: 'GHS-POP R2023A (2025), European Commission JRC (CC BY 4.0)', credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)', clsCredit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)' };
 })();
