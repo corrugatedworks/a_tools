@@ -99,7 +99,7 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 
 ## Last done: GHS-BUILT-C and Photon (14.12.2026)
 
-- Options 4 and 6 below (`RD.md` §0 item 6, §3.2, §3.9). Both are in the registry (`assets/lib/sources.js`: `ghsl-c`,
+- Part A of "Next options" below (`RD.md` §0 item 6, §3.2, §3.9). Both are in the registry (`assets/lib/sources.js`: `ghsl-c`,
   `photon`, with a `credit` line) and on `sources.html`; the nightly check covers them.
 - **GHS-BUILT-C** (10 m, 2018, CC BY 4.0): the **MSZ** file (`ghs-built-c-msz/…_54009_10_V1_0.tif`), not FUN: MSZ has
   both the use and the height band (11–15 residential, 21–25 non-residential; ≤3, 3–6, 6–15, 15–30, >30 m); FUN has
@@ -147,28 +147,43 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 - `RD.md` and the data source registry (`assets/lib/sources.js`) are on `main` (PR #32, merged 14.12.2026); the nightly
   check runs from `.github/workflows/sources.yml`. Next road map items: see `RD.md` §0 and §7.
 
-## Next options, ranked (14.12.2026, kept at the owner's request)
+## Next options, ranked (updated 14.12.2026, kept at the owner's request)
 
-Value: H / M / L. Size: S / M / L. ★ = recommended top 3. The owner picks; nothing here is started.
+Value: H / M / L. Size: S / M / L. The owner's order: **the data sources first (A), then building height editing
+(item 1)**. Done so far from the earlier list: PR #32 on `main` (registry, nightly check, `RD.md`) and the Site Model
+step strip (PR #36).
+
+**A. Data sources (state on 14.12.2026).** The registry `assets/lib/sources.js` lists only the 34 sources the tools
+already used; none of the new sources researched in `RD.md` (§3, CORS results in Ek A) is in use yet.
+
+| Source | For | State |
+|---|---|---|
+| GHS-BUILT-C (10 m) | height and use of untagged buildings | done (PR #38) |
+| Photon | fallback for place search | done (PR #38) |
+| GEDTM30 | bare-ground option (GLO-30 is a surface model: high in towns and woods) | not started |
+| Landsat C2 L2 surface temperature (Planetary Computer, free token) | urban heat map | not started |
+| NASA POWER, Global Solar Atlas | sun and climate | not started |
+| Open-Meteo Flood | river flood | not started |
+| Macrostrat | geology | not started |
+| CORINE land cover (EEA) | land cover layer (its server was down in the test) | not started |
+
+**B. Product work**
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
-| ★0 | Edit building heights in the 3D view: click a building, drag an arrow or click it and type a value (m or floors); edits go to every export, the project file and the Share link; undo / reset all (the owner wants this next) | H / M | – |
-| ~~★1~~ | ~~Review and merge PR #32: data source registry, nightly CORS check, `RD.md` on `main`~~ **done** (merged 14.12.2026) | H / S | – |
-| ~~★2~~ | ~~Site Model: left panel folds to a thin step strip after building; results card folds; card no longer covers Reset at 1280 px~~ **done** (14.12.2026) | H / S | – |
-| ★3 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
-| ~~4~~ | ~~GHS-BUILT-C (10 m): better height and use for untagged buildings~~ **done** (14.12.2026) | H / S | #32 (add to the registry) |
-| 5 | Fault, earthquake and population lines in the Site Model report (code exists) | M–H / S | – |
-| ~~6~~ | ~~Photon fallback for place search~~ **done** (14.12.2026) | M / S | – |
-| 7 | QR code for Share, drawn in the page, no outside service | M / S | PR #33 (merged) |
-| 8 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, offered as a short "starting style" choice before the first build | H / M | – |
-| 9 | Export by target program, plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM by default; absolute, or centred with the offset kept in the file) | H / M–L | – |
-| 10 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
-| 11 | Urban heat map (Landsat surface temperature, Planetary Computer) | H / M | #32 advised; free token |
-| 12 | CORINE land cover layer | M / S–M | #32 advised |
-| 13 | Iso Map bridges as decks, as in Site Model | M / S–M | – |
-| 14 | OpenAerialMap via the proxy (`chmProxy`) | L–M / S | the owner deploys the Netlify proxy (free tier) |
-| 15 | Dark clay style for the model in the dark theme (exports stay light) | L / M | – |
+| 1 | **Edit building heights in the 3D view**: click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | the owner wants it right after the data sources |
+| 2 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
+| 3 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, a short choice before the first build | H / M | – |
+| 4 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
+| 5 | Export by target program, plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM; absolute, or centred with the offset kept in the file) | H / M–L | – |
+| 6 | Urban heat map (Landsat, see A) | H / M | A |
+| 7 | Fault, earthquake and population lines in the Site Model report (code exists) | M–H / S | – |
+| 8 | QR code for Share, drawn in the page, no outside service | M / S | – |
+| 9 | CORINE land cover layer (see A) | M / S–M | A |
+| 10 | Iso Map bridges as decks, as in Site Model | M / S–M | – |
+| 11 | Results card: width by dragging; a bottom sheet under 1024 px (`RD.md` §6.2) | M / S | – |
+| 12 | Dark clay style for the model in the dark theme (exports stay light) | L / M | – |
+| 13 | OpenAerialMap via the proxy (`chmProxy`) | L–M / S | the owner deploys the Netlify proxy (free tier) |
 
 After these (road map phase 2, size L): GEDTM30 bare-ground option, sky view factor and viewshed. Smaller ideas: a
 frame and label for printed models; a page that shows which data covers a given place (built from the registry).
