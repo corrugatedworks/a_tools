@@ -45,3 +45,19 @@ On Windows `npx playwright install chromium` can stall while unpacking. The chec
 `netlify/functions/chm.mjs` is the proxy itself; it has no automatic test here (it needs Netlify), but it was checked with a stubbed `fetch`: range passed through with CORS, other paths refused, ranges over 8 MB refused.
 
 GitHub Actions runs the same on every push and pull request (`.github/workflows/tests.yml`).
+
+## Nightly data source check
+
+`sources-check.js` is not part of `npm test`: it needs the network. It asks every outside source in
+`assets/lib/sources.js` for a small answer from the site's origin (`Origin: https://corrugatedworks.github.io`, the first
+kilobyte of cloud-optimised files), as a browser would, and checks the status and the CORS header; three tries 15 s
+apart. Mirrors of one service (the Overpass servers) share a `group`, which fails only when all of them fail. A problem
+already written down is marked `known` on its entry: it is listed but not counted, and the check says when it is gone.
+
+    node tests/sources-check.js                      # all sources
+    node tests/sources-check.js --only overture,ghsl-h
+    node tests/sources-check.js --report report.md   # also write the issue text
+
+`.github/workflows/sources.yml` runs it every night (05:17 in Türkiye) and by hand from the Actions tab. When sources
+fail it opens one issue labelled `data-sources` (GitHub e-mails the owner), updates its text on later nights and closes
+it when every source answers again. A new source goes into `assets/lib/sources.js` with a small probe address.

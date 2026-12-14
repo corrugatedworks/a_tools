@@ -1,0 +1,100 @@
+// a_tools data source registry: every outside address the tools read from, in one list.
+// Read by the nightly check (tests/sources-check.js, .github/workflows/sources.yml), which asks each one from the site's
+// origin, as a browser would, and opens an issue when one stops answering or stops sending CORS headers.
+// Later: sources.html, sheet credits and the report's source list can be made from this list too.
+//
+// Entry: { id, name, licence, tools: [...], probe: { url, tile, range, post, cors }, group, known }
+// - probe.url: a small request that shows the source works. {lat} {lng} are the test site (Kadıköy), {z}/{x}/{y} its
+//   tile at probe.tile, {today} today's date.
+// - probe.range: ask for the first kilobyte (cloud-optimised files); 206 or 200 both count.
+// - probe.cors: false for files a page loads as <script> or <link> (no CORS needed); otherwise the answer must carry
+//   Access-Control-Allow-Origin for the site.
+// - group: mirrors of one service; the group fails only when every member fails.
+// - known: a problem already known and written down; the check lists it but does not fail on it. Remove it once fixed
+//   (the check says so when the source answers properly again).
+(function () {
+const S = [
+  // ---------- Maps and buildings ----------
+  { id: 'overpass-de', group: 'overpass', name: 'Overpass API (overpass-api.de)', licence: 'ODbL', tools: ['all'],
+    probe: { url: 'https://overpass-api.de/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
+  { id: 'overpass-coffee', group: 'overpass', name: 'Overpass API (private.coffee)', licence: 'ODbL', tools: ['all'],
+    probe: { url: 'https://overpass.private.coffee/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
+  { id: 'overpass-vk', group: 'overpass', name: 'Overpass API (maps.mail.ru)', licence: 'ODbL', tools: ['all'],
+    probe: { url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
+  { id: 'openfreemap', name: 'OpenFreeMap', licence: 'ODbL', tools: ['all'],
+    probe: { url: 'https://tiles.openfreemap.org/planet' } },
+  { id: 'overture', name: 'Overture Maps (PMTiles bucket)', licence: 'ODbL · CDLA Permissive 2.0', tools: ['site-model', 'all'],
+    probe: { url: 'https://overturemaps-extras-us-west-2.s3.amazonaws.com/?list-type=2&prefix=tiles/&delimiter=/' } },
+  { id: 'nominatim', name: 'Nominatim (place search)', licence: 'ODbL', tools: ['all'],
+    probe: { url: 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Kad%C4%B1k%C3%B6y' } },
+  { id: 'osm-tiles', name: 'OpenStreetMap standard tiles', licence: 'ODbL · OSMF tile policy', tools: ['all'],
+    probe: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', tile: 12, cors: false } },
+
+  // ---------- Building heights and people ----------
+  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study'],
+    probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
+  { id: 'ghsl-pop', name: 'GHSL GHS-POP', licence: 'CC BY 4.0', tools: ['walkability'],
+    probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
+  { id: 'wikidata-sparql', name: 'Wikidata Query Service', licence: 'CC0', tools: ['site-model', 'precedents', 'all'],
+    probe: { url: 'https://query.wikidata.org/sparql?format=json&query=ASK%7B%7D' } },
+  { id: 'wikidata-api', name: 'Wikidata API (search suggestions)', licence: 'CC0', tools: ['precedents'],
+    probe: { url: 'https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Sinan&language=en&limit=1&format=json&origin=*' } },
+  { id: 'commons-api', name: 'Wikimedia Commons API', licence: 'per file', tools: ['precedents'],
+    probe: { url: 'https://commons.wikimedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*' } },
+  { id: 'wikipedia-summary', name: 'Wikipedia page summaries', licence: 'CC BY-SA', tools: ['precedents'],
+    probe: { url: 'https://en.wikipedia.org/api/rest_v1/page/summary/S%C3%BCleymaniye_Mosque' } },
+
+  // ---------- Ground and sea floor ----------
+  { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'iso-map', 'site-section'],
+    probe: { url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', tile: 12 } },
+  { id: 'aws-terrain', name: 'AWS Terrain Tiles', licence: 'open, per source (Mapzen)', tools: ['site-model', 'iso-map', 'site-section'],
+    probe: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', tile: 12 } },
+  { id: 'om-elevation', name: 'Open-Meteo elevation', licence: 'CC BY 4.0', tools: ['site-section', 'sun-study'],
+    probe: { url: 'https://api.open-meteo.com/v1/elevation?latitude={lat}&longitude={lng}' } },
+  { id: 'emodnet', name: 'EMODnet Bathymetry WCS', licence: 'CC BY 4.0', tools: ['site-model'],
+    probe: { url: 'https://ows.emodnet-bathymetry.eu/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=emodnet__mean&format=image/tiff&subset=Lat(40.98,40.99)&subset=Long(29.02,29.03)' } },
+
+  // ---------- Satellite and vegetation ----------
+  { id: 'earth-search', name: 'Earth Search STAC (Sentinel-2)', licence: 'Copernicus, free and open', tools: ['site-model'],
+    probe: { url: 'https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a' } },
+  { id: 'sentinel-cogs', name: 'Sentinel-2 COG bucket', licence: 'Copernicus, free and open', tools: ['site-model'],
+    probe: { url: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/?list-type=2&prefix=sentinel-s2-l2a-cogs/35/T/&max-keys=1' } },
+  { id: 'eox-cloudless', name: 'Sentinel-2 cloudless 2016 (EOX)', licence: 'CC BY 4.0', tools: ['site-model'],
+    probe: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', tile: 12 } },
+  { id: 'jrc-gsw', name: 'JRC Global Surface Water', licence: '© EC JRC / Google, free use with credit', tools: ['site-model'],
+    probe: { url: 'https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png', tile: 10 } },
+  { id: 'openaerialmap', name: 'OpenAerialMap catalogue', licence: 'per image', tools: ['site-model'],
+    probe: { url: 'https://api.openaerialmap.org/meta?bbox=28.9,40.9,29.1,41.1&limit=1' },
+    known: 'its API sends CORS only to map.openaerialmap.org; needs the Netlify proxy (NEXT.md)' },
+
+  // ---------- Sun, weather and climate ----------
+  { id: 'om-archive', name: 'Open-Meteo ERA5 archive', licence: 'CC BY 4.0', tools: ['climate', 'site-model', 'site-sheet'],
+    probe: { url: 'https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lng}&start_date=2025-01-01&end_date=2025-01-01&hourly=wind_speed_10m' } },
+  { id: 'om-climate', name: 'Open-Meteo climate projections', licence: 'CC BY 4.0', tools: ['climate'],
+    probe: { url: 'https://climate-api.open-meteo.com/v1/climate?latitude={lat}&longitude={lng}&start_date=2050-01-01&end_date=2050-01-02&models=EC_Earth3P_HR&daily=temperature_2m_max' } },
+  { id: 'om-air', name: 'Open-Meteo air quality (CAMS)', licence: 'Copernicus, free with credit', tools: ['climate'],
+    probe: { url: 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lng}&hourly=pm10&past_days=1&forecast_days=1' } },
+  { id: 'usgs-quakes', name: 'USGS earthquake catalogue', licence: 'public domain', tools: ['climate'],
+    probe: { url: 'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude={lat}&longitude={lng}&maxradiuskm=100&minmagnitude=5&limit=1' } },
+  { id: 'gem-faults', name: 'GEM Global Active Faults', licence: 'CC BY-SA 4.0', tools: ['climate'],
+    probe: { url: 'https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/master/geojson/gem_active_faults_harmonized.geojson', range: true } },
+
+  // ---------- Libraries and page services ----------
+  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'iso-map', 'sun-study', 'zoning'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', range: true } },
+  { id: 'lib-leaflet', name: 'Leaflet (jsDelivr)', licence: 'BSD-2-Clause', tools: ['all'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', range: true, cors: false } },
+  { id: 'lib-rhino3dm', name: 'rhino3dm.js (jsDelivr)', licence: 'MIT', tools: ['site-model'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/rhino3dm@8.17.0/rhino3dm.min.js', range: true } },
+  { id: 'lib-earcut', name: 'earcut (jsDelivr)', licence: 'ISC', tools: ['site-model', 'iso-map'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js', range: true, cors: false } },
+  { id: 'lib-pdfjs', name: 'pdf.js (cdnjs)', licence: 'Apache 2.0', tools: ['site-model'],
+    probe: { url: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', range: true } },
+  { id: 'fonts', name: 'Google Fonts (Inter, JetBrains Mono)', licence: 'OFL', tools: ['all'],
+    probe: { url: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap', cors: false } },
+  { id: 'goatcounter', name: 'GoatCounter (visit counter)', licence: 'service', tools: ['all'],
+    probe: { url: 'https://gc.zgo.at/count.js', cors: false } },
+];
+if (typeof window !== 'undefined') window.ATSources = S;
+if (typeof module !== 'undefined') module.exports = S;
+})();
