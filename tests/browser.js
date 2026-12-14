@@ -759,7 +759,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const at = { offs: offsAt, cnts: cntsAt, scale: scaleAt, tie: tieAt }[v]; if (at !== undefined) head.writeUInt32LE(at, e + 8); else if (ty === 3) head.writeUInt16LE(v, e + 8); else head.writeUInt32LE(v, e + 8); });
     tiles.forEach((t, k) => { head.writeUInt32LE(dataAt + k * TS * TS, offsAt + 4 * k); head.writeUInt32LE(TS * TS, cntsAt + 4 * k); });
     [px, px, 0].forEach((v, k) => head.writeDoubleLE(v, scaleAt + 8 * k)); [0, 0, 0, x0, y0, 0].forEach((v, k) => head.writeDoubleLE(v, tieAt + 8 * k));
-    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0, gemHits = 0;
+    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0, gemHits = 0, mirrorHits = 0;
     const gem = Buffer.from(require('./fixtures/tiff.js').floatTiff({ W: 300, H: 300, T: 128, f: i => 20 + 0.05 * i, epsg: 4326, sx: 1 / 7200, x0: lng0 - 150 / 7200, y0: lat0 + 150 / 7200 }));
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
     await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
@@ -769,8 +769,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.route('**/*', r => {
       const u = r.request().url(), q = u.split('?')[0]; let m;
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
-      if (q.startsWith('https://chm.test/chm/')) {
-        chmHits++; const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range' };
+      if (q.startsWith('https://chm.test/chm/') || q.startsWith('https://data.source.coop/tge-labs/meta-chm-v2/chm/')) {
+        if (q.startsWith('https://chm.test/')) chmHits++; else mirrorHits++; const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range' };
         if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
         const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], tif.length - 1) : tif.length - 1;
         return r.fulfill({ status: 206, body: tif.subarray(a, b + 1), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/${tif.length}`, 'Content-Type': 'image/tiff' } });
@@ -798,11 +798,17 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const ch = await p.evaluate(async () => {
       const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));
       const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');
-      return { chm: !!M.chm, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
+      return { chm: !!M.chm, via: M.chm && M.chm.via, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
     });
-    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Site Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && !mirrorHits && ch.via === 'proxy' && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Site Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    // Without a proxy the same tiles come from the open copy on Source Cooperative.
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => document.getElementById('chmLabel').offsetParent === null && !ATools.chmProxy()) && !p.errs.length, `Site Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
+    const off = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && !ATools.chmProxy());
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    const mi = await p.evaluate(() => { const M = TM.M, west = M.trees.filter(t => t.x < -20); return { via: M.chm && M.chm.via, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, credit: M.chm && M.chm.credit }; });
+    ok(off && mi.via === 'mirror' && mirrorHits > 0 && mi.west > 50 && Math.abs(mi.westH - 15) < 0.01 && /copy on Source Cooperative/.test(mi.credit) && !p.errs.length,
+      `Site Model: ?chm= with no address turns the proxy off; the switch stays and the trees read the open copy on Source Cooperative (${mirrorHits} range requests) ${JSON.stringify(mi)} ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 

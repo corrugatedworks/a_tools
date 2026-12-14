@@ -118,9 +118,10 @@ async function build() {
   const s2 = want.s ? ATSentinel.load(o, half, { id: pin.s2, onStep: s => step('s2', 'run', s) }).then(r => { step('s2', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   if (want.s) step('s2w', 'run'); else step('s2w', 'skip', 'off');
   const s2w = want.s ? ATSentinel.load(o, half, { id: pin.s2w, season: 'leafOff', bands: ['red', 'nir', 'green'], rgb: false, maxCloud: 40, tries: 3, onStep: s => step('s2w', 'run', s) }).then(r => { step('s2w', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2w', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
-  const proxy = ATools.chmProxy(), wantChm = want.t && proxy && $('dChm').checked;
-  if (wantChm) step('chm', 'run'); else step('chm', 'skip', proxy ? 'off' : 'no proxy set');
-  const chm = wantChm ? ATCanopy.load(o, half, proxy, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}`); return r; }, e => { step('chm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  // Measured tree heights: the open copy with CORS by default, or the owner's proxy when one is set.
+  const proxy = ATools.chmProxy(), wantChm = want.t && $('dChm').checked;
+  if (wantChm) step('chm', 'run'); else step('chm', 'skip', 'off');
+  const chm = wantChm ? ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}`); return r; }, e => { step('chm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
   if (want.sea) step('bathy', 'run'); else step('bathy', 'skip', 'off');
   const bathy = want.sea ? ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
   step('wind', 'run');
@@ -1199,7 +1200,7 @@ function legend() {
   }
   if (GRID_KINDS.includes(kind)) {
     const gm = gridMap(kind);
-    if (!gm || gm.loading || gm.error) { el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="font-weight:400">${!gm && kind === 'chm' ? (ATools.chmProxy() ? 'The tree height tiles were not read: build again to retry.' : 'Needs the tree height proxy (see netlify/README.md); without it trees keep rule-of-thumb heights.') : !gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</span>`; return; }
+    if (!gm || gm.loading || gm.error) { el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="font-weight:400">${!gm && kind === 'chm' ? ($('dChm').checked && $('dTrees').checked ? 'The tree height tiles were not read: build again to retry. Trees keep rule-of-thumb heights.' : 'Turn on Data › Measured tree heights (and Trees) and build again.') : !gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</span>`; return; }
     const c = new Array(gm.ramp.length).fill(0), N2 = gm.n * gm.n; for (let q = 0; q < N2; q++) { const k = gm.cls(q); if (k >= 0 && k < c.length) c[k]++; }
     rows = gm.ramp.map((col, i) => [col, gm.labels[i], (Math.round(1000 * c[i] / N2) / 10) + '%']);
     if (kind === 'lc' || kind === 'wc' || kind === 'change' || kind === 'burn') rows = rows.map((r, i) => [...r, c[i] * (gm.n === M.s2.n ? M.s2.step ** 2 : 1)]).map(r => [r[0], r[1], ha(r[3])]);
@@ -1225,7 +1226,7 @@ function legend() {
       sunh: `Direct sun on ${seasonText()}, from the terrain, buildings and tree crowns, on a ${Math.round(2 * M.half / Math.min(200, Math.ceil(SIZE / 5)))} m grid. Clear sky; clouds are not counted. Tree tops count as lit; the ground beside them gets their shade.`,
       irr: `Sun energy reaching the ground and roofs on ${seasonText()}, clear sky (Meinel beam, isotropic diffuse sky), with slope, orientation and shading. Real days with cloud receive less.`,
       wind: (r => r && r.rose ? `Wind speed against open ground, from how high the slopes, buildings and trees upwind stand (horizon angle within ${Math.round(Math.min(400, Math.max(150, SIZE / 4)))} m), weighted by the ${M.wind.year} winds of ${seasonText(true)}. A rule of thumb, not CFD: it does not model gusts, channelling between buildings or turbulence.` : '')(M.sw['wind:' + $('season').value]),
-      chm: M.chm ? `Canopy height from Meta and WRI Global Canopy Height v2 (1 m, CC BY 4.0), read through your proxy on a ${M.chm.res.toFixed(1)} m grid. ${M.chmNote ? `${M.chmNote.changed.toLocaleString('en-US')} trees took their measured height, ${M.chmNote.added.toLocaleString('en-US')} were added on tall canopy, ${M.chmNote.removed.toLocaleString('en-US')} placed by rule were dropped where it is bare.` : ''} The model is from imagery of a few years ago; check new planting and felling on site.` : '',
+      chm: M.chm ? `Canopy height from Meta and WRI Global Canopy Height v2 (1 m, CC BY 4.0), read ${M.chm.via === 'proxy' ? 'through your proxy' : 'from the open copy on Source Cooperative'} on a ${M.chm.res.toFixed(1)} m grid. ${M.chmNote ? `${M.chmNote.changed.toLocaleString('en-US')} trees took their measured height, ${M.chmNote.added.toLocaleString('en-US')} were added on tall canopy, ${M.chmNote.removed.toLocaleString('en-US')} placed by rule were dropped where it is bare.` : ''} The model is from imagery of a few years ago; check new planting and felling on site.` : '',
       wc: (w => w ? `ESA WorldCover 2021 (10 m, CC BY 4.0), as the simplified land cover polygons of Overture Maps; water is not in it. It agrees with the land cover of this tool on ${Math.round(100 * w.agree)}% of the land${w.top.length ? '. Most differences: ' + w.top.join('; ') : ''}.` : 'Overture had no WorldCover polygons here, or Sentinel-2 is off.')(wcGrid()),
       leaf: M.s2w ? `Trees and maquis that stay green in winter (Sentinel-2 ${M.s2w.date}) against those that drop their leaves. Evergreen ones are drawn as conifers in 3D.` : 'No clear winter scene was found, so the leaf type is not known.',
       change: (r => r && r.from ? `Sentinel-2 ${r.from} against ${r.to}, both summer scenes. NDVI change over 0.22, with roofs, roads or a rise in NDBI for new building. Crops and dry years also change NDVI.` : '')(M.extra.change),
@@ -1869,8 +1870,9 @@ $('fParcel').addEventListener('change', async e => {
 // Reference model: OBJ and glTF through three.js loaders, Rhino through rhino3dm (meshes, and the render meshes of
 // polysurfaces and extrusions). Far-off coordinates (UTM, or a CAD origin) are moved to the site centre.
 const refRoot = new THREE.Group(); scene.add(refRoot);
-// The measured tree height option shows only when a proxy is set (assets/atools.js or ?chm=<address>).
-$('chmLabel').hidden = !ATools.chmProxy();
+// Measured tree heights read the open copy on Source Cooperative; a proxy (assets/atools.js or ?chm=<address>) is used
+// instead when one is set, and the switch says so.
+if (ATools.chmProxy()) $('chmLabel').title = 'Meta and WRI Global Canopy Height v2, 1 m, read through your proxy (' + ATools.chmProxy() + ')';
 async function loadRef(f) {
   const ext = f.name.toLowerCase().split('.').pop(), buf = await f.arrayBuffer(), mat = new THREE.MeshStandardMaterial({ color: '#d98f6a', roughness: 0.8, transparent: true, opacity: 0.92, side: THREE.DoubleSide });
   let obj = new THREE.Group(), unit = 1, upY = false, note = '';
