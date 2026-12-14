@@ -211,6 +211,12 @@ ok(new DataView(dbfB.buffer, dbfB.byteOffset).getUint32(4, true) === 1 && new Te
 GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).then(z => {
   const v = new DataView(z.buffer), e = z.length - 22;
   ok(v.getUint32(0, true) === 0x04034b50 && v.getUint32(e, true) === 0x06054b50 && v.getUint16(e + 10, true) === 2 && v.getUint32(14, true) === GIS.crc32(new TextEncoder().encode('hello')), 'ZIP: local header, CRC and central directory with two entries');
+// Data source registry: every entry complete, ids unique, probes on https (tests/sources-check.js reads it).
+{
+  const SRC = require(path.join(root, 'assets/lib/sources.js')), ids = new Set(SRC.map(s => s.id));
+  ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
+    `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
+}
   Promise.all([sunChecks, laserChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
