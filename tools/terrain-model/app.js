@@ -242,12 +242,15 @@ function landmarkList(buildings) {
   return out;
 }
 // Labels: Wikidata's listed and historic buildings first, then Overture places by rank and confidence, at most
-// labels at least 70 m apart (more on large sites), 18 to 24 in all.
+// labels at least 70 m apart (more on large sites), 18 to 24 in all. Tier 1 (listed buildings, landmarks) to 3 (small
+// places) sets the size of the name and who gives way first: Wikidata items are tier 1, Overture's landmarks 2.
+// Firms and blocks of flats that the places data files as landmarks are not names for a site plan.
+const NOT_A_PLACE = /([iİıI]n[şŞsS]aat|apartman|\bapt\b|\bhomes?\b|residen|\bltd\b|\ba\.?ş\b|emlak|gayrimenkul|construction|real estate|\bofis\b|plaza\s+\d)/i;
 function placeList(OV, WD, o, half) {
   const Lc = ATUtm.local(o), out = [], gap = Math.max(70, half / 6), most = half <= 500 ? 24 : 18;
   const add = p => { if (out.length >= most || Math.abs(p.x) > half * 0.97 || Math.abs(p.y) > half * 0.97) return; if (out.some(q => Math.hypot(q.x - p.x, q.y - p.y) < gap || q.name === p.name)) return; out.push(p); };
-  (WD || []).slice().sort((a, b) => b.listed - a.listed || (b.height || 0) - (a.height || 0)).forEach(h => add({ name: h.name, kind: h.kind, x: h.x, y: h.y, src: 'wikidata', id: h.id, listed: h.listed }));
-  ((OV && OV.places) || []).slice().sort((a, b) => b.rank - a.rank || b.conf - a.conf).forEach(p => { const [x, y] = Lc.xy(p.lat, p.lon); add({ name: p.name, kind: p.kind, x, y, src: 'overture' }); });
+  (WD || []).slice().sort((a, b) => b.listed - a.listed || (b.height || 0) - (a.height || 0)).forEach(h => add({ name: h.name, kind: h.kind, x: h.x, y: h.y, src: 'wikidata', id: h.id, listed: h.listed, tier: 1 }));
+  ((OV && OV.places) || []).slice().sort((a, b) => b.rank - a.rank || b.conf - a.conf).forEach(p => { if (NOT_A_PLACE.test(p.name)) return; const [x, y] = Lc.xy(p.lat, p.lon); add({ name: p.name, kind: p.kind, x, y, src: 'overture', tier: p.rank >= 3 ? 2 : 3 }); });
   return out;
 }
 // 0/1 mask of the grid nodes inside polygons or under lines (drawn on a canvas, one pixel per node).
@@ -601,6 +604,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 renderer.localClippingEnabled = true;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 stage.prepend(renderer.domElement);
+const namesCv = document.createElement('canvas'); namesCv.className = 'tm-names'; renderer.domElement.after(namesCv);   // place names, drawn over the view
 const scene = new THREE.Scene();
 const persp = new THREE.PerspectiveCamera(32, 1, 1, 100000), ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100000, 100000);
 persp.up.set(0, 0, 1); ortho.up.set(0, 0, 1);
@@ -621,7 +625,7 @@ const world = new THREE.Group(); scene.add(world);
 const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (!need) return; need = false; if (M) fitLabels(); renderer.render(scene, camera); updateCube(); placeArrow(); }
+function loop() { requestAnimationFrame(loop); if (!need) return; need = false; renderer.render(scene, camera); if (M) drawNames(); updateCube(); placeArrow(); }
 loop();
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
@@ -789,17 +793,8 @@ function drawRose() {
   const top = R.freq.indexOf(Math.max(...R.freq)), mean = R.freq.reduce((a, f, k) => a + f * R.speed[k], 0) / Math.max(1e-6, R.freq.reduce((a, f) => a + f, 0));
   el.innerHTML = svg + `<span>Wind ${M.wind.year}, ${seasonText(true)}: mostly from the ${DIR8[top]} (${Math.round(100 * R.freq[top])}% of hours), ${mean.toFixed(1)} m/s on average; calm ${Math.round(100 * R.calm)}%. Petals: how often; colour: mean speed (pale under 2 m/s, dark over 8). ERA5 via Open-Meteo.</span>`;
 }
-function placeLabels() {
-  const gr = new THREE.Group(), vx = VX(), size = SIZE * 0.017, P = [];
-  (M.places || []).forEach(p => {
-    const z = (ATTerrain.at(M.T, p.x, p.y) - M.zRef) * vx, lift = SIZE * 0.03;
-    const s = label(p.name, size); s.position.set(p.x, p.y, z + lift); s.center.set(0.5, 0); gr.add(s);
-    P.push(p.x, p.y, z, p.x, p.y, z + lift);
-  });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x77736b })));
-  return gr;
-}
+// The names' anchors: the ground under each place, read again on every draw (the list can change).
+function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }
 const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#bdbbb4' : '#4a4945';
 function frame() {
   const gr = new THREE.Group(), half = M.half, zb = -M.plinth, P = [], d = SIZE * 0.04;
@@ -932,17 +927,84 @@ $('cube').addEventListener('click', e => {
   camera.lookAt(t); controls.update(); requestRender();
 });
 
-// ---------- Names stand at the same size on the screen, whatever the zoom ----------
-const LABEL_PX = 15;   // height of a name's sprite in screen pixels (the text is about 12 px)
-function fitLabels() {
-  if (!parts.labels || !parts.labels.visible) return;
-  const h = renderer.domElement.clientHeight || 600, v = new THREE.Vector3();
-  parts.labels.children.forEach(s => {
-    if (!s.isSprite) return;
-    const upp = camera.isPerspectiveCamera ? 2 * camera.position.distanceTo(s.getWorldPosition(v)) * Math.tan(camera.fov * rad / 2) / h : (camera.top - camera.bottom) / camera.zoom / h;
-    s.scale.set(LABEL_PX * upp * s.userData.aspect, LABEL_PX * upp, 1);
-  });
+// ---------- Place names: one look in the view, the plan PNG and the plan SVG ----------
+// Small Inter in dark ink with a thin light halo (light on dark in the dark theme), a short leader to a dot at the
+// place. Three sizes by tier. Names never touch: lower tiers give way first, then later ones in the list. In the view
+// they keep their screen size whatever the zoom, and only places inside the square are named.
+const NAME = [null, { fs: 12.5, w: 600, a: 1, r: 2.6 }, { fs: 11.5, w: 500, a: 0.9, r: 2.2 }, { fs: 11, w: 400, a: 0.75, r: 1.9 }];
+const NAME_FONT = 'Inter, system-ui, "Segoe UI", sans-serif';
+const nameFont = (t, s = 1) => `${NAME[t].w} ${(NAME[t].fs * s).toFixed(2)}px ${NAME_FONT}`;
+// Names written all in capitals are set in sentence case; very long ones are cut.
+function nameText(n) {
+  let t = String(n || '').replace(/\s*\([^)]*\)\s*$/, '').trim().replace(/\s+/g, ' ');   // "Aya Efimia Kilisesi (İstanbul)"
+  if (/\p{L}{3}/u.test(t) && t === t.toUpperCase()) { const tr = /[ÇĞİÖŞÜ]/.test(t) ? 'tr' : undefined; t = t.toLocaleLowerCase(tr).replace(/(^|[\s(\-–/])(\p{L})/gu, (m, a, c) => a + c.toLocaleUpperCase(tr)); }
+  return t.length > 34 ? t.slice(0, 32).trim() + '…' : t;
 }
+const measureG = document.createElement('canvas').getContext('2d');
+const nameWidth = (text, t) => { measureG.font = nameFont(t); return measureG.measureText(text).width; };
+// Lay out names at anchor points (screen units, y down). items: [{ p, sx, sy }]; s: units per screen pixel.
+// Each name tries four places around its dot (its last one first, so they do not jump while the view turns);
+// a name that fits nowhere is left out. Returns [{ p, text, t, ax, ay, side, x0, y0, x1, y1 }].
+function layoutNames(items, { W, H, s = 1, most = 24, x0 = 0, y0 = 0, blocked = [] }) {
+  const out = [], free = b => !blocked.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0), pad = 2 * s, L = 7 * s, gap = 2.5 * s;
+  const order = items.map((it, i) => ({ ...it, i, t: it.p.tier || 3 })).sort((a, b) => a.t - b.t || a.i - b.i);
+  for (const it of order) {
+    if (out.length >= most) break;
+    const t = it.t, st = NAME[t], text = nameText(it.p.name); if (!text) continue;
+    const w = nameWidth(text, t) * s, fs = st.fs * s, sides = ['ne', 'nw', 'se', 'sw'];
+    if (it.p._side) sides.unshift(...sides.splice(sides.indexOf(it.p._side), 1));
+    for (const side of sides) {
+      const dx = side[1] === 'e' ? 1 : -1, dy = side[0] === 'n' ? -1 : 1, ex = it.sx + dx * L, ey = it.sy + dy * L;
+      const tx0 = dx > 0 ? ex + gap : ex - gap - w, b = { x0: Math.min(tx0, it.sx - st.r * s) - pad, x1: Math.max(tx0 + w, it.sx + st.r * s) + pad, y0: Math.min(ey - fs * 0.62, it.sy - st.r * s) - pad, y1: Math.max(ey + fs * 0.45, it.sy + st.r * s) + pad };
+      if (b.x0 < x0 || b.y0 < y0 || b.x1 > x0 + W || b.y1 > y0 + H) continue;
+      if (!free(b) || out.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)) continue;
+      out.push({ p: it.p, text, t, ax: it.sx, ay: it.sy, ex, ey, tx: dx > 0 ? ex + gap : ex - gap, anchor: dx > 0 ? 'start' : 'end', side, ...b }); it.p._side = side; break;
+    }
+  }
+  return out;
+}
+const nameInk = dark => dark ? { ink: '236,235,230', halo: 'rgba(32,31,28,0.88)' } : { ink: '27,27,25', halo: 'rgba(255,255,255,0.94)' };
+// Draw laid-out names on a 2D canvas (s: canvas pixels per screen pixel).
+function paintNames(g, placed, s, dark) {
+  const c = nameInk(dark); g.save(); g.lineJoin = g.lineCap = 'round'; g.textBaseline = 'middle';
+  placed.forEach(n => {
+    const st = NAME[n.t], ink = `rgba(${c.ink},${st.a})`, ux = Math.sign(n.ex - n.ax), uy = Math.sign(n.ey - n.ay), r = st.r * s;
+    g.beginPath(); g.moveTo(n.ax + ux * r * 0.7, n.ay + uy * r * 0.7); g.lineTo(n.ex, n.ey);
+    g.strokeStyle = c.halo; g.lineWidth = 3 * s; g.stroke(); g.strokeStyle = `rgba(${c.ink},${0.55 * st.a})`; g.lineWidth = 1 * s; g.stroke();
+    g.beginPath(); g.arc(n.ax, n.ay, r + 1.2 * s, 0, 2 * Math.PI); g.fillStyle = c.halo; g.fill();
+    g.beginPath(); g.arc(n.ax, n.ay, r, 0, 2 * Math.PI); g.fillStyle = ink; g.fill();
+    g.font = nameFont(n.t, s); g.textAlign = n.anchor === 'start' ? 'left' : 'right';
+    g.strokeStyle = c.halo; g.lineWidth = 3.2 * s; g.strokeText(n.text, n.tx, n.ey); g.fillStyle = ink; g.fillText(n.text, n.tx, n.ey);
+  });
+  g.restore();
+}
+// The names in the view: the places in the square, in front of the camera and on the screen, clear of the card, the
+// tool bar, the cube and the hint line; at most about one per 55 000 px² of open view (5 to 16).
+let NAMES = [];
+function viewNames(w, h) {
+  if (!M || !parts.labels || !parts.labels.visible || !(M.places || []).length) return [];
+  const v = new THREE.Vector3(), vx = VX(), mw = parts.labels.matrixWorld, items = [];
+  M.places.forEach(p => {
+    if (Math.abs(p.x) > M.half || Math.abs(p.y) > M.half) return;
+    if (p._z == null || p._vx !== vx) { p._z = (ATTerrain.at(M.T, p.x, p.y) - M.zRef) * vx; p._vx = vx; }
+    v.set(p.x, p.y, p._z).applyMatrix4(mw).project(camera);
+    if (v.z < -1 || v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return;
+    items.push({ p, sx: (v.x + 1) / 2 * w, sy: (1 - v.y) / 2 * h });
+  });
+  const sr = stage.getBoundingClientRect(), blocked = ['results', 'viewTools', 'cube', 'viewHint', 'scaleNote', 'vInfo'].map($).filter(e => e && !e.hidden && e.offsetParent)
+    .map(e => { const r = e.getBoundingClientRect(); return { x0: r.left - sr.left, y0: r.top - sr.top, x1: r.right - sr.left, y1: r.bottom - sr.top }; }).filter(b => b.x1 > b.x0 && b.y1 > b.y0);
+  const open = w * h - blocked.reduce((a, b) => a + Math.max(0, Math.min(w, b.x1) - Math.max(0, b.x0)) * Math.max(0, Math.min(h, b.y1) - Math.max(0, b.y0)), 0);
+  return layoutNames(items, { W: w, H: h, blocked, most: Math.max(5, Math.min(16, Math.round(open / 55000))) });
+}
+function drawNames() {
+  const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
+  if (namesCv.width !== Math.round(w * pr) || namesCv.height !== Math.round(h * pr)) { namesCv.width = Math.round(w * pr); namesCv.height = Math.round(h * pr); }
+  const g = namesCv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, namesCv.width, namesCv.height);
+  NAMES = viewNames(w, h); if (!NAMES.length) return;
+  g.setTransform(pr, 0, 0, pr, 0, 0); paintNames(g, NAMES, 1, document.documentElement.getAttribute('data-theme') === 'dark');
+}
+if (document.fonts) document.fonts.ready.then(() => requestRender());
+window.addEventListener('atools:theme', () => requestRender());
 
 // ---------- Click: what is there; Measure: the distance between two points ----------
 const pinLayer = new THREE.Group(); scene.add(pinLayer);
@@ -1465,7 +1527,7 @@ async function download(kind, btn) {
     if (kind === 'pdf') printPlan();
     if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Site plan added to the board of the Site Board.'); }
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
-    if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(paint(4096, { trees: true })).toBlob(r)), 'image/png');
+    if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
       const k = $('mapOn').value, v = k ? mapValues(k) : null;
@@ -1496,11 +1558,23 @@ function creditStrip(c) {
   g.fillStyle = '#2b2a27'; g.fillText(txt, fs * 0.7, px - fs * 0.55);
   return c;
 }
+// The plan PNG: the painted plan with the names on top (when Labels is on), sized for a 4096 px picture.
+function planPng(px = 4096) {
+  const c = paint(px, { trees: true });
+  if ($('sLabels').checked && (M.places || []).length) {
+    const k = px / (2 * M.half), s = px / 1400, items = M.places.filter(p => Math.abs(p.x) <= M.half && Math.abs(p.y) <= M.half).map(p => ({ p: { ...p, _side: null }, sx: (p.x + M.half) * k, sy: (M.half - p.y) * k }));
+    paintNames(c.getContext('2d'), layoutNames(items, { W: px, H: px, s, most: 40 }), s, false);
+  }
+  return c;
+}
 async function viewPng() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
   scene.background = new THREE.Color(sty().bg);   // drawings stay light in the dark theme
   renderer.setPixelRatio(Math.min(4, 3000 / Math.max(w, h) * 1.0 + 1)); renderer.setSize(w, h, true); renderer.render(scene, camera);
-  const blob = await new Promise(r => renderer.domElement.toBlob(r, 'image/png'));
+  const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const g = c.getContext('2d'); g.drawImage(src, 0, 0);
+  const names = viewNames(w, h), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, names, 1, false);   // light, like the picture
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
   scene.background = new THREE.Color(viewBg());
   renderer.setPixelRatio(pr); renderer.setSize(w, h, true); requestRender();
   return blob;
@@ -1706,7 +1780,7 @@ function planSvg() {
     }
   });
   if (M.parcel) s += layerG('Parcel', M.parcel.rings.map(r => `<path d="${d(r)}${r.closed ? 'Z' : ''}"/>`).join(''), `fill="none" stroke="#c8553d" stroke-width="0.5" stroke-dasharray="2.5 1.2"`);
-  s += layerG('Labels', (M.places || []).map(pl => `<circle cx="${X(pl.x)}" cy="${Y(pl.y)}" r="0.5" fill="#1b1b19" stroke="none"/><text x="${(+X(pl.x) + 1.2).toFixed(2)}" y="${(+Y(pl.y) + 0.8).toFixed(2)}">${pl.name.replace(/[<&]/g, '')}</text>`).join(''), `font-size="2.4" fill="#1b1b19" stroke="#ffffff" stroke-width="0.6" paint-order="stroke"`);
+  s += layerG('Labels', planNames(X, Y, ox, oy, side), `font-family="Inter, Arial, sans-serif" stroke-linejoin="round" stroke-linecap="round"`);
   s += layerG('Contour labels', labels.join(''), `font-size="2" fill="#6b6355" text-anchor="middle" stroke="#ffffff" stroke-width="0.6" paint-order="stroke"`);
   s += '</g>\n';
   // Frame, ticks every grid step with local metres.
@@ -1718,6 +1792,17 @@ function planSvg() {
   }
   s += layerG('Frame', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="none" stroke-width="0.35"/>` + tk.join(''), `stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"`);
   return s + '</svg>\n';
+}
+// Names on the plan in vector: dots, leaders and text with a white halo (0.22 mm a screen pixel), the same layout.
+function planNames(X, Y, ox, oy, side) {
+  const s = 0.22, esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const items = (M.places || []).filter(p => Math.abs(p.x) <= M.half && Math.abs(p.y) <= M.half).map(p => ({ p: { ...p, _side: null }, sx: +X(p.x), sy: +Y(p.y) }));
+  return layoutNames(items, { W: side, H: side, x0: ox, y0: oy, s, most: 40 }).map(n => {
+    const st = NAME[n.t], f = v => v.toFixed(2), ux = Math.sign(n.ex - n.ax), uy = Math.sign(n.ey - n.ay), r = st.r * s, a = st.a, lead = `M${f(n.ax + ux * r * 0.7)},${f(n.ay + uy * r * 0.7)}L${f(n.ex)},${f(n.ey)}`;
+    return `<g inkscape:label="${esc(n.text)}"><path d="${lead}" fill="none" stroke="#ffffff" stroke-width="${f(3 * s)}"/><path d="${lead}" fill="none" stroke="#1b1b19" stroke-opacity="${(0.55 * a).toFixed(2)}" stroke-width="${f(s)}"/>` +
+      `<circle cx="${f(n.ax)}" cy="${f(n.ay)}" r="${f(r + 1.2 * s)}" fill="#ffffff"/><circle cx="${f(n.ax)}" cy="${f(n.ay)}" r="${f(r)}" fill="#1b1b19" fill-opacity="${a}"/>` +
+      `<text x="${f(n.tx)}" y="${f(n.ey + st.fs * s * 0.35)}" text-anchor="${n.anchor}" font-size="${f(st.fs * s)}" font-weight="${st.w}" fill="#1b1b19" fill-opacity="${a}" stroke="#ffffff" stroke-width="${f(3.2 * s)}" paint-order="stroke">${esc(n.text)}</text></g>`;
+  }).join('');
 }
 // The a_tools sheet around the plan: title, site, legend (with the sun paths and the wind rose), notes and sources.
 function titleBlock(pw, ph, scale, ci, st) {
@@ -2244,6 +2329,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);
