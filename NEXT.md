@@ -16,6 +16,9 @@ A handover note for the next working session (a person or Claude). Read this fir
 - Rules: everything is read live in the browser (no server, no stored data); no non-commercial data
   (GlobalBuildingAtlas, FABDEM, MERIT, EOX cloudless 2017+); nothing drawn from Esri, Google or Mapbox imagery; check
   CORS before adding a source; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
+  Never name other 3D map or site-model products or websites (ones looked at for ideas) in files, commits, PR titles
+  or bodies, or issues; write the ideas as our own. A removal commit or PR does not say what was removed.
+- When the owner says so in chat, Claude may merge a PR.
 - Credit line on every page and sheet: "© 2026 Utku Coşkuner" (`ATools.CREDIT`, `ATSheet` CREDIT). Visits are counted
   with GoatCounter (`corrugatedcardboard`).
 - Test sites: Çanakkale (40.1467, 26.4086), Şirince (37.944, 27.428), Kadıköy (40.9875, 29.0263), Kars Kalesi
@@ -102,8 +105,9 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 - **Share** on the results card copies it. Opening a link builds the model and restores the camera; 3 km and 5 km wait
   for *Build model*. Parcel, underlay and reference model are not in links (the toast says so). No `#at=` → as before.
 - Check in `tests/browser.js` (Kadıköy 1 km, Slope, turned camera, reopened in a fresh load).
-- Open: a QR code drawn in the page (optional, no outside service); `RD.md` and the data source registry are still in
-  PR #32 (`data-source-check`), not on `main`. Next road map items: see `RD.md` §0 and §7.
+- Open: a QR code drawn in the page (optional, no outside service). `RD.md` and the data source registry
+  (`assets/lib/sources.js`) are on `main` (PR #32, merged 14.12.2026); the nightly check runs from
+  `.github/workflows/sources.yml`. Next road map items: see `RD.md` §0 and §7.
 
 ## Next options, ranked (14.12.2026, kept at the owner's request)
 
@@ -111,7 +115,7 @@ Value: H / M / L. Size: S / M / L. ★ = recommended top 3. The owner picks; not
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
-| ★1 | Review and merge PR #32: data source registry, nightly CORS check, `RD.md` on `main` | H / S | – (the owner merges) |
+| ~~★1~~ | ~~Review and merge PR #32: data source registry, nightly CORS check, `RD.md` on `main`~~ **done** (merged 14.12.2026) | H / S | – |
 | ★2 | Site Model: left panel folds to a thin step strip after building; results card folds; card no longer covers Reset at 1280 px | H / S | – |
 | ★3 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
 | 4 | GHS-BUILT-C (10 m): better height and use for untagged buildings | H / S | #32 (add to the registry) |
