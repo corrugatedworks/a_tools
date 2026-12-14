@@ -85,6 +85,7 @@
 <script src="../../assets/atools.js"></script>
 <script>
   const card = ATools.resultsCard('#rc');
+  ATools.panelStrip('.tool > .panel');   // ‹ folds the setup to a strip of its steps (Site Model folds it after a build)
   document.getElementById('build').addEventListener('click', () => { card.open(true); ATools.stepDone(document.getElementById('g1')); ATools.foldSummary(document.getElementById('fLines'), 'contours 2 m'); });
 </script>
 </body>

@@ -309,6 +309,46 @@
   function stepDone(el, done = true) {
     const s = el && (el.classList.contains('step') ? el : el.querySelector('.step'));
     if (s) { s.classList.toggle('done', !!done); if (!s.dataset.n) s.dataset.n = s.textContent; s.textContent = done ? '' : s.dataset.n; }
+    const p = s && s.closest('.panel'); if (p && p._strip) p._strip.refresh();
+  }
+  // The setup panel folds to a thin strip of its step numbers (and the main action); a step opens it at that step.
+  // Returns { fold(on), folded() }. Not on narrow screens, where the panel sits under the view.
+  function panelStrip(panel) {
+    if (typeof panel === 'string') panel = document.querySelector(panel);
+    if (!panel) return null;
+    if (panel._strip) return panel._strip;
+    const tool = panel.closest('.tool'), body = panel.querySelector('.panel-body'), main = panel.querySelector('.action-bar .btn.main');
+    const nav = document.createElement('nav'); nav.className = 'step-strip'; nav.setAttribute('aria-label', 'Setup steps');
+    const shut = document.createElement('button'); shut.type = 'button'; shut.className = 'panel-fold'; shut.textContent = '‹'; shut.title = 'Fold the setup to a strip';
+    panel.append(nav, shut);
+    const kick = () => window.dispatchEvent(new Event('resize'));   // maps and 3D views fit their new size
+    const narrow = () => window.matchMedia('(max-width: 820px)').matches;
+    const folded = () => tool.classList.contains('strip');
+    const fold = on => {
+      on = !!on && !narrow(); if (on === folded()) return;
+      tool.classList.toggle('strip', on); kick();
+    };
+    function refresh() {
+      const groups = [...panel.querySelectorAll('.panel-body .group')].filter(g => g.querySelector('.group-title .step'));
+      nav.innerHTML = '<button type="button" class="strip-open" title="Open the setup">›</button>' + groups.map((g, i) => {
+        const st = g.querySelector('.step'), t = [...g.querySelector('.group-title').childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+        return `<button type="button" class="strip-step" data-i="${i}" title="${t}"><span class="step${st.classList.contains('done') ? ' done' : ''}">${st.classList.contains('done') ? '' : st.textContent}</span></button>`;
+      }).join('') + (main ? `<button type="button" class="strip-main${main.classList.contains('dirty') ? ' dirty' : ''}"${main.disabled ? ' disabled' : ''} title="${(main.querySelector('.action-label') || main).textContent.trim()}">↻</button>` : '');
+      nav._groups = groups;
+    }
+    nav.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.classList.contains('strip-main')) { if (main && !main.disabled) main.click(); return; }
+      fold(false);
+      const g = b.dataset.i != null && nav._groups[+b.dataset.i];
+      if (g && body) body.scrollTop = g.offsetTop - body.offsetTop - 8;
+    });
+    shut.addEventListener('click', () => fold(true));
+    if (main) new MutationObserver(refresh).observe(main, { attributes: true, attributeFilter: ['class', 'disabled'], childList: true, subtree: true, characterData: true });
+    window.addEventListener('resize', () => { if (narrow() && folded()) tool.classList.remove('strip'); });
+    refresh();
+    panel._strip = { fold, folded, refresh };
+    return panel._strip;
   }
   // The line a shut fold shows after its title, e.g. "contours 2 m".
   function foldSummary(el, text) {
@@ -346,6 +386,10 @@
     };
     tabs.forEach(b => { b.type = 'button'; b.setAttribute('role', 'tab'); b.addEventListener('click', () => show(b.dataset.tab)); });
     if (min) min.addEventListener('click', () => fold(!el.classList.contains('min')));
+    // The view tools over the same view keep clear of the card: its width (and margin) is kept in --rc-space.
+    const room = () => { const w = el.offsetWidth; el.parentElement && el.parentElement.style.setProperty('--rc-space', w ? w + 14 + 'px' : '0px'); };
+    if (window.ResizeObserver) new ResizeObserver(room).observe(el);
+    room();
     fold(false);
     show((tabs.find(b => b.classList.contains('on')) || tabs[0] || {}).dataset?.tab);
     el._rc = { show, tab: () => (tabs.find(b => b.classList.contains('on')) || {}).dataset?.tab, open: on => { el.hidden = !on; } };
@@ -353,7 +397,12 @@
   }
 
   window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer,
-    theme, setTheme, stepDone, foldSummary, resultsCard };
+    theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
   startCounter();
-  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addThemeButton(); addCredit(); panelGrip(); rememberFolds(); });
+  // The height of the view tool bar (it wraps when narrow) in --vt-h on its parent, so a compass can sit under it.
+  function toolBarHeight() {
+    if (!window.ResizeObserver) return;
+    document.querySelectorAll('.view-tools').forEach(t => new ResizeObserver(() => t.parentElement.style.setProperty('--vt-h', t.offsetHeight + 'px')).observe(t));
+  }
+  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addThemeButton(); addCredit(); panelGrip(); rememberFolds(); toolBarHeight(); });
 })();

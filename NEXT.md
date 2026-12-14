@@ -95,19 +95,29 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: Site Model shareable link (PR #33, merged 14.12.2026)
+## Last done: Site Model step strip and Rebuild (14.12.2026)
 
-- R&D road map item 2 (`RD.md` §0, Phase 0). The address keeps the model in its `#` part:
-  `#at=lat,lng&n=name&size=1000&mapOn=slope&…&cam=x,y,z,tx,ty,tz,zoom&pin=s2~s2w~overture~windYear`.
-- Made from the same state as the project file (`stateOf()`, `linkHash()`, `stateFromHash()`, `applyState()` in
-  `tools/terrain-model/app.js`); only settings that differ from the page defaults go in. The address follows layer,
-  style, contours and camera (debounced `history.replaceState`).
-- **Share** on the results card copies it. Opening a link builds the model and restores the camera; 3 km and 5 km wait
-  for *Build model*. Parcel, underlay and reference model are not in links (the toast says so). No `#at=` → as before.
-- Check in `tests/browser.js` (Kadıköy 1 km, Slope, turned camera, reopened in a fresh load).
-- Open: a QR code drawn in the page (optional, no outside service). `RD.md` and the data source registry
-  (`assets/lib/sources.js`) are on `main` (PR #32, merged 14.12.2026); the nightly check runs from
-  `.github/workflows/sources.yml`. Next road map items: see `RD.md` §0 and §7.
+- Option 2 below (`RD.md` §0 item 3, §6.2 "Yerleşim"). After a build the setup panel folds to a 56 px strip of its step
+  numbers (a step opens the panel at that step; ‹ folds it; ↻ is the main action). Not under 820 px.
+- **Build model** becomes **Rebuild**: quiet (`.btn.main.quiet`) while it would build the same model, lit
+  (`.dirty`, also on the strip's ↻) when a setting the build reads differs from the model's: site, size, detail, the Data
+  switches, building heights, the Shape switches (`BUILD_IDS`, `buildSig()` in `tools/terrain-model/app.js`). Build
+  notes (data not reached) show as a toast while the panel is folded.
+- The results card folds to its title and tabs (▾, as before). The card's width goes into `--rc-space` on the view
+  (`ATools.resultsCard`), so the view tool bar wraps beside it instead of running under it (Reset was covered at
+  1280 px); the bar's height is in `--vt-h`, so the view cube sits under it.
+- Shared pieces: `ATools.panelStrip(panel)`, `.tool.strip`, `.step-strip` in `assets/atools.css` / `atools.js`, wired
+  in `tests/fixtures/layout.html`; other tools can call it after their result. The Share link is unchanged.
+- Check in `tests/browser.js` (1280 px: strip, card clear of the tool bar and folded, Rebuild lit and quiet, dark strip,
+  a step opens the panel).
+- Open: the card width is not draggable yet, and the bottom sheet under 1024 px (§6.2) is not done.
+
+## Earlier: Site Model shareable link (PR #33, merged 14.12.2026)
+
+- The address keeps the model in its `#` part (`stateOf()`, `linkHash()`, `stateFromHash()`, `applyState()`);
+  *Share* on the results card copies it. 3 km and 5 km links wait for the build. Files are not in links.
+- `RD.md` and the data source registry (`assets/lib/sources.js`) are on `main` (PR #32, merged 14.12.2026); the nightly
+  check runs from `.github/workflows/sources.yml`. Next road map items: see `RD.md` §0 and §7.
 
 ## Next options, ranked (14.12.2026, kept at the owner's request)
 
@@ -116,7 +126,7 @@ Value: H / M / L. Size: S / M / L. ★ = recommended top 3. The owner picks; not
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
 | ~~★1~~ | ~~Review and merge PR #32: data source registry, nightly CORS check, `RD.md` on `main`~~ **done** (merged 14.12.2026) | H / S | – |
-| ★2 | Site Model: left panel folds to a thin step strip after building; results card folds; card no longer covers Reset at 1280 px | H / S | – |
+| ~~★2~~ | ~~Site Model: left panel folds to a thin step strip after building; results card folds; card no longer covers Reset at 1280 px~~ **done** (14.12.2026) | H / S | – |
 | ★3 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
 | 4 | GHS-BUILT-C (10 m): better height and use for untagged buildings | H / S | #32 (add to the registry) |
 | 5 | Fault, earthquake and population lines in the Site Model report (code exists) | M–H / S | – |

@@ -18,7 +18,7 @@
 .tm-sec[hidden] { display: none; }
 .tm-sec .seg { background: none; padding: 0; }
 .tm-sec input[type=range] { width: 160px; }
-.tm-view .compass { top: 66px; left: 14px; cursor: pointer; padding: 0; flex-direction: column; display: flex; align-items: center; justify-content: center; gap: 0; color: var(--ink); }
+.tm-view .compass { top: calc(28px + var(--vt-h, 38px)); left: 14px; cursor: pointer; padding: 0; flex-direction: column; display: flex; align-items: center; justify-content: center; gap: 0; color: var(--ink); }
 .tm-view .compass span { font: 700 9px var(--font); line-height: 1; margin-top: -3px; }
 .tm-view .compass svg { width: 22px; height: 22px; display: block; transition: none; }
 .tm-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--ink-2); text-align: center; padding: 24px; }
@@ -48,7 +48,7 @@
 
 .tm-scale { position: absolute; z-index: 15; left: 16px; bottom: 50px; font: 400 11px var(--mono); color: var(--ink-2); pointer-events: none; }
 .tm-scale[hidden] { display: none; }
-.tm-view .view-hint { left: 14px; transform: none; max-width: calc(100% - 392px); }
+.tm-view .view-hint { left: 14px; transform: none; max-width: calc(100% - 28px - var(--rc-space, 0px)); }
 
 /* Ground layer picker: category chips, then the maps of the category as rows whose icon is the map's own legend */
 .gl-cats { margin: 0 0 8px; gap: 5px; }
@@ -102,7 +102,7 @@
 .action-bar #status:empty { display: none; }
 
 /* View cube: turns with the camera; a face turns the view to look from that side */
-.vcube { position: absolute; z-index: 15; top: 66px; left: 22px; width: 58px; height: 58px; perspective: 400px; }
+.vcube { position: absolute; z-index: 15; top: calc(28px + var(--vt-h, 38px)); left: 22px; width: 58px; height: 58px; perspective: 400px; }
 .vcube[hidden] { display: none; }
 .vcube-box { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
 .vcube .f { position: absolute; width: 40px; height: 40px; left: -20px; top: -20px; display: grid; place-items: center; font: 700 10px var(--font); letter-spacing: .04em;

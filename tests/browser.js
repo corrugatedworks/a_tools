@@ -390,6 +390,26 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const extra = await p.evaluate(() => { const M = TM.M; return { places: M.places.map(p => p.name), bathy: M.bathy, min: M.T.min, minNatural: M.T0.min, gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'place').length, svg: /id="Labels"[^>]*>.*Test Camii/.test(TM.planSvg()), landmarks: M.landmarks, stats: document.getElementById('stats').innerText.replace(/\s+/g, ' ') }; });
     ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /Prevailing wind/.test(extra.stats), `Site Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);
     ok(extra.places.includes('Test Camii') && extra.places.includes('Test Kulesi') && !extra.places.includes('Test Oteli') && extra.gj === extra.places.length && extra.svg, `Site Model: Wikidata listed and historic buildings become labels (not the hotel), in GeoJSON and the plan ${JSON.stringify(extra.places)}`);
+    // Layout once the model is there, at 1280 px: the setup folds to a 56 px strip of its steps, the card leaves the view
+    // tools (Reset) clear and folds to its tabs, a changed setting lights Rebuild (and its strip button), changed back it
+    // is quiet again; the strip reads in the dark theme; a step opens the setup again, and the tool bar wraps beside the card.
+    await p.setViewportSize({ width: 1280, height: 800 }); await p.waitForTimeout(400);
+    const lay = () => p.evaluate(() => { const rc = document.getElementById('results').getBoundingClientRect(), tools = [...document.querySelectorAll('#viewTools > :not([hidden])')].map(e => e.getBoundingClientRect()), b = document.getElementById('build');
+      return { panel: Math.round(document.querySelector('.tool > .panel').getBoundingClientRect().width), steps: document.querySelectorAll('.step-strip .strip-step').length, ticks: document.querySelectorAll('.step-strip .step.done').length,
+        clear: tools.length > 3 && tools.every(t => t.right <= rc.left + 0.5 || t.top >= rc.bottom), rcH: Math.round(rc.height), label: document.getElementById('buildLabel').textContent, quiet: b.classList.contains('quiet'), dirty: b.classList.contains('dirty'),
+        stripDirty: !!document.querySelector('.step-strip .strip-main.dirty'), bg: getComputedStyle(document.querySelector('.tool > .panel')).backgroundColor, ink: getComputedStyle(document.querySelector('.strip-step .step')).backgroundColor }; });
+    const l0 = await lay();
+    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/strip-light.png' });
+    await p.click('#results .rc-min'); const l1 = await lay(); await p.click('#results .rc-min');
+    await p.evaluate(() => document.getElementById('dTrees').click()); await p.waitForTimeout(50); const l2 = await lay();
+    await p.evaluate(() => { document.getElementById('dTrees').click(); ATools.setTheme('dark', false); }); await p.waitForTimeout(50); const l3 = await lay();
+    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/strip-dark.png' });
+    await p.evaluate(() => ATools.setTheme('light', false));
+    await p.click('.step-strip .strip-step[data-i="1"]'); await p.waitForTimeout(300); const l4 = await lay();
+    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/panel-open.png' });
+    ok(l0.panel === 56 && l0.steps === 4 && l0.ticks >= 3 && l0.clear && l0.label === 'Rebuild' && l0.quiet && !l0.dirty && l1.rcH < 110 && l1.clear && l2.dirty && l2.stripDirty && !l2.quiet && !l3.dirty && l3.quiet && l3.bg !== l0.bg && l3.ink !== l3.bg && l4.panel > 300 && l4.clear && !p.errs.length,
+      `Site Model layout at 1280 px: the setup folds to a ${l0.panel} px strip of ${l0.steps} steps (${l0.ticks} ticked), the card leaves the tool bar clear (${l0.clear}) and folds to ${l1.rcH} px, a changed setting lights ${l2.label} (${l2.dirty}, strip ${l2.stripDirty}) and changed back is quiet (${l3.quiet}); dark strip ${l3.bg}; a step opens the setup (${l4.panel} px) and the tool bar wraps clear of the card (${l4.clear}) ${p.errs.join(' ')}`);
+    await p.setViewportSize({ width: 1366, height: 900 });
     // Your files: a parcel (GeoJSON), a reference model (OBJ) and an underlay image, then the laser files with them.
     const parcel = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-80, -60], [90, -60], [90, 70], [-80, 70], [-80, -60]].map(([x, y]) => [lng0 + x * mLng, lat0 + y * mLat])] } };
     await p.setInputFiles('#fParcel', { name: 'parcel.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(parcel)) });
