@@ -698,7 +698,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height edited by hand/.test(files.stats) && files.stl,
       `Site Model heights: the edits reach the GeoJSON (${files.gj.join(', ')} m, edited: true), the OBJ (${edObj.map(e => e.join(' ')).join('; ')}), the NURBS .3dm (${files.ext.join(', ')}), the plan SVG, the 3D print and the site report`);
     // Project file and shared link: both carry the edits; reset all and undo; the project opened again brings them back.
-    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave').click())]);
+    // Saved from the results card (Export), which stays in reach while the setup is folded to its strip.
+    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave2').click())]);
     const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
     await p.evaluate(() => document.getElementById('share').click()); await p.waitForTimeout(300);
     const url = await p.evaluate(() => location.href);

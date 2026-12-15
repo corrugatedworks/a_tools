@@ -7,6 +7,8 @@
 .tm select { width: 100%; }
 .exports { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .dl[hidden] { display: none; }
+.rc-proj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rc-proj + .hint { margin: 6px 0 12px; }
 .dl-tabs { margin-bottom: 10px; }
 .dl .exports + .grid-2, .dl .grid-2 + .exports { margin-top: 8px; }
 
