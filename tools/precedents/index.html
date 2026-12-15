@@ -2,6 +2,7 @@
 <html lang="en" data-themes>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Precedents · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -411,7 +412,8 @@ async function credit(file) {
     const j = await ATools.fetchJson('https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({ action: 'query', titles: 'File:' + file, prop: 'imageinfo', iiprop: 'extmetadata|url', iiurlwidth: 900, format: 'json', origin: '*' }), {}, 8000);
     const p = Object.values(j.query.pages)[0], ii = (p.imageinfo && p.imageinfo[0]) || {}, m = ii.extmetadata || {};
     if (ii.thumburl) thumbs[file] = ii.thumburl;
-    const strip = h => { const t = document.createElement('div'); t.innerHTML = h || ''; return t.textContent.trim().replace(/\s+/g, ' '); };
+    // Parsed in a detached document: its images never load and its handlers never run.
+    const strip = h => (new DOMParser().parseFromString(h || '', 'text/html').body.textContent || '').trim().replace(/\s+/g, ' ');
     const who = strip(m.Artist && m.Artist.value).slice(0, 80), lic = strip(m.LicenseShortName && m.LicenseShortName.value);
     return credits[file] = [who, lic, 'Wikimedia Commons'].filter(Boolean).join(' · ');
   } catch (e) { return credits[file] = 'Wikimedia Commons'; }
