@@ -1030,7 +1030,7 @@ function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
   if (b) {
     const h = b.height || b.z1 - b.z0, t = b.tags || {};
     lines.push(`<b>${escH(b.landmark || t.name || (b.wall ? 'Wall' : 'Building'))}</b>`);
-    lines.push(`${h.toFixed(1)} m tall${b.edited ? ' · <span class="be-mark">edited by hand</span>' : t['building:levels'] ? ` · ${t['building:levels']} floors` : ''}`);
+    lines.push(`${h.toFixed(1)} m tall${b.edited ? ' · <span class="be-mark">edited by hand</span>' : t['building:levels'] ? ` · ${escH(t['building:levels'])} floors` : ''}`);
     lines.push((b.edited ? `Was ${(b.h0 || 0).toFixed(1)} m: ` : '') + heightSource(b));
     if (b.use) lines.push(`Use from GHSL: ${b.use}`);
     lines.push(`Ground ${ground.toFixed(1)} m · roof ${(b.z0 + h).toFixed(1)} m above sea`);

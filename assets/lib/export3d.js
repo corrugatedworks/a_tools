@@ -14,7 +14,8 @@ let rhinoP = null;
 // corrupted after a file with block definitions, and the next export in the same instance then crashes the page.
 function rhinoFactory() {
   if (!rhinoP) rhinoP = new Promise((res, rej) => {
-    const s = document.createElement('script'); s.src = RHINO + 'rhino3dm.min.js';
+    const s = document.createElement('script'); s.src = RHINO + 'rhino3dm.min.js'; s.crossOrigin = 'anonymous';
+    s.integrity = 'sha384-Ay9JCMdzpOK7vq/eFRwM4CfkB9hS6oIMoIWQ5Cjg+q9KIooJCKMkZSXx+4nO5x+o';   // the exact 8.17.0 file
     s.onload = () => res(window.rhino3dm);
     s.onerror = () => rej(Object.assign(new Error('rhino3dm'), { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }));
     document.head.appendChild(s);

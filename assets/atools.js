@@ -6,14 +6,28 @@
   // feedbackKey: Web3Forms access key; feedback arrives by e-mail. Empty = open a GitHub issue instead.
   // goatcounter: GoatCounter site code (cookie-free visit counter). Empty = no counting.
   // chmProxy: address of the tree height proxy (netlify/README.md), e.g. 'https://atools-chm.netlify.app'. Empty =
-  // Site Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address>.
+  // Site Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address> (it asks first).
   const CONFIG = { feedbackKey: '', goatcounter: 'corrugatedcardboard', repo: 'corrugatedworks/a_tools', chmProxy: '' };
+  // A proxy must be https (http only on this computer), and a new one from a link is kept only when the user says yes,
+  // so a link from someone else cannot quietly send this browser's tree height reads (and its sites) to their server.
+  const proxyOk = v => { try { const u = new URL(v); return !u.search && !u.hash && !u.username && (u.protocol === 'https:' || (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(u.hostname))); } catch { return false; } };
+  const proxyClean = v => String(v || '').trim().replace(/\/+$/, '');
+  let chmAsked = null;   // the ?chm= value already handled on this page
   function chmProxy() {
     try {
       const q = new URLSearchParams(location.search).get('chm');
-      if (q !== null) { if (q) localStorage.setItem('atools.chmProxy', q); else localStorage.removeItem('atools.chmProxy'); }
-      return (localStorage.getItem('atools.chmProxy') || CONFIG.chmProxy || '').replace(/\/+$/, '');
-    } catch { return (CONFIG.chmProxy || '').replace(/\/+$/, ''); }
+      if (q !== null && q !== chmAsked) {
+        chmAsked = q;
+        const v = proxyClean(q);
+        if (!v) localStorage.removeItem('atools.chmProxy');
+        else if (v !== localStorage.getItem('atools.chmProxy')) {
+          if (!proxyOk(v)) toast('The tree height proxy was not used: its address must start with https://.', 9000);
+          else if (confirm(`Read tree heights through ${v} in this browser from now on?\n\nSay yes only if you set up this proxy yourself or trust who did. Open the page with ?chm= (empty) to forget it.`)) localStorage.setItem('atools.chmProxy', v);
+        }
+      }
+      const v = proxyClean(localStorage.getItem('atools.chmProxy') || CONFIG.chmProxy);
+      return proxyOk(v) ? v : '';
+    } catch { const v = proxyClean(CONFIG.chmProxy); return proxyOk(v) ? v : ''; }
   }
 
   function getSite() {
@@ -214,7 +228,8 @@
   function startCounter() {
     if (!CONFIG.goatcounter || /^(localhost|127\.|file)/.test(location.hostname || 'file')) return;
     const sc = document.createElement('script');
-    sc.async = true; sc.src = 'https://gc.zgo.at/count.js';
+    sc.async = true; sc.src = 'https://gc.zgo.at/count.v4.js'; sc.crossOrigin = 'anonymous';   // a fixed version, checked below
+    sc.integrity = 'sha384-nRw6qfbWyJha9LhsOtSb2YJDyZdKvvCFh0fJYlkquSFjUxp9FVNugbfy8q1jdxI+';
     sc.dataset.goatcounter = `https://${CONFIG.goatcounter}.goatcounter.com/count`;
     document.head.appendChild(sc);
   }

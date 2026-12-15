@@ -75,11 +75,13 @@ async function boundary(file, site) {
 }
 
 // ---------- Underlays ----------
+// isEvalSupported: false below keeps a crafted PDF from running script through its fonts (CVE-2024-4367 in pdf.js 3.x).
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 let pdfP = null;
 function pdfjs() {
   if (!pdfP) pdfP = new Promise((res, rej) => {
-    const s = document.createElement('script'); s.src = PDFJS + 'pdf.min.js';
+    const s = document.createElement('script'); s.src = PDFJS + 'pdf.min.js'; s.crossOrigin = 'anonymous';
+    s.integrity = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';   // the exact 3.11.174 file
     s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
     s.onerror = () => { pdfP = null; rej(Object.assign(new Error('pdf.js'), { why: 'The PDF reader could not be loaded. Export the plan as PNG or JPG instead.' })); };
     document.head.appendChild(s);
@@ -89,7 +91,7 @@ function pdfjs() {
 async function underlay(file, { px = 2400 } = {}) {
   const name = file.name;
   if (/\.pdf$/i.test(name)) {
-    const lib = await pdfjs(), doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, page = await doc.getPage(1);
+    const lib = await pdfjs(), doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise, page = await doc.getPage(1);
     const v0 = page.getViewport({ scale: 1 }), sc = px / Math.max(v0.width, v0.height), v = page.getViewport({ scale: sc });
     const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
