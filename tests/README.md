@@ -40,7 +40,7 @@ npx playwright install chromium
 npm test
 ```
 
-On Windows `npx playwright install chromium` can stall while unpacking. The checks run headless, so only the headless shell is needed: download `https://playwright.azureedge.net/builds/chromium/1148/chromium-headless-shell-win64.zip`, unpack it with Windows `tar -xf` into `%LOCALAPPDATA%\ms-playwright\chromium_headless_shell-1148\` (so that `chrome-win\headless_shell.exe` is there) and create empty `INSTALLATION_COMPLETE` and `DEPENDENCIES_VALIDATED` files beside it.
+The checks run headless, so only the headless shell is needed: `npx playwright install --only-shell chromium` is enough (a smaller download; on Windows the full install used to stall while unpacking).
 
 - Site Model in the Netherlands (Delft, 250 m): a mocked 3DBAG API answers three gable-roofed houses around the box centre (`fixtures/bag.js`); the 3DBAG switch shows and *+ TKGM* does not; two houses keep their roof shapes and the one crossing the edge is a plain block; the 3D file has 9 m to the ridge and the foot 0.3 m under the ground; an edited height of 18 m stretches the roof; GeoJSON (`roof_shape`, `height_source: 3dbag`), credit, report and the building info name 3DBAG.
 - Trees off sports grounds: a made-up forest multipolygon over a stadium with a grass pitch, a golf green, a park and a running track drawn as an open line; with a land cover that says "trees" everywhere, no tree stands on the stadium, pitch or green, while the forest and the park keep theirs.
