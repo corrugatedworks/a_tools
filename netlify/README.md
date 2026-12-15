@@ -2,7 +2,7 @@
 
 The Site Model can give trees their measured heights from the **Meta / WRI Global Canopy Height v2** (1 m, CC BY 4.0). The tiles sit in a public AWS bucket (`dataforgood-fb-data`, `forests/v2/global/dinov3_global_chm_v2_ml3/chm/<quadkey>.tif`) that sends no CORS header, so a browser page cannot read them directly. This folder is a tiny Netlify site whose one function (`functions/chm.mjs`) passes byte ranges of those tiles through and adds the CORS header. It reads only that dataset, refuses ranges over 8 MB and stores nothing.
 
-Without the proxy the tool works as before: trees keep their rule-of-thumb heights.
+The proxy is optional since December 2026: without it the Site Model reads the same tiles from an open copy on Source Cooperative (`data.source.coop/tge-labs/meta-chm-v2`, with CORS). Set a proxy only if that copy stops answering; the nightly data check (`tests/sources-check.js`, id `meta-chm`) says when it does.
 
 ## Set it up (English)
 
@@ -22,6 +22,9 @@ Without the proxy the tool works as before: trees keep their rule-of-thumb heigh
 7. Other sites (a fork, a local copy) need their address in the **ALLOWED_ORIGINS** environment variable of the Netlify site (comma separated; default `https://corrugatedworks.github.io,http://localhost:8000,http://127.0.0.1:8000`; `*` allows any).
 
 ## Kurulum (Türkçe)
+
+Aralık 2026'dan beri proxy isteğe bağlıdır: Site Model aynı dosyaları Source Cooperative'teki açık kopyadan okur. Proxy
+yalnız o kopya yanıt vermezse gerekir (gece çalışan veri kontrolü `meta-chm` ile haber verir).
 
 1. <https://app.netlify.com> adresine gidip giriş yapın (ücretsiz plan yeterli).
 2. **Add new site → Import an existing project → GitHub** seçin. Netlify'ın `corrugatedworks/a_tools` reposunu görmesine izin verin ve repoyu seçin.
