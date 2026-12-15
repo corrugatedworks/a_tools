@@ -1,16 +1,19 @@
 // a_tools tree heights from the Meta / WRI Global Canopy Height v2 (1 m, CC BY 4.0; tiles of zoom-10 web-mercator
-// quadkeys, 8-bit metres, cloud-optimised GeoTIFFs on AWS). The bucket sends no CORS header, so the tiles are read
-// through a small proxy (netlify/); without one the Site Model keeps its rule-of-thumb tree heights.
-// ATCanopy.load(site, half, proxy, { res }) → { n, step, half, h: Float32Array (m, row 0 north), res, tiles }
+// quadkeys, 8-bit metres, cloud-optimised GeoTIFFs). Meta's own bucket sends no CORS header; an open copy with CORS and
+// range requests on Source Cooperative (ATCanopy.MIRROR, same file names) is read by default, or the owner's proxy
+// (netlify/) when one is set.
+// ATCanopy.load(site, half, base, { res }) → { n, step, half, h: Float32Array (m, row 0 north), res, tiles, via }
 // ATCanopy.applyTo(trees, chm, { cover, max }) → { trees, changed, removed, added } (trees with measured heights)
 (function () {
 const rad = Math.PI / 180, R = 6378137, Z = 10;
 const mx = lng => lng * rad * R, my = lat => Math.log(Math.tan((90 + lat) * rad / 2)) * R;
 function quadkey(x, y, z) { let k = ''; for (let i = z; i > 0; i--) { const m = 1 << (i - 1); k += ((x & m) ? 1 : 0) + ((y & m) ? 2 : 0); } return k; }
+const MIRROR = 'https://data.source.coop/tge-labs/meta-chm-v2';
 const tx = (lng, z) => Math.floor((lng + 180) / 360 * 2 ** z), ty = (lat, z) => { const s = Math.sin(lat * rad); return Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** z); };
 
-async function load(o, half, proxy, { res = null, onStep = () => {} } = {}) {
-  if (!proxy) throw Object.assign(new Error('no proxy'), { why: 'No tree height proxy is set.' });
+async function load(o, half, base = MIRROR, { res = null, onStep = () => {} } = {}) {
+  base = (base || MIRROR).replace(/\/+$/, '');
+  const via = base === MIRROR ? 'mirror' : 'proxy', who = via === 'mirror' ? 'The open copy of the tree heights (Source Cooperative)' : 'The tree height proxy';
   const L = ATUtm.local(o), sw = L.ll(-half, -half), ne = L.ll(half, half);
   res = res || Math.max(1, 2 * half / 1500);   // 1 m up to 1.5 km, coarser beyond (overviews)
   const n = Math.round(2 * half / res), step = 2 * half / n, h = new Float32Array(n * n).fill(NaN);
@@ -20,7 +23,7 @@ async function load(o, half, proxy, { res = null, onStep = () => {} } = {}) {
   let done = 0, got = 0;
   for (const key of keys) {
     let img;
-    try { img = await ATCog.open(`${proxy}/chm/${key}.tif`); } catch (e) { if (/404|403/.test(e.message)) continue; throw Object.assign(e, { why: e.why || 'The tree height proxy did not answer.' }); }
+    try { img = await ATCog.open(`${base}/chm/${key}.tif`); } catch (e) { if (/404|403/.test(e.message)) continue; throw Object.assign(e, { why: `${who} did not answer.` }); }
     onStep(`tree heights ${++done}/${keys.length}`);
     let lv = img.levels[0]; for (const l of img.levels) if (Math.abs(l.sx) <= res * 1.01) lv = l;
     // Cells of the grid inside this tile, in web-mercator metres.
@@ -42,7 +45,7 @@ async function load(o, half, proxy, { res = null, onStep = () => {} } = {}) {
     });
   }
   if (!got) throw Object.assign(new Error('no tiles'), { why: 'There are no tree height tiles for this square.' });
-  return { n, step, half, h, res: step, tiles: keys.length, credit: 'Meta and World Resources Institute, Global Canopy Height v2 (2025), CC BY 4.0' };
+  return { n, step, half, h, res: step, tiles: keys.length, via, credit: 'Meta and World Resources Institute, Global Canopy Height v2 (2025), CC BY 4.0' + (via === 'mirror' ? ', copy on Source Cooperative' : '') };
 }
 // Highest canopy within r metres of x, y (NaN outside).
 function maxNear(c, x, y, r) {
@@ -81,5 +84,5 @@ function applyTo(trees, c, { cover = null, max = 60000 } = {}) {
   return { trees: out, changed, removed, added };
 }
 
-window.ATCanopy = { load, applyTo, maxNear, quadkey };
+window.ATCanopy = { load, applyTo, maxNear, quadkey, MIRROR };
 })();

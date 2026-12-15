@@ -162,8 +162,16 @@ const landmarkRule = (w, a) => { const r = LANDMARK.find(([re]) => re.test(w.kin
 // A position key (about 10 m) for the ±1 floor jitter, so a building gets the same height whichever source and tool
 // it comes from.
 const posKey = (lat, lng) => Math.abs(Math.round(lat * 1e4) * 7919 + Math.round(lng * 1e4) * 104729) % 1000003;
+// A building's id from its outline as the data gives it (lat/lon of the outer ring), the same in every build of the same
+// data whatever the site, size or source order: 9 characters of base 36 (two FNV-1a hashes, about 42 bits).
+function outlineId(g) {
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  const s = g.map(q => q.lat.toFixed(7) + ',' + q.lon.toFixed(7)).join(';');
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x01000193) + 0x9e3779b9 | 0; }
+  return (a >>> 0).toString(36).padStart(7, '0') + ((b >>> 0) % 1296).toString(36).padStart(2, '0');
+}
 
-// Overpass JSON → [{ outer, holes, z0, z1, known, est, landmark }] in local metres; ground(x, y) gives the terrain height;
+// Overpass JSON → [{ gid, outer, holes, z0, z1, known, est, landmark }] in local metres; ground(x, y) gives the terrain height;
 // ghsl (from ATGhsl.built or .load) estimates unknown heights, est says which source was used: 'ghsl' (90 m average),
 // 'ghsl-c' (the 10 m class, alone or bounding the average), 'default', 'wikidata' or 'landmark rule'; use and band are
 // the 10 m class's use ('residential' / 'non-residential') and height band ('6–15 m'), or null; heritage (from ATData.heritage, items in the same local metres or with lat/lng) lifts landmarks.
@@ -175,10 +183,10 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     const t = el.tags || {};
     if (!t.building) return;
     let ps = [];
-    if (el.type === 'way' && el.geometry && el.geometry.length > 3) ps = [{ outer: el.geometry.map(P), holes: [] }];
+    if (el.type === 'way' && el.geometry && el.geometry.length > 3) ps = [{ outer: el.geometry.map(P), holes: [], g: el.geometry }];
     else if (el.type === 'relation') {
       const ms = (el.members || []).filter(m => m.geometry && m.geometry.length > 3);
-      ps = ms.filter(m => m.role !== 'inner').map(m => ({ outer: m.geometry.map(P), holes: [] }));
+      ps = ms.filter(m => m.role !== 'inner').map(m => ({ outer: m.geometry.map(P), holes: [], g: m.geometry }));
       ms.filter(m => m.role === 'inner').forEach(m => {
         const hole = m.geometry.map(P), p = ps.find(p => inside(hole[0], p.outer));
         if (p) p.holes.push(hole);
@@ -187,7 +195,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     ps.forEach(p => {
       const outer = clean(p.outer, true);
       if (outer.length < 3 || !inBox(outer) || Math.abs(signedArea(outer)) < 2) return;
-      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a: Math.abs(signedArea(outer)) });
+      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a: Math.abs(signedArea(outer)), gid: outlineId(p.g) });
     });
   });
   // Each landmark item goes to the building it stands in, else the nearest within 15 m, among those with no height.
@@ -204,7 +212,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     if (best && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
   });
   return polys.map(pg => {
-    const { outer, holes, t, a } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;
+    const { outer, holes, t, a, gid } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;
     // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
     const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
     let h = oh.h, est = null, landmark = null;
@@ -218,7 +226,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
         h = estimate(t, a, posKey(site.lat + cy / 110540, site.lng + cx / (111320 * Math.cos(site.lat * rad))), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
       }
     }
-    return { outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null };
+    return { gid, outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null };
   });
 }
 
@@ -335,5 +343,5 @@ function seaRings(ways, R) {   // ways in local metres; R = half-size of the squ
   return rings;
 }
 
-window.ATFabric = { LANDMARK, landmarkRule, posKey, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

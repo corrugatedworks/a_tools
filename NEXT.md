@@ -15,7 +15,8 @@ A handover note for the next working session (a person or Claude). Read this fir
 - Site language is English; the owner speaks Turkish (answer in Turkish, short and plain).
 - Rules: everything is read live in the browser (no server, no stored data); no non-commercial data
   (GlobalBuildingAtlas, FABDEM, MERIT, EOX cloudless 2017+); nothing drawn from Esri, Google or Mapbox imagery; check
-  CORS before adding a source; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
+  CORS before adding a source; GEM-15 (Google's 15 m elevation model, CC BY 4.0) may be used: the owner decided on
+  14.12.2026 that it is an elevation model, not imagery, so the imagery rule does not apply to it; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
   Never name other 3D map or site-model products or websites (ones looked at for ideas) in files, commits, PR titles
   or bodies, or issues; write the ideas as our own. A removal commit or PR does not say what was removed.
 - When the owner says so in chat, Claude may merge a PR.
@@ -97,7 +98,60 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: no trees on sports grounds (PR #39, merged 14.12.2026)
+## Last done: place names redrawn (15.12.2026, PR open, builds on PR #43)
+
+The owner found the labels ugly. Names are now drawn on a 2D layer over the view (`namesCv`, `drawNames`), one
+layout for the view, plan PNG (`planPng`) and plan SVG (`planNames`): `layoutNames` tries four sides per dot, tier
+first (1 Wikidata, 2 Overture landmarks, 3 the rest), never overlaps, keeps clear of the card and tool bar, caps the
+view at 5–16. `NOT_A_PLACE` drops firms and flats; all-caps names get sentence case, "(İstanbul)" is cut. Waiting
+for the owner's view of the screenshots (sizes, ink and halo are in `NAME` and `nameInk`).
+
+## Earlier: data gaps in Site Model (part A of "Next options", 14.12.2026, PR open, builds on PR #42)
+
+One commit per item; all read live in the browser, CORS and Range checked first (results in the table of part A).
+- **Satlas 2.5 m imagery**: first row of Ground layer › Imagery, above Sentinel-2 (`ATSentinel.satlas`, WebP tiles of
+  `se-tile-api.allen.ai/mosaic/superres/sr2023/tci`, ODC-By; finest at z15 with 512 px tiles). The row says it is
+  sharpened by AI. The plan PNG now has a credit line at its foot (`creditStrip`, the image shown); KMZ and GeoJSON
+  attribution name the image (`imgCredit`). The plan SVG / PDF draws no imagery, so it is unchanged.
+- **Ground: Surface or Bare ground** (Data step, `#ground`, link `ground=bare`): GEM-15 DTM v1.1 (15 m, public Google
+  bucket `climate-and-sustainability/gem-15_v1.1.0/<p40_p20>/w<lng>s<lat>/dtm/zall/mosaic.tif`, UTM, float), else
+  GEDTM30 v1.2 (30 m, one world COG; float with predictor 2, which `cog.js` now reads); national lidar from Mapterhorn
+  (zoom ≥ 13) is kept; gaps from the surface tiles. Progress, report, credits name the source and shares
+  (`ATTerrain.load(..., { ground })`, `bareHeights`, `cogHeights`, `T.ground`). The owner allowed GEM-15 on 14.12.2026
+  (an elevation model, not imagery); the rule is in "How to work".
+- **Measured tree heights without the proxy**: `ATCanopy.MIRROR` = `data.source.coop/tge-labs/meta-chm-v2` (same quadkey
+  names, CORS); the switch is always shown and on; a proxy (`chmProxy`, `?chm=`) is used instead when set.
+- **National adapters** (`ATOpen.national(site)` in `assets/lib/opendata.js`): Netherlands 3DBAG LoD 2.2 roofs (switch
+  *Roof shapes (3DBAG)*, up to 1 km squares, `mergeLod2` / `lodTris` in the app); Türkiye *+ TKGM* parcel at the site
+  centre. TKGM allows only a few queries a day from one connection (403 "Günlük sorgu limitini aştınız"); the note says so.
+- Live: Kars Kalesi 1 km bare ground (GEM-15, 1% from GEDTM30) with Satlas; Kadıköy 500 m trees from the open copy (392
+  measured); Delft 500 m 3DBAG (953 buildings, 829 with roofs, 896 OSM outlines replaced; OBJ, GeoJSON, info card);
+  TKGM parcel read live from Node (Kadıköy Caferağa 146/12); in the browser pane the daily limit was already used up.
+- Open: NURBS, 3D print, laser and sections keep 3DBAG buildings as blocks to the ridge; the TKGM parcel is the one at
+  the site centre only (no pick by click); no open DEM or building data for Türkiye was found. The shared local plane
+  (`ATUtm.local`) takes 110 540 m a degree of latitude, so plans are about 0.5–0.7% short north–south (seen in the
+  3DBAG check; older than this work).
+
+## Earlier: building heights by hand in Site Model (item 1 of "Next options", 14.12.2026, PR #40)
+
+- A click on a building selects it: an accent outline, an arrow on the roof and the info card with its height, the
+  source (`est`: OSM, Wikidata, landmark rule, GHSL 90 m, GHSL 10 m class, rule), metres and floors fields (*Height per
+  floor*), Undo (Ctrl+Z), Reset, Reset all. Dragging the arrow changes the height in half metres (the roof follows the
+  pointer when close, at most 0.5 m a pixel far away); hidden in Plan. The edit card is the existing click info card
+  (`#vInfo.edit`), no right button.
+- State in `ED` in `tools/terrain-model/app.js` (`applyEdits`, `setHeight`, `undoEdit`, `resetEdits`, `select`,
+  `placeArrow`): building id → height from the base (lowest ground) to the roof, so `z1 = z0 + h` and every export that
+  reads `z0 / z1` follows. Ids: `ATFabric.outlineId` (`gid` on each mass), a hash of the outer ring's lat/lon as the data
+  gives it, so it does not depend on the site, size, radius or the order of sources. The dense test scene and some
+  real data (a way and a relation on one outline) give two masses one id: both take the edit; counts go by id.
+- A Rebuild with the site centre within 50 m keeps the edits (ids that are not found stay stored); another site clears
+  them. Project file: `edits`; link: `bh=id-h_id-h`. GeoJSON `edited`, CSV `edited`, `.3dm` / OBJ names "(edited)", plan
+  layer *Heights edited by hand*, site report count. Sun and wind maps are traced again after an edit.
+- Live: Kadıköy 500 m (900 buildings, 899 ids): typed 30 m, dragged to 55.5 m, Undo, GeoJSON / plan / print / CSV, Reset
+  all, link with `bh=`; light and dark checked on the test scene.
+- Open: no multi-select; walls, towers and bridges are not editable; Iso Map and the other tools do not read the edits.
+
+## Earlier: no trees on sports grounds (PR #39, merged 14.12.2026)
 
 - Seen at ODTÜ Devrim Stadyumu: the campus forest multipolygon was painted over the pitch and filled with trees.
   `ATLand.raster` now paints cover polygons largest first (`ATLand.paintOrder`, also used by the ground and plan SVG
@@ -164,16 +218,23 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 
 Value: H / M / L. Size: S / M / L. The owner's order: **the data sources first (A), then building height editing
 (item 1)**. Done and on `main`: PR #32 (registry, nightly check, `RD.md`), the Site Model step strip (PR #36),
-GHS-BUILT-C and Photon (PR #38), no trees on sports grounds (PR #39). **Next: item 1** (started 14.12.2026).
+GHS-BUILT-C and Photon (PR #38), no trees on sports grounds (PR #39). Item 1 built (PR open, 14.12.2026). The data
+gaps of part A (Satlas, bare ground, canopy without proxy, 3DBAG, TKGM) built (PR open, 14.12.2026). **Next:
+item 2** unless the owner says otherwise.
 
-**A. Data sources (state on 14.12.2026).** The registry `assets/lib/sources.js` lists only the 34 sources the tools
-already used; none of the new sources researched in `RD.md` (§3, CORS results in Ek A) is in use yet.
+**A. Data sources (state on 14.12.2026).** The registry `assets/lib/sources.js` lists every source the tools use (42
+after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sources the "Earlier: data gaps" section above.
 
 | Source | For | State |
 |---|---|---|
 | GHS-BUILT-C (10 m) | height and use of untagged buildings | done (PR #38) |
 | Photon | fallback for place search | done (PR #38) |
-| GEDTM30 | bare-ground option (GLO-30 is a surface model: high in towns and woods) | not started |
+| Satlas super-resolution 2023 (2.5 m, ODC-By) | imagery texture, above Sentinel-2 | done (data-gaps PR) |
+| GEM-15 DTM (15 m) and GEDTM30 (30 m) | Ground › Bare ground (GLO-30 is a surface model: high in towns and woods) | done (data-gaps PR) |
+| Meta / WRI canopy v2, open copy on Source Cooperative | measured tree heights without the proxy | done (data-gaps PR) |
+| 3DBAG (Netherlands, LoD 2.2) | real roof shapes, first LoD2 adapter | done (data-gaps PR) |
+| TKGM parcel query (Türkiye) | parcel at the site centre | done, a few queries a day per connection |
+| Türkiye: open national DEM or buildings | better ground and buildings | blocked: none open found (İBB, İzmir CKAN have no CORS) |
 | Landsat C2 L2 surface temperature (Planetary Computer, free token) | urban heat map | not started |
 | NASA POWER, Global Solar Atlas | sun and climate | not started |
 | Open-Meteo Flood | river flood | not started |
@@ -184,7 +245,7 @@ already used; none of the new sources researched in `RD.md` (§3, CORS results i
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
-| 1 | **Edit building heights in the 3D view**: click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
+| 1 | ~~**Edit building heights in the 3D view**~~ done (PR #40): click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
 | 2 | Staged build: show the ground as soon as it loads, buildings and analyses after. Today the "Building model" progress card shows during the build (1 km ~50–60 s), but the model appears only at the end | M / M | – |
 | 3 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, a short choice before the first build | H / M | – |
 | 4 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
@@ -198,7 +259,8 @@ already used; none of the new sources researched in `RD.md` (§3, CORS results i
 | 12 | Dark clay style for the model in the dark theme (exports stay light) | L / M | – |
 | 13 | OpenAerialMap via the proxy (`chmProxy`) | L–M / S | the owner deploys the Netlify proxy (free tier) |
 
-After these (road map phase 2, size L): GEDTM30 bare-ground option, sky view factor and viewshed. Smaller ideas: a
+After these (road map phase 2, size L): sky view factor and viewshed; a DSM − DTM map ("building and tree height")
+from the two Ground choices. Smaller ideas: a
 frame and label for printed models; a page that shows which data covers a given place (built from the registry).
 
 ## Later (open items)

@@ -46,10 +46,13 @@
           <label class="switch" title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
           <label class="switch" title="JRC Global Surface Water, 1984–2021"><input type="checkbox" id="dHist" checked>Water history</label>
           <label class="switch" title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
-          <label class="switch" id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, read through your proxy" hidden><input type="checkbox" id="dChm" checked>Measured tree heights</label>
+          <label class="switch" id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, from its open copy on Source Cooperative"><input type="checkbox" id="dChm" checked>Measured tree heights</label>
+          <label class="switch" id="lod2Label" title="3DBAG LoD 2.2 (TU Delft, CC BY 4.0): the real roof shapes of every building in the Netherlands, up to 1 km squares" hidden><input type="checkbox" id="dLod2" checked>Roof shapes (3DBAG)</label>
         </div>
         <p class="label" style="margin:14px 0 6px">Ground detail</p>
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
+        <p class="label" style="margin:14px 0 6px">Ground</p>
+        <div class="seg" id="ground"><button data-v="surface" class="on" title="As the terrain tiles give it: Copernicus GLO-30 (roofs and trees raise it in towns and woods), or national lidar where there is some">Surface</button><button data-v="bare" title="Roofs and trees taken off: GEM-15 (15 m), else GEDTM30 (30 m); national lidar where there is some">Bare ground</button></div>
         <div class="grid-2" style="margin-top:12px">
           <div class="field"><label for="bDefH">Buildings with no height <span class="unit">m</span></label><input id="bDefH" type="number" min="2" max="200" step="0.5" value="9"></div>
           <div class="field"><label for="bFloorH">Height per floor <span class="unit">m</span></label><input id="bFloorH" type="number" min="2" max="6" step="0.1" value="3"></div>
@@ -67,7 +70,7 @@
 
       <div class="group" id="gFiles">
         <p class="group-title"><span class="step">4</span>Your files <span class="opt">· optional, stay in this browser</span></p>
-        <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><label class="add">+ Add<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden></label></div>
+        <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><button type="button" class="add" id="tkgmBtn" title="The cadastral parcel at the site centre, from the TKGM parcel query (Türkiye)" hidden>+ TKGM</button><label class="add">+ Add<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden></label></div>
         <p class="hint" id="parcelNote"></p>
         <div class="file-row"><div><b>Reference model</b><small>.3dm .obj .glb</small></div><label class="add">+ Add<input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf" hidden></label></div>
         <div id="refBox" hidden>
@@ -93,7 +96,7 @@
         </div>
         <button id="filesClear" class="btn" style="margin-top:8px" hidden>Remove my files</button>
       </div>
-      <p class="hint" id="projNote">Save project keeps the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server. Share (on the results card) copies a link to the model instead: the site, size, settings, layer and view, but not your parcel, underlay or reference model.</p>
+      <p class="hint" id="projNote">Save project keeps the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server. Save and Open are also at the top of Export on the results card. Share (on the results card) copies a link to the model instead: the site, size, settings, layer and view, but not your parcel, underlay or reference model.</p>
     </div>
     <div class="action-bar">
       <p class="hint" id="status" aria-live="polite"></p>
@@ -108,6 +111,7 @@
       <div class="tm-empty" id="empty"><b>Pick a site and press "Build model".</b><span>Ground, roads, water, trees and buildings come from open data in about half a minute.</span></div>
       <div class="tm-progress" id="progress" hidden></div>
       <div class="v-info" id="vInfo" hidden></div>
+      <button type="button" class="b-arrow" id="bArrow" hidden title="Drag up or down to change the height" aria-label="Drag to change the building height"><svg viewBox="0 0 16 28" aria-hidden="true"><path d="M8 1 L14 9 H10 V19 H14 L8 27 L2 19 H6 V9 H2 Z"/></svg></button>
     </div>
     <div class="view-tools" id="viewTools" hidden>
       <div class="seg" id="view"><button data-v="persp" class="on">3D</button><button data-v="axo">Axo</button><button data-v="plan">Plan</button><button data-v="section">Section</button></div>
@@ -123,7 +127,7 @@
       <div class="f top" data-face="top">TOP</div><div class="f n" data-face="n">N</div><div class="f s" data-face="s">S</div>
       <div class="f e" data-face="e">E</div><div class="f w" data-face="w">W</div><div class="f bottom"></div></div></div>
     <div class="tm-scale" id="scaleNote" hidden></div>
-    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Click: what is there · Double-click: focus</p>
+    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Click: what is there, or a building to edit its height · Double-click: focus</p>
 
     <section class="results" id="results" hidden>
       <div class="rc-head">
@@ -140,7 +144,7 @@
               <optgroup label="Sun and wind"><option value="sunh">Hours of direct sun</option><option value="irr">Solar irradiation</option><option value="wind">Wind exposure</option></optgroup>
               <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
               <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select>
-            <select id="satSrc" hidden><option value="s2">Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select>
+            <select id="satSrc" hidden><option value="satlas">Satlas 2023, Sentinel-2 sharpened by AI to about 2.5 m</option><option value="s2" selected>Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select>
             <div id="satBox" hidden></div>
             <div id="glHome">
             <div class="field" id="slrBox" hidden><label for="slrSel">Sea level</label>
@@ -205,6 +209,8 @@
         </div>
 
         <div class="rc-pane" data-tab="export" style="padding-top:12px">
+      <div class="rc-proj"><button type="button" class="btn" id="projSave2">Save project</button><button type="button" class="btn" id="projOpen2">Open project</button></div>
+      <p class="hint">A small .atools-terrain file with the site, every setting, your parcel and underlay; opening it builds the same model again.</p>
       <div class="dl-tabs seg" id="dlTab"><button data-v="model" class="on">3D</button><button data-v="draw">Drawing</button><button data-v="gis">GIS</button><button data-v="laser">Laser</button></div>
 
       <div class="dl" data-tab="model">

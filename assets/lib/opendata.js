@@ -6,6 +6,9 @@
 //   churches, towers and the like, with height (P2048, metres) and floors (P1101) when known.
 // - ATOpen.aerial(site, half): the best openly licensed drone or aerial image of OpenAerialMap over the square, as an
 //   RGB grid (row 0 north), read from its cloud-optimised GeoTIFF (JPEG tiles).
+// - ATOpen.national(site): small adapters for data one country publishes openly, used only where the site lies in that
+//   country: { id, country, name, buildings3d?(site, half), parcel?(lat, lng) }. Netherlands: 3DBAG LoD2 roofs;
+//   Türkiye: the TKGM parcel at a point. Elsewhere the list is empty and nothing changes.
 // Needs ATUtm, ATCog, ATTerrain and ATools.
 (function () {
 const rad = Math.PI / 180;
@@ -129,5 +132,104 @@ async function aerial(o, half, { px = 2048, minCover = 0.3 } = {}) {
     credit: `${p.title || 'Aerial image'} by ${p.provider || 'unknown'}, ${(p.acquisition_end || '').slice(0, 10)}, ${p.properties.license}, via OpenAerialMap` };
 }
 
-window.ATOpen = { bathymetry, emodnet, etopo, seaFloor, heritage, aerial, openLicence };
+// ---------- National data: one small adapter per country ----------
+// RD New (EPSG:28992, the Dutch grid) ↔ WGS 84 by the published polynomial approximation (about a metre).
+const RDX = [[0, 1, 190094.945], [1, 1, -11832.228], [2, 1, -114.221], [0, 3, -32.391], [1, 0, -0.705], [3, 1, -2.34], [1, 3, -0.608], [0, 2, -0.008], [2, 3, 0.148]];
+const RDY = [[1, 0, 309056.544], [0, 2, 3638.893], [2, 0, 73.077], [1, 2, -157.984], [3, 0, 59.788], [0, 1, 0.433], [2, 2, -6.439], [1, 1, -0.032], [0, 4, 0.092], [1, 4, -0.054]];
+const RDK = [[0, 1, 3235.65389], [2, 0, -32.58297], [0, 2, -0.2475], [2, 1, -0.84978], [0, 3, -0.0655], [2, 2, -0.01709], [1, 0, -0.00738], [4, 0, 0.0053], [2, 3, -0.00039], [4, 1, 0.00033], [1, 1, -0.00012]];
+const RDL = [[1, 0, 5260.52916], [1, 1, 105.94684], [1, 2, 2.45656], [3, 0, -0.81885], [1, 3, 0.05594], [3, 1, -0.05607], [0, 1, 0.01199], [3, 2, -0.00256], [1, 4, 0.00128], [0, 2, 0.00022], [2, 0, -0.00022], [5, 0, 0.00026]];
+const poly2 = (T, a, b) => T.reduce((s, [p, q, c]) => s + c * a ** p * b ** q, 0);
+const toRd = (lat, lng) => { const a = 0.36 * (lat - 52.1551744), b = 0.36 * (lng - 5.38720621); return [155000 + poly2(RDX, a, b), 463000 + poly2(RDY, a, b)]; };
+const fromRd = (x, y) => { const a = (x - 155000) * 1e-5, b = (y - 463000) * 1e-5; return { lat: 52.1551744 + poly2(RDK, a, b) / 3600, lng: 5.38720621 + poly2(RDL, a, b) / 3600 }; };
+
+// A planar face (outer ring and holes of [x, y, z]) in triangles: earcut on the plane the face is flattest in, each
+// triangle turned the way the face is (its outside stays outside).
+function faceTris(rings) {
+  const o = rings[0]; if (!o || o.length < 3) return [];
+  let nx = 0, ny = 0, nz = 0;
+  for (let i = 0; i < o.length; i++) { const p = o[i], q = o[(i + 1) % o.length]; nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]); }
+  const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), [u, v] = az >= ax && az >= ay ? [0, 1] : ax >= ay ? [1, 2] : [0, 2];
+  const pts = [], flat = [], holes = [];
+  rings.forEach((r, k) => { if (k) holes.push(pts.length); r.forEach(p => { pts.push(p); flat.push(p[u], p[v]); }); });
+  const idx = earcut(flat, holes.length ? holes : null, 2), out = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = pts[idx[i]], b = pts[idx[i + 1]], c = pts[idx[i + 2]], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const d = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz;
+    out.push(d < 0 ? [a, c, b] : [a, b, c]);
+  }
+  return out;
+}
+// 3DBAG (TU Delft and 3DGI, CC BY 4.0): every building of the Netherlands with its LoD 2.2 roof shapes, from the BAG
+// footprints and the AHN lidar. Its API answers CityJSON features by RD New box, 50 buildings a page, CORS open.
+// bagParse turns one page into buildings in local metres: { id, outer, holes, ground (NAP), top (NAP), roof, year,
+// tris: [[x, y, dz] × 3] with dz above the ground }.
+const BAG = 'https://api.3dbag.nl/collections/pand/items';
+function bagParse(j, L) {
+  const tr = j.metadata && j.metadata.transform || { scale: [1, 1, 1], translate: [0, 0, 0] }, [sx, sy, sz] = tr.scale, [tx, ty, tz] = tr.translate, out = [];
+  (j.features || []).forEach(f => {
+    const V = (f.vertices || []).map(([x, y, z]) => { const ll = fromRd(x * sx + tx, y * sy + ty), [lx, ly] = L.xy(ll.lat, ll.lng); return [lx, ly, z * sz + tz]; });
+    Object.entries(f.CityObjects || {}).forEach(([id, co]) => {
+      if (co.type !== 'Building') return;
+      const at = co.attributes || {}, ground = +at.b3_h_maaiveld, top = +at.b3_h_dak_max;
+      const fp = (co.geometry || []).find(g => +g.lod === 0 && /Surface/.test(g.type));
+      if (!fp || !isFinite(ground) || !isFinite(top)) return;
+      const rings = fp.boundaries[0].map(r => r.map(i => [V[i][0], V[i][1]]));
+      const sa = r => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+      const outer = sa(rings[0]) < 0 ? rings[0].slice().reverse() : rings[0];
+      const tris = [];
+      (co.children || []).forEach(cid => {
+        const part = f.CityObjects[cid], g = part && (part.geometry || []).find(g => g.lod === '2.2' && g.type === 'Solid');
+        if (!g) return;
+        g.boundaries.forEach(shell => shell.forEach(face => { try { faceTris(face.map(r => r.map(i => [V[i][0], V[i][1], V[i][2] - ground]))).forEach(t => tris.push(t)); } catch (e) { /* a broken face */ } }));
+      });
+      if (!tris.length) return;
+      out.push({ id: id.replace(/^NL\.IMBAG\.Pand\./, ''), outer, holes: rings.slice(1), ground, top, roof: at.b3_dak_type || '', year: at.b3_pw_datum || null, tris });
+    });
+  });
+  return out;
+}
+// All 3DBAG buildings touching the square: the first page says how many there are, the rest are asked six at a time.
+async function bag3d(o, half, { max = 4000, onStep = () => {} } = {}) {
+  const L = ATUtm.local(o), C = [[-half, -half], [half, -half], [half, half], [-half, half]].map(([x, y]) => { const ll = L.ll(x, y); return toRd(ll.lat, ll.lng); });
+  const bb = [Math.min(...C.map(c => c[0])), Math.min(...C.map(c => c[1])), Math.max(...C.map(c => c[0])), Math.max(...C.map(c => c[1]))].map(v => v.toFixed(1)).join(',');
+  const page = async off => (await timed(`${BAG}?bbox=${bb}&limit=100&offset=${off}`, 30000)).json();
+  const first = await page(0), objs = first.numberMatched || 0, buildings = bagParse(first, L);
+  if (objs / 2 > max) throw Object.assign(new Error('too many'), { why: `3DBAG has ${Math.round(objs / 2).toLocaleString('en-US')} buildings in this square, more than this tool reads at once: choose a smaller square for the roof shapes.` });
+  const offs = []; for (let off = 100; off < objs; off += 100) offs.push(off);
+  let done = 1, failed = 0;
+  for (let i = 0; i < offs.length; i += 6) {
+    const got = await Promise.all(offs.slice(i, i + 6).map(off => page(off).catch(() => page(off)).catch(() => { failed++; return null; })));
+    got.forEach(j => { if (j) bagParse(j, L).forEach(b => buildings.push(b)); });
+    done += got.length; onStep(`${done}/${offs.length + 1} pages`);
+  }
+  const seen = new Set();
+  return { buildings: buildings.filter(b => !seen.has(b.id) && seen.add(b.id)), pages: offs.length + 1, failed,
+    credit: '3DBAG by the 3D geoinformation group, TU Delft, and 3DGI (CC BY 4.0), from BAG and AHN', src: '3DBAG LoD 2.2' };
+}
+
+// TKGM (Tapu ve Kadastro Genel Müdürlüğü) parcel query: the cadastral parcel at a point, as GeoJSON, CORS open. One
+// parcel on request, read live and kept only in this browser (as a parcel file is). It allows only a few queries a day
+// from one connection and then answers 403 ("Günlük sorgu limitini aştınız").
+const TKGM = (lat, lng) => `https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/parsel/${lat.toFixed(6)}/${lng.toFixed(6)}/`;
+async function tkgmParcel(lat, lng) {
+  let j;
+  try { j = await (await timed(TKGM(lat, lng), 20000)).json(); } catch (e) {
+    throw Object.assign(e, { why: e.message === '403' ? 'TKGM allows only a few parcel queries a day from one connection, and today\'s are used up. Try tomorrow, or add the parcel as a file (KML from parselsorgu.tkgm.gov.tr).'
+      : 'The TKGM parcel service did not answer. Try again, or add the parcel as a file (KML from parselsorgu.tkgm.gov.tr).' });
+  }
+  const g = j && j.geometry, p = j && j.properties || {};
+  if (!g || !/Polygon/.test(g.type)) throw Object.assign(new Error('none'), { why: 'TKGM has no parcel at this point.' });
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates, rings = polys.map(pg => pg[0].map(([x, y]) => [y, x]));
+  const name = [p.mahalleAd, p.adaNo && p.parselNo ? `${p.adaNo}/${p.parselNo}` : ''].filter(Boolean).join(' ') || 'TKGM parcel';
+  return { name, rings, area: parseFloat(String(p.alan || '').replace(/\./g, '').replace(',', '.')) || null, use: (p.nitelik || '').trim(),
+    place: [p.ilceAd, p.ilAd].filter(Boolean).join(', '), ada: p.adaNo || '', parsel: p.parselNo || '', credit: 'Parcel: TKGM parcel query (Tapu ve Kadastro Genel Müdürlüğü)' };
+}
+
+const NATIONAL = [
+  { id: 'nl-3dbag', country: 'NL', name: '3DBAG (Netherlands)', inside: (lat, lng) => lat > 50.74 && lat < 53.56 && lng > 3.3 && lng < 7.24, buildings3d: bag3d },
+  { id: 'tr-tkgm', country: 'TR', name: 'TKGM parcels (Türkiye)', inside: (lat, lng) => lat > 35.8 && lat < 42.15 && lng > 25.65 && lng < 44.83, parcel: tkgmParcel },
+];
+const national = o => NATIONAL.filter(a => a.inside(o.lat, o.lng));
+
+window.ATOpen = { bathymetry, emodnet, etopo, seaFloor, heritage, aerial, openLicence, national, NATIONAL, toRd, fromRd, faceTris, bagParse, bag3d, tkgmParcel };
 })();

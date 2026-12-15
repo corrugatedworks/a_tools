@@ -117,9 +117,10 @@ async function tile(img, k) {
       for (let i = 0; i < u.length; i += b) for (let j = 0; j < b / 2; j++) { const t = u[i + j]; u[i + j] = u[i + b - 1 - j]; u[i + b - 1 - j] = t; }
     }
     const a = typed(img, buf.byteLength > need ? buf.slice(0, need) : buf);
-    if (img.pred === 2) {   // horizontal differencing, per sample
-      const row = img.TW * img.spp;
-      for (let y = 0; y < img.TH; y++) for (let i = y * row + img.spp; i < (y + 1) * row; i++) a[i] += a[i - img.spp];
+    if (img.pred === 2) {   // horizontal differencing, per sample (on the raw words for floats, as libtiff does)
+      const row = img.TW * img.spp, d = img.fmt === 3 ? (img.bps === 32 ? new Uint32Array(a.buffer, a.byteOffset, a.length) : null) : a;
+      if (!d) throw new Error('COG: unsupported predictor for 64-bit floats');
+      for (let y = 0; y < img.TH; y++) for (let i = y * row + img.spp; i < (y + 1) * row; i++) d[i] += d[i - img.spp];
     }
     return a;
   })());

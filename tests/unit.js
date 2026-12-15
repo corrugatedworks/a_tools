@@ -3,11 +3,11 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, console, setTimeout, clearTimeout, AbortController, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
-['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js', 'assets/lib/ghsl.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
+['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/cog.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js', 'assets/lib/ghsl.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
 const { ATGhsl: GH, ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
 ctx.ATUtm = U; ctx.ATGis = GIS;
 ctx.ATSun = SUN;
-ctx.ATSentinel = S2; ctx.ATTerrain = TR;
+ctx.ATSentinel = S2; ctx.ATTerrain = TR; ctx.ATCog = ctx.window.ATCog;
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
 const near = (a, b, e) => Math.abs(a - b) <= e;
 
@@ -192,6 +192,8 @@ const laserChecks = (async () => {
   ok(hs(A) === hs(B), `heights: radius 150 m and 500 m, and other ids, give the same heights (${hs(A)})`);
   const cami = A.find(m => m.tags.name === 'Test Camii'), five = A.find(m => m.tags['building:levels'] === '5');
   ok(cami.est === 'wikidata' && cami.height === 31 && cami.landmark === 'Test Camii' && five.known && five.height === 15, 'heights: the Wikidata item gives the mosque 31 m; OSM levels stay as tagged');
+  ok(A.map(m => m.gid).join() === B.map(m => m.gid).join() && new Set(A.map(m => m.gid)).size === A.length && A.every(m => /^[0-9a-z]{9}$/.test(m.gid)) && F.masses({ elements: els(0) }, { lat: site.lat + 0.001, lng: site.lng }, 400).map(m => m.gid).join() === A.map(m => m.gid).join(),
+    `building ids from the outline: the same with another radius, site or source id, one per building (${A.map(m => m.gid).join(' ')})`);
   const C = F.masses({ elements: els(0) }, site, 150, { ghsl: gh, heritage: [{ ...her[0], height: null }] });
   ok(C.find(m => m.landmark).est === 'landmark rule' && Math.abs(C.find(m => m.landmark).height - 10) < 0.01, 'heights: without a Wikidata height, a small mosque takes the rule (10 m)');
   ok(DA.areaOf('[out:json][bbox:40.98,29.02,41.00,29.04];way["building"];out geom;').half > 800 && Math.round(DA.areaOf('way(around:300,40.99,29.03)').half) === 300 && DA.themesOf('nwr["amenity"="cafe"];way["highway"]').join() === 'transportation,places',
@@ -256,6 +258,62 @@ const ghslChecks = (async () => {
       `GHS-BUILT-C reader: ${n} points mid-stripe all read their class over 2.4 km (${bad} wrong), ${c.cells} built cells, ${asked} range requests`);
   } finally { delete ctx.fetch; }
 })();
+const { floatTiff } = require('./fixtures/tiff.js');
+// Bare ground: GEM-15 (15 m, UTM) with a lake masked out, GEDTM30 (30 m, lat/lng, predictor 2) filling the lake.
+const bareChecks = ghslChecks.then(async () => {
+  const site = { lat: 40.9875, lng: 29.0263 }, u = U.toUtm(site.lat, site.lng, 35, false), gx0 = Math.floor(u.e) - 3000, gy0 = Math.floor(u.n) + 3000;
+  const Lc = U.local(site), lake = (lat, lng) => { const [x, y] = Lc.xy(lat, lng); return Math.hypot(x - 200, y) < 150; };
+  const gemF = (i, j) => { const X = gx0 + (i + 0.5) * 15, Y = gy0 - (j + 0.5) * 15, ll = U.fromUtm(X, Y, 35, false); return lake(ll.lat, ll.lng) ? NaN : 50 + 0.01 * (X - gx0); };
+  const files = { [TR.GEM15(site.lat, site.lng)]: floatTiff({ W: 400, H: 400, T: 128, f: gemF, epsg: 32635, sx: 15, x0: gx0, y0: gy0 }),
+    [TR.GEDTM30]: floatTiff({ W: 400, H: 400, T: 128, f: i => 1000 + 0.001 * i, epsg: 4326, sx: 1 / 3600, x0: site.lng - 200 / 3600, y0: site.lat + 200 / 3600, pred: 2 }) };
+  let asked = 0;
+  ctx.fetch = async (url, o = {}) => {
+    if (o.method === 'HEAD') return { ok: false, status: 404 };
+    const b = files[url]; if (!b) return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+    const [a, z] = o.headers.Range.slice(6).split('-').map(Number); asked++;
+    return { ok: true, status: 206, arrayBuffer: async () => b.slice(a, Math.min(z + 1, b.byteLength)) };
+  };
+  try {
+    const urls = [TR.GEM15(40.9875, 29.0263), TR.GEM15(52.0116, 4.3571), TR.GEM15(-0.5, -90.5)].map(s => s.split('gem-15_v1.1.0/')[1]).join(' ');
+    ok(urls === 'p40_p20/w29s40/dtm/zall/mosaic.tif p50_p0/w4s52/dtm/zall/mosaic.tif m10_m100/wm91sm1/dtm/zall/mosaic.tif', 'GEM-15 cell addresses (ten-degree folder, then w<lng>s<lat>, minus as m): ' + urls);
+    const T = await TR.load(site, 500, { n: 51, ground: 'bare' }), at = (x, y) => T.z[Math.round((y + 500) / T.step) * T.n + Math.round((x + 500) / T.step)];
+    const ue = U.toUtm(Lc.ll(-300, 0).lat, Lc.ll(-300, 0).lng, 35, false).e, plane = 50 + 0.01 * (ue - gx0);
+    ok(T.ground === 'bare' && /^GEM-15 DTM · bare ground, gaps from GEDTM30 \d+% \(15 m\)$/.test(T.src) && near(at(-300, 0), plane, 0.05) && near(at(200, 0), 1000.2, 0.1) && near(at(500, 400), 50 + 0.01 * (U.toUtm(Lc.ll(500, 400).lat, Lc.ll(500, 400).lng, 35, false).e - gx0), 0.05),
+      `bare ground: GEM-15 gives the ground (${at(-300, 0).toFixed(2)} m, plane ${plane.toFixed(2)}), GEDTM30 (read with its float predictor) fills the lake GEM-15 masks (${at(200, 0).toFixed(2)} m); "${T.src}", ${asked} range requests`);
+    delete files[TR.GEM15(site.lat, site.lng)];
+    const T2 = await TR.load(site, 500, { n: 51, ground: 'bare' });
+    ok(/^GEDTM30 · bare ground \(30 m\)$/.test(T2.src) && near(T2.z[25 * 51 + 25], 1000.2, 0.1), `bare ground: outside GEM-15 the grid is all GEDTM30 ("${T2.src}")`);
+  } finally { delete ctx.fetch; }
+});
+// National adapters: RD New, 3DBAG pages in local metres with closed roof solids, the TKGM parcel (mocked services).
+const nationalChecks = bareChecks.then(async () => {
+  const [ax, ay] = OD.toRd(52.1551744, 5.38720621), back = OD.fromRd(...OD.toRd(52.0116, 4.3571)), dl = Math.hypot((back.lat - 52.0116) * 111200, (back.lng - 4.3571) * 68500);
+  ok(near(ax, 155000, 0.01) && near(ay, 463000, 0.01) && dl < 0.5, `RD New: Amersfoort is the origin (${ax.toFixed(2)}, ${ay.toFixed(2)}); Delft there and back within ${dl.toFixed(3)} m`);
+  const ids = s => OD.national(s).map(a => a.id).join();
+  ok(ids({ lat: 52.0116, lng: 4.3571 }) === 'nl-3dbag' && ids({ lat: 40.9875, lng: 29.0263 }) === 'tr-tkgm' && ids({ lat: 40.6098, lng: 43.093 }) === 'tr-tkgm' && ids({ lat: 48.85, lng: 2.35 }) === '' && ids({ lat: -23.5, lng: -46.6 }) === '',
+    'national adapters: 3DBAG in the Netherlands, TKGM in Türkiye, none in Paris or São Paulo');
+  const hole = OD.faceTris([[[0, 0, 0], [10, 0, 0], [10, 0, 10], [0, 0, 10]], [[4, 0, 4], [4, 0, 6], [6, 0, 6], [6, 0, 4]]]), area = hole.reduce((s, [a, b, c]) => s + Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2, 0);
+  ok(near(area, 96, 1e-6) && hole.every(([a, b, c]) => ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])) < 0), `a vertical wall face with a window: ${hole.length} triangles, ${area} m², all turned the way the face is`);
+  const site = { lat: 52.0116, lng: 4.3571 }, [cx, cy] = OD.toRd(site.lat, site.lng), L = U.local(site);
+  const page = require('./fixtures/bag.js').bagPage({ cx, cy, houses: [{ id: '1', ox: 0, oy: 0, w: 12, d: 8, e: 6, r: 3 }, { id: '2', ox: 40, oy: -20, w: 8, d: 10, e: 9, r: 4 }] });
+  const B = OD.bagParse(page, L), vol = t => t.reduce((s, [a, b, c]) => s + (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
+  const sa = r => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2, c0 = B[0] && B[0].outer.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
+  // The local plane (ATUtm.local) takes 110 540 m a degree of latitude, so plans come out about 0.7% short north–south
+  // at 52° N: the volumes are checked against the footprint as drawn.
+  ok(B.length === 2 && B[0].id === '1' && near(vol(B[0].tris), sa(B[0].outer) * (6 + 3 / 2), 0.05) && near(vol(B[1].tris), sa(B[1].outer) * (9 + 4 / 2), 0.05) && near(B[0].top - B[0].ground, 9, 1e-6) && sa(B[0].outer) > 0 && near(sa(B[0].outer), 96, 1) && Math.hypot(...c0) < 1.5 && Math.min(...B[0].tris.flat().map(p => p[2])) > -1e-6,
+    `3DBAG page: two houses in local metres (centre ${c0.map(v => v.toFixed(2))}), closed roof solids facing out (${vol(B[0].tris).toFixed(1)} and ${vol(B[1].tris).toFixed(1)} m³), heights above their ground, footprint anticlockwise`);
+  let answer = { status: 200, body: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[29.02617, 40.98761], [29.02606, 40.98746], [29.02632, 40.98738], [29.02639, 40.98756], [29.02617, 40.98761]]] },
+    properties: { ilAd: 'İstanbul', ilceAd: 'Kadıköy', mahalleAd: 'Caferağa', adaNo: '146', parselNo: '12', alan: '1.454,50', nitelik: 'Kargir Apartman ' } } }, asked = '';
+  ctx.fetch = async u => { asked = u; return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }; };
+  try {
+    const p = await OD.tkgmParcel(40.9875, 29.0263);
+    ok(/parsel\/40\.987500\/29\.026300\/$/.test(asked) && p.name === 'Caferağa 146/12' && p.area === 1454.5 && p.use === 'Kargir Apartman' && near(p.rings[0][0][0], 40.98761, 1e-9) && near(p.rings[0][0][1], 29.02617, 1e-9) && /TKGM/.test(p.credit),
+      `TKGM parcel: name, area (1.454,50 → ${p.area} m²), use and the ring as lat/lng`);
+    answer = { status: 403, body: 'Günlük sorgu limitini aştınız.,.' };
+    const e = await OD.tkgmParcel(40.9875, 29.0263).then(() => null, e => e);
+    ok(e && /a few parcel queries a day/.test(e.why), 'TKGM parcel: the daily limit (403) is said plainly');
+  } finally { delete ctx.fetch; }
+});
 // Shapefile and ZIP writers.
 ok(GIS.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, 'CRC-32 check value');
 const shpFiles = GIS.shapefiles([
@@ -275,7 +333,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
-  Promise.all([sunChecks, laserChecks, ghslChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.

@@ -387,7 +387,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     p.on('pageerror', e => p.errs.push(e.message));
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
     p.on('dialog', d => { p.errs.push('dialog: ' + d.message()); d.dismiss(); });
-    const osm = F.osm();
+    const osm = F.osm(); let satlasHits = 0;
     await p.route('**/*', r => {
       const u = r.request().url(), q = u.split('?')[0];
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
@@ -398,6 +398,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
       if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (u.includes('se-tile-api.allen.ai/mosaic/superres/sr2023/')) { satlasHits++; return r.fulfill({ path: DEM, contentType: 'image/webp' }); }   // any picture will do
       if (/overpass|interpreter/.test(u)) return json(r, osm);
       if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
       if (u.includes('query.wikidata.org')) return json(r, { results: { bindings: [
@@ -495,8 +496,20 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
       return out;
     });
-    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery3/.test(ui.chips), `Site Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
+    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery4/.test(ui.chips), `Site Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
     ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
+    // Satlas 2.5 m imagery: the first imagery row, read from its tiles (mocked), credited in the exports that use it.
+    const sl = await p.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), row = k => document.querySelector(`#glList [data-k="${k}"]`);
+      document.querySelector('#glCats [data-cat="img"]').click(); const rows = [...document.querySelectorAll('#glList .gl-row')].map(b => b.dataset.k).join();
+      row('img:satlas').click(); for (let i = 0; i < 100 && !(TM.M.satlas && (TM.M.satlas.rgb || TM.M.satlas.error)); i++) await wait(100);
+      const s = TM.M.satlas || {}, out = { rows, src: document.getElementById('satSrc').value, rgb: !!s.rgb, err: s.error || '', cover: s.cover, year: s.year, sum: document.querySelector('#fGround .fold-sum').textContent,
+        attr: JSON.parse(TM.geoJson()).attribution, desc: row('img:satlas').textContent || '' };
+      row('img:satlas').click(); await wait(100); out.after = document.getElementById('satSrc').value + ',' + document.querySelector('#style button.on').dataset.v;
+      return out;
+    });
+    ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits > 0 && /Satlas 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
+      `Site Model: Satlas 2.5 m is the first imagery row (above Sentinel-2, said to be sharpened by AI), read from its tiles (${satlasHits}), credited in the GeoJSON; pressed again it goes back ${JSON.stringify(sl)}`);
     ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
     // Left-drag orbits around the point under the cursor: that point stays put on the screen, the centre moves.
     const orbit = async () => {
@@ -519,8 +532,19 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       document.getElementById('viewReset').click(); const l = document.getElementById('sLabels'); l.checked = true; l.dispatchEvent(new Event('change')); await wait(150);
       return out;
     });
-    const labPx = () => p.evaluate(() => { const s = TM.parts.labels.children.find(c => c.isSprite), V = s.position.constructor, a = s.getWorldPosition(new V()), up = new V().setFromMatrixColumn(TM.camera.matrixWorld, 1), h = document.querySelector('#stage canvas').clientHeight;
-      return Math.round(Math.abs(a.clone().addScaledVector(up, s.scale.y).project(TM.camera).y - a.clone().project(TM.camera).y) / 2 * h); });
+    // Place names: 40 made-up places crowd the middle (and three stand outside the square); the names drawn never
+    // overlap, stand only for places inside the square, keep their screen size when zooming, and lower tiers give way.
+    const keepPlaces = await p.evaluate(() => { const M = TM.M, keep = M.places; M.places = [...keep];
+      for (let k = 0; k < 40; k++) M.places.push({ name: `Place ${k} ${'long name '.repeat(k % 3)}`.trim(), x: (k % 8 - 3.5) * 18, y: (Math.floor(k / 8) - 2) * 16, tier: 1 + k % 3 });
+      [[1, 0], [0, -1], [-1, 1]].forEach(([a, b2], k) => M.places.push({ name: `Outside ${k}`, x: a * (M.half + 40), y: b2 * (M.half + 40), tier: 1 }));
+      TM.requestRender(); return keep.length; });
+    await p.waitForTimeout(300);
+    const nm = await p.evaluate(() => { const N = TM.names, half = TM.M.half, B = N.map(n => n.box), lap = B.some((a, i) => B.some((b, j) => j > i && a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]));
+      const svg = TM.planSvg(), lay = (svg.match(/<g id="Labels"[^>]*>([\s\S]*?)<\/g>\n/) || [])[1] || '';
+      return { n: N.length, lap, inside: N.every(n => Math.abs(n.x) <= half && Math.abs(n.y) <= half), out: N.some(n => /^Outside/.test(n.name)), t1: N.filter(n => n.t === 1).length, t3: N.filter(n => n.t === 3).length,
+        h: N.length && Math.round((N[0].box[3] - N[0].box[1]) * 10) / 10, first: N.length && N[0].name,
+        svgHalo: /<text[^>]*stroke="#ffffff"[^>]*paint-order="stroke"[^>]*>Place/.test(lay), svgLeads: (lay.match(/<path d="M[^"]*L[^"]*" fill="none" stroke="#1b1b19"/g) || []).length, svgTexts: (lay.match(/<text/g) || []).length }; });
+    const labPx = () => p.evaluate(f => { const n = TM.names.find(m => m.name === f); return n ? Math.round((n.box[3] - n.box[1]) * 10) / 10 : 0; }, nm.first);
     const cv = await (await p.$('#stage canvas')).boundingBox(), px1 = await labPx();
     await p.mouse.move(cv.x + cv.width / 2, cv.y + cv.height / 2); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(120); }
     await p.waitForTimeout(300); const px2 = await labPx();
@@ -528,10 +552,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6); await p.waitForTimeout(500);
     const info = await p.evaluate(() => !document.getElementById('vInfo').hidden && document.getElementById('vInfo').innerText);
     await p.click('#measureBtn'); await p.mouse.click(cv.x + cv.width * 0.4, cv.y + cv.height * 0.6); await p.waitForTimeout(150); await p.mouse.click(cv.x + cv.width * 0.6, cv.y + cv.height * 0.5); await p.waitForTimeout(300);
+    await p.evaluate(() => { TM.M.places = TM.M.places.filter(q => !/^(Place|Outside) \d/.test(q.name)); TM.requestRender(); });
+    ok(nm.n >= 5 && nm.n <= 16 && !nm.lap && nm.inside && !nm.out && nm.t1 >= nm.t3 && nm.svgHalo && nm.svgLeads >= 5 && nm.svgLeads === nm.svgTexts && nm.svgTexts < 43,
+      `Site Model names: ${nm.n} of ${keepPlaces + 43} drawn (cap 16), none overlap (${!nm.lap}), only inside the square (${nm.inside}, ${!nm.out}), big ones first (${nm.t1} tier 1, ${nm.t3} tier 3); the plan SVG's Labels layer has ${nm.svgTexts} names with a white halo (${nm.svgHalo}) and ${nm.svgLeads} leaders`);
     const ms = await p.evaluate(() => [TM.lastMeasure, document.getElementById('vInfo').innerText, (() => { const a = document.getElementById('vInfo').getBoundingClientRect(), c = document.getElementById('results').getBoundingClientRect(); return a.right <= c.left; })()]);
     await p.click('#measureBtn');
-    ok(vc.n && vc.top && px1 >= 13 && px1 <= 17 && Math.abs(px2 - px1) <= 1 && /m tall|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
-      `Site Model viewer: the view cube looks from the north and from the top, names stay ${px1} px tall when zooming in (${px2} px), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, beside the card ${p.errs.slice(0, 2).join(' ')}`);
+    ok(vc.n && vc.top && px1 >= 18 && px1 <= 26 && (px2 === 0 || Math.abs(px2 - px1) <= 0.5) && /m tall|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
+      `Site Model viewer: the view cube looks from the north and from the top, names stay ${px1} px tall when zooming in (${px2} px, 0 if gone from the view), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, beside the card ${p.errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => document.getElementById('viewReset').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
     // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.
@@ -626,8 +653,111 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await ctx.close();
   }
 
+  // 6b. Site Model: building heights by hand. A click selects a building; 30 m typed, another dragged by its arrow;
+  //     (the mock answers every Overpass part with all of it, so each outline comes twice: the same id, both edited)
+  //     the heights reach the GeoJSON, an OBJ, the plan SVG, the report, a saved project opened again and a shared link
+  //     opened fresh; undo and reset all; a new site clears the edits.
+  {
+    const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
+    const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
+    const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+    await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
+    const osm = F.osm(), errs = [];
+    await ctx.route('**/*', r => {
+      const u = r.request().url(), q = u.split('?')[0]; let m;
+      if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
+      if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
+      if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
+      if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (/overpass|interpreter/.test(u)) return json(r, osm);
+      if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
+      return r.abort();
+    });
+    const open = async url => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(url); return p; };
+    const p = await open('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(400);
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => errs.push('build: ' + e.message));
+    await p.waitForFunction(() => document.getElementById('progress').hidden, null, { timeout: 10000 }).catch(() => {});   // the build card covers the view a moment
+    // A building whose roof is clear on the screen (left of the card), and the click lands on it.
+    const pick = skip => p.evaluate(skip => {
+      const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = document.getElementById('results').getBoundingClientRect(), vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
+      const list = M.buildings.filter(b => b.gid && !b.wall && !b.bridge && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
+      for (const b of list) {
+        const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], s = new V(c[0], c[1], (b.z0 - M.zRef) * vx + (b.z1 - b.z0)).project(TM.camera);
+        const x = cv.left + (s.x + 1) / 2 * cv.width, y = cv.top + (1 - s.y) / 2 * cv.height;
+        if (x < cv.left + 300 || x > rc.left - 300 || y < cv.top + 140 || y > cv.bottom - 160) continue;
+        const h = TM.hitAt({ clientX: x, clientY: y }); if (h && ATFabric.inside([h.x, h.y], b.outer)) return { x, y };
+      }
+      return null;
+    }, skip);
+    const sel = () => p.evaluate(() => TM.SEL && { gid: TM.SEL.gid, h: TM.SEL.height, z: TM.SEL.z1 - TM.SEL.z0, info: document.getElementById('vInfo').innerText, field: !!document.getElementById('beM'), arrow: !document.getElementById('bArrow').hidden });
+    const a = await pick([]); if (a) { await p.mouse.click(a.x, a.y); await p.waitForTimeout(500); }
+    const A0 = await sel();
+    if (A0) { await p.fill('#beM', '30'); await p.press('#beM', 'Enter'); await p.waitForTimeout(200); }
+    const A1 = await sel();
+    const b = await pick(A0 ? [A0.gid] : []); if (b) { await p.mouse.click(b.x, b.y); await p.waitForTimeout(500); }
+    const B0 = await sel();
+    const drag = async dy => { const r = await (await p.$('#bArrow')).boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await p.mouse.down(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2 - dy, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(200); };
+    if (B0 && B0.arrow) await drag(60);
+    const B1 = await sel();
+    ok(A0 && A0.field && A0.arrow && A1.h === 30 && Math.abs(A1.z - 30) < 1e-6 && /edited by hand/.test(A1.info) && /Was [\d.]+ m: Height/.test(A1.info) && B0 && B0.gid !== A0.gid && B1 && B1.h > B0.h + 2 && !errs.length,
+      `Site Model heights: a click selects a building (${A0 && A0.info.split('\n')[0]}), 30 m typed (${A1 && A1.h} m), another dragged up by its arrow from ${B0 && B0.h} to ${B1 && B1.h} m ${errs.slice(0, 2).join(' ')}`);
+    await p.click('#beUndo'); await p.waitForTimeout(100); const U = await p.evaluate(() => ({ e: TM.edits, h: TM.SEL.height }));
+    if (B0) await drag(60);
+    const B2 = await sel();
+    ok(U.h === B0.h && Object.keys(U.e).length === 1 && U.e[A0.gid] === 30 && B2.h > B0.h + 2, `Site Model heights: Undo takes the drag back (${U.h} m) and keeps the typed 30 m; dragged again to ${B2 && B2.h} m`);
+    // Every file: GeoJSON, an OBJ (its object named with the height, 30.3 m from the sunk base to the roof), the plan SVG, the report.
+    const files = await p.evaluate(([ga, gb]) => {
+      const g = JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'building' && f.properties.edited);
+      const svg = TM.planSvg(), X = TM.exportScene(), N = TM.exportScene({ nurbs: true });
+      return { gj: [...new Set(g.map(f => f.properties.height))].sort((x, y) => x - y), svg: (svg.match(/id="Heights edited by hand"[^]*?<\/g>/) || [''])[0], mesh: X.meshes.filter(m => / \(edited\)$/.test(m.name)).map(m => m.name), ext: N.extrusions.filter(e => / \(edited\)$/.test(e.name)).map(e => +(e.z1 - e.z0).toFixed(1)),
+        stl: (() => { const s = TM.printStl(1000); return s && (s.byteLength || s.length) > 0; })(), stats: document.getElementById('stats').innerText, blocks: TM.blockCsv().split(/\r?\n/).filter(l => /,edited$/.test(l)).length };
+    }, [A0.gid, B0.gid]);
+    const [odl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="obj"]').click())]);
+    const objTxt = fs.readFileSync(await odl.path(), 'utf8'), objH = [];
+    { let cur = null, ys = []; const end = () => { if (cur && ys.length) objH.push([cur, +(Math.max(...ys) - Math.min(...ys)).toFixed(2)]); ys = []; };
+      for (const ln of objTxt.split('\n')) { if (ln.startsWith('o ')) { end(); cur = ln.slice(2); } else if (ln.startsWith('v ') && cur) ys.push(+ln.split(' ')[2]); } end(); }
+    const edObj = objH.filter(([n]) => /\(edited\)$/.test(n));
+    const hb = B2.h;
+    ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height edited by hand/.test(files.stats) && files.stl,
+      `Site Model heights: the edits reach the GeoJSON (${files.gj.join(', ')} m, edited: true), the OBJ (${edObj.map(e => e.join(' ')).join('; ')}), the NURBS .3dm (${files.ext.join(', ')}), the plan SVG, the 3D print and the site report`);
+    // Project file and shared link: both carry the edits; reset all and undo; the project opened again brings them back.
+    // Saved from the results card (Export), which stays in reach while the setup is folded to its strip.
+    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave2').click())]);
+    const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
+    await p.evaluate(() => document.getElementById('share').click()); await p.waitForTimeout(300);
+    const url = await p.evaluate(() => location.href);
+    const R = await p.evaluate(async text => {
+      const out = {}, hOf = id => TM.M.buildings.find(b => b.gid === id), ids = Object.keys(TM.edits);
+      TM.resetEdits(); out.reset = [Object.keys(TM.edits).length, ids.every(id => !hOf(id).edited), hOf(ids[0]).height];
+      TM.undoEdit(); out.undo = Object.keys(TM.edits).length;
+      TM.resetEdits(); await TM.openProject(text);
+      out.opened = TM.edits; out.heights = ids.map(id => +(hOf(id).z1 - hOf(id).z0).toFixed(1));
+      return out;
+    }, proj);
+    ok(pj.edits && pj.edits[A0.gid] === 30 && R.reset[0] === 0 && R.reset[1] && R.reset[2] !== 30 && R.undo === 2 && R.opened[A0.gid] === 30 && R.heights.includes(30) && R.heights.includes(+hb.toFixed(1)),
+      `Site Model heights: Reset all brings the own heights back (${R.reset[2]} m), Undo the two edits; the project file holds them and opened again builds them (${R.heights.join(', ')} m)`);
+    const q = await open(url.replace('index.html#', 'index.html?link#'));
+    await q.waitForFunction(() => window.TM && TM.M && !TM.applying, null, { timeout: 120000 }).catch(e => errs.push('link: ' + e.message));
+    const L = await q.evaluate(ids => ({ hash: location.hash, e: TM.edits, h: ids.map(id => { const b = TM.M.buildings.find(x => x.gid === id); return b && +(b.z1 - b.z0).toFixed(1); }) }), [A0.gid, B0.gid]);
+    const bh = (new URLSearchParams(url.split('#')[1]).get('bh') || '');
+    ok(bh.split('_').length === 2 && bh.length < 40 && L.h[0] === 30 && L.h[1] === +hb.toFixed(1) && L.e[A0.gid] === 30, `Site Model heights: the shared link carries them in ${bh.length} characters (bh=${bh}) and opens fresh with the same heights (${L.h.join(', ')} m)`);
+    // Rebuild of the same site keeps them; another site clears them.
+    const N = await q.evaluate(async ([la, ln]) => {
+      await TM.build(); const kept = Object.keys(TM.edits).length, n1 = new Set(TM.M.buildings.filter(b => b.edited).map(b => b.gid)).size;
+      document.getElementById('q').value = `${la},${ln}`; document.getElementById('go').click(); await new Promise(r => setTimeout(r, 300));
+      await TM.build(); return { kept, n1, after: Object.keys(TM.edits).length, n2: TM.M.buildings.filter(b => b.edited).length };
+    }, [lat0 + 0.01, lng0 + 0.01]);
+    ok(N.kept === 2 && N.n1 === 2 && N.after === 0 && N.n2 === 0 && !errs.length, `Site Model heights: a Rebuild keeps the edits (${N.n1} buildings), a new site clears them (${N.after}) ${errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
+  }
+
   // 7. Site Model with a tree height proxy (?chm=): a synthetic canopy tile, 15 m in the west half and bare in the
-  //    east, served with range requests and CORS from another origin; trees take its heights.
+  //    east, served with range requests and CORS from another origin; trees take its heights. The same build uses the
+  //    bare ground: a made-up GEM-15 cell (a slope rising 0.05 m a pixel to the east), named in the progress and report.
   {
     const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
     const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
@@ -643,7 +773,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const at = { offs: offsAt, cnts: cntsAt, scale: scaleAt, tie: tieAt }[v]; if (at !== undefined) head.writeUInt32LE(at, e + 8); else if (ty === 3) head.writeUInt16LE(v, e + 8); else head.writeUInt32LE(v, e + 8); });
     tiles.forEach((t, k) => { head.writeUInt32LE(dataAt + k * TS * TS, offsAt + 4 * k); head.writeUInt32LE(TS * TS, cntsAt + 4 * k); });
     [px, px, 0].forEach((v, k) => head.writeDoubleLE(v, scaleAt + 8 * k)); [0, 0, 0, x0, y0, 0].forEach((v, k) => head.writeDoubleLE(v, tieAt + 8 * k));
-    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0;
+    const tif = Buffer.concat([head, ...tiles]); let chmHits = 0, gemHits = 0, mirrorHits = 0, tkgmAsked = '';
+    const gem = Buffer.from(require('./fixtures/tiff.js').floatTiff({ W: 300, H: 300, T: 128, f: i => 20 + 0.05 * i, epsg: 4326, sx: 1 / 7200, x0: lng0 - 150 / 7200, y0: lat0 + 150 / 7200 }));
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
     await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
     const p = await ctx.newPage(); p.errs = [];
@@ -652,11 +783,18 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.route('**/*', r => {
       const u = r.request().url(), q = u.split('?')[0]; let m;
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
-      if (q.startsWith('https://chm.test/chm/')) {
-        chmHits++; const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range' };
+      if (q.startsWith('https://chm.test/chm/') || q.startsWith('https://data.source.coop/tge-labs/meta-chm-v2/chm/')) {
+        if (q.startsWith('https://chm.test/')) chmHits++; else mirrorHits++; const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range' };
         if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
         const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], tif.length - 1) : tif.length - 1;
         return r.fulfill({ status: 206, body: tif.subarray(a, b + 1), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/${tif.length}`, 'Content-Type': 'image/tiff' } });
+      }
+      if (q.startsWith('https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/parsel/')) { tkgmAsked = q; const d = 0.0003;
+        return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[lng0 - d, lat0 - d], [lng0 + d, lat0 - d], [lng0 + d, lat0 + d], [lng0 - d, lat0 + d], [lng0 - d, lat0 - d]]] },
+          properties: { ilAd: 'İstanbul', ilceAd: 'Kadıköy', mahalleAd: 'Test', adaNo: '7', parselNo: '3', alan: '2.535,00', nitelik: 'Arsa' } }) }); }
+      if (/climate-and-sustainability\/gem-15_v1\.1\.0\/p40_p20\/w29s40\/dtm\/zall\/mosaic\.tif$/.test(q)) {
+        gemHits++; const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = g ? +g[1] : 0, b = g ? Math.min(+g[2], gem.length - 1) : gem.length - 1;
+        return r.fulfill({ status: 206, body: gem.subarray(a, b + 1), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Range': `bytes ${a}-${b}/${gem.length}`, 'Content-Type': 'image/tiff' } });
       }
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
@@ -668,16 +806,78 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     });
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm=https://chm.test/'); await p.waitForTimeout(500);
     const shown = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && ATools.chmProxy());
-    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.querySelector('#ground button[data-v="bare"]').click(); document.getElementById('build').click(); });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    // In Türkiye: the TKGM parcel button (mocked service) and no 3DBAG switch or progress row.
+    const tk = await p.evaluate(async () => { const b = document.getElementById('tkgmBtn'), vis = !b.hidden; b.click(); for (let i = 0; i < 50 && /Asking/.test(document.getElementById('parcelNote').textContent); i++) await new Promise(r => setTimeout(r, 100));
+      return { vis, lod: document.getElementById('lod2Label').hidden && document.getElementById('p-lod2').hidden, note: document.getElementById('parcelNote').textContent, area: TM.M.parcel && Math.round(TM.M.parcel.area),
+        gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'parcel').length, attr: /TKGM parcel query/.test(JSON.parse(TM.geoJson()).attribution), project: /"source": "tkgm"/.test(TM.projectJson()) }; });
+    ok(tk.vis && tk.lod && /parsel\/40\.990000\/29\.028000\/$/.test(tkgmAsked) && /TKGM parcel Test 7\/3, Kadıköy, İstanbul, 2,535 m² \(Arsa\)/.test(tk.note) && tk.area > 2500 && tk.area < 3600 && tk.gj === 1 && tk.attr && tk.project,
+      `Site Model in Türkiye: + TKGM takes the parcel at the site centre (mocked), shown, in the GeoJSON with its credit and in the project; no 3DBAG switch or row ${JSON.stringify(tk)}`);
+    const bg = await p.evaluate(() => { const T = TM.M.T, N = TM.M.T0 || T, w = N.z[100 * T.n + 20], e = N.z[100 * T.n + 180];
+      return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('buildSum').textContent, link: TM.linkHash() }; });
+    ok(bg.ground === 'bare' && bg.src === 'GEM-15 DTM · bare ground (15 m)' && gemHits > 0 && Math.abs(bg.rise - 0.05 * 400 / (111320 * Math.cos(lat0 * Math.PI / 180) / 7200)) < 0.1 && /GEM-15 DTM · bare ground · 201×201/.test(bg.step) && /Elevation: GEM-15 DTM · bare ground \(15 m\)/.test(bg.rep) && /bare ground/.test(bg.sum) && /(^|&)ground=bare(&|$)/.test(bg.link),
+      `Site Model: Ground › Bare ground builds on GEM-15 (made up, ${gemHits} range requests), named in the build progress and the report, in the button summary and the link ${JSON.stringify(bg)}`);
     const ch = await p.evaluate(async () => {
       const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));
       const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');
-      return { chm: !!M.chm, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
+      return { chm: !!M.chm, via: M.chm && M.chm.via, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
     });
-    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Site Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && !mirrorHits && ch.via === 'proxy' && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Site Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    // Without a proxy the same tiles come from the open copy on Source Cooperative.
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => document.getElementById('chmLabel').offsetParent === null && !ATools.chmProxy()) && !p.errs.length, `Site Model: ?chm= with no address turns the proxy off again ${p.errs.slice(0, 2).join(' ')}`);
+    const off = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && !ATools.chmProxy());
+    await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    const mi = await p.evaluate(() => { const M = TM.M, west = M.trees.filter(t => t.x < -20); return { via: M.chm && M.chm.via, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, credit: M.chm && M.chm.credit }; });
+    ok(off && mi.via === 'mirror' && mirrorHits > 0 && mi.west > 50 && Math.abs(mi.westH - 15) < 0.01 && /copy on Source Cooperative/.test(mi.credit) && !p.errs.length,
+      `Site Model: ?chm= with no address turns the proxy off; the switch stays and the trees read the open copy on Source Cooperative (${mirrorHits} range requests) ${JSON.stringify(mi)} ${p.errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
+  }
+
+  // 7c. Netherlands: 3DBAG roof shapes (mocked API, gable-roofed houses around the bbox centre), one crossing the edge.
+  {
+    const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png'), { bagPage } = require('./fixtures/bag.js');
+    const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
+    const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: 52.0116, lng: 4.3571, name: 'Delft' });
+    const p = await ctx.newPage(); p.errs = []; let bagAsked = 0;
+    p.on('pageerror', e => p.errs.push(e.message));
+    p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
+    await p.route('**/*', r => {
+      const u = r.request().url(), q = u.split('?')[0]; let m;
+      if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
+      if (q === 'https://api.3dbag.nl/collections/pand/items') {
+        bagAsked++; const s = new URL(u).searchParams, [x0, y0, x1, y1] = s.get('bbox').split(',').map(Number), off = +s.get('offset') || 0;
+        const page = off ? { ...bagPage({ cx: 0, cy: 0, houses: [] }), numberMatched: 6 } : bagPage({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, houses: [{ id: '1', ox: 0, oy: 0, w: 12, d: 8, e: 6, r: 3 }, { id: '2', ox: 40, oy: -30, w: 8, d: 10, e: 9, r: 4 }, { id: '3', ox: 122, oy: 0, w: 10, d: 8, e: 5, r: 2 }] });
+        return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(page) });
+      }
+      if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
+      if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+      if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
+      if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+      if (/overpass|interpreter/.test(u)) return json(r, { elements: [] });
+      return r.abort();
+    });
+    await p.goto('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(500);
+    const ui0 = await p.evaluate(() => ({ lod: !document.getElementById('lod2Label').hidden, tk: document.getElementById('tkgmBtn').hidden }));
+    await p.evaluate(() => { document.querySelector('#size button[data-v="250"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
+    await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
+    const bag = await p.evaluate(() => {
+      const M = TM.M, row = document.getElementById('p-lod2'), X = TM.exportScene(), ms = X.meshes.filter(m => /roof 3DBAG/.test(m.name)), b1 = M.buildings.find(b => b.gid === 'nl1');
+      const zr = m => { let lo = Infinity, hi = -Infinity; for (let i = 2; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); } return [lo, hi]; };
+      const mid = m => { let x = 0, y = 0; for (let i = 0; i < m.pos.length; i += 3) { x += m.pos[i]; y += m.pos[i + 1]; } return Math.hypot(x, y) / (m.pos.length / 3); };
+      const m1 = ms.find(m => mid(m) < 2), [lo, hi] = m1 ? zr(m1) : [0, 0], gj = JSON.parse(TM.geoJson());   // the house at the centre
+      const out = { row: !row.hidden && row.textContent, lod2: M.lod2, shapes: M.buildings.filter(b => b.lod2).length, edge: M.buildings.filter(b => b.bag && !b.lod2).map(b => b.gid).join(), meshes: ms.length, rise: +(hi - b1.z0).toFixed(2), zm: +(b1.zm - b1.z0).toFixed(2), foot: +(lo - b1.z0).toFixed(2),
+        gj: gj.features.filter(f => f.properties.bag_id).map(f => f.properties.roof_shape + ':' + f.properties.height_source).join(), attr: /3DBAG/.test(gj.attribution), rep: /Buildings with their roof shape \(3DBAG LoD 2\.2\)/.test(document.getElementById('stats').textContent), info: TM.infoAt({ x: 0, y: 0, z: 0 }).replace(/<[^>]+>/g, ' ') };
+      TM.setHeight(b1, 18); const m2 = TM.exportScene().meshes.find(m => /\(edited\) · roof 3DBAG/.test(m.name)); out.edited = m2 ? +(zr(m2)[1] - b1.z0).toFixed(2) : null;
+      return out;
+    });
+    ok(ui0.lod && ui0.tk && bagAsked > 0 && /3 buildings/.test(bag.row) && bag.lod2 && bag.lod2.n === 2 && bag.lod2.all === 3 && bag.shapes === 2 && bag.edge === 'nl3' && bag.meshes === 2 && Math.abs(bag.rise - bag.zm - 9) < 0.05 && Math.abs(bag.foot + 0.3) < 0.05 && bag.edited === 18
+      && bag.gj === 'true:3dbag,true:3dbag,false:3dbag' && bag.attr && bag.rep && /roof shape from 3DBAG/.test(bag.info) && !p.errs.length,
+      `Site Model in the Netherlands: the 3DBAG switch shows (no TKGM), two houses keep their roof shapes (the one crossing the edge is a plain block), 9 m to the ridge in the 3D file, an edited height stretches the roof to 18 m; GeoJSON, credit, report and the building info say 3DBAG ${JSON.stringify(bag)} ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 
