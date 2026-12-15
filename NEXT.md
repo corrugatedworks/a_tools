@@ -98,7 +98,15 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: data gaps in Site Model (part A of "Next options", 14.12.2026, PR open, builds on PR #42)
+## Last done: place names redrawn (15.12.2026, PR open, builds on PR #43)
+
+The owner found the labels ugly. Names are now drawn on a 2D layer over the view (`namesCv`, `drawNames`), one
+layout for the view, plan PNG (`planPng`) and plan SVG (`planNames`): `layoutNames` tries four sides per dot, tier
+first (1 Wikidata, 2 Overture landmarks, 3 the rest), never overlaps, keeps clear of the card and tool bar, caps the
+view at 5–16. `NOT_A_PLACE` drops firms and flats; all-caps names get sentence case, "(İstanbul)" is cut. Waiting
+for the owner's view of the screenshots (sizes, ink and halo are in `NAME` and `nameInk`).
+
+## Earlier: data gaps in Site Model (part A of "Next options", 14.12.2026, PR open, builds on PR #42)
 
 One commit per item; all read live in the browser, CORS and Range checked first (results in the table of part A).
 - **Satlas 2.5 m imagery**: first row of Ground layer › Imagery, above Sentinel-2 (`ATSentinel.satlas`, WebP tiles of
@@ -215,7 +223,7 @@ gaps of part A (Satlas, bare ground, canopy without proxy, 3DBAG, TKGM) built (P
 item 2** unless the owner says otherwise.
 
 **A. Data sources (state on 14.12.2026).** The registry `assets/lib/sources.js` lists every source the tools use (42
-after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sources the "Last done" section above.
+after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sources the "Earlier: data gaps" section above.
 
 | Source | For | State |
 |---|---|---|
