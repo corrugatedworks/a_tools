@@ -148,7 +148,10 @@
   const $ = id => document.getElementById(id);
   function showNow() {
     const s = ATools.getSite();
-    $('siteNow').innerHTML = s ? `Your site: <b>${s.name || s.lat.toFixed(4) + ', ' + s.lng.toFixed(4)}</b>` : '';
+    // The name can come from a shared link or a place search: written as text, never as HTML.
+    const el = $('siteNow'), b = document.createElement('b');
+    el.textContent = '';
+    if (s) { b.textContent = s.name || (+s.lat).toFixed(4) + ', ' + (+s.lng).toFixed(4); el.append('Your site: ', b); }
   }
   $('go').onclick = async () => {
     const q = $('q').value.trim(); if (!q) return;

@@ -126,6 +126,14 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await ctx.close();
   }
 
+  // 1d2. A site name can come from a shared link (#…&n=) or a place search: the hub shows it as text, never as markup.
+  {
+    const p = await page(browser, 'index.html', { osm: null, site: { lat: lat0, lng: lng0, name: '<img src=x onerror="window.__xss=1">' } });   // osm: null keeps the fixture's random seed for the later checks await p.waitForTimeout(300);
+    const r = await p.evaluate(() => ({ img: !!document.querySelector('#siteNow img'), text: document.getElementById('siteNow').textContent, xss: !!window.__xss }));
+    ok(!r.img && !r.xss && /Your site: <img src=x/.test(r.text), `Hub: a site name with markup in it is shown as text ${JSON.stringify(r)}`);
+    await p.context().close();
+  }
+
   // 1e. The hub in the order of a project, Brief linked: a programme template opens the precedent search for that type.
   {
     const p = await page(browser, 'index.html');
@@ -798,6 +806,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const p = await ctx.newPage(); p.errs = [];
     p.on('pageerror', e => p.errs.push(e.message));
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
+    // A proxy from a link is kept only when the user says yes: yes for chm.test, no for any other.
+    const asked = []; p.on('dialog', d => { asked.push(d.message()); if (/through https:\/\/chm\.test /.test(d.message())) d.accept(); else d.dismiss(); });
     await p.route('**/*', r => {
       const u = r.request().url(), q = u.split('?')[0]; let m;
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
@@ -850,6 +860,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const mi = await p.evaluate(() => { const M = TM.M, west = M.trees.filter(t => t.x < -20); return { via: M.chm && M.chm.via, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, credit: M.chm && M.chm.credit }; });
     ok(off && mi.via === 'mirror' && mirrorHits > 0 && mi.west > 50 && Math.abs(mi.westH - 15) < 0.01 && /copy on Source Cooperative/.test(mi.credit) && !p.errs.length,
       `Site Model: ?chm= with no address turns the proxy off; the switch stays and the trees read the open copy on Source Cooperative (${mirrorHits} range requests) ${JSON.stringify(mi)} ${p.errs.slice(0, 2).join(' ')}`);
+    // A link cannot set a proxy quietly: plain http is refused without asking, and a declined https one is not kept.
+    await p.goto('https://atools.test/tools/terrain-model/index.html?chm=http://evil.test/'); await p.waitForTimeout(300);
+    const plain = await p.evaluate(() => ({ proxy: ATools.chmProxy(), kept: localStorage.getItem('atools.chmProxy'), toast: (document.getElementById('atToast') || {}).textContent || '' }));
+    await p.goto('https://atools.test/tools/terrain-model/index.html?chm=https://other.test/'); await p.waitForTimeout(300);
+    const declined = await p.evaluate(() => ({ proxy: ATools.chmProxy(), kept: localStorage.getItem('atools.chmProxy') }));
+    ok(asked.length === 2 && /chm\.test/.test(asked[0]) && /other\.test/.test(asked[1]) && !plain.proxy && !plain.kept && /must start with https/.test(plain.toast) && !declined.proxy && !declined.kept,
+      `Site Model: ?chm= asks before keeping a proxy (once per address), refuses plain http and keeps nothing when declined ${JSON.stringify({ asked: asked.length, plain, declined })}`);
     await ctx.close();
   }
 

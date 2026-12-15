@@ -6,7 +6,7 @@
 <title>Sun Study · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="../../assets/atools.css">
 <style>
   .canvas.map { display: flex; flex-direction: column; }
@@ -205,7 +205,7 @@
   </section>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sun.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
@@ -337,7 +337,7 @@ function drawNeighbours() {
   list.forEach(m => {
     const poly = L.polygon([m.outer.map(p => toLL(p, nb.at)), ...m.holes.map(h => h.map(p => toLL(p, nb.at)))],
       { color: m.known ? '#4a4945' : '#a09d95', weight: 1, fillColor: '#c9c6bd', fillOpacity: .55 })
-      .bindTooltip(() => `${nbHeight(m).toFixed(1)} m${m.known ? '' : m.landmark ? ' (' + m.landmark + ')' : ' (estimated)'} · tap to edit`).addTo(nbLayer);
+      .bindTooltip(() => `${nbHeight(m).toFixed(1)} m${m.known ? '' : m.landmark ? ' (' + ATSheet.esc(m.landmark) + ')' : ' (estimated)'} · tap to edit`).addTo(nbLayer);
     poly.on('click', ev => {
       if (drawing || picking) return; L.DomEvent.stopPropagation(ev);
       const v = prompt('Height of this building (m)', nbHeight(m).toFixed(1));

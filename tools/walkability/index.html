@@ -6,7 +6,7 @@
 <title>Walkability · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="../../assets/atools.css">
 <style>
   .cats { display: grid; gap: 6px; }
@@ -93,7 +93,7 @@
   </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/utm.js"></script>
@@ -274,7 +274,7 @@ function analyse(j, maxM) {
     BANDS.forEach(([m], i) => { if (min <= m) res.counts[i]++; });
     res.nearest = Math.min(res.nearest, min);
     L.circleMarker(p.ll, { radius: 4.5, color: '#fff', weight: 1.5, fillColor: p.cat.color, fillOpacity: 1 })
-      .bindTooltip(`${p.name} · ${Math.round(min)} min`).addTo(poiLayer);
+      .bindTooltip(`${ATSheet.esc(p.name)} · ${Math.round(min)} min`).addTo(poiLayer);
   });
 
   last = { lines, pois: pois.map(p => { let best = Infinity; for (const n of reached) { const d = n.d + dist(n.p, p.p); if (d < best) best = d; } return { ...p, min: best / mPerMin }; }).filter(p => p.min <= 15), R: maxM * 1.05, results };

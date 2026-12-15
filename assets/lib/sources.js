@@ -120,7 +120,7 @@ const S = [
   { id: 'fonts', name: 'Google Fonts (Inter, JetBrains Mono)', licence: 'OFL', tools: ['all'],
     probe: { url: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap', cors: false } },
   { id: 'goatcounter', name: 'GoatCounter (visit counter)', licence: 'service', tools: ['all'],
-    probe: { url: 'https://gc.zgo.at/count.js', cors: false } },
+    probe: { url: 'https://gc.zgo.at/count.v4.js' } },
 ];
 if (typeof window !== 'undefined') window.ATSources = S;
 if (typeof module !== 'undefined') module.exports = S;
