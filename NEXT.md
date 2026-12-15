@@ -245,8 +245,8 @@ after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sourc
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
-| 1 | ~~**Edit building heights in the 3D view**~~ done (PR open): click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
-| 2 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
+| 1 | ~~**Edit building heights in the 3D view**~~ done (PR #40): click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
+| 2 | Staged build: show the ground as soon as it loads, buildings and analyses after. Today the "Building model" progress card shows during the build (1 km ~50–60 s), but the model appears only at the end | M / M | – |
 | 3 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, a short choice before the first build | H / M | – |
 | 4 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
 | 5 | Export by target program, plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM; absolute, or centred with the offset kept in the file) | H / M–L | – |
