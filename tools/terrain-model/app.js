@@ -928,7 +928,7 @@ $('cube').addEventListener('click', e => {
 });
 
 // ---------- Place names: one look in the view, the plan PNG and the plan SVG ----------
-// Small Inter in dark ink with a thin light halo (light on dark in the dark theme), a short leader to a dot at the
+// Small Inter in dark ink with a thin light halo (in both themes: the model stays light), a short leader to a dot at the
 // place. Three sizes by tier. Names never touch: lower tiers give way first, then later ones in the list. In the view
 // they keep their screen size whatever the zoom, and only places inside the square are named.
 const NAME = [null, { fs: 12.5, w: 600, a: 1, r: 2.6 }, { fs: 11.5, w: 500, a: 0.9, r: 2.2 }, { fs: 11, w: 400, a: 0.75, r: 1.9 }];
@@ -1001,7 +1001,7 @@ function drawNames() {
   if (namesCv.width !== Math.round(w * pr) || namesCv.height !== Math.round(h * pr)) { namesCv.width = Math.round(w * pr); namesCv.height = Math.round(h * pr); }
   const g = namesCv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, namesCv.width, namesCv.height);
   NAMES = viewNames(w, h); if (!NAMES.length) return;
-  g.setTransform(pr, 0, 0, pr, 0, 0); paintNames(g, NAMES, 1, document.documentElement.getAttribute('data-theme') === 'dark');
+  g.setTransform(pr, 0, 0, pr, 0, 0); paintNames(g, NAMES, 1, false);   // the model stays light in the dark theme, so the names do too
 }
 if (document.fonts) document.fonts.ready.then(() => requestRender());
 window.addEventListener('atools:theme', () => requestRender());
