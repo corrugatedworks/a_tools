@@ -214,18 +214,26 @@
       <div class="dl-tabs seg" id="dlTab"><button data-v="model" class="on">3D</button><button data-v="draw">Drawing</button><button data-v="gis">GIS</button><button data-v="laser">Laser</button></div>
 
       <div class="dl" data-tab="model">
-        <div class="field"><label for="xGeom">Rhino geometry</label><select id="xGeom"><option value="mesh" selected>Meshes (every program)</option><option value="nurbs">NURBS: ground surface, buildings as extrusions</option></select></div>
-        <div class="exports">
-          <button class="btn" data-x="3dm" disabled>Rhino .3dm</button><button class="btn" data-x="dxf" disabled>CAD .dxf</button>
-          <button class="btn" data-x="obj" disabled>.obj</button><button class="btn" data-x="stl" disabled>.stl print</button>
-        </div>
+        <div class="xgroup"><div class="xg-head"><b>Rhino</b><span>Layers with colours, every building named, the ground as one object; the site's location set.</span></div>
+          <div class="exports"><button class="btn" data-x="3dm" disabled>Rhino .3dm</button></div>
+          <div class="field"><label for="xGeom">Rhino geometry</label><select id="xGeom"><option value="mesh" selected>Meshes (every program)</option><option value="nurbs">NURBS: ground surface, buildings as extrusions</option></select></div></div>
+        <div class="xgroup"><div class="xg-head"><b>CAD</b><span>AutoCAD, BricsCAD, Vectorworks: layers, 3D polylines, meshes, trees as blocks.</span></div>
+          <div class="exports"><button class="btn" data-x="dxf" disabled>CAD .dxf</button></div></div>
+        <div class="xgroup"><div class="xg-head"><b>Blender / web</b><span>.glb: colours per layer, metres, Y up (Blender, three.js, viewers). .obj for any other program.</span></div>
+          <div class="exports"><button class="btn" data-x="glb" disabled>glTF .glb</button><button class="btn" data-x="obj" disabled>.obj</button></div></div>
+        <div class="xgroup"><div class="xg-head"><b>SketchUp</b><span>File › Import › COLLADA: a group per object, colours per layer, contours as edges.</span></div>
+          <div class="exports"><button class="btn" data-x="dae" disabled>COLLADA .dae</button></div></div>
+        <div class="xgroup"><div class="xg-head"><b>BIM</b><span>ArchiCAD, Revit: IFC4, the ground on the site, buildings as proxies with their height; UTM places it on the map.</span></div>
+          <div class="exports"><button class="btn" data-x="ifc" disabled>IFC4 .ifc</button></div></div>
+        <div class="xgroup"><div class="xg-head"><b>3D print</b><span>A closed block in millimetres at the scale below; .3mf keeps ground and buildings in two colours.</span></div>
+          <div class="exports"><button class="btn" data-x="stl" disabled>.stl print</button><button class="btn" data-x="3mf" disabled>.3mf print</button></div></div>
         <div class="grid-2" style="margin-top:8px">
           <div class="field"><label for="xCrs">Coordinates</label><select id="xCrs"><option value="local">Local (site at 0, 0)</option><option value="utm">UTM</option></select></div>
           <div class="field"><label for="xVec">Lines</label><select id="xVec"><option value="drape">Draped on the ground</option><option value="flat">Flat (z = 0)</option></select></div>
           <div class="field"><label for="xTree">Trees</label><select id="xTree"><option value="mesh">3D</option><option value="point">Points</option><option value="off">Leave out</option></select></div>
-          <div class="field"><label for="xStl">.stl scale</label><select id="xStl"><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></div>
+          <div class="field"><label for="xStl">Print scale</label><select id="xStl"><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></div>
         </div>
-        <p class="hint">Metres, heights above sea level, north is +Y. Layers: Terrain, Contours, Water, Roads, Buildings, Vegetation, Land cover (nine classes), Labels, Sun paths, Site (square, your parcel), Analysis (flood band under 2 m above water, catchments, sea level rise by 2100, and the outlines of the sun, wind, change or burn map shown). The .stl is a closed block in millimetres at the chosen scale, ready to slice.</p>
+        <p class="hint">Metres, heights above sea level, north is +Y (+Z up; in .glb Y is up and north is −Z). With UTM, .3dm, .dxf and .obj hold full eastings and northings; .glb, .dae and .ifc stay near 0, 0 and write the UTM point of the site in the file (IfcMapConversion in .ifc). Layers: Terrain, Contours, Water, Roads, Buildings, Vegetation, Land cover, Labels, Sun paths, Site, Analysis.</p>
       </div>
 
       <div class="dl" data-tab="draw" hidden>

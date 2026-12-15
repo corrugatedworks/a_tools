@@ -343,7 +343,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
-  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
@@ -371,6 +371,44 @@ ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation
 // Laser sheets: every piece lands inside a sheet.
 const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
 ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+
+// glTF, COLLADA, 3MF and IFC from one small scene: a 3 × 3 ground, a 10 × 8 × 12 m building, a contour, a label, a
+// tree; with a made-up UTM origin, so the centred writers take it off and record it.
+const writerChecks = (async () => {
+  const g = new Float64Array(27), gi = []; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) g.set([-10 + 10 * i, -10 + 10 * j, 50 + i], 3 * (j * 3 + i));
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = j * 3 + i; gi.push(a, a + 1, a + 4, a, a + 4, a + 3); }
+  const ring = [[0, 0], [10, 0], [10, 8], [0, 8]], bt = [...M.walls([ring], 50, 62), ...M.cap([ring], 62, true), ...M.cap([ring], 50, false)];
+  const bp = Float64Array.from(bt.flat(2)), bi = Uint32Array.from(bt.flatMap((t, k) => [3 * k, 3 * k + 1, 3 * k + 2]));
+  const O = [449626.3, 4444444.4], X = { note: 'a_tools test, Kadıköy', title: 'Kadıköy', site: { lat: 40.9875, lng: 29.0263 }, origin: O, crs: 'EPSG:32635', crsName: 'WGS 84 / UTM zone 35N', zone: '35N', north: [0.03, 0.9995],
+    P: (x, y, z) => [x + O[0], y + O[1], z], layers: [['Terrain', [205, 200, 188]], ['Terrain::Contours', [150, 144, 132]], ['Buildings', [235, 232, 225]], ['Labels', [70, 66, 58]], ['Vegetation::Trees', [110, 140, 90]]],
+    meshes: [{ name: 'terrain', layer: 'Terrain', pos: g, idx: Uint32Array.from(gi) }, { name: 'Test Han · 12 m', layer: 'Buildings', pos: bp, idx: bi, props: { height: 12, base: 50, source: 'osm', edited: false } }],
+    lines: [{ layer: 'Terrain::Contours', pts: [[-10, 0, 51], [10, 0, 51]], name: '51 m' }], points: [{ layer: 'Labels', p: [5, 4, 62], name: 'Test Han' }],
+    blocks: { TREE: { layer: 'Vegetation::Trees', pos: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1]), idx: new Uint32Array([0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]) } }, inserts: [{ block: 'TREE', layer: 'Vegetation::Trees', p: [-5, -5, 50], s: [2, 2, 6] }] };
+  // GLB: header, JSON and binary chunks; positions near 0 with Y up and north −Z; a material per layer used.
+  const glb = new Uint8Array(EX.writeGlb(X)), gv = new DataView(glb.buffer), jl = gv.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jl)));
+  const bpos = J.accessors[J.meshes.find(m => m.name === 'Test Han · 12 m').primitives[0].attributes.POSITION];
+  ok(gv.getUint32(0, true) === 0x46546C67 && gv.getUint32(8, true) === glb.length && gv.getUint32(24 + jl, true) === 0x004E4942 && J.buffers[0].byteLength === gv.getUint32(20 + jl, true)
+    && near(bpos.max[1], 62, 1e-4) && near(bpos.min[2], -8, 1e-4) && near(bpos.max[0], 10, 1e-4) && J.materials.length === 4 && J.nodes[0].extras.crs === 'EPSG:32635' && J.nodes.some(n => n.name === 'Test Han' && n.translation)
+    && J.nodes.some(n => n.extras && n.extras.height === 12) && J.meshes.some(m => m.primitives[0].mode === 1),
+    `glTF .glb: valid chunks, metres near 0 with Y up (building ${bpos.min.map(v => +v.toFixed(1))} to ${bpos.max.map(v => +v.toFixed(1))}), ${J.materials.length} layer materials, label empty, contour lines, height in extras`);
+  // COLLADA: Z up, metres, every geometry used by a node, materials bound.
+  const dae = EX.writeDae(X), gids = [...dae.matchAll(/<geometry id="(g\d+)"/g)].map(m => m[1]);
+  ok(/<up_axis>Z_UP<\/up_axis>/.test(dae) && /<unit name="meter" meter="1"\/>/.test(dae) && gids.length === 4 && gids.every(id => dae.includes(`url="#${id}"`)) && /<lines material="m\d+" count="1">/.test(dae) && /449626\.300 E/.test(dae) && /Kadıköy/.test(dae),
+    `COLLADA .dae: Z up in metres, ${gids.length} geometries each placed by a node, contours as lines, the UTM origin in the notes`);
+  // 3MF: zip with the content types, the model in millimetres; each shell closed (every edge used twice, both ways).
+  const z3 = await EX.write3mf([{ name: 'Ground', color: [205, 200, 188], shells: [M.walls([[[0, 0], [20, 0], [20, 20], [0, 20]]], 0, 5).concat(M.cap([[[0, 0], [20, 0], [20, 20], [0, 20]]], 5, true), M.cap([[[0, 0], [20, 0], [20, 20], [0, 20]]], 0, false))] },
+    { name: 'Buildings', color: [235, 232, 225], shells: [bt, bt.map(t => t.map(p => [p[0] + 30, p[1], p[2]]))] }], { title: 't' }), u3 = Object.fromEntries((await GIS.unzip(z3)).map(f => [f.name, f.data])), mod = new TextDecoder().decode(u3['3D/3dmodel.model']);
+  const objs = [...mod.matchAll(/<object id="(\d+)"[^>]*>(.*?)<\/object>/gs)].map(m => { const tr = [...m[2].matchAll(/v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(t => t.slice(1).map(Number)), E = new Map(); tr.forEach(([a, b, c]) => [[a, b], [b, c], [c, a]].forEach(([p, q]) => E.set(p + '>' + q, (E.get(p + '>' + q) || 0) + 1))); return { tr: tr.length, closed: [...E.keys()].every(k => { const [p, q] = k.split('>'); return E.get(k) === 1 && E.get(q + '>' + p) === 1; }) }; });
+  ok(u3['[Content_Types].xml'] && u3['_rels/.rels'] && /unit="millimeter"/.test(mod) && /displaycolor="#CDC8BCFF"/.test(mod) && objs.length === 2 && objs.every(o => o.closed && o.tr > 0) && (mod.match(/<item /g) || []).length === 2,
+    `3MF: millimetres, two coloured objects, every shell closed with edges used once each way (${objs.map(o => o.tr + ' triangles').join(', ')})`);
+  // IFC4: every reference defined, unique 22-character GlobalIds, site with the ground, a proxy with its height, the map conversion.
+  const ifc = EX.writeIfc(X, { file: 't.ifc' }), defs = new Set([...ifc.matchAll(/^#(\d+)=/gm)].map(m => m[1])), refs = [...ifc.replace(/'[^']*'/g, '').matchAll(/#(\d+)/g)].map(m => m[1]), gids2 = [...ifc.matchAll(/^#\d+=IFC\w+\('([^']{22})'/gm)].map(m => m[1]);
+  ok(/FILE_SCHEMA\(\('IFC4'\)\)/.test(ifc) && refs.every(r => defs.has(r)) && gids2.length > 6 && new Set(gids2).size === gids2.length && gids2.every(g => /^[0-3][0-9A-Za-z_$]{21}$/.test(g))
+    && (ifc.match(/=IFCSITE\(/g) || []).length === 1 && /IFCSITE\([^;]*,#\d+,#\d+,\$,\.ELEMENT\.,\(40,59,15,0\),\(29,1,34,680000\)/.test(ifc) && /IFCBUILDINGELEMENTPROXY\('[^']+',\$,'Test Han \\X2\\00B7\\X0\\ 12 m'/.test(ifc)
+    && /IFCMAPCONVERSION\(#\d+,#\d+,449626\.3,4444444\.4,0\.,1\.,0\.,1\.\)/.test(ifc) && /IFCPROPERTYSINGLEVALUE\('Height',\$,IFCLENGTHMEASURE\(12\.\),\$\)/.test(ifc) && /IFCGEOGRAPHICELEMENT/.test(ifc) && /Kad\\X2\\0131\\X0\\k\\X2\\00F6\\X0\\y/.test(ifc),
+    `IFC4: ${defs.size} entities, every reference defined, ${gids2.length} unique GlobalIds, the site at 40°59'15" N with the ground, a building proxy with its height, IfcMapConversion to UTM`);
+  ok(EX.writeIfc({ ...X, origin: null, crs: null }).indexOf('IFCMAPCONVERSION') < 0, 'IFC4: no map conversion with local coordinates');
+})();
 
 // ---------- Overture / PMTiles ----------
 ok(PM.tileId(0, 0, 0) === 0 && [[0, 0], [0, 1], [1, 1], [1, 0]].map(([x, y]) => PM.tileId(1, x, y)).join() === '1,2,3,4' && PM.tileId(2, 0, 0) === 5, 'PMTiles tile ids follow the Hilbert curve');

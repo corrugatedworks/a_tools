@@ -1335,6 +1335,13 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
   const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).`,
     P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
+  // Where the file sits on the map, for the writers that keep coordinates near 0, 0 (glTF, Collada, IFC) and Rhino's
+  // location: the UTM point of the site, the CRS, and true north in file coordinates (grid north differs from it).
+  X.site = { lat: M.site.lat, lng: M.site.lng }; X.title = M.site.name || 'Site'; X.credit = '(c) OpenStreetMap contributors; ' + T.src;
+  if (utm) {
+    const u0 = ATUtm.toUtm(M.site.lat, M.site.lng, zone, south), g = Lc.ll(0, 100), u1 = ATUtm.toUtm(g.lat, g.lng, zone, south), d = Math.hypot(u1.e - u0.e, u1.n - u0.n);
+    X.origin = [u0.e, u0.n]; X.crs = 'EPSG:' + ATUtm.epsg({ zone, south }); X.crsName = `WGS 84 / UTM zone ${zone}${south ? 'S' : 'N'}`; X.zone = zone + (south ? 'S' : 'N'); X.north = [(u1.e - u0.e) / d, (u1.n - u0.n) / d];
+  }
   const layer = (p, c) => { if (!X.layers.some(l => l[0] === p)) X.layers.push([p, c]); return p; };
   // Ground mesh.
   const pos = new Float64Array(n * n * 3), idx = new Uint32Array((n - 1) * (n - 1) * 6);
@@ -1395,8 +1402,9 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; }));
     const nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
     if (b.bridge) { X.meshes.push({ name: `bridge${b.tags && b.tags.name ? ' ' + b.tags.name : ''}`, layer: brl(), pos: p, idx: ix }); return; }
-    if (b.wall) { X.meshes.push({ name: `${b.landmark || (b.tags.historic === 'tower' ? 'tower' : 'wall')} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix }); return; }
-    X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.lod2 ? ' · roof 3DBAG' : ''}`, layer: bl, pos: p, idx: ix });
+    if (b.wall) { X.meshes.push({ name: `${b.landmark || (b.tags.historic === 'tower' ? 'tower' : 'wall')} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix, props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2) } }); return; }
+    X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.lod2 ? ' · roof 3DBAG' : ''}`, layer: bl, pos: p, idx: ix,
+      props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: b.known ? 'osm' : b.est || 'default', edited: !!b.edited, ...(b.use ? { use: b.use } : {}) } });
   });
   if (many && mergeP.length) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
   // Trees: above 30 000 (large sites), the ones placed by rule are thinned evenly for the files; mapped ones stay.
@@ -1461,6 +1469,10 @@ async function download(kind, btn) {
     if (kind === 'dxf') saveBlob(base() + '.dxf', ATExport.writeDxf(exportScene()), 'application/dxf');
     if (kind === 'obj') saveBlob(base() + '.obj', ATExport.writeObj(exportScene()), 'text/plain');
     if (kind === 'stl') saveBlob(base() + `-1to${$('xStl').value}.stl`, printStl(+$('xStl').value), 'model/stl');
+    if (kind === '3mf') saveBlob(base() + `-1to${$('xStl').value}.3mf`, await print3mf(+$('xStl').value), 'model/3mf');
+    if (kind === 'glb') saveBlob(base() + '.glb', ATExport.writeGlb(exportScene()), 'model/gltf-binary');
+    if (kind === 'dae') saveBlob(base() + '.dae', ATExport.writeDae(exportScene()), 'model/vnd.collada+xml');
+    if (kind === 'ifc') saveBlob(base() + '.ifc', ATExport.writeIfc(exportScene(), { file: base() + '.ifc' }), 'application/x-step');
     if (kind === 'svg') saveBlob(base() + '-plan.svg', planSvg(), 'image/svg+xml');
     if (kind === 'pdf') printPlan();
     if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Site plan added to the board of the Site Board.'); }
@@ -1469,7 +1481,7 @@ async function download(kind, btn) {
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
       const k = $('mapOn').value, v = k ? mapValues(k) : null;
-      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a map on the ground first (Look → Map on the ground).' });
+      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a ground layer first (Layers → Ground layer).' });
       saveBlob(base() + `-${k}.tif`, v.node ? geoTiff(v.data) : geoTiffCells(v.data, v.n), 'image/tiff');
     }
     if (kind === 'shp') saveBlob(base() + '-shapefiles.zip', await shapeZip(), 'application/zip');
@@ -1506,17 +1518,20 @@ async function viewPng() {
   return blob;
 }
 
-// Closed print block in millimetres at 1:scale (ground with walls and a 3 mm base, buildings sunk into it).
-function printStl(scale) {
+// Closed print block in millimetres at 1:scale (ground with walls and a 3 mm base, buildings sunk into it): the ground
+// as one shell, each building as its own closed shell (the .stl joins them, the .3mf keeps two coloured objects).
+function printParts(scale) {
   const T = M.T, half = M.half, vx = VX(), mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), n = Math.floor((n0 - 1) / stepN) + 1;
-  const zb = -3, Z = z => (z - T.min) * vx * mm + 0.6, tris = [];
+  const zb = -3, Z = z => (z - T.min) * vx * mm + 0.6, tris = [], shells = [];
   const P = (i, j) => { const ii = Math.min(n0 - 1, i * stepN), jj = Math.min(n0 - 1, j * stepN); return [(-half + ii * T.step) * mm, (-half + jj * T.step) * mm, Z(T.z[jj * n0 + ii])]; };
   for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1); tris.push([a, b, c], [a, c, d]); }
   const edge = []; for (let i = 0; i < n - 1; i++) edge.push(P(i, 0)); for (let j = 0; j < n - 1; j++) edge.push(P(n - 1, j)); for (let i = n - 1; i > 0; i--) edge.push(P(i, n - 1)); for (let j = n - 1; j > 0; j--) edge.push(P(0, j));
   edge.forEach((p, k) => { const qq = edge[(k + 1) % edge.length], a = [p[0], p[1], zb], b = [qq[0], qq[1], zb]; tris.push([a, b, qq], [a, qq, p]); tris.push([[0, 0, zb], [qq[0], qq[1], zb], [p[0], p[1], zb]]); });
-  M.buildings.forEach(b => { try { const z0 = Z(b.z0) - 0.4, z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); tris.push(...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)); } catch (e) {} });
-  return ATModel.stl({ parts: [{ tris }] });
+  M.buildings.forEach(b => { try { const z0 = Z(b.z0) - 0.4, z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
+  return { ground: tris, buildings: shells };
 }
+function printStl(scale) { const pp = printParts(scale); return ATModel.stl({ parts: [{ tris: pp.ground }, ...pp.buildings.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${scale}, Z up` }); }
+function print3mf(scale) { const pp = printParts(scale); return ATExport.write3mf([{ name: 'Ground', color: [205, 200, 188], shells: [pp.ground] }, { name: 'Buildings', color: [235, 232, 225], shells: pp.buildings }], { title: `${M.site.name || 'Site'} 1:${scale}` }); }
 
 function geoTiff(arr) {
   const T = M.T, n = T.n, Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half - T.step / 2, M.half + T.step / 2);
@@ -2244,6 +2259,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { printParts, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);

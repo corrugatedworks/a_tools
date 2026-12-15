@@ -171,12 +171,13 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   }
 
   // 1g. Zoning on a real parcel: a GeoJSON as TKGM gives it is read, shared with the other tools, and the setbacks,
-  //     coverage and FAR work on its outline (a pentagon of 1,444 m²: coverage 0.40 → 578 m², FAR 2 → 2,888 m²).
+  //     coverage and FAR work on its outline (a pentagon of 1,452 m², its area in UTM: coverage 0.40 → 581 m², FAR 2 → 2,903 m²; 1,444 m² before the local plane took
+  //     the ellipsoid's scale).
   {
     const p = await page(browser, 'tools/zoning/index.html');
     await p.click('#plotMode [data-m=parcel]'); await p.setInputFiles('#fParcel', path.join(__dirname, 'fixtures', 'parcel.geojson')); await p.waitForTimeout(1200);
     const z = await p.evaluate(() => ({ area: $('plotA').textContent, foot: $('rFoot').textContent, gfa: $('rGFA').textContent, floors: $('rFloors').textContent, edges: $('front').options.length, shared: !!ATools.getParcel(), plan: document.querySelectorAll('#plan path').length, axo: /c8553d|rgb\(2/.test($('axo').innerHTML) }));
-    ok(z.area === '1,444 m²' && z.foot === '578 m²' && z.gfa === '2,888 m²' && z.floors === '5' && z.edges === 5 && z.shared && z.plan >= 3 && z.axo && !p.errs.length, `Zoning: a TKGM-style parcel file gives its own area, footprint, floor area and 5 floors, in plan and 3D, and is shared ${JSON.stringify(z)}`);
+    ok(z.area === '1,452 m²' && z.foot === '581 m²' && z.gfa === '2,903 m²' && z.floors === '5' && z.edges === 5 && z.shared && z.plan >= 3 && z.axo && !p.errs.length, `Zoning: a TKGM-style parcel file gives its own area, footprint, floor area and 5 floors, in plan and 3D, and is shared ${JSON.stringify(z)}`);
     await p.context().close();
   }
 
@@ -451,7 +452,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
     ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides');
     const sizes = {};
-    for (const k of ['lbrn', 'lpdf', 'bpdf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
+    for (const k of ['lbrn', 'lpdf', 'bpdf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', '3mf', 'glb', 'dae', 'ifc', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }
     }
     const failedDl = Object.keys(sizes).filter(k => !sizes[k]); if (failedDl.length) console.log('  (no download event for: ' + failedDl.join(' ') + ')');
@@ -463,6 +464,23 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       for (let i = 0; i < doc.objects().count; i++) { const g = doc.objects().get(i).geometry(), t = g.constructor.name; if (/NurbsSurface/.test(t)) out.surf++; else if (/Extrusion/.test(t)) out.ext++; else if (/Mesh/.test(t)) out.mesh++; }
       out.b = TM.M.buildings.length; return out; });
     ok(nb.surf === 1 && nb.ext === nb.b && nb.b > 10, `Site Model: NURBS .3dm has the ground as one surface and ${nb.ext} buildings as extrusions (${JSON.stringify(nb)})`);
+    // The new 3D files read back with three.js's own loaders (glTF, COLLADA, 3MF), the IFC as a STEP file with every
+    // reference defined; with UTM chosen they stay near 0, 0 and carry the UTM point. The .3dm knows its location.
+    const rr = await p.evaluate(async () => {
+      const box = o => { const T = window.THREE_ || null; let n = 0, mx = 0; o.traverse(c => { if (c.isMesh) n++; const a = c.geometry && c.geometry.attributes.position; if (a) for (let i = 0; i < a.count; i++) mx = Math.max(mx, Math.abs(a.getX(i)), Math.abs(a.getY(i)), Math.abs(a.getZ(i))); }); return { n, mx: Math.round(mx) }; };
+      const [{ GLTFLoader }, { ColladaLoader }, { ThreeMFLoader }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/ColladaLoader.js'), import('three/addons/loaders/3MFLoader.js')]);
+      const crs = document.getElementById('xCrs'); crs.value = 'utm';
+      const X = TM.exportScene(), glb = ATExport.writeGlb(X), dae = ATExport.writeDae(X), ifc = ATExport.writeIfc(X), mf = await TM.print3mf(5000);
+      const gl = await new Promise((res, rej) => new GLTFLoader().parse(glb, '', res, rej)), co = new ColladaLoader().parse(dae, ''), tm = new ThreeMFLoader().parse(mf.buffer.slice(mf.byteOffset, mf.byteOffset + mf.byteLength));
+      const defs = new Set([...ifc.matchAll(/^#(\d+)=/gm)].map(m => m[1])), refs = [...ifc.replace(/'[^']*'/g, '').matchAll(/#(\d+)/g)].map(m => m[1]);
+      const rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(await ATExport.write3dm(X)), ea = doc.settings().earthAnchorPoint;
+      crs.value = 'local';
+      return { b: TM.M.buildings.length, half: TM.M.half, gl: box(gl.scene), glExtras: gl.scene.children[0] && gl.scene.children[0].userData.crs, mats: gl.parser.json.materials.length, co: box(co.scene), coUp: co.scene.rotation.x, tm: box(tm), tmObjs: tm.children.length,
+        ifc: { proxies: (ifc.match(/=IFCBUILDINGELEMENTPROXY\(/g) || []).length, map: /IFCMAPCONVERSION/.test(ifc), refsOk: refs.every(r => defs.has(r)), n: defs.size }, ea: [ea.earthBasepointLatitude, ea.earthBasepointLongitude].map(v => +v.toFixed(4)), site: [TM.M.site.lat, TM.M.site.lng].map(v => +v.toFixed(4)) };
+    });
+    ok(rr.gl.n > rr.b && rr.gl.mx < rr.half * 1.6 + 200 && /^EPSG:326/.test(rr.glExtras) && rr.mats >= 5 && rr.co.n > rr.b && rr.co.mx < rr.half * 1.6 + 200 && rr.tmObjs >= 1 && rr.tm.n >= 2
+      && rr.ifc.proxies >= rr.b && rr.ifc.map && rr.ifc.refsOk && rr.ea.join() === rr.site.join() && !p.errs.length,
+      `Site Model: .glb (${rr.gl.n} meshes, ${rr.mats} materials, ${rr.glExtras}), .dae (${rr.co.n} meshes) and .3mf (${rr.tm.n} objects) read back with the three.js loaders near 0, 0 in UTM (largest ${rr.gl.mx} / ${rr.co.mx} m); .ifc ${rr.ifc.n} entities, ${rr.ifc.proxies} proxies, map conversion ${rr.ifc.map}, references ${rr.ifc.refsOk}; .3dm location ${rr.ea} ${p.errs.join(' ')}`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);

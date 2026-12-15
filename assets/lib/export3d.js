@@ -229,7 +229,7 @@ function writeGlb(X) {
     const parts = path.split('::'), parent = parts.length > 1 ? group(parts.slice(0, -1).join('::')) : 0;
     J.nodes.push({ name: parts[parts.length - 1], children: [] }); const k = J.nodes.length - 1; J.nodes[parent].children.push(k); return (groups[path] = k);
   };
-  const node = (path, nd) => { J.nodes.push(nd); J.nodes[group(path)].children.push(J.nodes.length - 1); };
+  const node = (path, nd) => { const gk = group(path); J.nodes.push(nd); J.nodes[gk].children.push(J.nodes.length - 1); };
   // Smooth where the mesh shares vertices (the ground), flat where it does not (buildings: a corner per face).
   const normals = (a, ix) => { const n = new Float32Array(a.length);
     for (let i = 0; i < ix.length; i += 3) { const [p, q, r] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3], ux = a[q] - a[p], uy = a[q + 1] - a[p + 1], uz = a[q + 2] - a[p + 2], wx = a[r] - a[p], wy = a[r + 1] - a[p + 1], wz = a[r + 2] - a[p + 2];
@@ -358,7 +358,7 @@ function writeIfc(X, { file = 'site.ifc' } = {}) {
     }).filter(Boolean);
     return items.length ? e(`IFCPRODUCTDEFINITIONSHAPE($,$,(${e(`IFCSHAPEREPRESENTATION(${body},'Body','Tessellation',(${items.join(',')}))`)}))`) : '$';
   };
-  const dms = v => { const s = Math.sign(v) || 1, a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), sec = (a - d - m / 60) * 3600, si = Math.floor(sec), mic = Math.round((sec - si) * 1e6); return `(${[d, m, si, mic].map(x => s * x).join(',')})`; };
+  const dms = v => { const s = v < 0 ? -1 : 1, u = Math.round(Math.abs(v) * 3600e6), mic = u % 1e6, sec = Math.floor(u / 1e6), d = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60; return `(${[d, m, sec % 60, mic].map(x => s * x).join(',')})`; };   // degrees, minutes, seconds, millionths
   const ground = X.meshes.filter(m => /^Terrain/.test(m.layer));
   const site = e(`IFCSITE(${guid()},$,${str(X.title || 'Site')},${str(X.note)},$,${sitePl},${shape(ground, 'Terrain')},$,.ELEMENT.,${X.site ? dms(X.site.lat) : '$'},${X.site ? dms(X.site.lng) : '$'},0.,$,$)`);
   e(`IFCRELAGGREGATES(${guid()},$,$,$,${proj},(${site}))`);
