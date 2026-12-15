@@ -78,7 +78,7 @@ const JOBS = {
   async sun(b) {
     const p = await open(b, 'tools/sun-study/index.html', KADIKOY);
     await until(p, () => window.SS && SS.nb.list.length > 0);
-    await p.evaluate(async () => { const c = ATools.getSite(), d = 14 / 110540, e = 10 / (111320 * Math.cos(c.lat * Math.PI / 180)); SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]], 21); await new Promise(r => setTimeout(r, 500)); SS.setMode('hours'); await SS.runHours(); });
+    await p.evaluate(async () => { const c = ATools.getSite(), d = 14 / ATUtm.mpd(c.lat)[1], e = 10 / ATUtm.mpd(c.lat)[0]; SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]], 21); await new Promise(r => setTimeout(r, 500)); SS.setMode('hours'); await SS.runHours(); });
     await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(1500);
     await shot(p.locator('#map'), 'sun'); await p.context().close();
   },

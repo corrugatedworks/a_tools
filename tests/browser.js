@@ -3,7 +3,7 @@
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const F = require('./fixtures/dense.js'), ROOT = 'file://' + path.join(__dirname, '..') + '/';
 const LEAF = path.dirname(require.resolve('leaflet/dist/leaflet.js')), EARCUT = require.resolve('earcut/dist/earcut.min.js');
-const { lat0, lng0 } = F, mLat = 1 / 110540, mLng = 1 / (111320 * Math.cos(lat0 * Math.PI / 180));
+const { lat0, lng0 } = F, [kx0, ky0] = require('./fixtures/utm.js').mpd(lat0), mLat = 1 / ky0, mLng = 1 / kx0;
 const LL = ([x, y]) => ({ lat: lat0 + y * mLat, lon: lng0 + x * mLng });
 const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(LL);
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
@@ -73,7 +73,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const p = await page(browser, 'tools/sun-study/index.html');
     await p.waitForFunction(() => window.SS && SS.nb.list.length > 0, null, { timeout: 30000 }).catch(e => p.errs.push('neighbours: ' + e.message));
     const ss = await p.evaluate(async () => {
-      const c = ATools.getSite(), d = 12 / 110540, e = 12 / (111320 * Math.cos(c.lat * Math.PI / 180)), out = {};
+      const c = ATools.getSite(), d = 12 / ATUtm.mpd(c.lat)[1], e = 12 / ATUtm.mpd(c.lat)[0], out = {};
       SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]]);
       await new Promise(r => setTimeout(r, 400));
       document.getElementById('t').value = 720; document.getElementById('t').dispatchEvent(new Event('input')); out.shadows = SS.shadowCount();
@@ -171,18 +171,19 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
   }
 
   // 1g. Zoning on a real parcel: a GeoJSON as TKGM gives it is read, shared with the other tools, and the setbacks,
-  //     coverage and FAR work on its outline (a pentagon of 1,444 m²: coverage 0.40 → 578 m², FAR 2 → 2,888 m²).
+  //     coverage and FAR work on its outline (a pentagon of 1,452 m², its area in UTM: coverage 0.40 → 581 m², FAR 2 → 2,903 m²; 1,444 m² before the local plane took
+  //     the ellipsoid's scale).
   {
     const p = await page(browser, 'tools/zoning/index.html');
     await p.click('#plotMode [data-m=parcel]'); await p.setInputFiles('#fParcel', path.join(__dirname, 'fixtures', 'parcel.geojson')); await p.waitForTimeout(1200);
     const z = await p.evaluate(() => ({ area: $('plotA').textContent, foot: $('rFoot').textContent, gfa: $('rGFA').textContent, floors: $('rFloors').textContent, edges: $('front').options.length, shared: !!ATools.getParcel(), plan: document.querySelectorAll('#plan path').length, axo: /c8553d|rgb\(2/.test($('axo').innerHTML) }));
-    ok(z.area === '1,444 m²' && z.foot === '578 m²' && z.gfa === '2,888 m²' && z.floors === '5' && z.edges === 5 && z.shared && z.plan >= 3 && z.axo && !p.errs.length, `Zoning: a TKGM-style parcel file gives its own area, footprint, floor area and 5 floors, in plan and 3D, and is shared ${JSON.stringify(z)}`);
+    ok(z.area === '1,452 m²' && z.foot === '581 m²' && z.gfa === '2,903 m²' && z.floors === '5' && z.edges === 5 && z.shared && z.plan >= 3 && z.axo && !p.errs.length, `Zoning: a TKGM-style parcel file gives its own area, footprint, floor area and 5 floors, in plan and 3D, and is shared ${JSON.stringify(z)}`);
     await p.context().close();
   }
 
   // 1h. Walkability on stand-in data: ways with geometry but no node ids (OpenFreeMap, Overture) still make a network.
   {
-    const mLat = 110540, mLng = 111320 * Math.cos(lat0 * Math.PI / 180), g = (x, y) => ({ lat: lat0 + y / mLat, lon: lng0 + x / mLng }), els = [];
+    const mLat = ky0, mLng = kx0, g = (x, y) => ({ lat: lat0 + y / mLat, lon: lng0 + x / mLng }), els = [];
     for (let k = -6; k <= 6; k++) { els.push({ type: 'way', id: 7000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(x => g(x, k * 100)) }); els.push({ type: 'way', id: 8000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(y => g(k * 100, y)) }); }
     [[50, 50, { amenity: 'cafe' }], [-120, 80, { shop: 'supermarket' }], [200, -150, { amenity: 'school' }], [-250, -60, { amenity: 'pharmacy' }], [30, -220, { highway: 'bus_stop' }], [400, 300, { leisure: 'park' }]].forEach(([x, y, t], i) => els.push({ type: 'node', id: 9000 + i, ...g(x, y), lat: g(x, y).lat, lon: g(x, y).lon, tags: t }));
     const p = await page(browser, 'tools/walkability/index.html', { osm: { elements: els } });
@@ -451,7 +452,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
     ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides');
     const sizes = {};
-    for (const k of ['lbrn', 'lpdf', 'bpdf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
+    for (const k of ['lbrn', 'lpdf', 'bpdf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', '3mf', 'glb', 'dae', 'ifc', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }
     }
     const failedDl = Object.keys(sizes).filter(k => !sizes[k]); if (failedDl.length) console.log('  (no download event for: ' + failedDl.join(' ') + ')');
@@ -463,6 +464,23 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       for (let i = 0; i < doc.objects().count; i++) { const g = doc.objects().get(i).geometry(), t = g.constructor.name; if (/NurbsSurface/.test(t)) out.surf++; else if (/Extrusion/.test(t)) out.ext++; else if (/Mesh/.test(t)) out.mesh++; }
       out.b = TM.M.buildings.length; return out; });
     ok(nb.surf === 1 && nb.ext === nb.b && nb.b > 10, `Site Model: NURBS .3dm has the ground as one surface and ${nb.ext} buildings as extrusions (${JSON.stringify(nb)})`);
+    // The new 3D files read back with three.js's own loaders (glTF, COLLADA, 3MF), the IFC as a STEP file with every
+    // reference defined; with UTM chosen they stay near 0, 0 and carry the UTM point. The .3dm knows its location.
+    const rr = await p.evaluate(async () => {
+      const box = o => { const T = window.THREE_ || null; let n = 0, mx = 0; o.traverse(c => { if (c.isMesh) n++; const a = c.geometry && c.geometry.attributes.position; if (a) for (let i = 0; i < a.count; i++) mx = Math.max(mx, Math.abs(a.getX(i)), Math.abs(a.getY(i)), Math.abs(a.getZ(i))); }); return { n, mx: Math.round(mx) }; };
+      const [{ GLTFLoader }, { ColladaLoader }, { ThreeMFLoader }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/ColladaLoader.js'), import('three/addons/loaders/3MFLoader.js')]);
+      const crs = document.getElementById('xCrs'); crs.value = 'utm';
+      const X = TM.exportScene(), glb = ATExport.writeGlb(X), dae = ATExport.writeDae(X), ifc = ATExport.writeIfc(X), mf = await TM.print3mf(5000);
+      const gl = await new Promise((res, rej) => new GLTFLoader().parse(glb, '', res, rej)), co = new ColladaLoader().parse(dae, ''), tm = new ThreeMFLoader().parse(mf.buffer.slice(mf.byteOffset, mf.byteOffset + mf.byteLength));
+      const defs = new Set([...ifc.matchAll(/^#(\d+)=/gm)].map(m => m[1])), refs = [...ifc.replace(/'[^']*'/g, '').matchAll(/#(\d+)/g)].map(m => m[1]);
+      const rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(await ATExport.write3dm(X)), ea = doc.settings().earthAnchorPoint;
+      crs.value = 'local';
+      return { b: TM.M.buildings.length, half: TM.M.half, gl: box(gl.scene), glExtras: gl.scene.children[0] && gl.scene.children[0].userData.crs, mats: gl.parser.json.materials.length, co: box(co.scene), coUp: co.scene.rotation.x, tm: box(tm), tmObjs: tm.children.length,
+        ifc: { proxies: (ifc.match(/=IFCBUILDINGELEMENTPROXY\(/g) || []).length, map: /IFCMAPCONVERSION/.test(ifc), refsOk: refs.every(r => defs.has(r)), n: defs.size }, ea: [ea.earthBasepointLatitude, ea.earthBasepointLongitude].map(v => +v.toFixed(4)), site: [TM.M.site.lat, TM.M.site.lng].map(v => +v.toFixed(4)) };
+    });
+    ok(rr.gl.n > rr.b && rr.gl.mx < rr.half * 1.6 + 200 && /^EPSG:326/.test(rr.glExtras) && rr.mats >= 5 && rr.co.n > rr.b && rr.co.mx < rr.half * 1.6 + 200 && rr.tmObjs >= 1 && rr.tm.n >= 2
+      && rr.ifc.proxies >= rr.b && rr.ifc.map && rr.ifc.refsOk && rr.ea.join() === rr.site.join() && !p.errs.length,
+      `Site Model: .glb (${rr.gl.n} meshes, ${rr.mats} materials, ${rr.glExtras}), .dae (${rr.co.n} meshes) and .3mf (${rr.tm.n} objects) read back with the three.js loaders near 0, 0 in UTM (largest ${rr.gl.mx} / ${rr.co.mx} m); .ifc ${rr.ifc.n} entities, ${rr.ifc.proxies} proxies, map conversion ${rr.ifc.map}, references ${rr.ifc.refsOk}; .3dm location ${rr.ea} ${p.errs.join(' ')}`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
@@ -816,7 +834,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       `Site Model in Türkiye: + TKGM takes the parcel at the site centre (mocked), shown, in the GeoJSON with its credit and in the project; no 3DBAG switch or row ${JSON.stringify(tk)}`);
     const bg = await p.evaluate(() => { const T = TM.M.T, N = TM.M.T0 || T, w = N.z[100 * T.n + 20], e = N.z[100 * T.n + 180];
       return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('buildSum').textContent, link: TM.linkHash() }; });
-    ok(bg.ground === 'bare' && bg.src === 'GEM-15 DTM · bare ground (15 m)' && gemHits > 0 && Math.abs(bg.rise - 0.05 * 400 / (111320 * Math.cos(lat0 * Math.PI / 180) / 7200)) < 0.1 && /GEM-15 DTM · bare ground · 201×201/.test(bg.step) && /Elevation: GEM-15 DTM · bare ground \(15 m\)/.test(bg.rep) && /bare ground/.test(bg.sum) && /(^|&)ground=bare(&|$)/.test(bg.link),
+    ok(bg.ground === 'bare' && bg.src === 'GEM-15 DTM · bare ground (15 m)' && gemHits > 0 && Math.abs(bg.rise - 0.05 * 400 / (kx0 / 7200)) < 0.1 && /GEM-15 DTM · bare ground · 201×201/.test(bg.step) && /Elevation: GEM-15 DTM · bare ground \(15 m\)/.test(bg.rep) && /bare ground/.test(bg.sum) && /(^|&)ground=bare(&|$)/.test(bg.link),
       `Site Model: Ground › Bare ground builds on GEM-15 (made up, ${gemHits} range requests), named in the build progress and the report, in the button summary and the link ${JSON.stringify(bg)}`);
     const ch = await p.evaluate(async () => {
       const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));

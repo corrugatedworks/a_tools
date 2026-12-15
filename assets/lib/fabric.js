@@ -5,7 +5,7 @@ const rad = Math.PI / 180;
 
 // Square area of half-size R metres around the site, in local metres (y up).
 async function load(site, R) {
-  const dLat = R / 110540, dLng = R / (111320 * Math.cos(site.lat * rad));
+  const dLat = R / ATUtm.mpd(site.lat)[1], dLng = R / ATUtm.mpd(site.lat)[0];
   const bb = [site.lat - dLat, site.lng - dLng, site.lat + dLat, site.lng + dLng].map(x => x.toFixed(6)).join(',');
   const q = `[out:json][timeout:60][bbox:${bb}];
     (way["building"];relation["building"]["type"="multipolygon"];)->.b; .b out geom;
@@ -18,7 +18,7 @@ async function load(site, R) {
 }
 
 function parse(j, site, R) {
-  const xy = (lat, lng) => [(lng - site.lng) * 111320 * Math.cos(site.lat * rad), (lat - site.lat) * 110540];
+  const xy = (lat, lng) => [(lng - site.lng) * ATUtm.mpd(site.lat)[0], (lat - site.lat) * ATUtm.mpd(site.lat)[1]];
   const rings = el => el.type === 'way'
     ? (el.geometry ? [el.geometry.map(g => xy(g.lat, g.lon))] : [])
     : (el.members || []).filter(m => m.geometry).map(m => m.geometry.map(g => xy(g.lat, g.lon)));
@@ -75,7 +75,7 @@ function stats(geo) {
 }
 
 // ---------- Building masses (footprint + height) for 3D and shadow tools ----------
-const xy = (lat, lng, o) => [(lng - o.lng) * 111320 * Math.cos(o.lat * rad), (lat - o.lat) * 110540];
+const xy = (lat, lng, o) => [(lng - o.lng) * ATUtm.mpd(o.lat)[0], (lat - o.lat) * ATUtm.mpd(o.lat)[1]];
 const num = v => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? n : null; };
 function signedArea(r) { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
 // Drop the closing duplicate point and orient: outer rings counter-clockwise, holes clockwise.
@@ -143,7 +143,7 @@ function bandFloors(bin, floorH = 3, a = 100, r = 1) {
 
 // Buildings (and optionally streets) with tags, in a square of half-size R metres.
 async function fetchMasses(site, R, { roads = false } = {}) {
-  const dLat = R / 110540, dLng = R / (111320 * Math.cos(site.lat * rad));
+  const dLat = R / ATUtm.mpd(site.lat)[1], dLng = R / ATUtm.mpd(site.lat)[0];
   const bb = [site.lat - dLat, site.lng - dLng, site.lat + dLat, site.lng + dLng].map(x => x.toFixed(6)).join(',');
   const q = `[out:json][timeout:60][bbox:${bb}];
     (way["building"];relation["building"]["type"="multipolygon"];); out geom;
@@ -223,7 +223,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name; }
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
-        h = estimate(t, a, posKey(site.lat + cy / 110540, site.lng + cx / (111320 * Math.cos(site.lat * rad))), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
+        h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
       }
     }
     return { gid, outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null };

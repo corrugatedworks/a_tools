@@ -209,6 +209,7 @@
 <script src="../../assets/atools.js"></script>
 <script src="../../assets/lib/sun.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
+<script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
 <script src="../../assets/lib/data.js"></script>
@@ -232,8 +233,8 @@ map.createPane('shadow').classList.add('shadow-pane'); map.getPane('shadow').sty
 const shadowLayer = L.layerGroup().addTo(map), nbLayer = L.layerGroup().addTo(map), pickLayer = L.layerGroup().addTo(map);
 const plotLayer = L.layerGroup().addTo(map), draftLayer = L.layerGroup().addTo(map), resLayer = L.layerGroup().addTo(map);
 const box = L.rectangle([[0, 0], [0, 0]], { color: '#1b1b19', weight: 1.5, fill: false, dashArray: '5 5', interactive: false });
-const toXY = (ll, o) => [(ll[1] - o.lng) * 111320 * Math.cos(o.lat * rad), (ll[0] - o.lat) * 110540];
-const toLL = (p, o) => [o.lat + p[1] / 110540, o.lng + p[0] / (111320 * Math.cos(o.lat * rad))];
+const toXY = (ll, o) => [(ll[1] - o.lng) * ATUtm.mpd(o.lat)[0], (ll[0] - o.lat) * ATUtm.mpd(o.lat)[1]];
+const toLL = (p, o) => [o.lat + p[1] / ATUtm.mpd(o.lat)[1], o.lng + p[0] / ATUtm.mpd(o.lat)[0]];
 const centroid = pts => {
   let A = 0, cx = 0, cy = 0;
   for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], c = x0 * y1 - x1 * y0; A += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c; }
@@ -408,10 +409,10 @@ $('sPrint').onclick = sunSheet; document.getElementById('fPrint') && ($('fPrint'
 // ---------- Sun hours (the square around the studied point) ----------
 const H = { R: 100, overlay: null, png: null, res: null, at: null };   // at: the square moved off the building
 const hoursCentre = () => H.at ? { ...centre(), ...H.at } : centre();
-function drawBox() { const c = hoursCentre(), dLat = H.R / 110540, dLng = H.R / (111320 * Math.cos(c.lat * rad)); box.setBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]); boxHandle.setLatLng([c.lat + dLat, c.lng - dLng]); }
+function drawBox() { const c = hoursCentre(), dLat = H.R / ATUtm.mpd(c.lat)[1], dLng = H.R / ATUtm.mpd(c.lat)[0]; box.setBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]); boxHandle.setLatLng([c.lat + dLat, c.lng - dLng]); }
 // The square's handle (top-left corner) drags it anywhere; a new footprint brings it back over the building.
 const boxHandle = L.marker([0, 0], { draggable: true, title: 'Drag to move the square', icon: L.divIcon({ className: 'box-handle', html: '✥', iconSize: [24, 24] }) });
-boxHandle.on('drag', () => { const ll = boxHandle.getLatLng(), dLat = H.R / 110540, dLng = H.R / (111320 * Math.cos(ll.lat * rad)); H.at = { lat: ll.lat - dLat, lng: ll.lng + dLng }; const c = H.at; box.setBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]); });
+boxHandle.on('drag', () => { const ll = boxHandle.getLatLng(), dLat = H.R / ATUtm.mpd(ll.lat)[1], dLng = H.R / ATUtm.mpd(ll.lat)[0]; H.at = { lat: ll.lat - dLat, lng: ll.lng + dLng }; const c = H.at; box.setBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]); });
 boxHandle.on('dragend', () => clearHours());
 document.querySelectorAll('#radius button').forEach(b => b.onclick = () => { document.querySelectorAll('#radius button').forEach(x => x.classList.toggle('on', x === b)); H.R = +b.dataset.r; drawBox(); clearHours(); });
 const year = new Date().getFullYear();
@@ -483,7 +484,7 @@ async function runHours() {
   masses.forEach(m => { ctx.fillStyle = m.own ? '#c8553d' : '#4a4945'; fillPoly([m.outer, ...m.holes], 0, 0); });
   masses.filter(m => m.own).forEach(m => { ctx.beginPath(); ringPath(m.outer); ctx.closePath(); ctx.strokeStyle = '#1b1b19'; ctx.lineWidth = Math.max(1.5, 1.2 / res); ctx.stroke(); });
   clearHours(); H.png = cv.toDataURL('image/png');
-  const dLat = R / 110540, dLng = R / (111320 * Math.cos(s.lat * rad));
+  const dLat = R / ATUtm.mpd(s.lat)[1], dLng = R / ATUtm.mpd(s.lat)[0];
   H.overlay = L.imageOverlay(H.png, [[s.lat - dLat, s.lng - dLng], [s.lat + dLat, s.lng + dLng]], { interactive: false });
   if (mode === 'hours') H.overlay.addTo(map);
   H.overlay.getElement && H.overlay.getElement() && (H.overlay.getElement().style.imageRendering = 'pixelated');

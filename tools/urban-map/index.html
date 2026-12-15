@@ -131,6 +131,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
@@ -158,11 +159,11 @@ const covered = L.layerGroup().addTo(map);
 window.addEventListener('atools:theme', () => { frame.setStyle({ color: frameInk() }); drawFrame(); });
 const extent = () => ({ w: PAGE.mapW * S / 1000, h: PAGE.mapH * S / 1000 });   // metres
 function drawFrame(fit) {
-  const { w, h } = extent(), dLat = h / 2 / 110540, dLng = w / 2 / (111320 * Math.cos(site.lat * rad));
+  const { w, h } = extent(), dLat = h / 2 / ATUtm.mpd(site.lat)[1], dLng = w / 2 / ATUtm.mpd(site.lat)[0];
   const b = [[site.lat - dLat, site.lng - dLng], [site.lat + dLat, site.lng + dLng]];
   frame.setBounds(b); if (fit) map.fitBounds(b, { padding: [30, 30] });
   covered.clearLayers();
-  const mLat = 1 / 110540, mLng = 1 / (111320 * Math.cos(site.lat * rad)), mm = S / 1000, A = PAGE.A;
+  const mLat = 1 / ATUtm.mpd(site.lat)[1], mLng = 1 / ATUtm.mpd(site.lat)[0], mm = S / 1000, A = PAGE.A;
   (PAGE.blocks || []).forEach(k => { const x0 = (k.x - A.x) * mm - w / 2, x1 = x0 + k.w * mm, y1 = h / 2 - (k.y - A.y) * mm, y0 = y1 - k.h * mm;
     L.rectangle([[site.lat + y0 * mLat, site.lng + x0 * mLng], [site.lat + y1 * mLat, site.lng + x1 * mLng]], { color: frameInk(), weight: 0.8, fillColor: frameInk(), fillOpacity: 0.12, dashArray: '2 3', interactive: false }).addTo(covered); });
   // The frame is the map window of the sheet: the margins and the title and legend column take the rest of the paper.
@@ -227,7 +228,7 @@ const POI_COM = t => t.shop || /^(restaurant|cafe|bar|fast_food|bank|pharmacy|pu
 // ---------- Data ----------
 async function run() {
   const { w, h } = extent(), o = { ...site }, pad = 1.05;
-  const dLat = h / 2 * pad / 110540, dLng = w / 2 * pad / (111320 * Math.cos(o.lat * rad));
+  const dLat = h / 2 * pad / ATUtm.mpd(o.lat)[1], dLng = w / 2 * pad / ATUtm.mpd(o.lat)[0];
   const bb = [o.lat - dLat, o.lng - dLng, o.lat + dLat, o.lng + dLng].map(x => x.toFixed(6)).join(',');
   const q = `[out:json][timeout:120][bbox:${bb}];
     (nwr["building"];way["highway"];way["railway"~"^(rail|tram|subway|light_rail|narrow_gauge)$"];

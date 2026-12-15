@@ -1,5 +1,5 @@
 // Realistic-ish OSM / Open-Meteo fixtures around Kadıköy for stress tests.
-const lat0 = 40.9900, lng0 = 29.0280, mLat = 1 / 110540, mLng = 1 / (111320 * Math.cos(lat0 * Math.PI / 180));
+const lat0 = 40.9900, lng0 = 29.0280, [kx0, ky0] = require('./utm.js').mpd(lat0), mLat = 1 / ky0, mLng = 1 / kx0;
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const LL = ([x, y]) => ({ lat: lat0 + y * mLat, lon: lng0 + x * mLng });
 function poly(cx, cy, w, h, rot, kind) {

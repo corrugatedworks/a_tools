@@ -145,3 +145,11 @@
 .rc-share:hover { background: var(--surface-2); color: var(--ink); }
 .rc-share + .rc-min { margin-left: 2px; }
 .tm-stage canvas.tm-names { position: absolute; inset: 0; pointer-events: none; }
+
+/* Export › 3D: one row per target program, a line on which file to pick. */
+.dl .xgroup { padding: 8px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+.dl .xgroup:first-child { padding-top: 0; }
+.dl .xg-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 12px; line-height: 1.35; }
+.dl .xg-head b { flex: 0 0 92px; font-weight: 600; }
+.dl .xg-head span { color: var(--muted, #6b6a66); }
+.dl .xgroup .field { margin-top: 6px; }

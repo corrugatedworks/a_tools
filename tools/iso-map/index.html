@@ -138,7 +138,7 @@ const frame = L.rectangle([[0, 0], [0, 0]], { color: frameInk(), weight: 1.5, fi
 window.addEventListener('atools:theme', () => frame.setStyle({ color: frameInk() }));
 const card = ATools.resultsCard('#results');
 function drawFrame(fit) {
-  const h = SIZE / 2, dLat = h / 110540, dLng = h / (111320 * Math.cos(site.lat * rad));
+  const h = SIZE / 2, dLat = h / ATUtm.mpd(site.lat)[1], dLng = h / ATUtm.mpd(site.lat)[0];
   const b = [[site.lat - dLat, site.lng - dLng], [site.lat + dLat, site.lng + dLng]];
   frame.setBounds(b); if (fit) map.fitBounds(b, { padding: [30, 30] });
 }
@@ -173,7 +173,7 @@ function bindLabels() {
 // ---------- Data ----------
 async function run() {
   const R = SIZE / 2, o = { ...site }, pad = R + 40;
-  const dLat = pad / 110540, dLng = pad / (111320 * Math.cos(o.lat * rad));
+  const dLat = pad / ATUtm.mpd(o.lat)[1], dLng = pad / ATUtm.mpd(o.lat)[0];
   const bb = [o.lat - dLat, o.lng - dLng, o.lat + dLat, o.lng + dLng].map(x => x.toFixed(6)).join(',');
   const q = `[out:json][timeout:120][bbox:${bb}];
     (nwr["building"];way["highway"];way["natural"="coastline"];nwr["natural"~"^(water|wood|scrub|grassland|beach|tree|tree_row)$"];nwr["waterway"="riverbank"];
@@ -470,7 +470,7 @@ function heightOf(b, mode) {
   return { h: fl * 3.2, m: 0, known: false };
 }
 
-const D_LAT = c => data.o.lat + c[1] / 110540, D_LNG = c => data.o.lng + c[0] / (111320 * Math.cos(data.o.lat * rad));
+const D_LAT = c => data.o.lat + c[1] / ATUtm.mpd(data.o.lat)[1], D_LNG = c => data.o.lng + c[0] / ATUtm.mpd(data.o.lat)[0];
 // Ground height (relative, metres) at plan x, y from the elevation grid; 0 without terrain. ex 'step': true heights
 // in level plates, like a laser-cut contour model (a plate every 1, 2, 5 or 10 m, about a dozen over the site).
 function groundFn(D, ex) {

@@ -63,7 +63,19 @@ ok(M.stl(m).byteLength === 84 + 12 * 50, 'STL size is right');
 // UTM round trip and Sentinel-2 tile names (35TMK covers 25.7–27.1 E, 44.2–45.1 N).
 const u = U.toUtm(40.1467, 26.4086), back = U.fromUtm(u.e, u.n, u.zone, u.south);
 ok(u.zone === 35 && near(back.lat, 40.1467, 1e-7) && near(back.lng, 26.4086, 1e-7) && near(u.e, 449626.3, 0.5), `UTM forward and back (${u.e.toFixed(1)} E ${u.n.toFixed(1)} N)`);
-ok(U.mgrs(45.1, 25.8).id === '35TMK' && U.mgrs(-33.9, 18.4).zone === 34, 'Sentinel-2 tile name from a point');
+// The local plane's scale against known lengths of a degree on WGS84 (latitude: 110 574 m at the equator, 111 132 m
+// at 45°, 111 694 m at the pole; longitude: 111 320 m at the equator, 78 847 m at 45°, 55 800 m at 60°), and against
+// UTM: 2 km north and 2 km east of Kadıköy and of Delft, UTM distance over its point scale (k0 (1 + x² / 2R²)).
+const deg = [[0, 111320, 110574], [45, 78847, 111132], [60, 55800, 111412], [90, 0, 111694]];
+ok(deg.every(([la, x, y]) => near(U.mpd(la)[0], x, 1) && near(U.mpd(la)[1], y, 1)), 'metres per degree on the WGS84 ellipsoid (equator, 45°, 60°, pole)');
+const plane = [{ lat: 40.9875, lng: 29.0263 }, { lat: 52.0116, lng: 4.3571 }].map(o => {
+  const L = U.local(o), z = U.zoneOf(o.lat, o.lng), u0 = U.toUtm(o.lat, o.lng, z), k = u => 0.9996 * (1 + ((u.e - 500000) / 6371000) ** 2 / 2);
+  return [[0, 2000], [2000, 0]].map(([x, y]) => { const g = L.ll(x, y), u1 = U.toUtm(g.lat, g.lng, z); return Math.hypot(u1.e - u0.e, u1.n - u0.n) / k(u0) / 2000 - 1; });
+}).flat();
+ok(plane.every(d => Math.abs(d) < 2e-4), `local plane 2 km north and east within 0.02% of UTM (${plane.map(d => (d * 100).toFixed(3) + '%').join(', ')}; it was 0.45–0.64% short north–south)`);
+const Lk = U.local({ lat: 40.9875, lng: 29.0263 }), rt = Lk.xy(...Object.values(Lk.ll(1234.5, -2345.6)));
+ok(near(rt[0], 1234.5, 1e-6) && near(rt[1], -2345.6, 1e-6), 'local plane round trip');
+ok(U.mgrs(45.1, 25.8).id === '35TMK' &&U.mgrs(-33.9, 18.4).zone === 34, 'Sentinel-2 tile name from a point');
 // A cone 50 m high, radius 400 m, on a 101 × 101 grid of 10 m: contours are closed circles of the right size.
 const cone = (n, st, f) => { const h = (n - 1) * st / 2, z = new Float32Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) z[j * n + i] = f(-h + i * st, -h + j * st); return TR.stats({ n, step: st, half: h, z }); };
 const T1 = cone(101, 10, (x, y) => Math.max(0, 50 - Math.hypot(x, y) / 8));
@@ -183,7 +195,7 @@ const laserChecks = (async () => {
 // Shared heights: the same building gets the same height whatever the radius of the call, the source (ids differ
 // between Overpass, OpenFreeMap and Overture) and the tool; a Wikidata item lifts the building it stands in.
 {
-  const site = { lat: 40.99, lng: 29.03 }, mL = 1 / 110540, mG = 1 / (111320 * Math.cos(40.99 * Math.PI / 180));
+  const site = { lat: 40.99, lng: 29.03 }, mL = 1 / U.mpd(40.99)[1], mG = 1 / U.mpd(40.99)[0];
   const sq = (x, y, w, id, tags = { building: 'yes' }) => ({ type: 'way', id, tags, geometry: [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => ({ lat: site.lat + b * mL, lon: site.lng + a * mG })) });
   const els = k => [sq(0, 0, 20, 1 + k), sq(40, 10, 15, 2 + k), sq(-60, 30, 12, 3 + k, { building: 'mosque', name: 'Test Camii' }), sq(100, -80, 30, 4 + k, { building: 'yes', 'building:levels': '5' }), sq(-120, -40, 18, 5 + k)];
   const gh = { at: (x, y) => 9 + (x > 0 ? 3 : 0) }, her = [{ name: 'Test Camii', kind: 'mosque', lat: site.lat + 36 * mL, lng: site.lng - 54 * mG, height: 31 }];
@@ -205,7 +217,7 @@ const laserChecks = (async () => {
 }
 // GHS-BUILT-C (10 m classes): a building with no OSM height stays inside the height band of its class and takes its use.
 {
-  const site = { lat: 40.99, lng: 29.03 }, mL = 1 / 110540, mG = 1 / (111320 * Math.cos(40.99 * Math.PI / 180));
+  const site = { lat: 40.99, lng: 29.03 }, mL = 1 / U.mpd(40.99)[1], mG = 1 / U.mpd(40.99)[0];
   const sq = (x, y, w, id, tags = { building: 'yes' }) => ({ type: 'way', id, tags, geometry: [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => ({ lat: site.lat + b * mL, lon: site.lng + a * mG })) });
   const els = [sq(0, 0, 20, 1), sq(100, 0, 20, 2), sq(-100, 0, 20, 3), sq(0, 100, 20, 4, { building: 'yes', 'building:levels': '7' }), sq(0, -100, 6, 5)];
   // Classes by x: east of 50 m non-residential 15–30 m, west of -50 m residential up to 3 m, else residential 6–15 m.
@@ -245,11 +257,11 @@ const ghslChecks = (async () => {
     return { status: 206, arrayBuffer: async () => out.buffer };
   };
   try {
-    const site = { lat: 40.9875, lng: 29.0263 }, R = 1200, c = await GH.classes(site, R), mG = 1 / (111320 * Math.cos(site.lat * Math.PI / 180));
+    const site = { lat: 40.9875, lng: 29.0263 }, R = 1200, c = await GH.classes(site, R), mG = 1 / U.mpd(site.lat)[0];
     // Points in the middle of a stripe (by the exact projection) must read that stripe's class.
     let n = 0, bad = 0;
     for (let y = -R + 50; y < R; y += 400) for (let x = -R + 10; x < R - 10; x += 1.3) {
-      const [X] = GH.moll(site.lat + y / 110540, site.lng + x * mG), col = (X + 18041000) / 10, f = col % 5;
+      const [X] = GH.moll(site.lat + y / U.mpd(site.lat)[1], site.lng + x * mG), col = (X + 18041000) / 10, f = col % 5;
       if (f < 2 || f > 3) continue;
       n++; if (c.at(x, y) !== (Math.floor((Math.floor(col) % 512) / 5) % 2 ? 13 : 24)) bad++;
     }
@@ -298,9 +310,7 @@ const nationalChecks = bareChecks.then(async () => {
   const page = require('./fixtures/bag.js').bagPage({ cx, cy, houses: [{ id: '1', ox: 0, oy: 0, w: 12, d: 8, e: 6, r: 3 }, { id: '2', ox: 40, oy: -20, w: 8, d: 10, e: 9, r: 4 }] });
   const B = OD.bagParse(page, L), vol = t => t.reduce((s, [a, b, c]) => s + (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
   const sa = r => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2, c0 = B[0] && B[0].outer.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
-  // The local plane (ATUtm.local) takes 110 540 m a degree of latitude, so plans come out about 0.7% short north–south
-  // at 52° N: the volumes are checked against the footprint as drawn.
-  ok(B.length === 2 && B[0].id === '1' && near(vol(B[0].tris), sa(B[0].outer) * (6 + 3 / 2), 0.05) && near(vol(B[1].tris), sa(B[1].outer) * (9 + 4 / 2), 0.05) && near(B[0].top - B[0].ground, 9, 1e-6) && sa(B[0].outer) > 0 && near(sa(B[0].outer), 96, 1) && Math.hypot(...c0) < 1.5 && Math.min(...B[0].tris.flat().map(p => p[2])) > -1e-6,
+  ok(B.length === 2 && B[0].id === '1' && near(vol(B[0].tris), sa(B[0].outer) * (6 + 3 / 2), 0.05) && near(vol(B[1].tris), sa(B[1].outer) * (9 + 4 / 2), 0.05) && near(B[0].top - B[0].ground, 9, 1e-6) && sa(B[0].outer) > 0 && near(sa(B[0].outer), 96, 0.1) && Math.hypot(...c0) < 1.5 && Math.min(...B[0].tris.flat().map(p => p[2])) > -1e-6,
     `3DBAG page: two houses in local metres (centre ${c0.map(v => v.toFixed(2))}), closed roof solids facing out (${vol(B[0].tris).toFixed(1)} and ${vol(B[1].tris).toFixed(1)} m³), heights above their ground, footprint anticlockwise`);
   let answer = { status: 200, body: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[29.02617, 40.98761], [29.02606, 40.98746], [29.02632, 40.98738], [29.02639, 40.98756], [29.02617, 40.98761]]] },
     properties: { ilAd: 'İstanbul', ilceAd: 'Kadıköy', mahalleAd: 'Caferağa', adaNo: '146', parselNo: '12', alan: '1.454,50', nitelik: 'Kargir Apartman ' } } }, asked = '';
@@ -333,7 +343,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
-  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
@@ -361,6 +371,44 @@ ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation
 // Laser sheets: every piece lands inside a sheet.
 const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
 ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+
+// glTF, COLLADA, 3MF and IFC from one small scene: a 3 × 3 ground, a 10 × 8 × 12 m building, a contour, a label, a
+// tree; with a made-up UTM origin, so the centred writers take it off and record it.
+const writerChecks = (async () => {
+  const g = new Float64Array(27), gi = []; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) g.set([-10 + 10 * i, -10 + 10 * j, 50 + i], 3 * (j * 3 + i));
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = j * 3 + i; gi.push(a, a + 1, a + 4, a, a + 4, a + 3); }
+  const ring = [[0, 0], [10, 0], [10, 8], [0, 8]], bt = [...M.walls([ring], 50, 62), ...M.cap([ring], 62, true), ...M.cap([ring], 50, false)];
+  const bp = Float64Array.from(bt.flat(2)), bi = Uint32Array.from(bt.flatMap((t, k) => [3 * k, 3 * k + 1, 3 * k + 2]));
+  const O = [449626.3, 4444444.4], X = { note: 'a_tools test, Kadıköy', title: 'Kadıköy', site: { lat: 40.9875, lng: 29.0263 }, origin: O, crs: 'EPSG:32635', crsName: 'WGS 84 / UTM zone 35N', zone: '35N', north: [0.03, 0.9995],
+    P: (x, y, z) => [x + O[0], y + O[1], z], layers: [['Terrain', [205, 200, 188]], ['Terrain::Contours', [150, 144, 132]], ['Buildings', [235, 232, 225]], ['Labels', [70, 66, 58]], ['Vegetation::Trees', [110, 140, 90]]],
+    meshes: [{ name: 'terrain', layer: 'Terrain', pos: g, idx: Uint32Array.from(gi) }, { name: 'Test Han · 12 m', layer: 'Buildings', pos: bp, idx: bi, props: { height: 12, base: 50, source: 'osm', edited: false } }],
+    lines: [{ layer: 'Terrain::Contours', pts: [[-10, 0, 51], [10, 0, 51]], name: '51 m' }], points: [{ layer: 'Labels', p: [5, 4, 62], name: 'Test Han' }],
+    blocks: { TREE: { layer: 'Vegetation::Trees', pos: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1]), idx: new Uint32Array([0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]) } }, inserts: [{ block: 'TREE', layer: 'Vegetation::Trees', p: [-5, -5, 50], s: [2, 2, 6] }] };
+  // GLB: header, JSON and binary chunks; positions near 0 with Y up and north −Z; a material per layer used.
+  const glb = new Uint8Array(EX.writeGlb(X)), gv = new DataView(glb.buffer), jl = gv.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jl)));
+  const bpos = J.accessors[J.meshes.find(m => m.name === 'Test Han · 12 m').primitives[0].attributes.POSITION];
+  ok(gv.getUint32(0, true) === 0x46546C67 && gv.getUint32(8, true) === glb.length && gv.getUint32(24 + jl, true) === 0x004E4942 && J.buffers[0].byteLength === gv.getUint32(20 + jl, true)
+    && near(bpos.max[1], 62, 1e-4) && near(bpos.min[2], -8, 1e-4) && near(bpos.max[0], 10, 1e-4) && J.materials.length === 4 && J.nodes[0].extras.crs === 'EPSG:32635' && J.nodes.some(n => n.name === 'Test Han' && n.translation)
+    && J.nodes.some(n => n.extras && n.extras.height === 12) && J.meshes.some(m => m.primitives[0].mode === 1),
+    `glTF .glb: valid chunks, metres near 0 with Y up (building ${bpos.min.map(v => +v.toFixed(1))} to ${bpos.max.map(v => +v.toFixed(1))}), ${J.materials.length} layer materials, label empty, contour lines, height in extras`);
+  // COLLADA: Z up, metres, every geometry used by a node, materials bound.
+  const dae = EX.writeDae(X), gids = [...dae.matchAll(/<geometry id="(g\d+)"/g)].map(m => m[1]);
+  ok(/<up_axis>Z_UP<\/up_axis>/.test(dae) && /<unit name="meter" meter="1"\/>/.test(dae) && gids.length === 4 && gids.every(id => dae.includes(`url="#${id}"`)) && /<lines material="m\d+" count="1">/.test(dae) && /449626\.300 E/.test(dae) && /Kadıköy/.test(dae),
+    `COLLADA .dae: Z up in metres, ${gids.length} geometries each placed by a node, contours as lines, the UTM origin in the notes`);
+  // 3MF: zip with the content types, the model in millimetres; each shell closed (every edge used twice, both ways).
+  const z3 = await EX.write3mf([{ name: 'Ground', color: [205, 200, 188], shells: [M.walls([[[0, 0], [20, 0], [20, 20], [0, 20]]], 0, 5).concat(M.cap([[[0, 0], [20, 0], [20, 20], [0, 20]]], 5, true), M.cap([[[0, 0], [20, 0], [20, 20], [0, 20]]], 0, false))] },
+    { name: 'Buildings', color: [235, 232, 225], shells: [bt, bt.map(t => t.map(p => [p[0] + 30, p[1], p[2]]))] }], { title: 't' }), u3 = Object.fromEntries((await GIS.unzip(z3)).map(f => [f.name, f.data])), mod = new TextDecoder().decode(u3['3D/3dmodel.model']);
+  const objs = [...mod.matchAll(/<object id="(\d+)"[^>]*>(.*?)<\/object>/gs)].map(m => { const tr = [...m[2].matchAll(/v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(t => t.slice(1).map(Number)), E = new Map(); tr.forEach(([a, b, c]) => [[a, b], [b, c], [c, a]].forEach(([p, q]) => E.set(p + '>' + q, (E.get(p + '>' + q) || 0) + 1))); return { tr: tr.length, closed: [...E.keys()].every(k => { const [p, q] = k.split('>'); return E.get(k) === 1 && E.get(q + '>' + p) === 1; }) }; });
+  ok(u3['[Content_Types].xml'] && u3['_rels/.rels'] && /unit="millimeter"/.test(mod) && /displaycolor="#CDC8BCFF"/.test(mod) && objs.length === 2 && objs.every(o => o.closed && o.tr > 0) && (mod.match(/<item /g) || []).length === 2,
+    `3MF: millimetres, two coloured objects, every shell closed with edges used once each way (${objs.map(o => o.tr + ' triangles').join(', ')})`);
+  // IFC4: every reference defined, unique 22-character GlobalIds, site with the ground, a proxy with its height, the map conversion.
+  const ifc = EX.writeIfc(X, { file: 't.ifc' }), defs = new Set([...ifc.matchAll(/^#(\d+)=/gm)].map(m => m[1])), refs = [...ifc.replace(/'[^']*'/g, '').matchAll(/#(\d+)/g)].map(m => m[1]), gids2 = [...ifc.matchAll(/^#\d+=IFC\w+\('([^']{22})'/gm)].map(m => m[1]);
+  ok(/FILE_SCHEMA\(\('IFC4'\)\)/.test(ifc) && refs.every(r => defs.has(r)) && gids2.length > 6 && new Set(gids2).size === gids2.length && gids2.every(g => /^[0-3][0-9A-Za-z_$]{21}$/.test(g))
+    && (ifc.match(/=IFCSITE\(/g) || []).length === 1 && /IFCSITE\([^;]*,#\d+,#\d+,\$,\.ELEMENT\.,\(40,59,15,0\),\(29,1,34,680000\)/.test(ifc) && /IFCBUILDINGELEMENTPROXY\('[^']+',\$,'Test Han \\X2\\00B7\\X0\\ 12 m'/.test(ifc)
+    && /IFCMAPCONVERSION\(#\d+,#\d+,449626\.3,4444444\.4,0\.,1\.,0\.,1\.\)/.test(ifc) && /IFCPROPERTYSINGLEVALUE\('Height',\$,IFCLENGTHMEASURE\(12\.\),\$\)/.test(ifc) && /IFCGEOGRAPHICELEMENT/.test(ifc) && /Kad\\X2\\0131\\X0\\k\\X2\\00F6\\X0\\y/.test(ifc),
+    `IFC4: ${defs.size} entities, every reference defined, ${gids2.length} unique GlobalIds, the site at 40°59'15" N with the ground, a building proxy with its height, IfcMapConversion to UTM`);
+  ok(EX.writeIfc({ ...X, origin: null, crs: null }).indexOf('IFCMAPCONVERSION') < 0, 'IFC4: no map conversion with local coordinates');
+})();
 
 // ---------- Overture / PMTiles ----------
 ok(PM.tileId(0, 0, 0) === 0 && [[0, 0], [0, 1], [1, 1], [1, 0]].map(([x, y]) => PM.tileId(1, x, y)).join() === '1,2,3,4' && PM.tileId(2, 0, 0) === 5, 'PMTiles tile ids follow the Hilbert curve');

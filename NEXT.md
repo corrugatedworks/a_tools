@@ -98,7 +98,21 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: place names redrawn (15.12.2026, PR open, builds on PR #43)
+## Last done: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
+
+- **Scale:** the shared local plane took 110 540 m a degree of latitude, so plans and models were 0.45–0.65% short
+  north–south. `ATUtm.mpd(lat)` gives metres per degree from the WGS84 radii; `ATUtm.local` and every inline
+  conversion (libraries, Site Model, and the tools that share `fabric.js`, which now load `utm.js`) use it. Fixtures
+  take it from `tests/fixtures/utm.js`. The Zoning test parcel now reads 1,452 m², its area in UTM (was 1,444).
+- **New files** in Export › 3D, grouped by program (Rhino, CAD, Blender / web, SketchUp, BIM, 3D print): `.glb`,
+  `.dae`, `.ifc` (IFC4, IfcMapConversion with UTM) and `.3mf` (ground and buildings in two colours). With UTM these
+  three stay near 0, 0 and write the site's UTM point; `.3dm`, `.dxf`, `.obj` keep full UTM numbers. The `.3dm` now
+  sets Rhino's location and gives a parent layer its own colour. Checked: Khronos glTF validator (0 errors), Blender
+  5.2 imports the `.glb`, web-ifc opens the `.ifc` (geometry, map conversion), three.js loaders in `tests/browser.js`.
+- Open: no Blender with COLLADA here (removed in Blender 5), so the `.dae` is checked with three.js only; not opened
+  in SketchUp, ArchiCAD or Revit; OBJ has no `.mtl` (colours come with `.glb` / `.dae`); IFC leaves lines and labels out.
+
+## Earlier: place names redrawn (15.12.2026, PR #44)
 
 The owner found the labels ugly. Names are now drawn on a 2D layer over the view (`namesCv`, `drawNames`), one
 layout for the view, plan PNG (`planPng`) and plan SVG (`planNames`): `layoutNames` tries four sides per dot, tier
@@ -106,7 +120,7 @@ first (1 Wikidata, 2 Overture landmarks, 3 the rest), never overlaps, keeps clea
 view at 5–16. `NOT_A_PLACE` drops firms and flats; all-caps names get sentence case, "(İstanbul)" is cut. Waiting
 for the owner's view of the screenshots (sizes, ink and halo are in `NAME` and `nameInk`).
 
-## Earlier: data gaps in Site Model (part A of "Next options", 14.12.2026, PR open, builds on PR #42)
+## Earlier: data gaps in Site Model (part A of "Next options", 14.12.2026, PR #43)
 
 One commit per item; all read live in the browser, CORS and Range checked first (results in the table of part A).
 - **Satlas 2.5 m imagery**: first row of Ground layer › Imagery, above Sentinel-2 (`ATSentinel.satlas`, WebP tiles of
@@ -128,9 +142,7 @@ One commit per item; all read live in the browser, CORS and Range checked first 
   measured); Delft 500 m 3DBAG (953 buildings, 829 with roofs, 896 OSM outlines replaced; OBJ, GeoJSON, info card);
   TKGM parcel read live from Node (Kadıköy Caferağa 146/12); in the browser pane the daily limit was already used up.
 - Open: NURBS, 3D print, laser and sections keep 3DBAG buildings as blocks to the ridge; the TKGM parcel is the one at
-  the site centre only (no pick by click); no open DEM or building data for Türkiye was found. The shared local plane
-  (`ATUtm.local`) takes 110 540 m a degree of latitude, so plans are about 0.5–0.7% short north–south (seen in the
-  3DBAG check; older than this work).
+  the site centre only (no pick by click); no open DEM or building data for Türkiye was found. The local plane's scale (0.5–0.7% short north–south) is fixed in the exports PR.
 
 ## Earlier: building heights by hand in Site Model (item 1 of "Next options", 14.12.2026, PR #40)
 
@@ -249,7 +261,7 @@ after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sourc
 | 2 | Staged build: show the ground as soon as it loads, buildings and analyses after. Today the "Building model" progress card shows during the build (1 km ~50–60 s), but the model appears only at the end | M / M | – |
 | 3 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, a short choice before the first build | H / M | – |
 | 4 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
-| 5 | Export by target program, plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM; absolute, or centred with the offset kept in the file) | H / M–L | – |
+| 5 | ~~Export by target program~~ done (exports PR, 15.12.2026), plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM; absolute, or centred with the offset kept in the file) | H / M–L | – |
 | 6 | Urban heat map (Landsat, see A) | H / M | A |
 | 7 | Fault, earthquake and population lines in the Site Model report (code exists) | M–H / S | – |
 | 8 | QR code for Share, drawn in the page, no outside service | M / S | – |

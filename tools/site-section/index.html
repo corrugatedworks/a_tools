@@ -130,8 +130,8 @@ $('go').onclick = async () => {
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 
-const ll2m = (p, o) => [(p.lng - o.lng) * 111320 * Math.cos(o.lat * rad), (p.lat - o.lat) * 110540];
-const m2ll = ([x, y], o) => L.latLng(o.lat + y / 110540, o.lng + x / (111320 * Math.cos(o.lat * rad)));
+const ll2m = (p, o) => [(p.lng - o.lng) * ATUtm.mpd(o.lat)[0], (p.lat - o.lat) * ATUtm.mpd(o.lat)[1]];
+const m2ll = ([x, y], o) => L.latLng(o.lat + y / ATUtm.mpd(o.lat)[1], o.lng + x / ATUtm.mpd(o.lat)[0]);
 function lengthAB() { if (!A || !B) return 0; const d = ll2m(B, A); return Math.hypot(d[0], d[1]); }
 function abIcon(t) { return L.divIcon({ className: '', html: `<div class="ab">${t}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }); }
 function drawLine() {
