@@ -192,6 +192,8 @@ const laserChecks = (async () => {
   ok(hs(A) === hs(B), `heights: radius 150 m and 500 m, and other ids, give the same heights (${hs(A)})`);
   const cami = A.find(m => m.tags.name === 'Test Camii'), five = A.find(m => m.tags['building:levels'] === '5');
   ok(cami.est === 'wikidata' && cami.height === 31 && cami.landmark === 'Test Camii' && five.known && five.height === 15, 'heights: the Wikidata item gives the mosque 31 m; OSM levels stay as tagged');
+  ok(A.map(m => m.gid).join() === B.map(m => m.gid).join() && new Set(A.map(m => m.gid)).size === A.length && A.every(m => /^[0-9a-z]{9}$/.test(m.gid)) && F.masses({ elements: els(0) }, { lat: site.lat + 0.001, lng: site.lng }, 400).map(m => m.gid).join() === A.map(m => m.gid).join(),
+    `building ids from the outline: the same with another radius, site or source id, one per building (${A.map(m => m.gid).join(' ')})`);
   const C = F.masses({ elements: els(0) }, site, 150, { ghsl: gh, heritage: [{ ...her[0], height: null }] });
   ok(C.find(m => m.landmark).est === 'landmark rule' && Math.abs(C.find(m => m.landmark).height - 10) < 0.01, 'heights: without a Wikidata height, a small mosque takes the rule (10 m)');
   ok(DA.areaOf('[out:json][bbox:40.98,29.02,41.00,29.04];way["building"];out geom;').half > 800 && Math.round(DA.areaOf('way(around:300,40.99,29.03)').half) === 300 && DA.themesOf('nwr["amenity"="cafe"];way["highway"]').join() === 'transportation,places',

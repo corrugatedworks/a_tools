@@ -97,7 +97,26 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: no trees on sports grounds (PR #39, merged 14.12.2026)
+## Last done: building heights by hand in Site Model (item 1 of "Next options", 14.12.2026, PR open)
+
+- A click on a building selects it: an accent outline, an arrow on the roof and the info card with its height, the
+  source (`est`: OSM, Wikidata, landmark rule, GHSL 90 m, GHSL 10 m class, rule), metres and floors fields (*Height per
+  floor*), Undo (Ctrl+Z), Reset, Reset all. Dragging the arrow changes the height in half metres (the roof follows the
+  pointer when close, at most 0.5 m a pixel far away); hidden in Plan. The edit card is the existing click info card
+  (`#vInfo.edit`), no right button.
+- State in `ED` in `tools/terrain-model/app.js` (`applyEdits`, `setHeight`, `undoEdit`, `resetEdits`, `select`,
+  `placeArrow`): building id → height from the base (lowest ground) to the roof, so `z1 = z0 + h` and every export that
+  reads `z0 / z1` follows. Ids: `ATFabric.outlineId` (`gid` on each mass), a hash of the outer ring's lat/lon as the data
+  gives it, so it does not depend on the site, size, radius or the order of sources. The dense test scene and some
+  real data (a way and a relation on one outline) give two masses one id: both take the edit; counts go by id.
+- A Rebuild with the site centre within 50 m keeps the edits (ids that are not found stay stored); another site clears
+  them. Project file: `edits`; link: `bh=id-h_id-h`. GeoJSON `edited`, CSV `edited`, `.3dm` / OBJ names "(edited)", plan
+  layer *Heights edited by hand*, site report count. Sun and wind maps are traced again after an edit.
+- Live: Kadıköy 500 m (900 buildings, 899 ids): typed 30 m, dragged to 55.5 m, Undo, GeoJSON / plan / print / CSV, Reset
+  all, link with `bh=`; light and dark checked on the test scene.
+- Open: no multi-select; walls, towers and bridges are not editable; Iso Map and the other tools do not read the edits.
+
+## Earlier: no trees on sports grounds (PR #39, merged 14.12.2026)
 
 - Seen at ODTÜ Devrim Stadyumu: the campus forest multipolygon was painted over the pitch and filled with trees.
   `ATLand.raster` now paints cover polygons largest first (`ATLand.paintOrder`, also used by the ground and plan SVG
@@ -164,7 +183,8 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 
 Value: H / M / L. Size: S / M / L. The owner's order: **the data sources first (A), then building height editing
 (item 1)**. Done and on `main`: PR #32 (registry, nightly check, `RD.md`), the Site Model step strip (PR #36),
-GHS-BUILT-C and Photon (PR #38), no trees on sports grounds (PR #39). **Next: item 1** (started 14.12.2026).
+GHS-BUILT-C and Photon (PR #38), no trees on sports grounds (PR #39). Item 1 built (PR open, 14.12.2026). **Next:
+item 2** unless the owner says otherwise.
 
 **A. Data sources (state on 14.12.2026).** The registry `assets/lib/sources.js` lists only the 34 sources the tools
 already used; none of the new sources researched in `RD.md` (§3, CORS results in Ek A) is in use yet.
@@ -184,7 +204,7 @@ already used; none of the new sources researched in `RD.md` (§3, CORS results i
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
-| 1 | **Edit building heights in the 3D view**: click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
+| 1 | ~~**Edit building heights in the 3D view**~~ done (PR open): click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
 | 2 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
 | 3 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, a short choice before the first build | H / M | – |
 | 4 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |

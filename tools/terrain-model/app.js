@@ -188,8 +188,11 @@ async function build() {
     trees.forEach(t => { if (t.src === 'chm' && lc) t.kind = ATCover.leafAt(lc, t.x, t.y) || 'broad'; });
     chmNote = { changed: r.changed, removed: r.removed, added: r.added };
   }
+  if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
+  ED.site = { lat: o.lat, lng: o.lng };
   M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
   M.interval = autoInterval(rep.relief);
+  applyEdits();
   buildScene();
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
   report(); legend(); scaleOptions(true); updateSun(); drawRose();
@@ -555,7 +558,7 @@ const world = new THREE.Group(); scene.add(world);
 const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (!need) return; need = false; if (M) fitLabels(); renderer.render(scene, camera); updateCube(); }
+function loop() { requestAnimationFrame(loop); if (!need) return; need = false; if (M) fitLabels(); renderer.render(scene, camera); updateCube(); placeArrow(); }
 loop();
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
@@ -608,7 +611,7 @@ function buildScene() {
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = SIZE / 2000;
   if (sun.shadow.map && sun.shadow.map.width !== 4096) { sun.shadow.map.dispose(); sun.shadow.map = null; }   // made at 512 px before the first model: make it again at the new size
   renderer.shadowMap.enabled = $('sShadow').checked;
-  $('cube').hidden = false; $('scaleNote').hidden = false; clearPins(); $('vInfo').hidden = true;
+  $('cube').hidden = false; $('scaleNote').hidden = false; clearPins(); select(null);
   $('scaleNote').textContent = `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square · ${M.T.src} · contours ${contourInterval() || 'off'}${contourInterval() ? ' m' : ''}${vx > 1 ? ' · heights ×' + vx : ''}`;
   setView(segVal('view') || 'persp', !M.viewSet); M.viewSet = true;
   updateSun(); placeRef();
@@ -844,7 +847,7 @@ renderer.domElement.addEventListener('wheel', e => {
 window.addEventListener('atools:theme', () => {
   if (!M || !parts.frame) return;
   scene.background = new THREE.Color(viewBg()); stage.parentElement.style.background = viewBg();
-  world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame); requestRender();
+  world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame); selOutline(); requestRender();
 });
 
 // ---------- View cube: turns with the camera; a face turns the view to look from that side ----------
@@ -901,8 +904,8 @@ function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
   if (b) {
     const h = b.height || b.z1 - b.z0, t = b.tags || {};
     lines.push(`<b>${escH(b.landmark || t.name || (b.wall ? 'Wall' : 'Building'))}</b>`);
-    lines.push(`${h.toFixed(1)} m tall${t['building:levels'] ? ` · ${t['building:levels']} floors` : ''}`);
-    lines.push(b.known ? 'Height from OpenStreetMap' : b.est === 'wikidata' ? 'Height from Wikidata' : b.est === 'ghsl' ? 'Height estimated from GHSL (90 m average)' : b.est === 'ghsl-c' ? `Height estimated from GHSL (10 m class: ${b.band})` : 'Height estimated');
+    lines.push(`${h.toFixed(1)} m tall${b.edited ? ' · <span class="be-mark">edited by hand</span>' : t['building:levels'] ? ` · ${t['building:levels']} floors` : ''}`);
+    lines.push((b.edited ? `Was ${(b.h0 || 0).toFixed(1)} m: ` : '') + heightSource(b));
     if (b.use) lines.push(`Use from GHSL: ${b.use}`);
     lines.push(`Ground ${ground.toFixed(1)} m · roof ${(b.z0 + h).toFixed(1)} m above sea`);
   } else {
@@ -912,8 +915,9 @@ function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
     lines.push(`Slope ${Math.round(Math.tan(sl * rad) * 100)}% (${sl.toFixed(0)}°)${as >= 0 && Math.tan(sl * rad) >= 0.03 ? ', facing ' + compass8(as) : ''}`);
   }
   const mv = mapAt($('mapOn').value, x, y); if (mv) lines.push(escH(mv));
-  return lines.join('<br>');
+  return `<div class="vi-text">${lines.join('<br>')}</div>` + (editable(b) && !measuring ? editorHtml() : '');
 }
+const heightSource = b => b.known ? 'Height from OpenStreetMap' : b.est === 'wikidata' ? 'Height from Wikidata' : b.est === 'landmark rule' ? 'Height from the landmark rule' : b.est === 'ghsl' ? 'Height estimated from GHSL (90 m average)' : b.est === 'ghsl-c' ? `Height estimated from GHSL (10 m class: ${b.band})` : 'Height estimated by rule';
 const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function pin(p, col = 0xc8553d) {
   const r = M.half * 0.006, s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
@@ -925,11 +929,12 @@ function popup(html, ev) {
   el.innerHTML = html; el.hidden = false;
   // beside the click, on the side away from the results card
   const card = $('results'), right = card.hidden ? r.width : card.getBoundingClientRect().left - r.left - 8, x = ev.clientX - r.left;
-  el.style.left = (x + 262 > right ? Math.max(8, x - 262) : x + 12) + 'px'; el.style.top = Math.min(r.height - 120, Math.max(8, ev.clientY - r.top - 12)) + 'px';
+  const w = el.offsetWidth || 250, gap = el.classList.contains('edit') ? 20 : 12;   // clear of the arrow on a selected roof
+  el.style.left = (x + gap + w > right ? Math.max(8, x - gap - w) : x + gap) + 'px'; el.style.top = Math.min(r.height - 120, Math.max(8, ev.clientY - r.top - 12)) + 'px';
 }
 let measuring = false, mA = null, clickT = 0;
 $('measureBtn').addEventListener('click', () => {
-  measuring = !measuring; mA = null; clearPins(); $('vInfo').hidden = true;
+  measuring = !measuring; mA = null; clearPins(); select(null);
   $('measureBtn').classList.toggle('on', measuring); $('viewHint').textContent = measuring ? 'Measure: click a first point, then a second · click Measure again to stop' : HINT;
   requestRender();
 });
@@ -941,7 +946,7 @@ stage.addEventListener('pointerdown', e => { down = e.button === 0 && e.target =
 stage.addEventListener('pointerup', e => {
   if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
   const p = hitAt(e); clearTimeout(clickT);
-  if (!p) { if (!measuring) $('vInfo').hidden = true; return; }
+  if (!p) { if (!measuring) select(null); return; }
   if (measuring) {
     if (!mA || mA.done) { clearPins(); mA = { p: p.clone() }; pin(p); popup('First point. Click the second.', e); }
     else {
@@ -952,10 +957,139 @@ stage.addEventListener('pointerup', e => {
     }
     requestRender(); return;
   }
-  clickT = setTimeout(() => popup(infoAt(p), e), 260);
+  clickT = setTimeout(() => { const b = M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer)); select(editable(b) ? b : null, p); popup(infoAt(p), e); }, 260);
 });
-renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); $('vInfo').hidden = true; }, { capture: true });
-addEventListener('keydown', e => { if (e.key === 'Escape') { $('vInfo').hidden = true; if (measuring) $('measureBtn').click(); } });
+renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); select(null); }, { capture: true });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') { select(null); if (measuring) $('measureBtn').click(); }
+  // Ctrl+Z undoes the last height edit (not while typing in a field)
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && M && ED.undo.length && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName)) { e.preventDefault(); undoEdit(); }
+});
+
+// ---------- Building heights by hand: click a building, drag its arrow or type metres or floors ----------
+// ED.h: building id (gid, from its outline) → height in metres from its base to the roof. A Rebuild of the same site
+// (centre within 50 m) keeps the edits of the buildings whose ids match; a new site clears them. The project file and
+// the link carry them (bh=id-height_id-height). Every export reads the buildings' z0 / z1, so edits reach all of them.
+const ED = { site: null, h: new Map(), undo: [] };
+let SEL = null, SEL_P = null;
+const editable = b => !!(b && b.gid && !b.wall && !b.bridge);
+const sameSite = (a, b) => !!(a && b) && Math.hypot((a.lat - b.lat) * 110540, (a.lng - b.lng) * 111320 * Math.cos(a.lat * rad)) < 50;
+const floorH = () => +$('bFloorH').value || 3;
+const fmtH = h => String(+h.toFixed(1));
+function applyEdits() {   // edited buildings take their height, the others their own
+  if (!M) return 0; let n = 0;
+  M.buildings.forEach(b => {
+    if (!editable(b)) return;
+    if (b.h0 == null) { b.h0 = b.height || b.z1 - b.z0; b.z10 = b.z1; }
+    const h = ED.h.get(b.gid);
+    if (h != null) { b.height = h; b.z1 = b.z0 + h; b.edited = true; n++; } else { b.height = b.h0; b.z1 = b.z10; b.edited = false; }
+  });
+  return n;
+}
+const editedCount = () => M ? new Set(M.buildings.filter(b => b.edited).map(b => b.gid)).size : 0;   // by id: an outline mapped twice is one building
+function editorHtml() {
+  return `<div class="be" id="bEdit"><div class="be-row"><label>Height <input id="beM" type="number" min="1" max="400" step="0.5" inputmode="decimal"> m</label>` +
+    `<label><input id="beF" type="number" min="1" max="130" step="1" inputmode="numeric"> floors</label></div>` +
+    `<div class="be-row"><button type="button" id="beUndo" title="Undo the last height edit (Ctrl+Z)">Undo</button><button type="button" id="beReset">Reset</button><button type="button" id="beAll">Reset all</button></div>` +
+    `<p class="be-note">Drag the arrow on the roof, or type metres or floors (${fmtH(floorH())} m a floor).</p></div>`;
+}
+// The info card's fields follow the selected building (a field being typed in keeps its text).
+function editUi() {
+  const el = $('vInfo'); if (el.hidden || !SEL) return;
+  if (SEL_P) { const t = document.createElement('div'); t.innerHTML = infoAt(SEL_P); const a = el.querySelector('.vi-text'), b = t.querySelector('.vi-text'); if (a && b) a.replaceWith(b); }
+  const h = SEL.height || SEL.z1 - SEL.z0, m = $('beM'), f = $('beF'); if (!m) return;
+  if (document.activeElement !== m) m.value = fmtH(h);
+  if (document.activeElement !== f) f.value = Math.max(1, Math.round(h / floorH()));
+  $('beUndo').disabled = !ED.undo.length; $('beReset').disabled = !SEL.edited;
+  const n = editedCount(); $('beAll').disabled = !n; $('beAll').textContent = n ? `Reset all (${n})` : 'Reset all';
+}
+function select(b, p = null) {
+  SEL = b || null; SEL_P = b ? p : null;
+  if (!b) $('vInfo').hidden = true;
+  $('vInfo').classList.toggle('edit', !!b);
+  selOutline(); requestRender();
+  if (b) setTimeout(editUi);
+}
+// The selected building's edges in the accent colour, over everything.
+const selLayer = new THREE.Group(); scene.add(selLayer);
+function selOutline() {
+  disposeGroup(selLayer);
+  if (!SEL || !M) return;
+  const P = []; try { buildingTris(SEL, VX()).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) { return; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  const col = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c8553d';
+  const ln = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true })); g.dispose();
+  ln.renderOrder = 11; selLayer.add(ln);
+}
+function roofPoint(b) {   // the middle of the roof, in the view's units (heights exaggerated under the roof only)
+  const c = ATTerrain.interiorPoint(b.outer) || b.outer[0];
+  return new THREE.Vector3(c[0], c[1], (b.z0 - M.zRef) * VX() + (b.z1 - b.z0));
+}
+// The arrow stands on the selected roof (not in plan, where up and down cannot be seen).
+function placeArrow() {
+  const a = $('bArrow'); if (!a || !M) { if (a) a.hidden = true; return; }   // (M first: the first frame comes before SEL exists)
+  const show = !!(SEL && parts.buildings && parts.buildings.visible && segVal('view') !== 'plan' && !measuring);
+  if (!show) { a.hidden = true; return; }
+  const s = roofPoint(SEL).project(camera), r = renderer.domElement;
+  if (s.z > 1 || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) { a.hidden = true; return; }
+  a.hidden = false; a.style.left = ((s.x + 1) / 2 * r.clientWidth).toFixed(1) + 'px'; a.style.top = ((1 - s.y) / 2 * r.clientHeight).toFixed(1) + 'px';
+}
+// After an edit: the buildings again, the outline; light: while dragging (the rest when it ends).
+function edited(light = false) {
+  if (!M) return;
+  applyEdits();
+  if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); }
+  selOutline();
+  if (!light) {
+    M.sw = {};   // the sun and wind maps see the new heights
+    if (segVal('view') === 'section') section();
+    if (['sunh', 'irr', 'wind'].includes($('mapOn').value)) repaint();
+    report(); queueHash();
+  }
+  editUi(); requestRender();
+}
+function setHeight(b, h, push = true) {
+  if (!editable(b) || !Number.isFinite(h)) return;
+  h = Math.round(Math.min(400, Math.max(1, h)) * 10) / 10;
+  if (ED.h.get(b.gid) === h || (!ED.h.has(b.gid) && push && Math.abs(h - (b.h0 != null ? b.h0 : b.height)) < 0.05)) { editUi(); return; }   // no change (Enter, then the field's own change)
+  if (push) ED.undo.push({ id: b.gid, prev: ED.h.has(b.gid) ? ED.h.get(b.gid) : null });
+  ED.h.set(b.gid, h); edited(!push);
+}
+function undoEdit() {
+  const u = ED.undo.pop(); if (!u) return;
+  if (u.all) ED.h = new Map(u.all); else if (u.prev == null) ED.h.delete(u.id); else ED.h.set(u.id, u.prev);
+  edited();
+}
+function resetEdit(b) { if (!b || !ED.h.has(b.gid)) return; ED.undo.push({ id: b.gid, prev: ED.h.get(b.gid) }); ED.h.delete(b.gid); edited(); }
+function resetEdits() { if (!ED.h.size) return; ED.undo.push({ all: [...ED.h] }); ED.h.clear(); edited(); }
+$('vInfo').addEventListener('change', e => {
+  if (!SEL) return;
+  if (e.target.id === 'beM') setHeight(SEL, +e.target.value);
+  if (e.target.id === 'beF') setHeight(SEL, Math.round(+e.target.value) * floorH());
+  e.target.blur(); editUi();
+});
+$('vInfo').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.dispatchEvent(new Event('change', { bubbles: true })); if (e.key !== 'Escape') e.stopPropagation(); });
+$('vInfo').addEventListener('click', e => {
+  const id = e.target.id;
+  if (id === 'beUndo') undoEdit(); else if (id === 'beReset') resetEdit(SEL); else if (id === 'beAll') resetEdits();
+});
+// Dragging the arrow: up is taller. The roof follows the pointer when close; far away at most half a metre a pixel.
+$('bArrow').addEventListener('pointerdown', e => {
+  if (!SEL || e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const a = $('bArrow'), b = SEL, r = renderer.domElement, p0 = roofPoint(b), s0 = p0.clone().project(camera), s1 = p0.clone().add(new THREE.Vector3(0, 0, 1)).project(camera);
+  const ppm = Math.max(2, Math.abs(s1.y - s0.y) / 2 * r.clientHeight), h0 = b.height || b.z1 - b.z0, y0 = e.clientY;
+  let moved = false;
+  a.setPointerCapture(e.pointerId); a.classList.add('on');
+  const move = ev => {
+    const h = Math.round(Math.max(1, h0 + (y0 - ev.clientY) / ppm) * 2) / 2;   // half metres while dragging
+    if (!moved && Math.abs(ev.clientY - y0) < 2) return;
+    if (!moved) { moved = true; ED.undo.push({ id: b.gid, prev: ED.h.has(b.gid) ? ED.h.get(b.gid) : null }); }
+    if (h !== ED.h.get(b.gid)) setHeight(b, h, false);
+  };
+  const up = () => { a.removeEventListener('pointermove', move); a.removeEventListener('pointerup', up); a.removeEventListener('pointercancel', up); a.classList.remove('on'); if (moved) edited(); };
+  a.addEventListener('pointermove', move); a.addEventListener('pointerup', up); a.addEventListener('pointercancel', up);
+});
 seg('secDir', () => setView('section'));
 $('secPos').addEventListener('input', () => { section(); requestRender(); });
 // Cut the model with a vertical plane and close the cut with a section face (ground and buildings).
@@ -1097,6 +1231,7 @@ function siteSummary(stat) {
   if (M.landmarks && M.landmarks.length) h += stat(M.landmarks.length, 'Landmarks with their own height (Wikidata, OSM)');
   const bl = M.buildings.filter(x => !x.wall && !x.bridge), cl = bl.filter(x => x.est === 'ghsl-c').length, used = bl.filter(x => x.use), nonRes = used.filter(x => x.use === 'non-residential').length;
   if (cl) h += stat(`${Math.round(100 * cl / bl.length)}%`, 'Buildings with a height band from the 10 m GHSL classes');
+  const ed = editedCount(); if (ed) h += stat(ed.toLocaleString('en-US'), 'Buildings with a height edited by hand');
   const pc = n => { const v = 100 * n / used.length; return v > 0 && v < 1 ? '<1' : v > 99 && v < 100 ? '>99' : Math.round(v); };
   if (used.length) h += stat(`${pc(used.length - nonRes)}%`, `Residential by GHSL use class · ${pc(nonRes)}% other uses`);
   if (M.wind) { const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); h += stat(DIR8[k].replace('north', 'N').replace('south', 'S').replace('east', 'E').replace('west', 'W').replace('-', ''), `Prevailing wind ${M.wind.year} (${Math.round(100 * R.freq[k])}% of hours)`); }
@@ -1188,7 +1323,7 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const bl = layer('Buildings', [235, 232, 225]), many = M.buildings.length > 4000, wl = () => layer('Buildings::Walls and towers', [205, 190, 165]), brl = () => layer('Bridges', [150, 150, 150]);
   const mergeP = [], mergeI = [];
   M.buildings.forEach((b, k) => {
-    if (nurbs) { X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 - 0.3, z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${Math.round(b.z1 - b.z0)} m` }); return; }
+    if (nurbs) { X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 - 0.3, z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
     let tris; try { tris = [...ATModel.walls([b.outer, ...b.holes], b.z0 - 0.3, b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 - 0.3, false)]; } catch (e) { return; }
     if (many && !b.wall && !b.bridge) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
     const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3);
@@ -1196,7 +1331,7 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     const nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
     if (b.bridge) { X.meshes.push({ name: `bridge${b.tags && b.tags.name ? ' ' + b.tags.name : ''}`, layer: brl(), pos: p, idx: ix }); return; }
     if (b.wall) { X.meshes.push({ name: `${b.landmark || (b.tags.historic === 'tower' ? 'tower' : 'wall')} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix }); return; }
-    X.meshes.push({ name: `${nm} · ${Math.round(b.z1 - b.z0)} m${b.known ? '' : ' (estimated)'}`, layer: bl, pos: p, idx: ix });
+    X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known ? '' : ' (estimated)'}`, layer: bl, pos: p, idx: ix });
   });
   if (many && mergeP.length) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
   // Trees: above 30 000 (large sites), the ones placed by rule are thinned evenly for the files; mapped ones stay.
@@ -1369,7 +1504,7 @@ function geoFeatures() {
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   [...M.lay.water, ...M.lay.sea].forEach(pg => F.push({ type: 'Feature', properties: { layer: 'water', name: pg.name || '' }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
-  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.use ? { use: b.use, height_band: b.band } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
   M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src, height_measured: !!t.measured }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
@@ -1484,6 +1619,8 @@ function planSvg() {
   if ($('sFlow').checked) s += layerG('Flow lines', M.A.streams.map(f => `<path d="${d(f.pts)}" fill="none" stroke="#5f8fb5" stroke-width="${Math.max(0.15, Math.log10(f.area / 1e4 + 1) * 0.35).toFixed(2)}" stroke-linecap="round"/>`).join(''));
   s += layerG('Trees', M.trees.filter(t => t.kind !== 'shrub' || t.r * mm > 0.3).map(t => `<circle cx="${X(t.x)}" cy="${Y(t.y)}" r="${Math.max(0.2, t.r * mm).toFixed(2)}"/>`).join(''), `fill="#7d9468" fill-opacity="0.35" stroke="#5d7350" stroke-width="0.06"`);
   s += layerG('Buildings', M.buildings.map(b => `<path d="${dp(b)}" fill-rule="evenodd"/>`).join(''), `fill="#2b2a27"`);
+  const eb = M.buildings.filter(b => b.edited);   // heights set by hand, written on the roofs
+  if (eb.length) s += layerG('Heights edited by hand', eb.map(b => { const c = ATTerrain.interiorPoint(b.outer) || b.outer[0]; return `<text x="${X(c[0])}" y="${(+Y(c[1]) + 0.8).toFixed(2)}">${fmtH(b.z1 - b.z0)} m</text>`; }).join(''), `font-size="2.2" font-weight="600" fill="#c8553d" text-anchor="middle" stroke="#ffffff" stroke-width="0.5" paint-order="stroke"`);
   // Contour labels on index contours, upright, with a white halo.
   const labels = [];
   lines.filter(l => isIdx(l.z) && l.pts.length > 8).forEach(l => {
@@ -1672,7 +1809,7 @@ function blockSheets() {
 function blockCsv() {
   const p = laserParams(), q = v => `"${String(v).replace(/"/g, '""')}"`;
   return 'number,name,height_m,height_mm_at_1_' + p.scale + ',sheets_of_' + p.t + 'mm,base_m_above_sea,height_source\r\n' +
-    laserBlocks().map(x => [x.no, q(x.name), x.h.toFixed(1), x.hMm.toFixed(1), x.layers, x.z0.toFixed(1), x.b.known ? 'osm' : x.b.est || 'default'].join(',')).join('\r\n') + '\r\n';
+    laserBlocks().map(x => [x.no, q(x.name), x.h.toFixed(1), x.hMm.toFixed(1), x.layers, x.z0.toFixed(1), x.b.edited ? 'edited' : x.b.known ? 'osm' : x.b.est || 'default'].join(',')).join('\r\n') + '\r\n';
 }
 
 // ---------- Your files: parcel boundary, reference model, underlay (read in the browser, never uploaded) ----------
@@ -1790,6 +1927,7 @@ function stateOf() {
     P.data = { s2: M.s2 && M.s2.id, s2w: M.s2w && M.s2w.id, overture: M.overture || null, windYear: M.wind ? M.wind.year : null, dem: M.T.src, built: M.built.toISOString() };
     P.camera = { position: camera.position.toArray(), target: controls.target.toArray(), zoom: camera.zoom };
   }
+  if (ED.h.size) P.edits = Object.fromEntries(ED.h);   // building heights edited by hand: id → metres
   return P;
 }
 const DEFAULTS = stateOf();   // the page as it opens: the link carries only what differs from it
@@ -1807,6 +1945,7 @@ function linkHash(P = stateOf()) {
   SEGS.forEach(id => { if (P.segs[id] != null && (P.segs[id] !== DEFAULTS.segs[id] || id === 'size')) q.set(id, P.segs[id]); });
   SETTINGS.forEach(id => { const v = P.settings[id]; if (!FILE_ONLY.test(id) && v != null && v !== DEFAULTS.settings[id]) q.set(id, typeof v === 'boolean' ? +v : v); });
   if (P.camera) q.set('cam', [...P.camera.position.map(r), ...P.camera.target.map(r), +(+P.camera.zoom || 1).toFixed(3)].join(','));
+  if (P.edits && Object.keys(P.edits).length) q.set('bh', Object.entries(P.edits).map(([k, v]) => k + '-' + fmtH(+v)).join('_'));
   if (P.data && (P.data.s2 || P.data.s2w || P.data.overture || P.data.windYear)) q.set('pin', [P.data.s2, P.data.s2w, P.data.overture, P.data.windYear].map(v => v || '').join('~'));
   return q.toString();
 }
@@ -1821,6 +1960,8 @@ function stateFromHash(h) {
   if (c.length === 7 && c.every(Number.isFinite)) P.camera = { position: c.slice(0, 3), target: c.slice(3, 6), zoom: c[6] };
   const pin = (q.get('pin') || '').split('~');
   if (q.has('pin')) P.data = { s2: pin[0] || null, s2w: pin[1] || null, overture: pin[2] || null, windYear: +pin[3] || null };
+  const bh = (q.get('bh') || '').split('_').map(e => e.split('-')).filter(([k, v]) => /^[0-9a-z]{9}$/.test(k) && +v > 0);
+  if (bh.length) P.edits = Object.fromEntries(bh.map(([k, v]) => [k, +v]));
   return P;
 }
 let applying = false, AFTER = null;   // AFTER: a large shared model waits for Build model, then takes its layer and view
@@ -1840,6 +1981,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
       filesUi();
       $('parcelNote').textContent = PARCEL ? `${PARCEL.name} (from the project).` : $('parcelNote').textContent;
     }
+    ED.h = new Map(Object.entries(P.edits || {}).map(([k, v]) => [k, +v]).filter(([, v]) => v > 0)); ED.undo = []; ED.site = { lat: P.site.lat, lng: P.site.lng };
     PIN = P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null;
     buildSum();
     if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; ATools.toast(`Shared link: ${P.site.name || 'a site'}, ${sizeText()}. Press Build model to build it.`, 9000); return; }
@@ -2012,6 +2154,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);
