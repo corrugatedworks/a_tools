@@ -36,7 +36,7 @@ Run:
 
 ```
 cd tests
-npm install
+npm ci
 npx playwright install chromium
 npm test
 ```
