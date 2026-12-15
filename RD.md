@@ -18,7 +18,7 @@ buraya eklenecek. Kararlar verildikçe maddeler `NEXT.md`'ye taşınacak.
 | 2 | **Paylaşılabilir bağlantı**: site, boyut, katman ve kamera URL'de (`#lat,lng,1km,slope,cam…`). Sunucu gerekmiyor; hoca öğrencilere tek link atar | Yüksek | S |
 | 3 | **Kurulumdan sonra sol panel ince bir şeride insin**, sonuç kartı katlanabilsin. 1280 px genişlikte kart görünümün yarısını kaplıyor ve Reset düğmesini örtüyor | Yüksek | S |
 | 4 | **Amaç ön ayarları**: "Lazer maket", "Rhino bağlamı", "Analiz paftası", "3B baskı". 40'tan fazla ayar tek seçimle kurulur | Yüksek | M |
-| 5 | **Aşamalı yükleme ve Web Worker'lar**: zemin gelince model görünsün, bina ve analizler arkadan gelsin. Hidroloji ve güneş hesabı worker'a taşınsın. 1 km Çanakkale modeli şu an yaklaşık 50–60 sn sürüyor ve bu sürede ekran siyah | Yüksek | M |
+| 5 | **Aşamalı yükleme ve Web Worker'lar**: zemin gelince model görünsün, bina ve analizler arkadan gelsin. Hidroloji ve güneş hesabı worker'a taşınsın. 1 km Çanakkale modeli şu an yaklaşık 50–60 sn sürüyor; bu sürede "Building model" ilerleme kartı görünüyor ama model ancak sonunda geliyor | Yüksek | M |
 | 6 | **GHS-BUILT-C (10 m)**: konut / konut dışı ve yükseklik sınıfı. Etiketsiz binaların yüksekliği ve kullanımı daha doğru tahmin edilir. GHS-BUILT-H ile aynı kovada, CORS ✓ | Yüksek | S |
 | 7 | **Kentsel ısı haritası**: Landsat C2 L2 yüzey sıcaklığı (Planetary Computer, token CORS ✓) | Yüksek | M |
 | 8 | **Hedef programa göre dışa aktarma**: Rhino / ArchiCAD / Revit / SketchUp / Blender / QGIS / LightBurn. Yeni biçimler: **glTF/GLB, IFC4, 3MF** | Yüksek | M–L |

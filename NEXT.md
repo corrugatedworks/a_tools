@@ -15,7 +15,8 @@ A handover note for the next working session (a person or Claude). Read this fir
 - Site language is English; the owner speaks Turkish (answer in Turkish, short and plain).
 - Rules: everything is read live in the browser (no server, no stored data); no non-commercial data
   (GlobalBuildingAtlas, FABDEM, MERIT, EOX cloudless 2017+); nothing drawn from Esri, Google or Mapbox imagery; check
-  CORS before adding a source; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
+  CORS before adding a source; GEM-15 (Google's 15 m elevation model, CC BY 4.0) may be used: the owner decided on
+  14.12.2026 that it is an elevation model, not imagery, so the imagery rule does not apply to it; never touch the `corrugatedworks/udp` repository; no model names in commits or PRs.
   Never name other 3D map or site-model products or websites (ones looked at for ideas) in files, commits, PR titles
   or bodies, or issues; write the ideas as our own. A removal commit or PR does not say what was removed.
 - When the owner says so in chat, Claude may merge a PR.
@@ -97,7 +98,7 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR open, builds on PR #43)
+## Last done: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
 
 - **Scale:** the shared local plane took 110 540 m a degree of latitude, so plans and models were 0.45–0.65% short
   north–south. `ATUtm.mpd(lat)` gives metres per degree from the WGS84 radii; `ATUtm.local` and every inline
@@ -111,7 +112,15 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 - Open: no Blender with COLLADA here (removed in Blender 5), so the `.dae` is checked with three.js only; not opened
   in SketchUp, ArchiCAD or Revit; OBJ has no `.mtl` (colours come with `.glb` / `.dae`); IFC leaves lines and labels out.
 
-## Earlier: data gaps in Site Model (part A of "Next options", 14.12.2026, PR open, builds on PR #42)
+## Earlier: place names redrawn (15.12.2026, PR #44)
+
+The owner found the labels ugly. Names are now drawn on a 2D layer over the view (`namesCv`, `drawNames`), one
+layout for the view, plan PNG (`planPng`) and plan SVG (`planNames`): `layoutNames` tries four sides per dot, tier
+first (1 Wikidata, 2 Overture landmarks, 3 the rest), never overlaps, keeps clear of the card and tool bar, caps the
+view at 5–16. `NOT_A_PLACE` drops firms and flats; all-caps names get sentence case, "(İstanbul)" is cut. Waiting
+for the owner's view of the screenshots (sizes, ink and halo are in `NAME` and `nameInk`).
+
+## Earlier: data gaps in Site Model (part A of "Next options", 14.12.2026, PR #43)
 
 One commit per item; all read live in the browser, CORS and Range checked first (results in the table of part A).
 - **Satlas 2.5 m imagery**: first row of Ground layer › Imagery, above Sentinel-2 (`ATSentinel.satlas`, WebP tiles of
@@ -122,9 +131,8 @@ One commit per item; all read live in the browser, CORS and Range checked first 
   bucket `climate-and-sustainability/gem-15_v1.1.0/<p40_p20>/w<lng>s<lat>/dtm/zall/mosaic.tif`, UTM, float), else
   GEDTM30 v1.2 (30 m, one world COG; float with predictor 2, which `cog.js` now reads); national lidar from Mapterhorn
   (zoom ≥ 13) is kept; gaps from the surface tiles. Progress, report, credits name the source and shares
-  (`ATTerrain.load(..., { ground })`, `bareHeights`, `cogHeights`, `T.ground`). The brief said the owner allowed GEM-15
-  on 14.12.2026 (an elevation model, not imagery); the rule line about it in "How to work" was not written here: the
-  owner should confirm it and add it.
+  (`ATTerrain.load(..., { ground })`, `bareHeights`, `cogHeights`, `T.ground`). The owner allowed GEM-15 on 14.12.2026
+  (an elevation model, not imagery); the rule is in "How to work".
 - **Measured tree heights without the proxy**: `ATCanopy.MIRROR` = `data.source.coop/tge-labs/meta-chm-v2` (same quadkey
   names, CORS); the switch is always shown and on; a proxy (`chmProxy`, `?chm=`) is used instead when set.
 - **National adapters** (`ATOpen.national(site)` in `assets/lib/opendata.js`): Netherlands 3DBAG LoD 2.2 roofs (switch
@@ -227,7 +235,7 @@ gaps of part A (Satlas, bare ground, canopy without proxy, 3DBAG, TKGM) built (P
 item 2** unless the owner says otherwise.
 
 **A. Data sources (state on 14.12.2026).** The registry `assets/lib/sources.js` lists every source the tools use (42
-after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sources the "Last done" section above.
+after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sources the "Earlier: data gaps" section above.
 
 | Source | For | State |
 |---|---|---|
@@ -249,8 +257,8 @@ after the data-gaps PR). CORS results: `RD.md` Ek A, and for the data-gaps sourc
 
 | # | Work | Value / size | Depends on |
 |---|---|---|---|
-| 1 | ~~**Edit building heights in the 3D view**~~ done (PR open): click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
-| 2 | Map instead of a black screen, then a staged build (ground first, buildings after); 1 km now ~50–60 s of black | H / M | – |
+| 1 | ~~**Edit building heights in the 3D view**~~ done (PR #40): click a building, drag an arrow or click it and type a value (m or floors); edits go to every export (3dm, stl, laser, plan), the project file and the Share link; undo / reset all. The click on a building already says what is there (`infoAt`) | H / M | next, asked by the owner on 14.12.2026 |
+| 2 | Staged build: show the ground as soon as it loads, buildings and analyses after. Today the "Building model" progress card shows during the build (1 km ~50–60 s), but the model appears only at the end | M / M | – |
 | 3 | Purpose presets: Laser model · Rhino context · Analysis sheet · 3D print, a short choice before the first build | H / M | – |
 | 4 | Parcel analysis: cut/fill volume, slope, level difference, best orientation | H / M | – |
 | 5 | ~~Export by target program~~ done (exports PR, 15.12.2026), plus glTF/GLB (later IFC4, 3MF), with a coordinate system choice (UTM; absolute, or centred with the offset kept in the file) | H / M–L | – |
