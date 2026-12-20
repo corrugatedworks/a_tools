@@ -181,7 +181,7 @@ Data: map tiles © OpenStreetMap contributors (openstreetmap.org standard tiles,
 
 ## License
 
-The code is MIT-licensed (see `LICENSE`), © 2026 Utku Coşkuner. The data the tools read is **not** covered by it: each source keeps its own licence (ODbL for OpenStreetMap, CC BY 4.0 and so on, listed below). Each sheet credits the sources it used.
+The code is under the PolyForm Noncommercial License 1.0.0 (see `LICENSE`), © 2026 Utku Coşkuner: you may read, use and change it for any non-commercial purpose; selling it or using it commercially is not allowed. The data the tools read is **not** covered by it: each source keeps its own licence (ODbL for OpenStreetMap, CC BY 4.0 and so on, listed below). Each sheet credits the sources it used.
 
 ## Data sources and credits
 
