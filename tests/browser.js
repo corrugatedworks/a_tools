@@ -403,6 +403,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       let m;
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if ((m = q.match(/npm\/rhino3dm@8\.17\.0\/(.*)$/))) return file(r, path.join(NM, 'rhino3dm', m[1]));
+      if ((m = q.match(/npm\/pdfjs-dist@6\.5\.438\/(.*)$/))) return file(r, path.join(NM, 'pdfjs-dist', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -454,6 +455,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.waitForFunction(() => TM.UNDER && TM.REF && TM.M.parcel, null, { timeout: 30000 }).catch(e => p.errs.push('files: ' + e.message)); await p.waitForTimeout(300);
     const files = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()), L = TM.laser(); return { parcel: M.parcel && Math.round(M.parcel.area), gj: g.features.filter(f => f.properties.layer === 'parcel').length, svg: /id="Parcel"/.test(TM.planSvg()) && /id="Underlay"/.test(TM.planSvg()), scene: TM.exportScene().lines.filter(l => l.layer === 'Site::Parcel').length, ref: !!TM.REF && TM.REF.size.z > 25, under: !!TM.UNDER, laserLines: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), laserBld: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.score.length, 0), nums: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.nums.length, 0), blocks: L.blocks.length, note: document.getElementById('refNote').textContent }; });
     ok(files.parcel > 21000 && files.parcel < 23000 && files.gj === 1 && files.svg && files.scene === 1 && files.ref && files.under, `Site Model: a parcel (GeoJSON), a reference model (OBJ, Y up) and an underlay load and show in the plan and the 3D file ${JSON.stringify(files)}`);
+    // A PDF underlay: pdf.js (the CDN copy, checked by its SHA-384, here served from node_modules) draws page 1.
+    const pdf = await p.evaluate(async () => {
+      const src = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R>>endobj\n4 0 obj<</Length 26>>stream\n0 0 0 rg 50 25 100 50 re f\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n';
+      try { const u = await ATImport.underlay(new File([src], 'plan.pdf', { type: 'application/pdf' })), g = u.canvas.getContext('2d'), px = (x, y) => [...g.getImageData(x, y, 1, 1).data.slice(0, 3)];
+        return { w: u.w, h: u.h, mm: u.pageMm.map(Math.round), mid: px(u.w / 2, u.h / 2), corner: px(5, 5) }; } catch (e) { return { err: e.why || e.message }; } });
+    ok(pdf.w === 2400 && pdf.h === 1200 && pdf.mm[0] === 71 && pdf.mid.every(v => v < 40) && pdf.corner.every(v => v > 240), `Site Model: a PDF underlay is drawn by pdf.js 6 (page 1, a black box on white, 71 mm wide) ${JSON.stringify(pdf)}`);
     ok(files.laserLines > 3 && files.laserBld > files.blocks / 2 && files.nums > 10, 'Site Model: laser plates carry the streets, the parcel, the building outlines and their numbers');
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);

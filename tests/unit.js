@@ -381,6 +381,27 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
+// Content-Security-Policy: every page has one, scripts only from the site and jsDelivr (and the visit counter), no
+// inline script or handler but the Site Model's import map, whose hash in the policy must match it (change the map →
+// put the hash this check prints into the policy).
+{
+  const crypto = require('crypto'), pages = ['index.html', 'sources.html', ...fs.readdirSync(path.join(root, 'tools')).map(t => `tools/${t}/index.html`)]
+    .filter(f => fs.existsSync(path.join(root, f))), bad = [];
+  const okToken = t => ["'self'", 'https://cdn.jsdelivr.net', 'https://gc.zgo.at', 'blob:', "'unsafe-eval'", "'wasm-unsafe-eval'"].includes(t) || /^'sha256-[A-Za-z0-9+/]+=*'$/.test(t);
+  for (const f of pages) {
+    const s = fs.readFileSync(path.join(root, f), 'utf8'), csp = (/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(s) || [])[1] || '';
+    const src = ((/script-src ([^;]*)/.exec(csp) || [])[1] || '').trim();
+    if (!src || !src.split(/\s+/).every(okToken) || !/object-src 'none'/.test(csp) || !/base-uri 'self'/.test(csp)) bad.push(f + ': policy');
+    for (const m of s.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+      if (/\ssrc=/.test(m[1])) continue;
+      if (!/type="importmap"/.test(m[1])) { bad.push(f + ': inline script'); continue; }
+      const h = crypto.createHash('sha256').update(m[2].replace(/\r\n?/g, '\n')).digest('base64');
+      if (!src.includes(`'sha256-${h}'`)) bad.push(f + `: import map hash, now 'sha256-${h}'`);
+    }
+    if (/<[a-z][^>]*\son[a-z]+=["']/i.test(s.replace(/<script[\s\S]*?<\/script>/g, ''))) bad.push(f + ': inline handler');
+  }
+  ok(pages.length >= 18 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
+}
   Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.

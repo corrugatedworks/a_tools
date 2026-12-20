@@ -19,7 +19,7 @@ The proxy is optional since December 2026: without it the Site Model reads the s
 5. Check it: open `https://atools-chm.netlify.app` (a short page about the proxy appears).
 6. Tell a_tools the address. In GitHub open `assets/atools.js`, press the pencil, change `chmProxy: ''` to `chmProxy: 'https://atools-chm.netlify.app'` and commit. Once the live branch has it, every visitor gets measured tree heights.
    To try it before that, open the tool once with `?chm=` and the address, for example `https://corrugatedworks.github.io/a_tools/tools/terrain-model/?chm=https://atools-chm.netlify.app`. The page asks first, then that browser remembers it; `?chm=` with nothing after it forgets it. Only `https://` addresses are taken.
-7. Other sites (a fork, a local copy) need their address in the **ALLOWED_ORIGINS** environment variable of the Netlify site (comma separated; default `https://corrugatedworks.github.io,http://localhost:8000,http://127.0.0.1:8000`; `*` allows any).
+7. Other sites (a fork, a local copy) need their address in the **ALLOWED_ORIGINS** environment variable of the Netlify site (comma separated; default `https://corrugatedworks.github.io,http://localhost:8000,http://127.0.0.1:8000`; `*` allows any). Requests from any other site, or with no `Origin` header at all (scripts, hotlinks), are refused with 403, so others cannot use up the free quota through it.
 
 ## Kurulum (Türkçe)
 
@@ -38,7 +38,7 @@ yalnız o kopya yanıt vermezse gerekir (gece çalışan veri kontrolü `meta-ch
 4. **Site configuration → Change site name** ile örneğin `atools-chm` adını verin. Adres `https://atools-chm.netlify.app` olur.
 5. Kontrol: `https://atools-chm.netlify.app` adresini açın; proxy'yi anlatan kısa bir sayfa görünmeli.
 6. Adresi a_tools'a yazın: GitHub'da `assets/atools.js` dosyasını açın, kalem simgesine basın, `chmProxy: ''` satırını `chmProxy: 'https://atools-chm.netlify.app'` yapın ve commit edin. Canlı dal bunu aldığında herkes ölçülmüş ağaç boylarını görür.
-   Önce denemek isterseniz aracı bir kez şu adresle açın: `https://corrugatedworks.github.io/a_tools/tools/terrain-model/?chm=https://atools-chm.netlify.app`. Sayfa önce sorar, onaylarsanız tarayıcı bunu hatırlar; `?chm=` (boş) ile unutturabilirsiniz. Yalnız `https://` adresleri kabul edilir.
+   Önce denemek isterseniz aracı bir kez şu adresle açın: `https://corrugatedworks.github.io/a_tools/tools/terrain-model/?chm=https://atools-chm.netlify.app`. Sayfa önce sorar, onaylarsanız tarayıcı bunu hatırlar; `?chm=` (boş) ile unutturabilirsiniz. Yalnız `https://` adresleri kabul edilir. Proxy yalnız izin verilen sitelerden (`ALLOWED_ORIGINS`) gelen istekleri yanıtlar; başka sitelerden ya da `Origin` başlığı olmadan gelenleri 403 ile reddeder, böylece başkaları ücretsiz kotayı harcayamaz.
 
 ## What the tool does with it
 
