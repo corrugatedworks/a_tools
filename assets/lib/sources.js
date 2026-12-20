@@ -92,7 +92,7 @@ const S = [
     probe: { url: 'https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png', tile: 10 } },
   { id: 'openaerialmap', name: 'OpenAerialMap catalogue', licence: 'per image', tools: ['site-model'],
     probe: { url: 'https://api.openaerialmap.org/meta?bbox=28.9,40.9,29.1,41.1&limit=1' },
-    known: 'its API sends CORS only to map.openaerialmap.org; needs the Netlify proxy (NEXT.md)' },
+    known: 'its API sends CORS only to map.openaerialmap.org; needs the Netlify proxy (netlify/README.md)' },
 
   // ---------- Sun, weather and climate ----------
   { id: 'om-archive', name: 'Open-Meteo ERA5 archive', licence: 'CC BY 4.0', tools: ['climate', 'site-model', 'site-sheet'],
