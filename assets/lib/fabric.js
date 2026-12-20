@@ -25,7 +25,7 @@ function parse(j, site, R) {
   const out = { R, buildings: [], roads: [], water: [], coast: [], green: [] };
   j.elements.forEach(el => {
     const t = el.tags || {};
-    if (t.building) out.buildings.push(rings(el));
+    if (t.building) { if (!underground(t)) out.buildings.push(rings(el)); }
     else if (t.highway) out.roads.push({ line: rings(el)[0], kind: t.highway });
     else if (t.natural === 'coastline') out.coast.push(rings(el)[0]);
     else if (t.natural === 'water' || t.waterway) out.water.push(rings(el));
@@ -171,6 +171,25 @@ function outlineId(g) {
   return (a >>> 0).toString(36).padStart(7, '0') + ((b >>> 0) % 1296).toString(36).padStart(2, '0');
 }
 
+// Things OpenStreetMap maps as buildings that lie under the ground (a metro station, an underground car park, a
+// tunnel): never extruded. layer below 0, location=underground or tunnel=yes.
+const underground = t => num(t.layer) < 0 || num(t['building:layer']) < 0 || t.location === 'underground' || t['building:location'] === 'underground' || t.tunnel === 'yes';
+// Historic and religious areas that carry no building tag (a caravanserai drawn as a multipolygon, a monastery, a
+// church or museum outline): drawn as buildings with a landmark rule height. Castles and forts are left out, their walls
+// and towers are made from the wall lines. Places of worship and museums only up to 2500 m² (larger ones are the precinct).
+const HIST_AREA = /^(caravanserai|monastery|church|mosque|building|manor|tomb|temple|palace|mansion|synagogue|chapel|cathedral|basilica|house|hammam|bath|madrasa|han|inn)$/;
+function landmarkArea(t) {
+  if (t.building || t['building:part']) return null;
+  if (HIST_AREA.test(t.historic || '')) return t.historic;
+  if (t.amenity === 'place_of_worship') return t.religion === 'muslim' ? 'mosque' : /^(christian|jewish)$/.test(t.religion || '') ? 'church' : 'temple';
+  if (t.tourism === 'museum') return 'museum';
+  return null;
+}
+// A rule height for a landmark area by its kind (metres), or null.
+const AREA_H = [[/caravanserai|^han$|^inn$/, () => 9], [/mosque/, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/church|chapel|cathedral|basilica|synagogue|monastery|temple/, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
+  [/tomb|hammam|bath/, () => 7], [/madrasa/, () => 9], [/palace|mansion|manor/, a => Math.min(24, Math.max(10, 6 + Math.sqrt(a) * 0.25))], [/museum|building|house/, a => Math.min(18, Math.max(8, 5 + Math.sqrt(a) * 0.15))]];
+const areaHeight = (kind, a) => { const r = AREA_H.find(([re]) => re.test(kind)); return r ? r[1](a) : null; };
+
 // Overpass JSON → [{ gid, outer, holes, z0, z1, known, est, landmark }] in local metres; ground(x, y) gives the terrain height;
 // ghsl (from ATGhsl.built or .load) estimates unknown heights, est says which source was used: 'ghsl' (90 m average),
 // 'ghsl-c' (the 10 m class, alone or bounding the average), 'default', 'wikidata' or 'landmark rule'; use and band are
@@ -181,7 +200,8 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   const inBox = r => r.some(([x, y]) => Math.abs(x) <= R && Math.abs(y) <= R);
   j.elements.forEach(el => {
     const t = el.tags || {};
-    if (!t.building && !t['building:part']) return;
+    const lmKind = landmarkArea(t);
+    if ((!t.building && !t['building:part'] && !lmKind) || underground(t)) return;
     let ps = [];
     if (el.type === 'way' && el.geometry && el.geometry.length > 3) ps = [{ outer: el.geometry.map(P), holes: [], g: el.geometry }];
     else if (el.type === 'relation') {
@@ -195,9 +215,20 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     ps.forEach(p => {
       const outer = clean(p.outer, true);
       if (outer.length < 3 || !inBox(outer) || Math.abs(signedArea(outer)) < 2) return;
-      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a: Math.abs(signedArea(outer)), gid: outlineId(p.g), part: !t.building || t.building === 'no' });
+      const a = Math.abs(signedArea(outer));
+      if (lmKind && a > (t.historic && !/^(mosque|church|chapel|synagogue)$/.test(t.historic) ? 20000 : 2500)) return;
+      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a, gid: outlineId(p.g), part: !lmKind && (!t.building || t.building === 'no'), lm: lmKind });
     });
   });
+  // A landmark area that has real buildings on it (a museum outline around its halls, a mosque outline drawn twice) adds
+  // nothing: only the ones that stand alone become buildings.
+  const mid0 = r => [r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length];
+  polys.filter(pg => pg.lm).forEach(pg => {
+    const c = mid0(pg.outer), real = polys.filter(q => !q.lm && !q.part);
+    const covered = real.reduce((s, q) => s + (inside(mid0(q.outer), pg.outer) ? q.a : 0), 0);
+    if (covered >= pg.a * 0.25 || real.some(q => inside(c, q.outer))) pg.drop = true;
+  });
+  for (let k = polys.length - 1; k >= 0; k--) if (polys[k].drop) polys.splice(k, 1);
   // Building parts (building:part) give a landmark its real volumes (a dome on its drum, minarets, wings). An outline
   // whose parts cover a third of it or more is drawn by its parts alone; with fewer, both stay.
   const parts = polys.filter(pg => pg.part);
@@ -207,6 +238,9 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     const drop = new Set(polys.filter(pg => !pg.part && pm.reduce((s, q) => s + (inside(q.c, pg.outer) ? q.a : 0), 0) >= pg.a / 3));
     for (let k = polys.length - 1; k >= 0; k--) if (drop.has(polys[k])) polys.splice(k, 1);
   }
+  // A mosque with no roof shape and no volumes of its own in the data gets a central dome by rule (see roofPlan).
+  const bigParts = parts.filter(q => q.t['tower:type'] !== 'minaret' && q.t['building:part'] !== 'minaret');
+  polys.forEach(pg => { if (!pg.part && pg.t.building === 'mosque' && pg.t.religion === 'muslim' && !pg.t['roof:shape'] && !bigParts.some(q => inside(mid0(q.outer), pg.outer))) pg.domeRule = true; });
   // Each landmark item goes to the building it stands in, else the nearest within 15 m, among those with no height.
   const claim = new Map();
   (heritage || []).forEach(w => {
@@ -228,14 +262,15 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     const bin = ghsl && ghsl.cls ? ghsl.cls.of(outer) : null;
     if (!oh.known) {
       const cx = outer.reduce((s, q) => s + q[0], 0) / outer.length, cy = outer.reduce((s, q) => s + q[1], 0) / outer.length;
-      const w = claim.get(pg);
-      if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name; }
+      const w = claim.get(pg), ah = pg.lm ? areaHeight(pg.lm + ' ' + (t.historic || ''), a) : null;
+      if (!w && pg.lm) { h = ah || defH; est = ah ? 'landmark rule' : 'default'; landmark = t.name || null; }
+      else if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name; }
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
       }
     }
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
   });
 }
 
@@ -394,6 +429,8 @@ function roofPlan(m, floorH = 3, guess = false) {
     const total = m.z1 - m.zm, area = Math.abs(signedArea(r));
     if (area >= 30 && area <= 300 && total >= 4 && total <= 10) { kind = 'hipped'; guessed = true; }
   }
+  let ruleDome = false;
+  if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && Bd.hw <= 30 && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
   if (!kind) return null;
   const B = obb(r); if (!B || B.hw < 1) return null;
   if (kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return null;   // pitched roofs only on outlines close to a rectangle
@@ -402,6 +439,7 @@ function roofPlan(m, floorH = 3, guess = false) {
   const span = kind === 'gabled' && across ? B.hl : B.hw;
   let roofH = num(t['roof:height']) || (num(t['roof:levels']) ? num(t['roof:levels']) * floorH : null), given = roofH != null;
   if (!given) roofH = kind === 'dome' ? Math.min(B.hw, B.hl) : kind === 'skillion' ? 2 * B.hw * Math.tan(pitch) : kind === 'pyramidal' ? Math.min(B.hw, B.hl) * Math.tan(pitch) : span * Math.tan(pitch);
+  if (ruleDome) roofH = Math.min(B.hw * 0.55, 14);   // the dome's rise: about half its radius, at most 14 m
   roofH = Math.min(roofH, kind === 'dome' ? 30 : 14);
   let total = m.z1 - m.zm, wallH;
   const onTop = !num(t.height) && num(t['building:levels']) && !num(t['roof:levels']) && !num(t['roof:height']) && !guessed;
@@ -490,5 +528,5 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
   return { n, guessed: g };
 }
 
-window.ATFabric = { roofKind, roofPlan, roofSolid, roofs, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

@@ -155,7 +155,7 @@ async function build() {
 
   // Layers from OSM.
   step('shape', 'run');
-  const lay = j ? ATLand.parse(j, o, half) : { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], sea: [] };
+  const lay = j ? ATLand.parse(j, o, half) : { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], sea: [], metro: [] };
   if (j && !lay.sea.length && j.sea.length) { const Lc = ATUtm.local(o), P = r => r.map(([lng, lat]) => Lc.xy(lat, lng)); lay.sea = j.sea.map(pg => ({ outer: P(pg.outer), holes: pg.holes.map(P) })); }
   if (!want.r) { lay.roads = []; lay.rails = []; }
   if (!want.w) { lay.water = []; lay.waterways = []; lay.sea = []; }
@@ -185,7 +185,9 @@ async function build() {
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = r.buildings; lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings.
   const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt));
-  buildings = buildings.concat(walls, decks);
+  // Minarets, bell towers and monuments (OpenStreetMap nodes) by rule, next to the mosque or church they belong to.
+  const spires = want.b ? cut(ATLand.spireSolids({ spires: lay.spires || [], monuments: lay.monuments || [] }, buildings, WD, gAt)) : [];
+  buildings = buildings.concat(walls, spires, decks);
   // Sea floor under the sea (the model ground only; the analysis keeps the sea at 0 m).
   let seaDepth = 0;
   if (BA && seaMask) { seaDepth = ATOpen.seaFloor(T, seaMask, BA); ATTerrain.stats(T); shaped.push(`sea floor to ${Math.round(seaDepth)} m`); }
@@ -567,6 +569,8 @@ function paint(px, { trees = false, buildings = true } = {}) {
     rs.filter(r => r.car).forEach(r => { g.beginPath(); path(r.pts); g.strokeStyle = st.road; g.lineWidth = Math.max(1, r.width * k); g.stroke(); });
     L.rails.filter(r => !r.tunnel).forEach(r => { g.beginPath(); path(r.pts); g.strokeStyle = st.rail; g.lineWidth = Math.max(1, 1.4 * k + 0.5); g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]); });
   }
+  // Metro lines under the ground (dashed), when switched on.
+  if ($('sMetro').checked && L.metro) { g.lineCap = 'butt'; g.lineJoin = 'round'; g.strokeStyle = style === 'sat' ? '#ffd27a' : '#b4552d'; g.lineWidth = Math.max(1.4, 2.2 * px / 2048); g.setLineDash([8 * px / 2048 + 2, 5 * px / 2048 + 2]); L.metro.forEach(r => { g.beginPath(); path(r.pts); g.stroke(); }); g.setLineDash([]); }
   if (buildings && $('sBuild').checked) M.buildings.forEach(b => !b.bridge && poly(b, st.build));
   if (M.parcel) { g.save(); g.strokeStyle = '#c8553d'; g.lineWidth = Math.max(2, 3 * px / 2048); g.setLineDash([10 * px / 2048, 6 * px / 2048]); g.lineJoin = 'round'; M.parcel.rings.forEach(r => { g.beginPath(); path(r); if (r.closed) g.closePath(); g.stroke(); }); g.restore(); }
   if (trees && $('sTrees').checked) { g.fillStyle = style === 'ink' ? 'rgba(27,27,25,0.12)' : 'rgba(80,100,60,0.35)'; M.trees.forEach(t => { g.beginPath(); g.arc(X(t.x), Y(t.y), Math.max(0.8, t.r * k), 0, 7); g.fill(); }); }
@@ -1281,7 +1285,7 @@ function repaint() {
 seg('style', v => { $('satBox').hidden = v !== 'sat'; styleRamps(v); repaint(); });
 $('mapOn').addEventListener('change', () => ensureExtra($('mapOn').value));
 $('season').addEventListener('change', () => { drawRose(); repaint(); });
-['satSrc', 'mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
+['satSrc', 'mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
 $('sBuild').addEventListener('change', () => { if (parts.buildings) { parts.buildings.visible = $('sBuild').checked; repaint(); } });
 $('sTrees').addEventListener('change', () => { if (parts.trees) { parts.trees.visible = $('sTrees').checked; requestRender(); } });
 $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels.visible = $('sLabels').checked; requestRender(); } });
@@ -1458,6 +1462,7 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const clipR = r => r.map(p => [Math.max(-half, Math.min(half, p[0])), Math.max(-half, Math.min(half, p[1]))]);
   [...M.lay.sea, ...M.lay.water].forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Water', [86, 132, 170]), pts: drape(clipR(r), 0.05), closed: true, name: pg.name || 'water' })));
   M.lay.waterways.filter(w => !w.tunnel).forEach(w => clipLine(w.pts, half).forEach(pts => X.lines.push({ layer: layer('Water::Streams', [86, 132, 170]), pts: drape(pts, 0.05), name: [w.kind, w.name].filter(Boolean).join(' ') })));
+  if ($('sMetro').checked) (M.lay.metro || []).forEach(r => clipLine(r.pts, half).forEach(pts => X.lines.push({ layer: layer('Metro (underground)', [180, 85, 45]), pts: drape(pts, -3), name: r.line || 'metro' })));
   if ($('sFlow').checked) M.A.streams.forEach(s => X.lines.push({ layer: layer('Water::Flow lines', [130, 170, 200]), pts: drape(s.pts, 0.05), name: Math.round(s.area / 1e4) + ' ha' }));
   // Analysis outlines: flood band, catchments, sea level rise by 2100.
   const AP = analysisPolys(), outline = (L, c, pg, name) => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer(L, c), pts: drape([...r, r[0]], 0.1), closed: true, name }));
@@ -1784,10 +1789,11 @@ function geoFeatures() {
   const ci = contourInterval() || M.interval;
   ATTerrain.contours(M.T, ci).forEach(l => F.push({ type: 'Feature', properties: { layer: 'contour', elevation: l.z, index: Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6 }, geometry: { type: 'LineString', coordinates: l.pts.map(ll) } }));
   M.lay.roads.forEach(r => clipLine(r.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: r.car ? 'road' : 'path', highway: r.kind, name: r.name, width: r.width, bridge: r.bridge, tunnel: r.tunnel }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
+  (M.lay.metro || []).forEach(r => clipLine(r.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'metro', line: r.line, name: r.name, ref: r.ref, level: r.layer }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   [...M.lay.water, ...M.lay.sea].forEach(pg => F.push({ type: 'Feature', properties: { layer: 'water', name: pg.name || '' }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
-  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.spire ? 'tower' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
   M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src, height_measured: !!t.measured }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
@@ -1899,6 +1905,7 @@ function planSvg() {
     const AP = analysisPolys(), pgs = kind === 'flood' ? AP.flood.filter(f => f.level === 2).flatMap(f => f.polys) : kind === 'basins' ? AP.basins.flatMap(b => b.polys) : slrPolys($('slrSel').value).flatMap(l => l.polys);
     s += layerG('Analysis outlines', pgs.map(pg => `<path d="${dp(pg)}" fill="none" stroke="#2f6690" stroke-width="0.25"/>`).join(''));
   }
+  if ($('sMetro').checked && L.metro) s += layerG('Metro (underground)', L.metro.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#b4552d" stroke-width="0.35" stroke-dasharray="3 1.5"/>`).join(''));
   if ($('sFlow').checked) s += layerG('Flow lines', M.A.streams.map(f => `<path d="${d(f.pts)}" fill="none" stroke="#5f8fb5" stroke-width="${Math.max(0.15, Math.log10(f.area / 1e4 + 1) * 0.35).toFixed(2)}" stroke-linecap="round"/>`).join(''));
   s += layerG('Trees', M.trees.filter(t => t.kind !== 'shrub' || t.r * mm > 0.3).map(t => `<circle cx="${X(t.x)}" cy="${Y(t.y)}" r="${Math.max(0.2, t.r * mm).toFixed(2)}"/>`).join(''), `fill="#7d9468" fill-opacity="0.35" stroke="#5d7350" stroke-width="0.06"`);
   s += layerG('Buildings', M.buildings.map(b => `<path d="${dp(b)}" fill-rule="evenodd"/>`).join(''), `fill="#2b2a27"`);
@@ -2357,7 +2364,7 @@ $('filesClear').addEventListener('click', () => {
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xGeom', 'pPaper', 'pOrient', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lMat', 'lVx', 'lBld', 'lRoad', 'lNum', 'lHollow', 'lGap', 'lBase', 'lBaseMat', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBMat', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
