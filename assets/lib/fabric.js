@@ -241,6 +241,20 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   // A mosque with no roof shape and no volumes of its own in the data gets a central dome by rule (see roofPlan).
   const bigParts = parts.filter(q => q.t['tower:type'] !== 'minaret' && q.t['building:part'] !== 'minaret');
   polys.forEach(pg => { if (!pg.part && pg.t.building === 'mosque' && pg.t.religion === 'muslim' && !pg.t['roof:shape'] && !bigParts.some(q => inside(mid0(q.outer), pg.outer))) pg.domeRule = true; });
+  // A long mosque outline (hall and courtyard drawn as one, 1200 m² and up, about twice as long as wide) is cut into a
+  // square hall at the end that faces Mecca and the courtyard behind it (8 m); the hall gets the central dome. Which end
+  // faces Mecca comes from the bearing to the Kaaba. Halls that fill a squarish outline, and outlines with parts, are left alone.
+  const halfPlane = (r, f) => { const o = []; r.forEach((p, i) => { const q = r[(i + 1) % r.length], fp = f(p), fq = f(q); if (fp >= 0) o.push(p); if ((fp >= 0) !== (fq >= 0)) { const t = fp / (fp - fq); o.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } }); return o; };
+  const qibla = (() => { const d = Math.PI / 180, f1 = site.lat * d, f2 = 21.4225 * d, dl = (39.8262 - site.lng) * d; return Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)); })();
+  for (let k = polys.length - 1; k >= 0; k--) {
+    const pg = polys[k], t = pg.t;
+    if (pg.part || pg.lm || t.building !== 'mosque' || t.religion !== 'muslim' || t['roof:shape'] || pg.holes.length || pg.a < 1200 || bigParts.some(q => inside(mid0(q.outer), pg.outer))) continue;
+    const B = obb(pg.outer); if (!B || B.hl / B.hw < 1.4 || B.fill < 0.8 || B.hw < 12 || B.hw > 30) continue;
+    const sg = (B.u[0] * Math.sin(qibla) + B.u[1] * Math.cos(qibla)) >= 0 ? 1 : -1, cut = hl => p => sg * ((p[0] - B.c[0]) * B.u[0] + (p[1] - B.c[1]) * B.u[1]) - hl;
+    const hall = halfPlane(pg.outer, cut(B.hl - 2 * B.hw)), court = halfPlane(pg.outer, p => -cut(B.hl - 2 * B.hw)(p));
+    if (hall.length < 3 || court.length < 3 || Math.abs(signedArea(court)) < 20) continue;
+    polys.splice(k, 1, { ...pg, outer: hall, a: Math.abs(signedArea(hall)), gid: pg.gid + 'h', domeRule: true, domeWide: true }, { ...pg, outer: court, a: Math.abs(signedArea(court)), gid: pg.gid + 'c', court: true });
+  }
   // A mosque outline that holds a dome part with no height of its own is the whole complex (hall, courtyard, arcades):
   // the dome part gets the hall's height (about 1.25 × the dome's diameter, at most 45 m), the outline stays low (9 m).
   // A Wikidata height on a mosque with minarets or such a dome belongs to the tallest part (the minarets), not to the footprint.
@@ -258,7 +272,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     const [wx, wy] = w.lat != null ? xy(w.lat, w.lng, site) : [w.x, w.y];
     let best = null, bd = 15;
     polys.forEach(pg => {
-      if (pg.part || osmHeight(pg.t, defH, floorH).known || claim.has(pg)) return;
+      if (pg.part || pg.court || osmHeight(pg.t, defH, floorH).known || claim.has(pg)) return;
       if (inside([wx, wy], pg.outer)) { best = pg; bd = -1; return; }
       if (bd < 0) return;
       const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; }
@@ -271,7 +285,8 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
     let h = oh.h, est = null, landmark = null, towerH = null;
     const bin = ghsl && ghsl.cls ? ghsl.cls.of(outer) : null;
-    if (!oh.known && pg.domeH) { h = pg.domeH; est = 'dome rule'; }
+    if (!oh.known && pg.court) { h = 8; est = 'landmark rule'; landmark = t.name || null; }
+    else if (!oh.known && pg.domeH) { h = pg.domeH; est = 'dome rule'; }
     else if (!oh.known) {
       const cx = outer.reduce((s, q) => s + q[0], 0) / outer.length, cy = outer.reduce((s, q) => s + q[1], 0) / outer.length;
       const w = claim.get(pg), ah = pg.lm ? areaHeight(pg.lm + ' ' + (t.historic || ''), a) : null;
@@ -281,10 +296,11 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
+        if (pg.domeWide) { h = areaHeight('mosque', a); est = 'landmark rule'; landmark = t.name || null; }
       }
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
   });
 }
 
@@ -444,7 +460,7 @@ function roofPlan(m, floorH = 3, guess = false) {
     if (area >= 30 && area <= 300 && total >= 4 && total <= 10) { kind = 'hipped'; guessed = true; }
   }
   let ruleDome = false;
-  if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && Bd.hw <= 14 && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
+  if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && (Bd.hw <= 14 || m.domeWide) && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
   if (!kind) return null;
   const B = obb(r); if (!B || B.hw < 1) return null;
   if (kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return null;   // pitched roofs only on outlines close to a rectangle

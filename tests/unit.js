@@ -609,3 +609,14 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   const sp = LA.spireSolids({ spires: [{ p: [45, 45], kind: 'minaret', h: null, name: '' }] }, ms, [], () => 0);
   ok(sp.length === 1 && sp[0].height === 71, `the minaret takes the Wikidata height (${sp[0] && sp[0].height} m)`);
 }
+
+// A long mosque outline (hall + courtyard, Üç Şerefeli): a square hall at the end facing Mecca (south-east here) with a
+// rule dome, and an 8 m courtyard behind it. A squarish large outline (Eski Cami) is left as one block without a dome.
+{
+  const site = { lat: 41.6781, lng: 26.5592 }, g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }));
+  const J3 = { elements: [{ type: 'way', id: 1, tags: { building: 'mosque', religion: 'muslim', name: 'Uzun Cami' }, geometry: g(-35, -20, 70, 40) }, { type: 'way', id: 2, tags: { building: 'mosque', religion: 'muslim', name: 'Kare Cami' }, geometry: g(200, 0, 55, 55) }] };
+  const ms = F.masses(J3, site, 400, { ground: () => 0 }); F.roofs(ms, { floorH: 3 });
+  const hall = ms.find(b => b.domeRule), court = ms.find(b => b.court), sq = ms.find(b => b.tags.name === 'Kare Cami');
+  ok(hall && court && Math.min(...hall.outer.map(p => p[0])) > -5.5 && Math.max(...court.outer.map(p => p[0])) < -4.5 && court.height === 8 && hall.roof && hall.roof.kind === 'dome' && hall.height > 12, `long mosque: hall at the Mecca end (${hall && Math.round(hall.outer[0][0])} m), ${hall && Math.round(hall.height)} m with a rule dome, courtyard ${court && court.height} m`);
+  ok(sq && !sq.roof && !sq.court && ms.filter(b => b.tags.name === 'Kare Cami').length === 1, 'a large squarish mosque outline stays one block with no rule dome');
+}
