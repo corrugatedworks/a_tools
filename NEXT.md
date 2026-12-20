@@ -104,6 +104,18 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
+## Security review (15–20.12.2026, PRs #46–#49, all merged)
+
+- Done: Playwright 1.66 (#46); outside names escaped (hub site name, Walkability/Sun Study tooltips, Site Model
+  `building:levels`), `?chm=` https only and asks before keeping, SRI on CDN files (#47); workflow `permissions`,
+  actions pinned to SHAs, `tests/package-lock.json` + `npm ci`, Commons credits via `DOMParser` (#48); strict
+  script CSP on every page, inline scripts moved to `tools/<tool>/tool.js` / `assets/hub.js` / `assets/redirect.js`,
+  pdf.js 6.5.438 and the rhino3dm `.wasm` fetched with an integrity check, proxy answers only `ALLOWED_ORIGINS` (#49).
+- Rules for new code are under "How to work in this repo" (Security). `node tests/unit.js` checks every page's policy
+  and prints the import map hash when the map changes.
+- Left on purpose: Site Model keeps `'unsafe-eval'` (rhino3dm builds its bindings with `new Function`); Google Fonts
+  CSS has no SRI (it changes by browser). Not checked yet: the CI run on `main` after #49.
+
 ## Last done: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
 
 - **Scale:** the shared local plane took 110 540 m a degree of latitude, so plans and models were 0.45–0.65% short
