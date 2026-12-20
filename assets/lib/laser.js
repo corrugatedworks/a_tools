@@ -143,6 +143,20 @@ function labelPoint(outer, holes = [], d = 3) {
   }
   return outer[0];
 }
+// The angle (radians) that turns a ring onto its minimum-area bounding rectangle, so its sides run along the axes:
+// rotating the ring by -angle does it. Convex hull, then each hull edge as the axis (rotating calipers, brute force).
+function rectAngle(ring) {
+  const P = ring.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), H = [];
+  for (const dir of [1, -1]) { const lo = H.length; for (const q of dir > 0 ? P : P.slice().reverse()) { while (H.length >= lo + 2 && cr(H[H.length - 2], H[H.length - 1], q) <= 0) H.pop(); H.push(q); } H.pop(); }
+  let best = 0, area = Infinity;
+  H.forEach((a, i) => {
+    const b = H[(i + 1) % H.length], t = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(-t), s = Math.sin(-t);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    H.forEach(([x, y]) => { const u = x * c - y * s, v = x * s + y * c; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); });
+    if ((x1 - x0) * (y1 - y0) < area - 1e-9) { area = (x1 - x0) * (y1 - y0); best = t; }
+  });
+  return best;
+}
 function inside(p, r) {
   let c = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; }
@@ -191,8 +205,10 @@ function layers(sheet) {
     [p.outer, ...(p.holes || []), ...(p.cut || [])].forEach(r => cut.push({ pts: mv(r), closed: true }));
     (p.score || []).forEach(r => score.push({ pts: mv(r), closed: true }));
     (p.lines || []).forEach(l => score.push({ pts: mv(l), closed: false }));
-    if (p.labelAt) strokeText(p.label, p.labelAt[0] + it.dx, p.labelAt[1] + it.dy, p.labelH || 4).forEach(l => num.push({ pts: l, closed: false }));
-    (p.nums || []).forEach(t => strokeText(t.text, t.at[0] + it.dx, t.at[1] + it.dy, t.h || 2).forEach(l => num.push({ pts: l, closed: false })));
+    // text turns with a piece that was turned to fit the sheet (p.rot)
+    const a = p.rot || 0, cs = Math.cos(a), sn = Math.sin(a), spin = (ls, x, y) => (a ? ls.map(l => l.map(([u, v]) => [x + (u - x) * cs - (v - y) * sn, y + (u - x) * sn + (v - y) * cs])) : ls);
+    if (p.labelAt) spin(strokeText(p.label, p.labelAt[0] + it.dx, p.labelAt[1] + it.dy, p.labelH || 4), p.labelAt[0] + it.dx, p.labelAt[1] + it.dy).forEach(l => num.push({ pts: l, closed: false }));
+    (p.nums || []).forEach(t => spin(strokeText(t.text, t.at[0] + it.dx, t.at[1] + it.dy, t.h || 2), t.at[0] + it.dx, t.at[1] + it.dy).forEach(l => num.push({ pts: l, closed: false })));
   });
   return { cut, score, num };
 }
@@ -314,5 +330,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview } = {})
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides };
+window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
 })();

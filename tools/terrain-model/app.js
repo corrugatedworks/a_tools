@@ -2098,7 +2098,7 @@ function sheetWH(id) {
 function laserParams() {
   const scale = +$('lScale').value || 2000, t = +$('lThick').value || 2, vx = +$('lVx').value || 1, [W, H] = sheetWH('lSheet');
   const stepM = t / 1000 * scale / vx;
-  return { scale, t, vx, W, H, stepM, mm: 1000 / scale, hollow: $('lHollow').checked,
+  return { scale, t, vx, W, H, stepM, mm: 1000 / scale, hollow: $('lHollow').checked, nest: $('lNest').checked,
     make: $('lMake').value, bt: +$('lBThick').value || 2, bSheet: sheetWH('lBSheet'),
     base: $('lBase').checked ? { t: +$('lBaseThick').value || 3, sheet: sheetWH('lBaseSheet') } : null };
 }
@@ -2134,7 +2134,7 @@ function laserUi() {
   document.querySelector('[data-x="bstl"]').hidden = !(mk === 'print' || mk === 'mixed');
   pickCount();
 }
-['lScale', 'lThick', 'lVx', 'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH', 'lHollow', 'lRoad', 'lBld', 'lSea'].forEach(id => $(id).addEventListener('change', laserInfo));
+['lScale', 'lThick', 'lVx', 'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH', 'lHollow', 'lRoad', 'lBld', 'lSea', 'lNest'].forEach(id => $(id).addEventListener('change', laserInfo));
 $('lSheet').addEventListener('change', () => scaleOptions());
 ['lSheetW', 'lSheetH'].forEach(id => $(id).addEventListener('change', () => scaleOptions(true)));
 // Douglas–Peucker for closed rings.
@@ -2234,8 +2234,8 @@ function laser() {
   const pv = [frame, ...G.stacked.slice(1).flatMap(rg => rg.flatMap(g => [g.outer, ...g.holes])).map(r => ({ pts: toMm(r), closed: true })), ...blocks.map(x => ({ pts: x.ring.map(mmPt), closed: true }))];
   const name = M.site.name || 'Site', preview = { lines: pv, w: S, h: S, title: [`${name} · 1:${p.scale} · all ${nPl} plates stacked`, 'preview, do not cut'] };
   const groups = [], topo = p.base ? pieces.filter(pc => pc.plate > 0) : pieces;
-  groups.push({ id: 'plates', t: p.t, W: p.W, H: p.H, sheets: ATExport.pack(topo, p.W, p.H), preview, title: `${name} · 1:${p.scale} · ground plates, ${p.t} mm · ${nPl} plates` });
-  if (p.base) groups.push({ id: 'base', t: p.base.t, W: p.base.sheet[0], H: p.base.sheet[1], sheets: ATExport.pack(pieces.filter(pc => pc.plate === 0), ...p.base.sheet), preview, title: `${name} · 1:${p.scale} · base plate, ${p.base.t} mm` });
+  groups.push({ id: 'plates', t: p.t, W: p.W, H: p.H, sheets: ATExport.pack(topo, p.W, p.H, 4, { mode: p.nest ? 'shape' : null }), preview, title: `${name} · 1:${p.scale} · ground plates, ${p.t} mm · ${nPl} plates` });
+  if (p.base) groups.push({ id: 'base', t: p.base.t, W: p.base.sheet[0], H: p.base.sheet[1], sheets: ATExport.pack(pieces.filter(pc => pc.plate === 0), p.base.sheet[0], p.base.sheet[1], 4, { mode: p.nest ? 'shape' : null }), preview, title: `${name} · 1:${p.scale} · base plate, ${p.base.t} mm` });
   const g0 = groups[0];
   return { sheets: g0.sheets, W: g0.W, H: g0.H, title: g0.title, plates: nPl, pieces: pieces.length, regions: G.regions, base, stepM: p.stepM, blocks, groups, preview, note: G.note };
 }
@@ -2289,16 +2289,25 @@ function blockSheets() {
   if (p.make === 'off' || p.make === 'print') throw Object.assign(new Error('none'), { why: p.make === 'off' ? 'The buildings are set to Not made.' : 'The buildings are 3D printed: download the .stl.' });
   if (!cutBl.length) throw Object.assign(new Error('none'), { why: bl.length ? 'All the buildings are picked for 3D printing.' : 'There are no buildings big enough at this scale.' });
   const pieces = [];
+  const nest = $('lNest').checked, rot = (r, a) => { const c = Math.cos(a), s = Math.sin(a); return r.map(([x, y]) => [x * c - y * s, x * s + y * c]); };
   cutBl.forEach(x => {
-    let r = x.ring.map(([a, b]) => [a * p.mm, b * p.mm]); if (ATTerrain.signedArea(r) < 0) r = r.slice().reverse();
-    const xs = r.map(q => q[0]), ys = r.map(q => q[1]), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), hs = 1.4;
-    const n = wood ? 1 : x.layers;
-    for (let i = 0; i < n; i++) {
-      // Number (and on the first piece the height or the count) engraved beside the footprint: small ones have no room inside.
-      const sub = i ? '' : wood ? x.hMm.toFixed(1) : `×${n}`, tw = Math.max(String(x.no).length * 1.56 * hs, sub.length * 1.56 * hs * 0.75), cx = x1 + 1 + tw / 2, cy = (y0 + y1) / 2;
-      pieces.push({ outer: r, holes: [], score: [], label: String(x.no), labelAt: sub ? [cx, cy + hs * 0.65] : [cx, cy], labelH: hs, nums: sub ? [{ text: sub, at: [cx, cy - hs * 0.75], h: hs * 0.75 }] : [],
-        packBox: [[Math.min(...xs), Math.min(y0, cy - hs * 1.3)], [x1 + 2 + tw, Math.max(y1, cy + hs * 1.3)]] });
-    }
+    let r0 = x.ring.map(([a, b]) => [a * p.mm, b * p.mm]); if (ATTerrain.signedArea(r0) < 0) r0 = r0.slice().reverse();
+    // Fitted tightly, a block lies on its minimum-area rectangle (its sides along the sheet's edges), either way round.
+    const turned = nest ? rot(r0, -ATLaser.rectAngle(r0)) : r0, hs = 1.4, n = wood ? 1 : x.layers;
+    const make = (r, i, below) => {
+      const xs = r.map(q => q[0]), ys = r.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      // Number (and on the first piece the height or the count) engraved beside or under the footprint: small ones have no room inside.
+      const sub = i ? '' : wood ? x.hMm.toFixed(1) : `×${n}`, tw = Math.max(String(x.no).length * 1.56 * hs, sub.length * 1.56 * hs * 0.75);
+      if (below) {   // under the footprint, centred
+        const mx = (x0 + x1) / 2, ny = y0 - 1 - hs * 0.6, sy = ny - hs * 1.15;
+        return { outer: r, holes: [], score: [], label: String(x.no), labelAt: [mx, ny], labelH: hs, nums: sub ? [{ text: sub, at: [mx, sy], h: hs * 0.75 }] : [],
+          packBox: [[Math.min(x0, mx - tw / 2 - 1), (sub ? sy - hs * 0.6 : ny - hs * 0.8)], [Math.max(x1, mx + tw / 2 + 1), y1]] };
+      }
+      const cx = x1 + 1 + tw / 2, cy = (y0 + y1) / 2;
+      return { outer: r, holes: [], score: [], label: String(x.no), labelAt: sub ? [cx, cy + hs * 0.65] : [cx, cy], labelH: hs, nums: sub ? [{ text: sub, at: [cx, cy - hs * 0.75], h: hs * 0.75 }] : [],
+        packBox: [[x0, Math.min(y0, cy - hs * 1.3)], [x1 + 2 + tw, Math.max(y1, cy + hs * 1.3)]] };
+    };
+    for (let i = 0; i < n; i++) { const pc = make(turned, i); if (nest) { const q = rot(turned, Math.PI / 2); pc.variants = [pc, make(turned, i, true), make(q, i), make(q, i, true)]; } pieces.push(pc); }
   });
   // The preview: every footprint once, in place, with its number; the printed ones too (they need their place).
   const half = M.half, S = 2 * half * p.mm, mmPt = ([a, b]) => [(a + half) * p.mm, (b + half) * p.mm];
@@ -2306,7 +2315,7 @@ function blockSheets() {
   bl.forEach(x => { const ring = x.ring.map(mmPt); lines.push({ pts: ring, closed: true }); if (x.areaMm > 9) { const c = mmPt(x.c); ATLaser.strokeText(String(x.no), c[0], c[1], Math.min(1.6, Math.sqrt(x.areaMm) / 4)).forEach(l => lines.push({ pts: l, closed: false })); } });
   const name = M.site.name || 'Site', [W, H] = p.bSheet, what = wood ? 'wood blocks, heights in mm' : `buildings, ${p.bt} mm`;
   const preview = { lines, w: S, h: S, title: [`${name} · 1:${p.scale} · ${wood ? 'building footprints' : 'buildings'} in place`, 'preview, do not cut'] };
-  return { id: 'buildings', t: wood ? 0 : p.bt, sheets: ATExport.pack(pieces, W, H, 2), W, H, blocks: bl, preview, title: `${name} · 1:${p.scale} · ${what}` };
+  return { id: 'buildings', t: wood ? 0 : p.bt, sheets: ATExport.pack(pieces, W, H, 2, { mode: nest ? 'rect' : null }), W, H, blocks: bl, preview, title: `${name} · 1:${p.scale} · ${what}` };
 }
 function blockCsv() {
   const p = laserParams(), q = v => `"${String(v).replace(/"/g, '""')}"`;
@@ -2482,7 +2491,7 @@ $('filesClear').addEventListener('click', () => {
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xGeom', 'pPaper', 'pOrient', 'pScale',
-  'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lHollow', 'lGap', 'lSea', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
+  'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lHollow', 'lNest', 'lGap', 'lSea', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
 const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference model: not in the link

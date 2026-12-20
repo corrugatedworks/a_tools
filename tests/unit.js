@@ -585,8 +585,26 @@ const X7 = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain', [200, 20
 const d7 = EX.writeDxf(X7), counts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[1]);
 ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation-Trees\n2\nTREE/.test(d7), `DXF: ${counts.length} polyface chunks under 32767 vertices, tree inserted as a block`);
 // Laser sheets: every piece lands inside a sheet.
-const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
-ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+{
+  const rect = (w, h, x = 0, y = 0) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], at = it => { const xs = it.p.outer.map(q => q[0] + it.dx), ys = it.p.outer.map(q => q[1] + it.dy); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  // Small pieces go into the opening of a big one, tall pieces are turned to fit, and nothing touches anything else.
+  const frame = { outer: rect(200, 200), holes: [rect(150, 150, 25, 25).reverse()], label: 'f' }, smalls = [0, 1, 2].map(k => ({ outer: rect(40, 40), holes: [], label: 's' + k }));
+  const nest = EX.pack([frame, ...smalls], 210, 210, 4, { mode: 'shape' }), bx = nest[0].items.map(at), fr = bx.find(b => b.x1 - b.x0 > 190);
+  ok(nest.length === 1 && bx.length === 4 && bx.filter(b => b !== fr).every(b => b.x0 > fr.x0 + 25 && b.x1 < fr.x1 - 25 && b.y0 > fr.y0 + 25 && b.y1 < fr.y1 - 25), 'true-shape nesting: three small pieces sit in the opening of a frame, all on one sheet');
+  const tall = EX.pack([{ outer: rect(100, 250), holes: [], label: 't' }], 300, 120, 4, { mode: 'shape' }), tall2 = EX.pack([{ outer: rect(100, 250), holes: [], label: 't' }], 300, 120, 4, { mode: 'rect' });
+  ok([tall, tall2].every(t => t.length === 1 && !t[0].over && (b => b.x1 <= 296 && b.y1 <= 116 && b.x0 >= 4 && b.y0 >= 4)(at(t[0].items[0]))), 'packing turns a long piece by 90° so it fits the sheet (shape and rectangle packing)');
+  const many = [...Array(14)].map((_, k) => ({ outer: rect(20 + (k * 7) % 31, 15 + (k * 11) % 37), holes: [], label: String(k) }));
+  ['shape', 'rect'].forEach(mode => {
+    const r = EX.pack(many, 160, 140, 4, { mode }), bs = r.flatMap(sheet => sheet.items.map(it => ({ sheet, ...at(it) })));
+    const clash = bs.some((a, i) => bs.some((b, j) => j > i && a.sheet === b.sheet && a.x0 < b.x1 + 3 && b.x0 < a.x1 + 3 && a.y0 < b.y1 + 3 && b.y0 < a.y1 + 3)), inside = bs.every(b => b.x0 >= 3.9 && b.y0 >= 3.9 && b.x1 <= 156.1 && b.y1 <= 136.1);
+    ok(bs.length === 14 && !clash && inside && r.length <= EX.pack(many, 160, 140).length, `${mode} packing: 14 rectangles, none closer than the gap, all inside the margins, on ${r.length} sheets (shelves: ${EX.pack(many, 160, 140).length})`);
+  });
+  const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
+  ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+  const tilt = 0.52, tr = [[0, 0], [40, 0], [40, 10], [0, 10]].map(([x, y]) => [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)]), A = LZ.rectAngle(tr);
+  const rr = tr.map(([x, y]) => [x * Math.cos(-A) - y * Math.sin(-A), x * Math.sin(-A) + y * Math.cos(-A)]), bw = Math.max(...rr.map(q => q[0])) - Math.min(...rr.map(q => q[0])), bh = Math.max(...rr.map(q => q[1])) - Math.min(...rr.map(q => q[1]));
+  ok(Math.abs(bw * bh - 400) < 1e-6, 'a tilted block is turned onto its minimum-area rectangle (40 × 10 mm, area 400)');
+}
 
 // glTF, COLLADA, 3MF and IFC from one small scene: a 3 × 3 ground, a 10 × 8 × 12 m building, a contour, a label, a
 // tree; with a made-up UTM origin, so the centred writers take it off and record it.
