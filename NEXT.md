@@ -114,7 +114,11 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
 - Rules for new code are under "How to work in this repo" (Security). `node tests/unit.js` checks every page's policy
   and prints the import map hash when the map changes.
 - Left on purpose: Site Model keeps `'unsafe-eval'` (rhino3dm builds its bindings with `new Function`); Google Fonts
-  CSS has no SRI (it changes by browser). Not checked yet: the CI run on `main` after #49.
+  CSS has no SRI (it changes by browser). Open when this note was written (21.12.2026): the CI run on `main` after #49 was not checked; PR #53 moves
+  `actions/checkout` (v7.0.1) and `actions/setup-node` (v7.2.0) to Node 24, pinned to SHAs (the CI warns that Node 20
+  actions are deprecated); PRs #50, #51, #52 and #53 were not merged yet and #31 (old view cube note, already covered
+  by `main`) can be closed; #4 targets `sun-shadow-prototype`, not `main`. The owner has not yet said to merge them.
+  After the last merge: check that "pages build and deployment" succeeded and Site Model loads without console errors.
 
 ## Last done: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
 
