@@ -98,7 +98,31 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
-## Last done: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
+## Last done: roof shapes, data quality, 3D print package (20.12.2026)
+
+From a study of other site-model tools and published work (notes outside the repo), the owner approved ten items on
+20.12.2026: **1** roof shapes from the data, **2** data quality pills, **3** 3D print package, **4** a section along any
+line (DXF, SVG, PNG; ×1/2/5), **5** a vector axonometric drawing (SVG, PDF: hidden lines, three styles, labels),
+**6** purpose presets (item 3 of "Next options"), **8** view analysis and sky view factor from a clicked point,
+**11** site shapes (circle, hexagon, drawn polygon) with the boundary on a SITE layer in every export, **12** roads at
+their real width with kerbs (DXF / 3dm surfaces), **13** building classes as layers (residential, public, commercial,
+industrial, utility). 1–3 are built (this PR); **next: 4, 5, 6, 8, 11, 12, 13** in that order unless the owner says
+otherwise.
+- **Roofs** (`ATFabric.roofs`, `roofPlan`, `roofSolid`, `obb` in `assets/lib/fabric.js`): `roof:shape` and friends from
+  OSM and Overture; the roof is the lowest of 1–4 planes over the footprint, walls follow the roof line (only true bends
+  go into the outline, so the floor and wall feet stay watertight). Only on outlines filling ≥ 70% of their smallest
+  rectangle, without holes, wholly inside the square. Stored as `b.lod2 = { tris, h }` like 3DBAG, so `lodTris` and
+  every mesh export carry it; NURBS, print, laser, sections and sun/wind keep blocks to the ridge. `building:part` is in
+  the Overpass building query (`assets/lib/land.js`); parts covering ≥ ⅓ of an outline replace it. Switches `dRoofs`
+  (on), `dRoofGuess` (off). Live: Sultanahmet 500 m, 59 roofs (45 domes, 12 minaret caps), 81 parts.
+- **Data quality** (`GL_KIND`, `glKind`, `dqPill`, `dataQuality()` in `app.js`; `.dq-*` in `terrain-model.css`).
+- **Print** (`printOpts`, `printParts`, `cellSlab`, `textBoxes`, `FONT5`, `printNote`): `xStl` takes `fit:<mm>` too;
+  `xBase`, `xFrame`, `xWaterIn`. Galata 500 m at 200 mm: 3MF 6.4 MB in 1.9 s, every body closed.
+- Open: guessed roofs need Overpass answering (on a busy day Şirince gave 4 buildings); colour bodies follow the
+  print grid (≤ 401 points a side), so green and road edges are stepped at about 0.5 mm; not yet sliced in Bambu
+  Studio or PrusaSlicer.
+
+## Earlier: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
 
 - **Scale:** the shared local plane took 110 540 m a degree of latitude, so plans and models were 0.45–0.65% short
   north–south. `ATUtm.mpd(lat)` gives metres per degree from the WGS84 radii; `ATUtm.local` and every inline
