@@ -1,11 +1,11 @@
 # Site Model: Ar-Ge raporu
 
 Bu belge Site Model'in (ve onun kullandığı ortak katmanın) nasıl geliştirileceğine dair çalışma rehberidir. Notlar
-buraya eklenecek. Kararlar verildikçe maddeler `NEXT.md`'ye taşınacak.
+buraya eklenecek. Kararlar verildikçe maddeler özel devir notuna (repo dışında) taşınacak.
 
 - Tarih: 14 Aralık 2026
 - Kapsam: ürün, açık veri, mimari, UI/UX, yol haritası
-- Dayanak: `NEXT.md`, `README.md`, kod (`tools/terrain-model/`, `assets/lib/`), canlı sitede Çanakkale 1 km denemesi,
+- Dayanak: devir notu, `README.md`, kod (`tools/terrain-model/`, `assets/lib/`), canlı sitede Çanakkale 1 km denemesi,
   29 veri uç noktasının **canlı CORS testi** (14.12.2026, Origin `https://corrugatedworks.github.io`, Range isteğiyle).
 
 ---
@@ -307,7 +307,7 @@ bina öznitelikleri, places kategorileri) gelir. Bedeli yaklaşık 6–8 MB WASM
 | **2: Derinlik** | 2–3 ay | GEDTM30 DTM seçeneği ve güven katmanı · SVF ve viewshed · IFC4 · IO LULC zaman kaydırıcısı ve Hansen · Panoramax fotoğrafları · Global Solar Atlas kalibrasyonu · lazer kerf ve malzeme ön ayarları |
 | **3: Keşif** | sonra | DuckDB-WASM · ulusal LoD2 adaptörleri (NL, JP, CH, DE) · 3D-GloBFP doğruluk testi · LCZ · Urban Atlas ve HRL · PWA / çevrimdışı · sınıf modu (salt okunur link, öğretmen notları) |
 
-Her faz sonunda: `README.md`, `sources.html` ve `tests/README.md` güncellenir, `NEXT.md`'ye devir notu yazılır.
+Her faz sonunda: `README.md`, `sources.html` ve `tests/README.md` güncellenir, özel devir notuna (repo dışında) bir not yazılır.
 
 ---
 

@@ -2,7 +2,7 @@
 
 Free, browser-based design tools for architects and architecture students.
 
-Work in progress and the approved next steps (UI/UX redesign): see [`NEXT.md`](NEXT.md).
+Work in progress and the next steps are kept in a private hand-over note outside the repository.
 
 ## Tools
 
