@@ -1,5 +1,7 @@
 /* Terrain Model page */
-#pick { height: 210px; border-radius: var(--radius-sm); border: 1px solid var(--line); overflow: hidden; margin-top: 8px; }
+.map-wait { position: absolute; inset: 0; z-index: 800; display: flex; align-items: center; justify-content: center; background: var(--surface-2, #f1f0ec); color: var(--ink-2); font-size: 13px; pointer-events: none; }
+.map-wait[hidden] { display: none; }
+#pick { position: relative; height: 210px; border-radius: var(--radius-sm); border: 1px solid var(--line); overflow: hidden; margin-top: 8px; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .checks label[hidden], #refBox[hidden], #undBox[hidden], #satBox[hidden], #lExpBox[hidden], #filesClear[hidden] { display: none; }
@@ -44,7 +46,7 @@
 .tm-progress .bar { height: 4px; background: var(--surface-2); border-radius: 2px; margin: 12px 0 14px; overflow: hidden; }
 .tm-progress .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
 .tm-progress ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-.tm-progress li { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.tm-progress li { display: grid; grid-template-columns: 14px 1fr auto 34px; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); }
 .tm-progress li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); justify-self: center; }
 .tm-progress li.run { color: var(--ink); }
 .tm-progress li.run::before { border-color: var(--accent); animation: tmPulse 1s ease-in-out infinite; }
@@ -54,6 +56,17 @@
 .tm-progress li.fail { color: var(--red); }
 .tm-progress li.fail::before { border-color: var(--red); }
 .tm-progress li em { font: 400 11.5px var(--mono); font-style: normal; color: var(--muted); text-align: right; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-progress li .el { font: 400 11px var(--mono); color: var(--muted); text-align: right; }
+.tm-note { position: absolute; z-index: 20; left: 16px; bottom: 84px; max-width: min(360px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: 0 4px 16px rgba(0,0,0,.12); padding: 9px 12px; font-size: 12.5px; color: var(--ink); display: grid; gap: 6px; }
+.tm-note[hidden] { display: none; }
+.tm-note .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tm-note .btn { height: 26px; padding: 0 10px; font-size: 12px; }
+.tm-note .spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--accent); animation: tmPulse 1s ease-in-out infinite; flex: none; }
+.tm-ask { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); padding: 18px 20px; max-width: 420px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.tm-ask::backdrop { background: rgba(0,0,0,.35); }
+.tm-ask p { margin: 0 0 10px; }
+.tm-ask .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.dq-row .btn.retry { height: 22px; padding: 0 8px; font-size: 11.5px; margin-left: auto; }
 @keyframes tmPulse { 50% { background: var(--accent); } }
 
 .tm-scale { position: absolute; z-index: 15; left: 16px; bottom: 50px; font: 400 11px var(--mono); color: var(--ink-2); pointer-events: none; }

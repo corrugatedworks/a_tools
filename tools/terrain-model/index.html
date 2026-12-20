@@ -28,10 +28,10 @@
       <div class="group" id="gSite">
         <p class="group-title"><span class="step">1</span>Site</p>
         <div class="row">
-          <input id="q" type="text" placeholder="Search a place or paste lat, lng">
-          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+          <input id="q" type="text" placeholder="Loading search…" disabled>
+          <button id="go" class="btn" style="flex:0 0 auto" disabled>Go</button>
         </div>
-        <div id="pick"></div>
+        <div id="pick"><div class="map-wait" id="mapWait" role="status">Loading map…</div></div>
         <p class="hint" id="where">Tap the map to move the square.</p>
         <div class="seg" id="size" style="margin-top:10px"><button data-v="250">250 m</button><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
       </div>
@@ -48,7 +48,7 @@
           <label class="switch" title="Summer and winter scenes: land cover, evergreen and deciduous trees"><input type="checkbox" id="dSat" checked>Sentinel-2</label>
           <label class="switch" title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
           <label class="switch" title="JRC Global Surface Water, 1984–2021"><input type="checkbox" id="dHist" checked>Water history</label>
-          <label class="switch" title="EMODnet Bathymetry where the browser may read it, else ETOPO1"><input type="checkbox" id="dBathy" checked>Sea floor</label>
+          <label class="switch" title="Off: the sea is flat at 0 m. On: the ground under the sea follows EMODnet Bathymetry where the browser may read it, else ETOPO1 (only where the square has sea)"><input type="checkbox" id="dBathy">Sea floor</label>
           <label class="switch" id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, from its open copy on Source Cooperative"><input type="checkbox" id="dChm" checked>Measured tree heights</label>
           <label class="switch" id="lod2Label" title="3DBAG LoD 2.2 (TU Delft, CC BY 4.0): the real roof shapes of every building in the Netherlands, up to 1 km squares" hidden><input type="checkbox" id="dLod2" checked>Roof shapes (3DBAG)</label>
         </div>
@@ -56,6 +56,7 @@
         <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401" class="on">Standard</button><button data-v="801">Fine</button></div>
         <p class="label" style="margin:14px 0 6px">Ground</p>
         <div class="seg" id="ground"><button data-v="surface" class="on" title="As the terrain tiles give it: Copernicus GLO-30 (roofs and trees raise it in towns and woods), or national lidar where there is some">Surface</button><button data-v="bare" title="Roofs and trees taken off: GEM-15 (15 m), else GEDTM30 (30 m); national lidar where there is some">Bare ground</button></div>
+        <div class="field" style="margin-top:12px"><label for="osmBusy">When OpenStreetMap is busy</label><select id="osmBusy" title="OpenStreetMap's servers are often slow. The stand-in (OpenFreeMap, then Overture Maps) has less detail; the model is rebuilt with OpenStreetMap when you agree."><option value="standin" selected>Start with the stand-in, update when it answers</option><option value="wait">Wait for OpenStreetMap</option></select></div>
         <div class="grid-2" style="margin-top:12px">
           <div class="field"><label for="bDefH">Buildings with no height <span class="unit">m</span></label><input id="bDefH" type="number" min="2" max="200" step="0.5" value="9"></div>
           <div class="field"><label for="bFloorH">Height per floor <span class="unit">m</span></label><input id="bFloorH" type="number" min="2" max="6" step="0.1" value="3"></div>
@@ -113,6 +114,7 @@
     <div class="tm-stage" id="stage">
       <div class="tm-empty" id="empty"><b>Pick a site and press "Build model".</b><span>Ground, roads, water, trees and buildings come from open data in about half a minute.</span></div>
       <div class="tm-progress" id="progress" hidden></div>
+      <div class="tm-note" id="dataNote" role="status" hidden></div>
       <div class="v-info" id="vInfo" hidden></div>
       <button type="button" class="b-arrow" id="bArrow" hidden title="Drag up or down to change the height" aria-label="Drag to change the building height"><svg viewBox="0 0 16 28" aria-hidden="true"><path d="M8 1 L14 9 H10 V19 H14 L8 27 L2 19 H6 V9 H2 Z"/></svg></button>
     </div>
