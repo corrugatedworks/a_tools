@@ -117,6 +117,8 @@ const S = [
     probe: { url: 'https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js', range: true, cors: false } },
   { id: 'lib-pdfjs', name: 'pdf.js (jsDelivr)', licence: 'Apache 2.0', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs', range: true } },
+  { id: 'lib-clipper', name: 'Clipper (jsDelivr)', licence: 'BSL-1.0', tools: ['site-model'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js', range: true } },
   { id: 'fonts', name: 'Google Fonts (Inter, JetBrains Mono)', licence: 'OFL', tools: ['all'],
     probe: { url: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap', cors: false } },
   { id: 'goatcounter', name: 'GoatCounter (visit counter)', licence: 'service', tools: ['all'],
