@@ -597,3 +597,15 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   const q = LA.query('1,2,3,4');
   ok(/historic/.test(q) && /place_of_worship/.test(q) && /minaret/.test(q) && /monument/.test(q), 'the building query asks for historic areas, minaret and monument nodes');
 }
+
+// A mosque complex with a heightless dome part and a Wikidata height (the minaret height, 71 m): the height goes to the
+// minarets, the dome part stands at the hall height, the outline stays low (Selimiye).
+{
+  const LA = ctx.window.ATLand, site = { lat: 41.6781, lng: 26.5592 }, g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }));
+  const J2 = { elements: [{ type: 'way', id: 1, tags: { building: 'mosque', religion: 'muslim', name: 'Kompleks Camii' }, geometry: g(-40, -40, 80, 70) }, { type: 'way', id: 2, tags: { 'building:part': 'yes', 'roof:shape': 'dome' }, geometry: g(-17, -17, 34, 34) },
+    { type: 'node', id: 3, lat: site.lat + 45 / 111000, lon: site.lng + 45 / 83000, tags: { man_made: 'tower', 'tower:type': 'minaret' } }] };
+  const ms = F.masses(J2, site, 300, { ground: () => 0, heritage: [{ x: 0, y: 0, height: 71, name: 'Kompleks Camii', kind: 'mosque' }] }), out = ms.find(b => !b.part), dome = ms.find(b => b.part);
+  ok(out.height === 9 && out.towerH === 71 && dome.height > 35 && dome.height <= 45, `mosque complex: outline ${out.height} m, dome part ${Math.round(dome.height)} m (a 71 m Wikidata height goes to the minarets)`);
+  const sp = LA.spireSolids({ spires: [{ p: [45, 45], kind: 'minaret', h: null, name: '' }] }, ms, [], () => 0);
+  ok(sp.length === 1 && sp[0].height === 71, `the minaret takes the Wikidata height (${sp[0] && sp[0].height} m)`);
+}

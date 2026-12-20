@@ -241,6 +241,17 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   // A mosque with no roof shape and no volumes of its own in the data gets a central dome by rule (see roofPlan).
   const bigParts = parts.filter(q => q.t['tower:type'] !== 'minaret' && q.t['building:part'] !== 'minaret');
   polys.forEach(pg => { if (!pg.part && pg.t.building === 'mosque' && pg.t.religion === 'muslim' && !pg.t['roof:shape'] && !bigParts.some(q => inside(mid0(q.outer), pg.outer))) pg.domeRule = true; });
+  // A mosque outline that holds a dome part with no height of its own is the whole complex (hall, courtyard, arcades):
+  // the dome part gets the hall's height (about 1.25 × the dome's diameter, at most 45 m), the outline stays low (9 m).
+  // A Wikidata height on a mosque with minarets or such a dome belongs to the tallest part (the minarets), not to the footprint.
+  const minaretPts = j.elements.filter(e => e.type === 'node' && (e.tags || {})['tower:type'] === 'minaret').map(e => xy(e.lat, e.lon, site));
+  polys.forEach(pg => {
+    if (pg.part || pg.t.building !== 'mosque') return;
+    const doms = parts.filter(q => q.t['roof:shape'] === 'dome' && !osmHeight(q.t, defH, floorH).known && inside(mid0(q.outer), pg.outer));
+    doms.forEach(q => { q.domeH = Math.min(45, 1.25 * 2 * Math.sqrt(q.a / Math.PI)); });
+    pg.complex = doms.length > 0;
+    pg.towers = pg.complex || minaretPts.some(m => pg.outer.some(q => Math.hypot(q[0] - m[0], q[1] - m[1]) < 80));
+  });
   // Each landmark item goes to the building it stands in, else the nearest within 15 m, among those with no height.
   const claim = new Map();
   (heritage || []).forEach(w => {
@@ -258,19 +269,22 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     const { outer, holes, t, a, gid } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;
     // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
     const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
-    let h = oh.h, est = null, landmark = null;
+    let h = oh.h, est = null, landmark = null, towerH = null;
     const bin = ghsl && ghsl.cls ? ghsl.cls.of(outer) : null;
-    if (!oh.known) {
+    if (!oh.known && pg.domeH) { h = pg.domeH; est = 'dome rule'; }
+    else if (!oh.known) {
       const cx = outer.reduce((s, q) => s + q[0], 0) / outer.length, cy = outer.reduce((s, q) => s + q[1], 0) / outer.length;
       const w = claim.get(pg), ah = pg.lm ? areaHeight(pg.lm + ' ' + (t.historic || ''), a) : null;
       if (!w && pg.lm) { h = ah || defH; est = ah ? 'landmark rule' : 'default'; landmark = t.name || null; }
+      else if (w && pg.towers && w.height) { h = pg.complex ? 9 : (areaHeight('mosque', a) || defH); est = 'landmark rule'; landmark = w.name; towerH = w.height; }
       else if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name; }
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
       }
     }
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
+    if (pg.lm && !landmark) landmark = t.name || null;
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
   });
 }
 
@@ -430,7 +444,7 @@ function roofPlan(m, floorH = 3, guess = false) {
     if (area >= 30 && area <= 300 && total >= 4 && total <= 10) { kind = 'hipped'; guessed = true; }
   }
   let ruleDome = false;
-  if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && Bd.hw <= 30 && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
+  if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && Bd.hw <= 14 && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
   if (!kind) return null;
   const B = obb(r); if (!B || B.hw < 1) return null;
   if (kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return null;   // pitched roofs only on outlines close to a rectangle

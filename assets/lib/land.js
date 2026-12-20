@@ -344,7 +344,8 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
     if (!h) {
       const span = host ? Math.sqrt(host.a) : 0;
       h = minaret ? Math.min(45, 30 + span * 0.15) : Math.min(30, 20 + span * 0.1); est = 'minaret rule';
-      if (host && host.b.est === 'wikidata' && host.b.height > h) { h = host.b.height; est = 'wikidata'; }
+      const wh = host && (host.b.towerH || (host.b.est === 'wikidata' && host.b.height));
+      if (wh > h) { h = wh; est = 'wikidata'; }
     }
     if (est !== 'osm' && sp.kind === 'bell tower') est = est === 'wikidata' ? est : 'tower rule';
     const cone = minaret ? Math.max(4, h * 0.17) : h * 0.22;
