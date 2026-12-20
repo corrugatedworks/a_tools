@@ -444,6 +444,8 @@ const osmChecks = (async () => {
   const B = AT.overpassBudget();
   ok(B.first === 60000 && B.mirror === 30000 && B.standIn === 20000 && B.retries === 10 && AT.overpassServers.length >= 2 && AT.overpassServers.every(u => /^https:/.test(u)) && !AT.overpassServers.some(u => /private\.coffee|kumi/.test(u)),
     'OpenStreetMap time budget in one place: first server 60 s, mirrors 30 s, stand-in after 20 s; the servers with a missing database are not asked');
+  ok(AT.MAX_HALF === 2500 && AT.clampHalf(9999) === 2500 && AT.clampHalf(2500) === 2500 && AT.clampHalf(500) === 500 && AT.clampHalf(NaN) === 1 && AT.clampHalf(-5) === 1,
+    'size guard: no area is larger than a 5 km square (half 2500 m); anything bigger or not a number is brought back');
   const withFetch = async (fn, run) => { x.fetch = fn; try { return await run(); } finally { delete x.fetch; } };
   // An XML page and a runtime error answered with 200 are failures: the next server's answer is used.
   let calls = [];

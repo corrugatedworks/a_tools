@@ -56,7 +56,9 @@ function seg(id, fn) {
   }));
 }
 const segVal = id => (document.querySelector(`#${id} button.on`) || {}).dataset?.v;
-seg('size', v => { SIZE = +v; drawSquare(); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); scaleOptions(); isoLink(); });
+// The side of the square, at most 5 km (ATools.MAX_HALF is half of it); the one place where the area is set.
+const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2); };
+seg('size', v => { setSize(v); drawSquare(); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); scaleOptions(); isoLink(); });
 // The isometric drawing (tools/iso-map) of the same site and about the same size.
 function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/index.html?size=${[300, 500, 700, 1000].find(v => v >= Math.min(SIZE, 1000)) || 1000}`; }
 isoLink();
@@ -129,7 +131,7 @@ async function build(opts = {}) {
     return fn().then(v => { store[k] = { v, state: Object.fromEntries(keys.map(x => [x, prog[x]])), note: Object.fromEntries(keys.map(x => [x, stepNote[x]])) }; return v; });
   };
   hideNote();
-  const sig = buildSig(), o = { ...site }, half = SIZE / 2, want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
+  const sig = buildSig(), o = { ...site }, half = ATools.clampHalf(SIZE / 2), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
   progress(`Building model · ${SIZE >= 1000 ? +(SIZE * SIZE / 1e6).toFixed(2) + ' km²' : +(SIZE * SIZE / 1e4).toFixed(2) + ' ha'}`);
@@ -162,8 +164,13 @@ async function build(opts = {}) {
   const proxy = ATools.chmProxy(), wantChm = want.t && $('dChm').checked;
   if (wantChm) step('chm', 'run'); else step('chm', 'skip', 'off');
   const chm = wantChm ? run('chm', () => ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}`); return r; }, e => { step('chm', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
-  if (want.sea) step('bathy', 'run'); else step('bathy', 'skip', 'off');
-  const bathy = want.sea ? run('bathy', () => ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
+  if (want.sea) step('bathy', 'run', 'after the map data'); else step('bathy', 'skip', 'off');
+  // The sea floor is read only where the square has sea (known once the map data is in); inland it is skipped.
+  const hasSea = jj => !!jj && (jj.sea.length > 0 || jj.elements.some(e => e.tags && (e.tags.natural === 'coastline' || e.tags.water === 'sea')));
+  const bathy = want.sea ? run('bathy', () => Promise.all([osm, ovt]).then(([a, b]) => {
+    if (!hasSea(mergeSources(a, b, o, half))) { step('bathy', 'skip', 'no sea in this square'); return null; }
+    return ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; });
+  })) : Promise.resolve(null);
   step('wind', 'run');
   const windY = pin.windYear || new Date().getUTCFullYear() - 1;
   const wind = run('wind', () => ATSunWind.fetchWind(o, windY).then(hours => { step('wind', 'ok', `${windY} · ${hours.length.toLocaleString('en-US')} hours`); return { year: windY, hours }; }, e => { step('wind', 'fail', e.why || 'not reached'); return null; }));
@@ -361,7 +368,10 @@ function placeList(OV, WD, o, half) {
 // 0/1 mask of the grid nodes inside polygons or under lines (drawn on a canvas, one pixel per node).
 function maskOf(T, polys, lines = []) {
   const n = T.n, c = document.createElement('canvas'); c.width = c.height = n;
-  const g = c.getContext('2d'), X = v => (v + T.half) / T.step + 0.5;
+  // Polygons are cut at the edge of the square, which lies in the middle of the outermost row of nodes: a canvas fill
+  // covers that pixel only by half and the row was left unmasked (the sea at the border kept the ground tiles' values
+  // and the sea floor rose to a rim there). Points on the edge are pushed out by two pixels.
+  const g = c.getContext('2d'), X = v => { const x = (v + T.half) / T.step + 0.5; return x < 0.75 ? x - 2 : x > n - 0.75 ? x + 2 : x; };
   g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
   const path = r => r.forEach((p, i) => i ? g.lineTo(X(p[0]), X(p[1])) : g.moveTo(X(p[0]), X(p[1])));
   polys.forEach(pg => { g.beginPath(); [pg.outer, ...(pg.holes || [])].forEach(r => { path(r); g.closePath(); }); g.fill('evenodd'); });
