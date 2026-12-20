@@ -2,8 +2,6 @@
 
 Free, browser-based design tools for architects and architecture students.
 
-Work in progress and the next steps are kept in a private hand-over note outside the repository.
-
 ## Tools
 
 | Tool | Status | Path |
