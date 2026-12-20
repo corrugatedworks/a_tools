@@ -82,7 +82,7 @@
   //   standIn  Site Model default: use the stand-in when OpenStreetMap has not answered after this long
   //   stagger  hedging (standInAfter): the next server is asked when the one before has not answered after this long
   //   retry, retries   after a stand-in is used, OpenStreetMap is asked again every `retry`, `retries` times
-  const BUDGET = { first: 60000, mirror: 30000, wait: 75000, standIn: 20000, stagger: 4000, retry: 30000, retries: 10 };
+  const BUDGET = { first: 60000, mirror: 30000, wait: 75000, standIn: 21000, stagger: 4000, retry: 30000, retries: 10 };
   const budget = () => ({ ...BUDGET, wait: window.ATOOLS_OSM_WAIT != null ? window.ATOOLS_OSM_WAIT : BUDGET.wait, retry: window.ATOOLS_OSM_RETRY != null ? window.ATOOLS_OSM_RETRY : BUDGET.retry,
     stagger: window.ATOOLS_OSM_STAGGER != null ? window.ATOOLS_OSM_STAGGER : BUDGET.stagger });
   const SELF = (document.currentScript && document.currentScript.src) || '';
