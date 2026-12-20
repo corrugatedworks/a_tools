@@ -229,13 +229,19 @@
           <div class="exports"><button class="btn" data-x="dae" disabled>COLLADA .dae</button></div></div>
         <div class="xgroup"><div class="xg-head"><b>BIM</b><span>ArchiCAD, Revit: IFC4, the ground on the site, buildings as proxies with their height; UTM places it on the map.</span></div>
           <div class="exports"><button class="btn" data-x="ifc" disabled>IFC4 .ifc</button></div></div>
-        <div class="xgroup"><div class="xg-head"><b>3D print</b><span>A closed block in millimetres at the scale below; .3mf keeps ground and buildings in two colours.</span></div>
-          <div class="exports"><button class="btn" data-x="stl" disabled>.stl print</button><button class="btn" data-x="3mf" disabled>.3mf print</button></div></div>
+        <div class="xgroup"><div class="xg-head"><b>3D print</b><span>A closed block in millimetres. The .3mf keeps ground, buildings, water, green, roads, frame and lettering as separate coloured bodies (one filament each); the .stl is one colour.</span></div>
+          <div class="exports"><button class="btn" data-x="stl" disabled>.stl print</button><button class="btn" data-x="3mf" disabled>.3mf print</button></div>
+          <div class="grid-2" style="margin-top:8px">
+            <div class="field"><label for="xStl">Print size</label><select id="xStl"><option value="fit:100">100 mm wide</option><option value="fit:150">150 mm wide</option><option value="fit:200">200 mm wide</option><option value="fit:250">250 mm wide</option><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></div>
+            <div class="field"><label for="xBase">Base</label><select id="xBase"><option value="2">2 mm</option><option value="3" selected>3 mm</option><option value="5">5 mm</option><option value="8">8 mm</option></select></div>
+            <label class="switch" title="A rim around the model; its south side carries the site name, the scale and a north arrow in raised letters"><input type="checkbox" id="xFrame">Frame with name</label>
+            <label class="switch" title="Sea, lakes and rivers 1 mm below the ground; in the .3mf a blue body fills the hollow"><input type="checkbox" id="xWaterIn" checked>Water sunk 1 mm</label>
+          </div>
+          <p class="hint" id="printNote"></p></div>
         <div class="grid-2" style="margin-top:8px">
           <div class="field"><label for="xCrs">Coordinates</label><select id="xCrs"><option value="local">Local (site at 0, 0)</option><option value="utm">UTM</option></select></div>
           <div class="field"><label for="xVec">Lines</label><select id="xVec"><option value="drape">Draped on the ground</option><option value="flat">Flat (z = 0)</option></select></div>
           <div class="field"><label for="xTree">Trees</label><select id="xTree"><option value="mesh">3D</option><option value="point">Points</option><option value="off">Leave out</option></select></div>
-          <div class="field"><label for="xStl">Print scale</label><select id="xStl"><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></div>
         </div>
         <p class="hint">Metres, heights above sea level, north is +Y (+Z up; in .glb Y is up and north is −Z). With UTM, .3dm, .dxf and .obj hold full eastings and northings; .glb, .dae and .ifc stay near 0, 0 and write the UTM point of the site in the file (IfcMapConversion in .ifc). Layers: Terrain, Contours, Water, Roads, Buildings, Vegetation, Land cover, Labels, Sun paths, Site, Analysis.</p>
       </div>
