@@ -46,13 +46,107 @@ const G = {
   '.': [[[1.8, 0], [2.2, 0], [2.2, 0.4], [1.8, 0.4], [1.8, 0]]],
   '-': [[[0.5, 3], [3.5, 3]]],
   ' ': [],
+  ':': [[[2, 0.6], [2, 1.2]], [[2, 3.2], [2, 3.8]]],
+  ',': [[[2.2, 0.6], [1.4, -1]]],
+  '·': [[[2, 2.8], [2, 3.4]]],
+  '×': [[[0.8, 1], [3.2, 3.4]], [[0.8, 3.4], [3.2, 1]]],
+  '/': [[[0, 0], [4, 6]]],
+  '(': [[[3, 6.5], [1.5, 5], [1.5, 1], [3, -0.5]]],
+  ')': [[[1, 6.5], [2.5, 5], [2.5, 1], [1, -0.5]]],
+  '+': [[[2, 1], [2, 5]], [[0, 3], [4, 3]]],
+  'ş': [[[4, 4], [1, 4], [0, 3.2], [1, 2.2], [3, 1.8], [4, 0.8], [3, 0], [0, 0]], [[2, 0], [2, -0.8], [1.2, -1.6]]],
+  'U': [[[0, 6], [0, 1], [1, 0], [3, 0], [4, 1], [4, 6]]],
+  'C': [[[4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0], [3, 0], [4, 1]]],
+  '©': [[[1, 0.4], [3, 0.4], [4.4, 1.8], [4.4, 4.2], [3, 5.6], [1, 5.6], [-0.4, 4.2], [-0.4, 1.8], [1, 0.4]], [[3, 3.9], [2.5, 4.3], [1.5, 4.3], [1, 3.8], [1, 2.2], [1.5, 1.7], [2.5, 1.7], [3, 2.1]]],
 };
+// A letter the font has: itself, its small letter, or the letter without its accent (ö → o, ı → i; ş is drawn).
+const fold = c => (G[c] ? c : G[c.toLowerCase()] ? c.toLowerCase() : c === 'ı' || c === 'İ' ? 'i' : c.toLowerCase().normalize('NFD')[0]);
 // Polylines of a text of cap height h (digit height), anchored at x, y: align 'middle' centres it on (x, y).
 function strokeText(text, x, y, h, align = 'middle') {
-  const s = h / 6, adv = 5.2 * s, chars = String(text).toLowerCase().split('').filter(c => G[c]);
+  const s = h / 6, adv = 5.2 * s, chars = [...String(text)].map(fold).filter(c => G[c]);
   const w = chars.length * adv - 1.2 * s, x0 = align === 'middle' ? x - w / 2 : x, y0 = align === 'middle' ? y - h / 2 : y, out = [];
   chars.forEach((c, k) => G[c].forEach(st => out.push(st.map(([u, v]) => [x0 + k * adv + u * s, y0 + v * s]))));
   return out;
+}
+
+// ---------- Plate geometry (Clipper) ----------
+// Regions are [{ outer, holes }] with open rings (outer anticlockwise, holes clockwise) in metres. Clipper works on
+// whole numbers: millimetres here. Its paths read even-odd for regions and non-zero for its own results.
+const CL = () => (typeof window !== 'undefined' && window.ClipperLib) || globalThis.ClipperLib;
+const SC = 1000;
+const ringArea = r => { let a = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+const unclose = r => (r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r);
+const orient = (r, sg) => (Math.sign(ringArea(r)) === sg ? r : r.slice().reverse());
+const toPath = r => unclose(r).map(([x, y]) => ({ X: Math.round(x * SC), Y: Math.round(y * SC) }));
+const fromPath = p => p.map(q => [q.X / SC, q.Y / SC]);
+const regPaths = regions => regions.flatMap(g => [orient(g.outer, 1), ...g.holes.map(h => orient(h, -1))]).map(toPath);
+// subject (regions, even-odd) minus / plus clip (paths, non-zero) → regions, or paths with asPaths.
+function clipOp(type, subj, clip, { subjFill = 'even', asPaths = false } = {}) {
+  const C = CL(), c = new C.Clipper(), F = f => (f === 'even' ? C.PolyFillType.pftEvenOdd : C.PolyFillType.pftNonZero);
+  c.AddPaths(subj, C.PolyType.ptSubject, true); if (clip.length) c.AddPaths(clip, C.PolyType.ptClip, true);
+  const ct = { diff: C.ClipType.ctDifference, union: C.ClipType.ctUnion, inter: C.ClipType.ctIntersection }[type];
+  if (asPaths) { const out = []; c.Execute(ct, out, F(subjFill), C.PolyFillType.pftNonZero); return out; }
+  const tree = new C.PolyTree(); c.Execute(ct, tree, F(subjFill), C.PolyFillType.pftNonZero);
+  const res = [], walk = node => node.Childs().forEach(o => {
+    const g = { outer: orient(fromPath(o.Contour()), 1), holes: [] };
+    o.Childs().forEach(h => { g.holes.push(orient(fromPath(h.Contour()), -1)); walk(h); });
+    if (g.outer.length >= 3) res.push(g);
+  });
+  walk(tree); return res;
+}
+// Offset paths by d metres (rings closed: true grow or shrink as polygons; lines get a band on both sides).
+function offset(paths, d, kind) {
+  const C = CL(), co = new C.ClipperOffset(2, 0.05 * SC), out = [];
+  co.AddPaths(paths, C.JoinType.jtRound, { line: C.EndType.etOpenButt, band: C.EndType.etClosedLine, polygon: C.EndType.etClosedPolygon }[kind]);
+  co.Execute(out, d * SC); return out;
+}
+// Strips along lines: [{ pts, hw, closed }] (hw: half width; closed: a band on both sides of a ring) → paths.
+function strips(lines) {
+  const by = new Map(), out = [];
+  lines.forEach(l => { const k = l.hw + (l.closed ? 'c' : 'o'); if (!by.has(k)) by.set(k, { hw: l.hw, closed: l.closed, paths: [] }); by.get(k).paths.push(toPath(l.pts)); });
+  by.forEach(g => out.push(...offset(g.paths, g.hw, g.closed ? 'band' : 'line')));
+  return out.length ? clipOp('union', out, [], { subjFill: 'nonzero', asPaths: true }) : [];
+}
+// Streets one plate down: on every plate above the base, the street strips that the next plate does not cover are cut
+// away up to the next plate's contour, so each street lies on the plate below, its road bed. regions: one list per
+// plate (0 = the base square); roads: paths from strips. The base keeps its streets (they are scored there).
+function lowerRoads(regions, roads) {
+  if (!roads.length) return regions;
+  return regions.map((rg, k) => {
+    if (k === 0 || !rg.length) return rg;
+    const next = regions[k + 1] || [], cut = next.length ? clipOp('diff', roads, regPaths(next), { subjFill: 'nonzero', asPaths: true }) : roads;
+    return cut.length ? clipOp('diff', regPaths(rg), cut) : rg;
+  });
+}
+// Hollow plates: the part of a plate more than rim inside the next plate's outline (and its holes) is cut away; the
+// rim carries the plate above. keep[k]: rings on plate k (building holes) whose blocks stand on the plate below, which
+// stays whole under them and a rim around. The base stays whole.
+function hollow(regions, rim, keep = []) {
+  return regions.map((rg, k) => {
+    const next = regions[k + 1];
+    if (k === 0 || !next || !next.length || !rg.length) return rg;
+    let inner = offset(regPaths(next), -rim, 'polygon');
+    const kp = (keep[k + 1] || []).filter(r => r.length >= 3);
+    if (kp.length && inner.length) inner = clipOp('diff', inner, offset(kp.map(r => toPath(orient(r, 1))), rim, 'polygon'), { subjFill: 'nonzero', asPaths: true });
+    const C = CL(); inner = inner.filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim * 4; });
+    return inner.some(p => C.Clipper.Area(p) > 0) ? clipOp('diff', regPaths(rg), inner) : rg;
+  });
+}
+// A point inside a piece and outside its holes, close to its longest outer edge (labels stay on the rim of hollow plates).
+function labelPoint(outer, holes = [], d = 3) {
+  const inPiece = p => inside(p, outer) && !holes.some(h => inside(p, h));
+  let best = -1, bi = 0;
+  for (let i = 0; i < outer.length; i++) { const a = outer[i], b = outer[(i + 1) % outer.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > best) { best = l; bi = i; } }
+  const a = outer[bi], b = outer[(bi + 1) % outer.length], dx = (b[0] - a[0]) / best, dy = (b[1] - a[1]) / best;
+  for (const t of [0.5, 0.3, 0.7, 0.15, 0.85]) for (const off of [d, d / 2, d * 2, d * 4]) for (const sg of [1, -1]) {
+    const p = [a[0] + (b[0] - a[0]) * t - dy * off * sg, a[1] + (b[1] - a[1]) * t + dx * off * sg]; if (inPiece(p)) return p;
+  }
+  return outer[0];
+}
+function inside(p, r) {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; }
+  return c;
 }
 
 // ---------- Sheet layers ----------
@@ -70,15 +164,27 @@ function layers(sheet) {
   return { cut, score, num };
 }
 const LAYERS = [['cut', 'Cut', '#ff0000', [255, 0, 0]], ['score', 'Score', '#0000ff', [0, 0, 255]], ['num', 'Numbers', '#000000', [0, 0, 0]]];
+const CREDIT = '© 2026 Utku Coşkuner';
+// The preview beside the sheets (never cut): { lines: [{ pts, closed }], w, h, title: [text lines] } in mm, its drawing
+// from 0, 0 to w, h; the title (and the credit) stand above it in single-stroke letters. → lines, width and height.
+function previewLines(pv) {
+  if (!pv) return null;
+  const out = pv.lines.slice(), th = Math.max(4, Math.min(8, pv.w / 60));
+  [...(pv.title || []), CREDIT].forEach((t, i) => strokeText(t, 0, pv.h + th * 1.2 + (pv.title.length - i) * th * 1.7, th, 'left').forEach(l => out.push({ pts: l, closed: false })));
+  return { lines: out, w: pv.w, h: pv.h + th * 1.2 + (pv.title.length + 1) * th * 1.7 + th };
+}
+const PGAP = 60;   // between the preview and the first sheet
 
 // ---------- SVG ----------
-function svg(sheets, W, H, title) {
-  const gap = 30, tw = sheets.length * (W + gap) - gap, th = H + 24, f = v => v.toFixed(2);
+function svg(sheets, W, H, title, { preview } = {}) {
+  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0, gap = 30, tw = x0 + sheets.length * (W + gap) - gap, y0 = Math.min(0, H - (P ? P.h : 0)), th = H + 24 - y0, f = v => v.toFixed(2);
   const d = l => 'M' + l.pts.map(([x, y]) => f(x) + ',' + f(H - y)).join('L') + (l.closed ? 'Z' : '');
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${tw}mm" height="${th}mm" viewBox="0 0 ${tw} ${th}">\n<title>${title}</title>\n`;
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${tw}mm" height="${th}mm" viewBox="0 ${f(y0)} ${tw} ${f(th)}">\n<title>${esc(title)} · ${CREDIT}</title>\n`;
+  if (P) s += `<g id="preview" fill="none" stroke="#888888" stroke-width="0.2"><desc>All plates stacked: a preview, not for cutting.</desc>` + P.lines.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n';
   sheets.forEach((sh, k) => {
     const L = layers(sh);
-    s += `<g id="sheet-${k + 1}" transform="translate(${k * (W + gap)} 0)">\n<rect id="sheet-${k + 1}-frame" width="${W}" height="${H}" fill="none" stroke="#999999" stroke-width="0.1" stroke-dasharray="2 2"/>\n`;
+    s += `<g id="sheet-${k + 1}" transform="translate(${x0 + k * (W + gap)} 0)">\n<rect id="sheet-${k + 1}-frame" width="${W}" height="${H}" fill="none" stroke="#999999" stroke-width="0.1" stroke-dasharray="2 2"/>\n`;
     s += `<text x="0" y="${H + 8}" font-family="Arial" font-size="5" fill="#999999">Sheet ${k + 1} of ${sheets.length}${sh.over ? ' (piece larger than the sheet)' : ''}</text>\n`;
     // Engrave and score first, cut last, so pieces stay in place until they are cut free.
     s += `<g id="sheet-${k + 1}-numbers" fill="none" stroke="#000000" stroke-width="0.1">` + L.num.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n';
@@ -88,17 +194,20 @@ function svg(sheets, W, H, title) {
   return s + '</svg>\n';
 }
 
-// ---------- DXF (R12, millimetres; layers CUT, SCORE, NUMBERS, SHEET) ----------
+// ---------- DXF (R12, millimetres; layers CUT, SCORE, NUMBERS, SHEET, PREVIEW) ----------
 const f3 = v => (Math.round(v * 1000) / 1000).toString();
-function dxf(sheets, W, H) {
-  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave as lines).', '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
-    '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '4',
+function dxf(sheets, W, H, { preview } = {}) {
+  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0;
+  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave as lines), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '5',
     '0', 'LAYER', '2', 'CUT', '70', '0', '62', '1', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SCORE', '70', '0', '62', '5', '6', 'CONTINUOUS',
-    '0', 'LAYER', '2', 'NUMBERS', '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SHEET', '70', '0', '62', '8', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC',
+    '0', 'LAYER', '2', 'NUMBERS', '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SHEET', '70', '0', '62', '8', '6', 'CONTINUOUS',
+    '0', 'LAYER', '2', 'PREVIEW', '70', '0', '62', '8', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES'];
   const poly = (L, l, ox) => { o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '1' : '0'); l.pts.forEach(([x, y]) => o.push('0', 'VERTEX', '8', L, '10', f3(x + ox), '20', f3(y), '30', '0')); o.push('0', 'SEQEND', '8', L); };
+  if (P) P.lines.forEach(l => poly('PREVIEW', l, 0));
   sheets.forEach((sh, k) => {
-    const ox = k * (W + gap), L = layers(sh);
+    const ox = x0 + k * (W + gap), L = layers(sh);
     poly('SHEET', { pts: [[0, 0], [W, 0], [W, H], [0, H]], closed: true }, ox);
     L.num.forEach(l => poly('NUMBERS', l, ox)); L.score.forEach(l => poly('SCORE', l, ox)); L.cut.forEach(l => poly('CUT', l, ox));
   });
@@ -108,45 +217,58 @@ function dxf(sheets, W, H) {
 
 // ---------- LightBurn (.lbrn2) ----------
 // Three layers: 00 Cut (red, cut through), 01 Score (blue, light line), 02 Numbers (black, light line). Power and
-// speed are placeholders to set for the material; the sheets sit side by side in the workspace.
-function lbrn2(sheets, W, H, { title = '' } = {}) {
+// speed are placeholders to set for the material; the sheets sit side by side in the workspace. The preview is on the
+// tool layer T1 (index 30), which LightBurn never sends to the laser.
+function lbrn2(sheets, W, H, { title = '', preview } = {}) {
+  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0;
   const gap = 30, f = v => v.toFixed(3), esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const setting = (i, name, power, speed, pri) => `    <CutSetting type="Cut">\n        <index Value="${i}"/>\n        <name Value="${name}"/>\n        <minPower Value="${power}"/>\n        <maxPower Value="${power}"/>\n        <speed Value="${speed}"/>\n        <priority Value="${pri}"/>\n    </CutSetting>\n`;
-  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject AppVersion="1.4.03" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">\n    <Notes ShowOnLoad="0" Notes="${esc(title + '. a_tools laser plates in mm. Set power and speed for your material: Cut goes through, Score and Numbers only mark. Numbers and Score run before Cut.')}"/>\n`;
+  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject AppVersion="1.4.03" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">\n    <Notes ShowOnLoad="0" Notes="${esc(title + '. a_tools laser plates in mm. Set power and speed for your material: Cut goes through, Score and Numbers only mark. Numbers and Score run before Cut. The preview on the left (all plates stacked) is on the tool layer T1 and is not cut. ' + CREDIT)}"/>\n`;
   s += setting(0, 'Cut', 60, 10, 2) + setting(1, 'Score', 15, 100, 1) + setting(2, 'Numbers', 12, 120, 0);
   const shape = (l, idx, ox) => {
     const v = l.pts.map(([x, y]) => `V${f(x + ox)} ${f(y)}c0x1c1x1`).join(''), n = l.pts.length;
     const prims = [...Array(l.closed ? n : n - 1)].map((_, i) => `L${i} ${(i + 1) % n}`).join('');
     return `    <Shape Type="Path" CutIndex="${idx}">\n        <XForm>1 0 0 1 0 0</XForm>\n        <VertList>${v}</VertList>\n        <PrimList>${prims}</PrimList>\n    </Shape>\n`;
   };
+  if (P) P.lines.forEach(l => { if (l.pts.length > 1) s += shape(l, 30, 0); });
   sheets.forEach((sh, k) => {
-    const ox = k * (W + gap), L = layers(sh);
+    const ox = x0 + k * (W + gap), L = layers(sh);
     L.num.forEach(l => { s += shape(l, 2, ox); }); L.score.forEach(l => { s += shape(l, 1, ox); }); L.cut.forEach(l => { s += shape(l, 0, ox); });
   });
   return s + '</LightBurnProject>\n';
 }
 
 // ---------- Vector PDF: one page per sheet, hairlines in pure RGB (red cut, blue score, black numbers) ----------
-async function pdf(sheets, W, H, { title = '', hairline = 0.001 } = {}) {
+// With a preview, page 1 shows it in grey (all plates stacked, not for the laser) and the sheets follow.
+async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview } = {}) {
   const pt = 72 / 25.4, enc = new TextEncoder(), objs = [];
   const add = body => { objs.push(body); return objs.length; };
   const deflate = async str => { const cs = new Blob([enc.encode(str)]).stream().pipeThrough(new CompressionStream('deflate')); return new Uint8Array(await new Response(cs).arrayBuffer()); };
-  const catalog = add(null), pages = add(null), kids = [];
+  const catalog = add(null), pages = add(null), kids = [], f = v => v.toFixed(3);
+  const page = async (c, w, h) => {
+    const data = await deflate(c);
+    const content = add({ dict: `<< /Length ${data.length} /Filter /FlateDecode >>`, data });
+    kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${(w * pt).toFixed(2)} ${(h * pt).toFixed(2)}] /Contents ${content} 0 R /Resources << >> >>`));
+  };
+  const P = previewLines(preview);
+  if (P) {
+    let c = `${f(pt)} 0 0 ${f(pt)} 0 0 cm 1 0 0 1 10 10 cm 0.25 w 1 J 1 j 0.45 0.45 0.45 RG\n`;
+    P.lines.forEach(l => { c += l.pts.map(([x, y], i) => `${f(x)} ${f(y)} ${i ? 'l' : 'm'}`).join(' ') + (l.closed ? ' h' : '') + ' S\n'; });
+    await page(c, P.w + 20, P.h + 20);
+  }
   for (const sh of sheets) {
-    const L = layers(sh), f = v => v.toFixed(3);
+    const L = layers(sh);
     let c = `${f(pt)} 0 0 ${f(pt)} 0 0 cm ${hairline} w 1 J 1 j\n`;
     LAYERS.forEach(([k, , , [r, g, b]]) => {
       if (!L[k].length) return;
       c += `${r / 255} ${g / 255} ${b / 255} RG\n`;
       L[k].forEach(l => { c += l.pts.map(([x, y], i) => `${f(x)} ${f(y)} ${i ? 'l' : 'm'}`).join(' ') + (l.closed ? ' h' : '') + ' S\n'; });
     });
-    const data = await deflate(c);
-    const content = add({ dict: `<< /Length ${data.length} /Filter /FlateDecode >>`, data });
-    kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${(W * pt).toFixed(2)} ${(H * pt).toFixed(2)}] /Contents ${content} 0 R /Resources << >> >>`));
+    await page(c, W, H);
   }
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${pages} 0 R >>`;
   objs[pages - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;
-  const info = add(`<< /Title (${title.replace(/[()\\]/g, '').replace(/[^\x20-\x7e]/g, '?')}) /Producer (a_tools) >>`);
+  const info = add(`<< /Title (${title.replace(/[()\\]/g, '').replace(/[^\x20-\x7e]/g, '?')}) /Author (${CREDIT.replace('©', '\\(c\\)').replace('ş', 's')}) /Producer (a_tools) >>`);
   const parts = [enc.encode('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')], offs = []; let len = parts[0].length;
   objs.forEach((o, i) => {
     offs.push(len);
@@ -159,5 +281,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001 } = {}) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS };
+window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea };
 })();

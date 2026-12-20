@@ -6,6 +6,7 @@
     "test": "node unit.js && node browser.js"
   },
   "devDependencies": {
+    "clipper-lib": "6.4.2",
     "earcut": "2.2.4",
     "leaflet": "1.9.4",
     "pdfjs-dist": "6.5.438",
