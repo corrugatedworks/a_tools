@@ -32,7 +32,7 @@ const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywal
 const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} way["highway"]["bridge"~"^(yes|viaduct|aqueduct)$"]; out geom;`;
 function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
-  const B = '(way["building"];relation["building"]["type"="multipolygon"];)->.b; .b out geom;';
+  const B = '(way["building"];relation["building"]["type"="multipolygon"];way["building:part"];)->.b; .b out geom;';
   const rest = `way["highway"]["highway"!~"^(proposed|construction|platform|corridor|elevator|raceway|abandoned)$"]; out geom;
     way["railway"~"^(rail|light_rail|tram|subway|narrow_gauge|preserved)$"]; out geom;
     (way["natural"~"^(water|coastline|wetland|beach|sand|bare_rock|scree)$"];relation["natural"~"^(water|wetland)$"];
@@ -132,7 +132,7 @@ function parse(j, o, half) {
   const near = pts => pts.some(([x, y]) => Math.abs(x) <= half + 50 && Math.abs(y) <= half + 50);
   j.elements.forEach(el => {
     const t = el.tags || {};
-    if (t.building) return;   // buildings go through ATFabric.masses
+    if (t.building || t['building:part']) return;   // buildings and their parts go through ATFabric.masses
     // Castle and city walls (a castle drawn as a closed wall stays a wall), and defensive towers.
     const wk = el.type === 'way' && el.geometry ? wallKind(t) : null;
     if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: num(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!num(t.height), name: t.name || '' }); return; }

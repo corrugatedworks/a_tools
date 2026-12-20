@@ -172,8 +172,13 @@ async function build() {
   // Buildings cut to the square, so the model has a clean edge.
   const cut = bs => bs.map(b => ({ ...b, outer: clipSquare(b.outer, half), holes: b.holes.map(h => clipSquare(h, half)).filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > 2);
-  let buildings = j && want.b ? cut(ATFabric.masses(j, o, half, massOpts())) : [];
-  if ($('rPads').checked && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); buildings = cut(ATFabric.masses(j, o, half, massOpts())); shaped.push('building pads'); }
+  // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
+  // wholly inside the square (those cut by its edge stay blocks).
+  let roofN = null;
+  const roofed = bs => { if (!$('dRoofs').checked) return bs;
+    roofN = ATFabric.roofs(bs, { floorH: +$('bFloorH').value || 3, guess: $('dRoofGuess').checked, keep: m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) }); return bs; };
+  let buildings = j && want.b ? cut(roofed(ATFabric.masses(j, o, half, massOpts()))) : [];
+  if ($('rPads').checked && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); buildings = cut(roofed(ATFabric.masses(j, o, half, massOpts()))); shaped.push('building pads'); }
   let lod2 = null;
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = r.buildings; lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings.
@@ -207,12 +212,12 @@ async function build() {
   }
   if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
   ED.site = { lat: o.lat, lng: o.lng };
-  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
+  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
   M.interval = autoInterval(rep.relief);
   applyEdits();
   buildScene();
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
-  report(); legend(); scaleOptions(true); updateSun(); drawRose();
+  report(); legend(); scaleOptions(true); updateSun(); drawRose(); printNote();
   try { layoutAfterBuild(); } catch (e) { console.error(e); }   // never leave the progress card up
   document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true;
   $('build').disabled = false;
@@ -1032,6 +1037,7 @@ function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
     lines.push(`<b>${escH(b.landmark || t.name || (b.wall ? 'Wall' : 'Building'))}</b>`);
     lines.push(`${h.toFixed(1)} m tall${b.edited ? ' · <span class="be-mark">edited by hand</span>' : t['building:levels'] ? ` · ${escH(t['building:levels'])} floors` : ''}`);
     lines.push((b.edited ? `Was ${(b.h0 || 0).toFixed(1)} m: ` : '') + heightSource(b));
+    if (b.roof) lines.push(`Roof: ${escH(b.roof.shape)}, ${b.roof.h.toFixed(1)} m${b.roof.guessed ? ' · guessed' : ' · from the data'}`);
     if (b.use) lines.push(`Use from GHSL: ${b.use}`);
     lines.push(`Ground ${ground.toFixed(1)} m · roof ${(b.z0 + h).toFixed(1)} m above sea`);
   } else {
@@ -1276,7 +1282,7 @@ $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = $('sGrid').checked; requestRender(); } });
 $('sShadow').addEventListener('change', () => { renderer.shadowMap.enabled = $('sShadow').checked; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); requestRender(); });
 let vxT = null;
-$('vx').addEventListener('input', () => { $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('vxBtn').textContent = 'Exaggeration ×' + +$('vx').value; clearTimeout(vxT); vxT = setTimeout(() => M && buildScene(), 150); });
+$('vx').addEventListener('input', () => { printNote(); $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('vxBtn').textContent = 'Exaggeration ×' + +$('vx').value; clearTimeout(vxT); vxT = setTimeout(() => M && buildScene(), 150); });
 
 // ---------- Legend and report ----------
 function legend() {
@@ -1355,6 +1361,7 @@ function siteSummary(stat) {
   if (M.bathy) h += stat(`${Math.round(-M.bathy.depth)} m`, 'Deepest sea floor in the square');
   if (M.chmNote) h += stat(M.trees.filter(t => t.measured).length.toLocaleString('en-US'), 'Trees with a measured height (Meta / WRI canopy)');
   if (M.lod2) h += stat(M.lod2.n.toLocaleString('en-US'), 'Buildings with their roof shape (3DBAG LoD 2.2)');
+  if (M.roofs && M.roofs.n) h += stat(M.roofs.n.toLocaleString('en-US'), `Pitched or domed roofs${M.roofs.guessed ? ` (${M.roofs.guessed.toLocaleString('en-US')} guessed on houses)` : ' from the data'}`);
   if (M.landmarks && M.landmarks.length) h += stat(M.landmarks.length, 'Landmarks with their own height (Wikidata, OSM)');
   const bl = M.buildings.filter(x => !x.wall && !x.bridge), cl = bl.filter(x => x.est === 'ghsl-c').length, used = bl.filter(x => x.use), nonRes = used.filter(x => x.use === 'non-residential').length;
   if (cl) h += stat(`${Math.round(100 * cl / bl.length)}%`, 'Buildings with a height band from the 10 m GHSL classes');
@@ -1364,7 +1371,31 @@ function siteSummary(stat) {
   if (M.wind) { const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); h += stat(DIR8[k].replace('north', 'N').replace('south', 'S').replace('east', 'E').replace('west', 'W').replace('-', ''), `Prevailing wind ${M.wind.year} (${Math.round(100 * R.freq[k])}% of hours)`); }
   return h;
 }
+// Data quality at the head of the report: how much of each part of the model is measured and how much estimated.
+function dataQuality() {
+  const pct = (a, n) => n ? Math.round(100 * a / n) + '%' : '0%', fmt = v => v.toLocaleString('en-US'), rows = [];
+  const lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate';
+  const T = M.T, lid = /lidar/.test(T.src);
+  rows.push(['Ground', lid ? 'measured' : T.ground === 'bare' ? 'derived' : 'measured', T.src + (lid ? '' : T.ground === 'bare' ? ': roofs and trees taken out by a model' : ': a surface model (roofs and trees raise it in towns and woods)')]);
+  const b = M.buildings.filter(x => !x.wall && !x.bridge), n = b.length;
+  if (n) {
+    const mapped = b.filter(x => x.known || x.est === '3dbag').length, lm = b.filter(x => !x.known && (x.est === 'wikidata' || x.est === 'landmark rule')).length, ed = b.filter(x => x.edited).length;
+    const traced = b.filter(x => x.tags && x.tags['overture:source'] != null).length;
+    rows.push(['Building heights', lvl(mapped + ed, n), `${fmt(n)} buildings: ${pct(mapped, n)} mapped height (OpenStreetMap${M.lod2 ? ', 3DBAG' : ''}), ${lm ? pct(lm, n) + ' landmark data or rule, ' : ''}${pct(n - mapped - lm - ed, n)} estimated (GHSL, type rules)${ed ? ', ' + pct(ed, n) + ' edited by hand' : ''}`]);
+    rows.push(['Building outlines', traced / n > 0.5 ? 'derived' : 'measured', `${pct(n - traced, n)} mapped in OpenStreetMap${traced ? `, ${pct(traced, n)} traced from imagery (Overture)` : ''}`]);
+    const lod = M.lod2 ? M.lod2.n : 0, rd = M.roofs ? M.roofs.n - M.roofs.guessed : 0, rg = M.roofs ? M.roofs.guessed : 0;
+    rows.push(['Roof shapes', !(lod + rd + rg) ? 'none' : lod + rd >= rg ? 'partial' : 'estimate', !(lod + rd + rg) ? 'Flat roofs: the data gives no roof shapes here' + ($('dRoofs').checked ? '' : ' (Roof shapes is off)') :
+      `${lod ? fmt(lod) + ' from 3DBAG, ' : ''}${rd ? fmt(rd) + ' from the data (roof:shape, building parts), ' : ''}${rg ? fmt(rg) + ' guessed on houses, ' : ''}the rest flat`]);
+  } else rows.push(['Buildings', 'none', 'No buildings in the data here']);
+  const tr = M.trees, nt = tr.length;
+  if (nt) { const me = tr.filter(t => t.measured).length, osm = tr.filter(t => t.src === 'osm').length;
+    const k = osm / nt >= 0.8 ? 'measured' : me / nt >= 0.8 ? 'derived' : (osm + me) / nt >= 0.2 ? 'partial' : 'estimate';
+    rows.push(['Trees', k, `${fmt(nt)} trees and shrubs: ${pct(osm, nt)} mapped in OpenStreetMap, ${pct(nt - osm, nt)} placed from land cover or the canopy map; ${pct(me, nt)} with a canopy height from satellite (Meta / WRI model)${me < nt ? ', the rest a typical height' : ''}`]); }
+  rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Sentinel-2 ${M.s2 ? M.s2.date : ''}, nine classes by rule` : 'No Sentinel-2 scene (the switch is off or none was clear)']);
+  $('dq').innerHTML = `<div class="dq-head">Data quality</div>` + rows.map(([t, k, s]) => `<div class="dq-row">${dqPill(k)}<b>${t}</b><small>${escH(s)}</small></div>`).join('');
+}
 function report() {
+  dataQuality();
   const r = M.rep, b = M.buildings.filter(x => !x.wall && !x.bridge), known = b.filter(x => x.known).length, osmT = M.trees.filter(t => t.src === 'osm').length;
   const roadKm = M.lay.roads.filter(x => x.car).reduce((s, x) => s + x.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - x.pts[i - 1][0], p[1] - x.pts[i - 1][1]) : 0, 0), 0) / 1000;
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], dom = r.aspects.slice(0, 8).indexOf(Math.max(...r.aspects.slice(0, 8)));
@@ -1465,7 +1496,7 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     const nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
     if (b.bridge) { X.meshes.push({ name: `bridge${b.tags && b.tags.name ? ' ' + b.tags.name : ''}`, layer: brl(), pos: p, idx: ix }); return; }
     if (b.wall) { X.meshes.push({ name: `${b.landmark || (b.tags.historic === 'tower' ? 'tower' : 'wall')} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix, props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2) } }); return; }
-    X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.lod2 ? ' · roof 3DBAG' : ''}`, layer: bl, pos: p, idx: ix,
+    X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.bag && b.lod2 ? ' · roof 3DBAG' : b.roof ? ` · roof ${b.roof.shape}${b.roof.guessed ? ' (guessed)' : ''}` : ''}`, layer: bl, pos: p, idx: ix,
       props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: b.known ? 'osm' : b.est || 'default', edited: !!b.edited, ...(b.use ? { use: b.use } : {}) } });
   });
   if (many && mergeP.length) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
@@ -1530,8 +1561,8 @@ async function download(kind, btn) {
     if (kind === '3dm') saveBlob(base() + '.3dm', await ATExport.write3dm(exportScene({ nurbs: $('xGeom').value === 'nurbs' })), 'application/octet-stream');
     if (kind === 'dxf') saveBlob(base() + '.dxf', ATExport.writeDxf(exportScene()), 'application/dxf');
     if (kind === 'obj') saveBlob(base() + '.obj', ATExport.writeObj(exportScene()), 'text/plain');
-    if (kind === 'stl') saveBlob(base() + `-1to${$('xStl').value}.stl`, printStl(+$('xStl').value), 'model/stl');
-    if (kind === '3mf') saveBlob(base() + `-1to${$('xStl').value}.3mf`, await print3mf(+$('xStl').value), 'model/3mf');
+    if (kind === 'stl') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.stl`, printStl(o.scale, o), 'model/stl'); }
+    if (kind === '3mf') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.3mf`, await print3mf(o.scale, o), 'model/3mf'); }
     if (kind === 'glb') saveBlob(base() + '.glb', ATExport.writeGlb(exportScene()), 'model/gltf-binary');
     if (kind === 'dae') saveBlob(base() + '.dae', ATExport.writeDae(exportScene()), 'model/vnd.collada+xml');
     if (kind === 'ifc') saveBlob(base() + '.ifc', ATExport.writeIfc(exportScene(), { file: base() + '.ifc' }), 'application/x-step');
@@ -1592,20 +1623,103 @@ async function viewPng() {
   return blob;
 }
 
-// Closed print block in millimetres at 1:scale (ground with walls and a 3 mm base, buildings sunk into it): the ground
-// as one shell, each building as its own closed shell (the .stl joins them, the .3mf keeps two coloured objects).
-function printParts(scale) {
+// ---------- 3D print ----------
+// Print settings from the Export card: the scale (or a width to fit, "fit:200"), the base, a frame with the site name
+// and scale, water sunk 1 mm.
+function printOpts() {
+  const v = $('xStl').value, fit = /^fit:/.test(v) ? +v.slice(4) : 0;
+  return { scale: fit ? 2 * M.half * 1000 / fit : +v, fit, base: +$('xBase').value || 3, frame: $('xFrame').checked, water: $('xWaterIn').checked };
+}
+const printName = o => o.fit ? `${o.fit}mm` : `1to${Math.round(o.scale)}`;
+// A 5 × 7 letter font for the frame (columns, bit 0 at the top); Turkish letters are written without their marks.
+const FONT5 = { ' ': [0, 0, 0, 0, 0], ',': [0, 0x50, 0x30, 0, 0], '-': [8, 8, 8, 8, 8], '.': [0, 0x60, 0x60, 0, 0], '/': [0x20, 0x10, 8, 4, 2], ':': [0, 0x36, 0x36, 0, 0], '^': [4, 2, 0x7f, 2, 4],
+  0: [0x3e, 0x51, 0x49, 0x45, 0x3e], 1: [0, 0x42, 0x7f, 0x40, 0], 2: [0x42, 0x61, 0x51, 0x49, 0x46], 3: [0x21, 0x41, 0x45, 0x4b, 0x31], 4: [0x18, 0x14, 0x12, 0x7f, 0x10],
+  5: [0x27, 0x45, 0x45, 0x45, 0x39], 6: [0x3c, 0x4a, 0x49, 0x49, 0x30], 7: [1, 0x71, 9, 5, 3], 8: [0x36, 0x49, 0x49, 0x49, 0x36], 9: [6, 0x49, 0x49, 0x29, 0x1e],
+  A: [0x7e, 0x11, 0x11, 0x11, 0x7e], B: [0x7f, 0x49, 0x49, 0x49, 0x36], C: [0x3e, 0x41, 0x41, 0x41, 0x22], D: [0x7f, 0x41, 0x41, 0x22, 0x1c], E: [0x7f, 0x49, 0x49, 0x49, 0x41],
+  F: [0x7f, 9, 9, 9, 1], G: [0x3e, 0x41, 0x49, 0x49, 0x7a], H: [0x7f, 8, 8, 8, 0x7f], I: [0, 0x41, 0x7f, 0x41, 0], J: [0x20, 0x40, 0x41, 0x3f, 1], K: [0x7f, 8, 0x14, 0x22, 0x41],
+  L: [0x7f, 0x40, 0x40, 0x40, 0x40], M: [0x7f, 2, 0x0c, 2, 0x7f], N: [0x7f, 4, 8, 0x10, 0x7f], O: [0x3e, 0x41, 0x41, 0x41, 0x3e], P: [0x7f, 9, 9, 9, 6], Q: [0x3e, 0x41, 0x51, 0x21, 0x5e],
+  R: [0x7f, 9, 0x19, 0x29, 0x46], S: [0x46, 0x49, 0x49, 0x49, 0x31], T: [1, 1, 0x7f, 1, 1], U: [0x3f, 0x40, 0x40, 0x40, 0x3f], V: [0x1f, 0x20, 0x40, 0x20, 0x1f], W: [0x3f, 0x40, 0x38, 0x40, 0x3f],
+  X: [0x63, 0x14, 8, 0x14, 0x63], Y: [7, 8, 0x70, 8, 7], Z: [0x61, 0x51, 0x49, 0x45, 0x43] };
+const fold5 = t => String(t).toLocaleUpperCase('tr').replace(/[ÇĞİÖŞÜÂÎÛ]/g, c => 'CGIOSUAIU'['ÇĞİÖŞÜÂÎÛ'.indexOf(c)]).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^ ,\-./:^0-9A-Z]/g, ' ').replace(/\s+/g, ' ').trim();
+// Raised letters: each run of lit pixels in a column is one box (x0, y0 the lower left, p the pixel size).
+function textBoxes(text, x0, y0, p, z0, h) {
+  const out = []; let x = x0;
+  [...text].forEach(ch => { const g = FONT5[ch] || FONT5[' '];
+    g.forEach((col, c) => { let r = 0; while (r < 7) { if (!(col >> r & 1)) { r++; continue; } let e = r; while (e < 7 && (col >> e & 1)) e++;
+      const ring = [[x + c * p, y0 + (7 - e) * p], [x + (c + 1) * p, y0 + (7 - e) * p], [x + (c + 1) * p, y0 + (7 - r) * p], [x + c * p, y0 + (7 - r) * p]];
+      out.push([...ATModel.walls([ring], z0, z0 + h), ...ATModel.cap([ring], z0 + h, true), ...ATModel.cap([ring], z0, false)]); r = e; } });
+    x += 6 * p; });
+  return out;
+}
+// A closed slab over a set of grid cells: top and bottom given per grid point, walls where the set ends.
+function cellSlab(n, inSet, P, zTop, zBot) {
+  const tris = [], T = (i, j) => { const p = P(i, j); return [p[0], p[1], zTop(i, j)]; }, B = (i, j) => { const p = P(i, j); return [p[0], p[1], zBot(i, j)]; };
+  const has = (i, j) => i >= 0 && j >= 0 && i < n - 1 && j < n - 1 && inSet(i, j);
+  for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) {
+    if (!inSet(i, j)) continue;
+    const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+    tris.push([T(...c[0]), T(...c[1]), T(...c[2])], [T(...c[0]), T(...c[2]), T(...c[3])], [B(...c[0]), B(...c[2]), B(...c[1])], [B(...c[0]), B(...c[3]), B(...c[2])]);
+    [[0, 1, i, j - 1], [1, 2, i + 1, j], [2, 3, i, j + 1], [3, 0, i - 1, j]].forEach(([a, b, ni, nj]) => { if (has(ni, nj)) return;
+      tris.push([B(...c[a]), B(...c[b]), T(...c[b])], [B(...c[a]), T(...c[b]), T(...c[a])]); });
+  }
+  return tris;
+}
+// Closed print block in millimetres at 1:scale (ground with walls and a base, buildings sunk into it): the ground as one
+// shell, each building as its own closed shell. Water is sunk 1 mm into the ground when asked; the .3mf adds the water
+// filling the hollow, green areas and roads as thin coloured bodies on the ground, and the frame with its lettering.
+function printParts(scale, o = printOpts()) {
   const T = M.T, half = M.half, vx = VX(), mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), n = Math.floor((n0 - 1) / stepN) + 1;
-  const zb = -3, Z = z => (z - T.min) * vx * mm + 0.6, tris = [], shells = [];
-  const P = (i, j) => { const ii = Math.min(n0 - 1, i * stepN), jj = Math.min(n0 - 1, j * stepN); return [(-half + ii * T.step) * mm, (-half + jj * T.step) * mm, Z(T.z[jj * n0 + ii])]; };
+  const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, tris = [], shells = [], S = half * mm, dw = 1;
+  const idx = (i, j) => Math.min(n0 - 1, j * stepN) * n0 + Math.min(n0 - 1, i * stepN), X = i => (-half + Math.min(n0 - 1, i * stepN) * T.step) * mm, Y = j => (-half + Math.min(n0 - 1, j * stepN) * T.step) * mm;
+  const cov = (x, y) => (M.cover ? M.cover.at(x / mm, y / mm) : 0), wet = new Uint8Array(n * n);
+  if (o.water) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) wet[j * n + i] = (M.sea && M.sea[idx(i, j)]) || cov(X(i), Y(j)) === ATLand.COVER.water ? 1 : 0;
+  const Zg = (i, j) => Z(T.z[idx(i, j)]) - (wet[j * n + i] ? dw : 0), P = (i, j) => [X(i), Y(j), Zg(i, j)];
   for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1); tris.push([a, b, c], [a, c, d]); }
   const edge = []; for (let i = 0; i < n - 1; i++) edge.push(P(i, 0)); for (let j = 0; j < n - 1; j++) edge.push(P(n - 1, j)); for (let i = n - 1; i > 0; i--) edge.push(P(i, n - 1)); for (let j = n - 1; j > 0; j--) edge.push(P(0, j));
   edge.forEach((p, k) => { const qq = edge[(k + 1) % edge.length], a = [p[0], p[1], zb], b = [qq[0], qq[1], zb]; tris.push([a, b, qq], [a, qq, p]); tris.push([[0, 0, zb], [qq[0], qq[1], zb], [p[0], p[1], zb]]); });
-  M.buildings.forEach(b => { try { const z0 = Z(b.z0) - 0.4, z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
-  return { ground: tris, buildings: shells };
+  let top = -Infinity;
+  M.buildings.forEach(b => { try { const z0 = Z(b.z0) - 0.4, z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); top = Math.max(top, z1); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
+  // Coloured bodies on the ground, cell by cell (a cell takes the cover at its middle).
+  const cellCls = (i, j) => cov((X(i) + X(i + 1)) / 2, (Y(j) + Y(j + 1)) / 2), C = ATLand.COVER, GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
+  const allWet = (i, j) => wet[j * n + i] && wet[j * n + i + 1] && wet[(j + 1) * n + i] && wet[(j + 1) * n + i + 1];
+  const water = o.water ? cellSlab(n, allWet, (i, j) => [X(i), Y(j)], (i, j) => Zg(i, j) + dw - 0.2, Zg) : [];
+  const green = cellSlab(n, (i, j) => !allWet(i, j) && GREEN.has(cellCls(i, j)), (i, j) => [X(i), Y(j)], (i, j) => Zg(i, j) + 0.6, Zg);
+  const roads = cellSlab(n, (i, j) => !allWet(i, j) && cellCls(i, j) === C.road, (i, j) => [X(i), Y(j)], (i, j) => Zg(i, j) + 0.4, Zg);
+  for (const t of tris) for (const p of t) top = Math.max(top, p[2]);
+  // The frame: a rim around the block, 1 mm over its highest edge; the south side is wider and carries the name and scale.
+  let frame = [], text = [], fw = 0, fs = 0;
+  if (o.frame) {
+    fw = 5; fs = 12;
+    const ez = Math.max(...edge.map(p => p[2])) + 1, outer = [[-S - fw, -S - fs], [S + fw, -S - fs], [S + fw, S + fw], [-S - fw, S + fw]], inner = [[-S, -S], [-S, S], [S, S], [S, -S]];
+    frame = [...ATModel.walls([outer, inner], zb, ez), ...ATModel.cap([outer, inner], ez, true), ...ATModel.cap([outer, inner], zb, false)];
+    const words = [fold5(M.site.name || `${M.site.lat.toFixed(4)} ${M.site.lng.toFixed(4)}`), `1:${Math.round(o.scale).toLocaleString('en-US').replace(/,/g, ' ')}`, '^ N'];
+    const width = 2 * S + 2 * fw - 8, line = (t, pmax) => Math.min(pmax, width / (6 * t.length));
+    let label = words.join('  '), p = line(label, (fs - 4) / 7);
+    if (p < 0.5) { label = words.slice(1).join('  '); p = line(label, (fs - 4) / 7); }
+    if (p >= 0.5) text = textBoxes(label, -S - fw + 4, -S - fs + (fs - 7 * p) / 2, p, ez - 0.01, 0.8);
+    top = Math.max(top, ez + (text.length ? 0.8 : 0));
+  }
+  return { ground: tris, buildings: shells, water, green, roads, frame, text, size: [2 * S + 2 * fw, 2 * S + fw + fs, top - zb], scale: o.scale };
 }
-function printStl(scale) { const pp = printParts(scale); return ATModel.stl({ parts: [{ tris: pp.ground }, ...pp.buildings.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${scale}, Z up` }); }
-function print3mf(scale) { const pp = printParts(scale); return ATExport.write3mf([{ name: 'Ground', color: [205, 200, 188], shells: [pp.ground] }, { name: 'Buildings', color: [235, 232, 225], shells: pp.buildings }], { title: `${M.site.name || 'Site'} 1:${scale}` }); }
+function printStl(scale, o = printOpts()) {
+  const pp = printParts(scale || o.scale, o);
+  return ATModel.stl({ parts: [{ tris: pp.ground }, ...pp.buildings.map(tris => ({ tris })), ...(pp.frame.length ? [{ tris: pp.frame }] : []), ...pp.text.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${Math.round(pp.scale)}, Z up` });
+}
+function print3mf(scale, o = printOpts()) {
+  const pp = printParts(scale || o.scale, o);
+  return ATExport.write3mf([{ name: 'Ground', color: [205, 200, 188], shells: [pp.ground] }, { name: 'Buildings', color: [235, 232, 225], shells: pp.buildings },
+    { name: 'Water', color: [110, 160, 190], shells: pp.water.length ? [pp.water] : [] }, { name: 'Green', color: [150, 172, 120], shells: pp.green.length ? [pp.green] : [] },
+    { name: 'Roads', color: [120, 118, 112], shells: pp.roads.length ? [pp.roads] : [] }, { name: 'Frame', color: [196, 170, 120], shells: pp.frame.length ? [pp.frame] : [] },
+    { name: 'Lettering', color: [40, 38, 34], shells: pp.text }], { title: `${M.site.name || 'Site'} 1:${Math.round(pp.scale)}` });
+}
+// The size of the print, under the settings (without building the meshes).
+function printNote() {
+  const el = $('printNote'); if (!el) return;
+  if (!M) { el.textContent = ''; return; }
+  const o = printOpts(), mm = 1000 / o.scale, S = 2 * M.half * mm, top = Math.max(M.T.max - M.T.min, ...M.buildings.map(b => b.z1 - M.T.min)) * VX() * mm + 0.6 + o.base;
+  el.textContent = `${Math.round(S + (o.frame ? 10 : 0))} × ${Math.round(S + (o.frame ? 17 : 0))} × ${Math.round(top)} mm · 1:${Math.round(o.scale).toLocaleString('en-US')} · heights × ${VX()} · base ${o.base} mm` + (S > 256 ? ' · larger than most print beds' : '');
+}
+['xStl', 'xBase', 'xFrame', 'xWaterIn'].forEach(id => $(id).addEventListener('change', printNote));
 
 function geoTiff(arr) {
   const T = M.T, n = T.n, Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half - T.step / 2, M.half + T.step / 2);
@@ -1666,7 +1780,7 @@ function geoFeatures() {
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   [...M.lay.water, ...M.lay.sea].forEach(pg => F.push({ type: 'Feature', properties: { layer: 'water', name: pg.name || '' }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
-  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
   M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src, height_measured: !!t.measured }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
@@ -2100,8 +2214,8 @@ $('filesClear').addEventListener('click', () => {
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
-const SETTINGS = ['dLod2', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xGeom', 'pPaper', 'pOrient', 'pScale',
+const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
 const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference model: not in the link
@@ -2237,7 +2351,7 @@ const sizeText = () => SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m';
 // The setup panel folds to a strip of its steps once there is a model. The main action then says Rebuild, and is
 // lit when a setting that the build reads (site, size, detail, data, shaping) differs from the model's.
 const strip = ATools.panelStrip('.tool > .panel');
-const BUILD_IDS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
+const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
 const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 let builtSig = null;
 function buildState() {
@@ -2273,6 +2387,21 @@ function glIcon(k) {
   if (['tpi', 'lc', 'leaf', 'wc', 'change', 'burn', 'basins'].includes(k)) return `<span class="gl-ico squares">${cs.slice(0, 6).map(c => `<i style="background:${c}"></i>`).join('')}</span>`;
   return strip(cs.filter(Boolean));
 }
+// What kind of data each map is: measured (read from a survey or an image), derived (computed from measured data),
+// estimate (a rule, a model or a projection), or none for this site. The pill sits at the right of the row.
+const GL_KIND = { elev: 'measured', 'img:s2': 'measured', 'img:eox': 'measured', 'img:oam': 'measured', ndvi: 'measured', ndmi: 'measured', ndwi: 'measured', ndbi: 'measured', hist: 'measured',
+  slope: 'derived', aspect: 'derived', tri: 'derived', tpi: 'derived', curv: 'derived', wet: 'derived', flood: 'derived', basins: 'derived', sunh: 'derived', irr: 'derived', chm: 'derived', wc: 'derived',
+  'img:satlas': 'estimate', lc: 'estimate', leaf: 'estimate', change: 'estimate', burn: 'estimate', wind: 'estimate', slr: 'estimate' };
+const DQ_NAME = { measured: 'Measured', derived: 'Derived', estimate: 'Estimate', partial: 'Partial', none: 'No data' };
+const DQ_TIP = { measured: 'Read from a survey, a satellite image or a mapped record', derived: 'Computed from measured data (the elevation model, the image)',
+  estimate: 'A rule, a model or a projection: for early design; check on site', partial: 'Part measured, part estimated', none: 'No data for this site' };
+const dqPill = k => `<span class="dq-pill ${k}" title="${DQ_TIP[k]}">${DQ_NAME[k]}</span>`;
+function glKind(k) {
+  if (!k) return null;
+  if (!glHas(k)) return 'none';
+  if (k === 'elev' && M && M.T.ground === 'bare' && !/lidar/.test(M.T.src)) return 'derived';   // GEM-15 / GEDTM30 are models of the bare ground
+  return GL_KIND[k] || null;
+}
 // Is there data for this layer on this site? Rows without are dimmed (they still say why in the legend).
 function glHas(k) {
   if (!M) return true;
@@ -2295,7 +2424,7 @@ function glDraw() {
   $('glCats').innerHTML = GL.map(([cat, name, rows]) => `<button type="button" class="chip${cat === glCat ? ' on' : ''}" data-cat="${cat}">${name}<b>${rows.length}</b></button>`).join('');
   GL_HOME.append(SLRBOX, LEG);
   const rows = GL.find(g => g[0] === glCat)[2];
-  $('glList').innerHTML = rows.map(([k, name, desc]) => `<button type="button" class="gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' off'}" data-k="${k}">${glIcon(k)}<span><b>${name}</b><small>${desc}</small></span></button>`).join('');
+  $('glList').innerHTML = rows.map(([k, name, desc]) => `<button type="button" class="gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' off'}" data-k="${k}">${glIcon(k)}<span><b>${name}</b><small>${desc}</small></span>${glKind(k) ? dqPill(glKind(k)) : ''}</button>`).join('');
   const on = $('glList').querySelector(`.gl-row.on[data-k="${cur}"]`) || $('glList').querySelector('.gl-row.on');
   if (on && !on.dataset.k.startsWith('img:') && on.dataset.k) { const box = document.createElement('div'); box.className = 'gl-legend'; on.after(box); if (cur === 'slr') box.append(SLRBOX); box.append(LEG); }
   const name = cur ? GL_ROWS[cur] && GL_ROWS[cur].name : img ? GL_ROWS[img].name : 'Plain';
@@ -2344,6 +2473,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { printParts, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { printParts, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);
