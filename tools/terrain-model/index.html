@@ -286,7 +286,8 @@
           <div class="field"><label for="lBld">Buildings on the plates</label><select id="lBld"><option value="score">Scored outline</option><option value="hole">Cut as holes (for blocks)</option><option value="off">Leave off</option></select></div>
         </div>
         <label class="check" style="margin-top:6px"><input type="checkbox" id="lNum" checked>Number the buildings (to match the building sheets)</label>
-        <label class="check"><input type="checkbox" id="lHollow">Hollow the plates under the next one (an 8 mm rim carries it)</label>
+        <label class="check"><input type="checkbox" id="lHollow">Hollow the plates under the next one (a rim around the opening carries it)</label>
+        <div class="field" id="lRimBox" hidden><label for="lRim">Rim and ribs</label><select id="lRim"><option value="slim">Slim rim of 12 mm, no ribs</option><option value="standard" selected>Rim by the model size, with ribs across wide openings</option><option value="broad">Broad rim, with closer ribs</option></select></div>
         <label class="check"><input type="checkbox" id="lNest" checked>Fit the pieces tightly on the sheets (they may be turned, and small ones go into openings)</label>
         <label class="check"><input type="checkbox" id="lBase">Base plate in another material</label>
         <div class="grid-2" id="lBaseBox" hidden>

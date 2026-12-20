@@ -120,8 +120,9 @@ function lowerRoads(regions, roads) {
 }
 // Hollow plates: the part of a plate more than rim inside the next plate's outline (and its holes) is cut away; the
 // rim carries the plate above. keep[k]: rings on plate k (building holes) whose blocks stand on the plate below, which
-// stays whole under them and a rim around. The base stays whole.
-function hollow(regions, rim, keep = []) {
+// stays whole under them and a rim around. ribs { pitch, width }: an opening wider than pitch keeps bars of that width
+// across it, spaced no more than pitch apart, so a wide hollow cannot sag or break. The base stays whole.
+function hollow(regions, rim, keep = [], ribs = null) {
   return regions.map((rg, k) => {
     const next = regions[k + 1];
     if (k === 0 || !next || !next.length || !rg.length) return rg;
@@ -129,6 +130,16 @@ function hollow(regions, rim, keep = []) {
     const kp = (keep[k + 1] || []).filter(r => r.length >= 3);
     if (kp.length && inner.length) inner = clipOp('diff', inner, offset(kp.map(r => toPath(orient(r, 1))), rim, 'polygon'), { subjFill: 'nonzero', asPaths: true });
     const C = CL(); inner = inner.filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim * 4; });
+    if (ribs && inner.length) {
+      const bars = [], w = ribs.width * SC / 2;
+      inner.filter(p => C.Clipper.Area(p) > 0).forEach(p => {
+        const xs = p.map(q => q.X), ys = p.map(q => q.Y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), P = ribs.pitch * SC;
+        const nx = Math.ceil((x1 - x0) / P), ny = Math.ceil((y1 - y0) / P);
+        for (let i = 1; i < nx; i++) { const x = Math.round(x0 + (x1 - x0) * i / nx); bars.push([{ X: x - w, Y: y0 - SC }, { X: x + w, Y: y0 - SC }, { X: x + w, Y: y1 + SC }, { X: x - w, Y: y1 + SC }]); }
+        for (let j = 1; j < ny; j++) { const y = Math.round(y0 + (y1 - y0) * j / ny); bars.push([{ X: x0 - SC, Y: y - w }, { X: x1 + SC, Y: y - w }, { X: x1 + SC, Y: y + w }, { X: x0 - SC, Y: y + w }]); }
+      });
+      if (bars.length) inner = clipOp('diff', inner, bars, { subjFill: 'nonzero', asPaths: true }).filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim; });
+    }
     return inner.some(p => C.Clipper.Area(p) > 0) ? clipOp('diff', regPaths(rg), inner) : rg;
   });
 }

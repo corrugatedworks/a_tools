@@ -241,6 +241,9 @@ const laserChecks = (async () => {
   const hol = LZ.hollow(low, 20);
   ok(!inReg(hol[1], [0, 120]) && inReg(hol[1], [0, 230]) && inReg(hol[1], [0, 280]) && inReg(hol[1], [200, 0]) && hol[0].length === 1 && !hol[0][0].holes.length && areaOf(hol[4]) === areaOf(low[4]),
     'hollow plates: cut away under the next plate but for a 20 m rim (and under its street notch), the base and the top plate whole');
+  const rib = LZ.hollow(low, 20, [], { pitch: 120, width: 10 });
+  ok(inReg(rib[1], [0, 60]) && inReg(rib[1], [110, 60]) && inReg(rib[1], [60, 110]) && !inReg(rib[1], [55, 55]) && !inReg(rib[1], [-55, 55]) && !inReg(rib[1], [55, 165]) && inReg(rib[1], [0, 230]) && areaOf(rib[1]) > areaOf(hol[1]) && areaOf(rib[4]) === areaOf(hol[4]),
+    'hollow plates with ribs: bars of 10 m cross the 440 m opening every 110 m, the openings between them stay cut away, the rim and the top plate are as before');
   const lp = LZ.labelPoint(hol[1][0].outer, hol[1][0].holes, 3);
   ok(inReg(hol[1], lp), 'a plate label sits on the plate, not in its hollow');
   // Guide lines: open polylines, never on a cut line, never over a hole or outside the piece.
