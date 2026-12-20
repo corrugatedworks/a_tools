@@ -97,6 +97,9 @@ function buildingTags(p) {
   if (p.num_floors) t['building:levels'] = String(p.num_floors);
   if (p.min_height) t.min_height = String(p.min_height);
   if (p.roof_shape) t['roof:shape'] = p.roof_shape;
+  if (p.roof_height) t['roof:height'] = String(p.roof_height);
+  if (p.roof_direction != null) t['roof:direction'] = String(p.roof_direction);
+  if (p.roof_orientation) t['roof:orientation'] = p.roof_orientation;
   if (p.subtype === 'religious') { t.amenity = 'place_of_worship'; if (p.class === 'mosque') t.religion = 'muslim'; }
   return t;
 }

@@ -172,8 +172,13 @@ async function build() {
   // Buildings cut to the square, so the model has a clean edge.
   const cut = bs => bs.map(b => ({ ...b, outer: clipSquare(b.outer, half), holes: b.holes.map(h => clipSquare(h, half)).filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > 2);
-  let buildings = j && want.b ? cut(ATFabric.masses(j, o, half, massOpts())) : [];
-  if ($('rPads').checked && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); buildings = cut(ATFabric.masses(j, o, half, massOpts())); shaped.push('building pads'); }
+  // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
+  // wholly inside the square (those cut by its edge stay blocks).
+  let roofN = null;
+  const roofed = bs => { if (!$('dRoofs').checked) return bs;
+    roofN = ATFabric.roofs(bs, { floorH: +$('bFloorH').value || 3, guess: $('dRoofGuess').checked, keep: m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) }); return bs; };
+  let buildings = j && want.b ? cut(roofed(ATFabric.masses(j, o, half, massOpts()))) : [];
+  if ($('rPads').checked && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); buildings = cut(roofed(ATFabric.masses(j, o, half, massOpts()))); shaped.push('building pads'); }
   let lod2 = null;
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = r.buildings; lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings.
@@ -207,7 +212,7 @@ async function build() {
   }
   if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
   ED.site = { lat: o.lat, lng: o.lng };
-  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
+  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
   M.interval = autoInterval(rep.relief);
   applyEdits();
   buildScene();
@@ -1032,6 +1037,7 @@ function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
     lines.push(`<b>${escH(b.landmark || t.name || (b.wall ? 'Wall' : 'Building'))}</b>`);
     lines.push(`${h.toFixed(1)} m tall${b.edited ? ' · <span class="be-mark">edited by hand</span>' : t['building:levels'] ? ` · ${escH(t['building:levels'])} floors` : ''}`);
     lines.push((b.edited ? `Was ${(b.h0 || 0).toFixed(1)} m: ` : '') + heightSource(b));
+    if (b.roof) lines.push(`Roof: ${escH(b.roof.shape)}, ${b.roof.h.toFixed(1)} m${b.roof.guessed ? ' · guessed' : ' · from the data'}`);
     if (b.use) lines.push(`Use from GHSL: ${b.use}`);
     lines.push(`Ground ${ground.toFixed(1)} m · roof ${(b.z0 + h).toFixed(1)} m above sea`);
   } else {
@@ -1355,6 +1361,7 @@ function siteSummary(stat) {
   if (M.bathy) h += stat(`${Math.round(-M.bathy.depth)} m`, 'Deepest sea floor in the square');
   if (M.chmNote) h += stat(M.trees.filter(t => t.measured).length.toLocaleString('en-US'), 'Trees with a measured height (Meta / WRI canopy)');
   if (M.lod2) h += stat(M.lod2.n.toLocaleString('en-US'), 'Buildings with their roof shape (3DBAG LoD 2.2)');
+  if (M.roofs && M.roofs.n) h += stat(M.roofs.n.toLocaleString('en-US'), `Pitched or domed roofs${M.roofs.guessed ? ` (${M.roofs.guessed.toLocaleString('en-US')} guessed on houses)` : ' from the data'}`);
   if (M.landmarks && M.landmarks.length) h += stat(M.landmarks.length, 'Landmarks with their own height (Wikidata, OSM)');
   const bl = M.buildings.filter(x => !x.wall && !x.bridge), cl = bl.filter(x => x.est === 'ghsl-c').length, used = bl.filter(x => x.use), nonRes = used.filter(x => x.use === 'non-residential').length;
   if (cl) h += stat(`${Math.round(100 * cl / bl.length)}%`, 'Buildings with a height band from the 10 m GHSL classes');
@@ -1465,7 +1472,7 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     const nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
     if (b.bridge) { X.meshes.push({ name: `bridge${b.tags && b.tags.name ? ' ' + b.tags.name : ''}`, layer: brl(), pos: p, idx: ix }); return; }
     if (b.wall) { X.meshes.push({ name: `${b.landmark || (b.tags.historic === 'tower' ? 'tower' : 'wall')} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix, props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2) } }); return; }
-    X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.lod2 ? ' · roof 3DBAG' : ''}`, layer: bl, pos: p, idx: ix,
+    X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.bag && b.lod2 ? ' · roof 3DBAG' : b.roof ? ` · roof ${b.roof.shape}${b.roof.guessed ? ' (guessed)' : ''}` : ''}`, layer: bl, pos: p, idx: ix,
       props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: b.known ? 'osm' : b.est || 'default', edited: !!b.edited, ...(b.use ? { use: b.use } : {}) } });
   });
   if (many && mergeP.length) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
@@ -1666,7 +1673,7 @@ function geoFeatures() {
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   [...M.lay.water, ...M.lay.sea].forEach(pg => F.push({ type: 'Feature', properties: { layer: 'water', name: pg.name || '' }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
-  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  M.buildings.forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.known ? 'osm' : b.est || 'default', ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
   M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src, height_measured: !!t.measured }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
@@ -2100,7 +2107,7 @@ $('filesClear').addEventListener('click', () => {
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
-const SETTINGS = ['dLod2', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
+const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lGap', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
@@ -2237,7 +2244,7 @@ const sizeText = () => SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m';
 // The setup panel folds to a strip of its steps once there is a model. The main action then says Rebuild, and is
 // lit when a setting that the build reads (site, size, detail, data, shaping) differs from the model's.
 const strip = ATools.panelStrip('.tool > .panel');
-const BUILD_IDS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
+const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
 const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 let builtSig = null;
 function buildState() {

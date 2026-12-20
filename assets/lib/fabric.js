@@ -181,7 +181,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   const inBox = r => r.some(([x, y]) => Math.abs(x) <= R && Math.abs(y) <= R);
   j.elements.forEach(el => {
     const t = el.tags || {};
-    if (!t.building) return;
+    if (!t.building && !t['building:part']) return;
     let ps = [];
     if (el.type === 'way' && el.geometry && el.geometry.length > 3) ps = [{ outer: el.geometry.map(P), holes: [], g: el.geometry }];
     else if (el.type === 'relation') {
@@ -195,16 +195,25 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     ps.forEach(p => {
       const outer = clean(p.outer, true);
       if (outer.length < 3 || !inBox(outer) || Math.abs(signedArea(outer)) < 2) return;
-      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a: Math.abs(signedArea(outer)), gid: outlineId(p.g) });
+      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a: Math.abs(signedArea(outer)), gid: outlineId(p.g), part: !t.building || t.building === 'no' });
     });
   });
+  // Building parts (building:part) give a landmark its real volumes (a dome on its drum, minarets, wings). An outline
+  // whose parts cover a third of it or more is drawn by its parts alone; with fewer, both stay.
+  const parts = polys.filter(pg => pg.part);
+  if (parts.length) {
+    const mid = r => [r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length];
+    const pm = parts.map(pg => ({ c: mid(pg.outer), a: pg.a }));
+    const drop = new Set(polys.filter(pg => !pg.part && pm.reduce((s, q) => s + (inside(q.c, pg.outer) ? q.a : 0), 0) >= pg.a / 3));
+    for (let k = polys.length - 1; k >= 0; k--) if (drop.has(polys[k])) polys.splice(k, 1);
+  }
   // Each landmark item goes to the building it stands in, else the nearest within 15 m, among those with no height.
   const claim = new Map();
   (heritage || []).forEach(w => {
     const [wx, wy] = w.lat != null ? xy(w.lat, w.lng, site) : [w.x, w.y];
     let best = null, bd = 15;
     polys.forEach(pg => {
-      if (osmHeight(pg.t, defH, floorH).known || claim.has(pg)) return;
+      if (pg.part || osmHeight(pg.t, defH, floorH).known || claim.has(pg)) return;
       if (inside([wx, wy], pg.outer)) { best = pg; bd = -1; return; }
       if (bd < 0) return;
       const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; }
@@ -226,7 +235,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
       }
     }
-    return { gid, outer, holes, z0: z0 + minH, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}) };
   });
 }
 
@@ -343,5 +352,143 @@ function seaRings(ways, R) {   // ways in local metres; R = half-size of the squ
   return rings;
 }
 
-window.ATFabric = { LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+// ---------- Roof shapes ----------
+// OpenStreetMap roof:shape values folded into the five shapes drawn here (Overture carries the same values).
+const ROOF_KIND = { gabled: 'gabled', gambrel: 'gabled', saltbox: 'gabled', round: 'gabled', hipped: 'hipped', 'half-hipped': 'hipped',
+  side_hipped: 'hipped', mansard: 'hipped', pyramidal: 'pyramidal', cone: 'pyramidal', skillion: 'skillion', lean_to: 'skillion', dome: 'dome', onion: 'dome' };
+const roofKind = t => ROOF_KIND[String(t['roof:shape'] || '').toLowerCase()] || null;
+// Buildings with no roof:shape that may take a guessed hipped roof when small and low (30–300 m², 4–10 m).
+const HOUSE = /^(house|detached|semidetached_house|bungalow|residential|farm|cabin|terrace|villa|yes)$/;
+
+// The smallest rectangle around a ring (rotating calipers on its convex hull): centre c, unit vectors u (long side)
+// and v, half-length hl, half-width hw, and fill = ring area / rectangle area.
+function obb(r) {
+  const P = r.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  P.forEach(p => { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); });
+  P.slice().reverse().forEach(p => { while (hi.length > 1 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); });
+  const H = lo.slice(0, -1).concat(hi.slice(0, -1));
+  let best = null;
+  H.forEach((p, i) => {
+    const q = H[(i + 1) % H.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 1e-6) return;
+    const u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], v = [-u[1], u[0]];
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    H.forEach(s => { const a = s[0] * u[0] + s[1] * u[1], b = s[0] * v[0] + s[1] * v[1]; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); });
+    const A = (a1 - a0) * (b1 - b0);
+    if (!best || A < best.A) best = { A, u, v, a: (a0 + a1) / 2, b: (b0 + b1) / 2, ha: (a1 - a0) / 2, hb: (b1 - b0) / 2 };
+  });
+  if (!best) return null;
+  const c = [best.u[0] * best.a + best.v[0] * best.b, best.u[1] * best.a + best.v[1] * best.b];
+  const long = best.ha >= best.hb, u = long ? best.u : best.v, v = long ? best.v : [-best.u[0], -best.u[1]];
+  return { c, u, v, hl: Math.max(best.ha, best.hb), hw: Math.min(best.ha, best.hb), fill: Math.abs(signedArea(r)) / Math.max(best.A, 1e-9) };
+}
+
+// The roof plan of a mass: { kind, roofH, wallH, guessed } or null (flat). total is its height from the middle
+// ground (z1 − zm). A height that comes from building:levels alone counts the walls, so the roof goes on top (OSM:
+// height runs to the top of the roof); a mapped or estimated height keeps its top and the walls get shorter.
+function roofPlan(m, floorH = 3, guess = false) {
+  const t = m.tags || {}, r = m.outer;
+  if (!r || r.length < 3 || (m.holes && m.holes.length) || m.wall || m.bridge || m.lod2) return null;
+  let kind = roofKind(t), guessed = false;
+  if (!kind && guess && !t['roof:shape'] && !m.part && HOUSE.test(t.building || '')) {
+    const total = m.z1 - m.zm, area = Math.abs(signedArea(r));
+    if (area >= 30 && area <= 300 && total >= 4 && total <= 10) { kind = 'hipped'; guessed = true; }
+  }
+  if (!kind) return null;
+  const B = obb(r); if (!B || B.hw < 1) return null;
+  if (kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return null;   // pitched roofs only on outlines close to a rectangle
+  const across = String(t['roof:orientation'] || '') === 'across';
+  const pitch = Math.min(60, Math.max(5, num(t['roof:angle']) || (kind === 'skillion' ? 15 : guessed ? 25 : 30))) * rad;
+  const span = kind === 'gabled' && across ? B.hl : B.hw;
+  let roofH = num(t['roof:height']) || (num(t['roof:levels']) ? num(t['roof:levels']) * floorH : null), given = roofH != null;
+  if (!given) roofH = kind === 'dome' ? Math.min(B.hw, B.hl) : kind === 'skillion' ? 2 * B.hw * Math.tan(pitch) : kind === 'pyramidal' ? Math.min(B.hw, B.hl) * Math.tan(pitch) : span * Math.tan(pitch);
+  roofH = Math.min(roofH, kind === 'dome' ? 30 : 14);
+  let total = m.z1 - m.zm, wallH;
+  const onTop = !num(t.height) && num(t['building:levels']) && !num(t['roof:levels']) && !num(t['roof:height']) && !guessed;
+  if (onTop) wallH = total; else { wallH = total - roofH; if (wallH < 2.5) { roofH = total - 2.5; wallH = 2.5; } }
+  if (roofH < 0.5) return null;
+  return { kind, roofH, wallH, guessed, B, across };
+}
+
+// The building as triangles of [x, y, dz] (dz above its middle ground; dz 0 is the floor), the way a LoD2 roof is
+// stored (ATFabric.roofSolid → m.lod2.tris). Pitched shapes are the lowest of a few planes over the footprint (gabled 2,
+// hipped and pyramidal 4, skillion 1): every plane's piece of the footprint is a planar roof face, and the walls follow
+// the roof line along the outline. Domes stand on a flat top. Needs earcut.
+function roofSolid(m, plan) {
+  const { kind, roofH, wallH, B, across } = plan, t = m.tags || {}, { c, hl, hw } = B, ATModel = window.ATModel;
+  let u = B.u, v = B.v, a = hl, b = hw;
+  if (kind === 'gabled' && across) { u = B.v; v = [-B.u[0], -B.u[1]]; a = hw; b = hl; }
+  const A = p => (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1], Bv = p => (p[0] - c[0]) * v[0] + (p[1] - c[1]) * v[1];
+  // Linear pieces f(p) = k0 + ka·A(p) + kb·B(p), each the roof's height above the eaves.
+  let F;
+  if (kind === 'gabled') F = [[roofH, 0, -roofH / b], [roofH, 0, roofH / b]];
+  else if (kind === 'hipped') { const s = roofH / b; F = [[s * b, 0, -s], [s * b, 0, s], [s * a, -s, 0], [s * a, s, 0]]; }
+  else if (kind === 'pyramidal') F = [[roofH, 0, -roofH / b], [roofH, 0, roofH / b], [roofH, -roofH / a, 0], [roofH, roofH / a, 0]];
+  else if (kind === 'skillion') {
+    const dir = num(t['roof:direction']);   // the way the slope faces (downhill), degrees from north
+    if (dir != null) { const d = [Math.sin(dir * rad), Math.cos(dir * rad)], s = m.outer.map(p => (p[0] - c[0]) * d[0] + (p[1] - c[1]) * d[1]), s0 = Math.min(...s), s1 = Math.max(...s);
+      v = d; b = Math.max(0.5, (s1 - s0) / 2); const mid = (s0 + s1) / 2; F = [[roofH / 2 + roofH * mid / (2 * b), 0, -roofH / (2 * b)]]; }
+    else F = [[roofH / 2, 0, -roofH / (2 * b)]];
+  }
+  const out = [], z = p => wallH + Math.max(0, Math.min(...F.map(f => f[0] + f[1] * A(p) + f[2] * Bv(p))));
+  const ring = m.outer;
+  if (kind === 'dome') {
+    ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; out.push([[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], wallH]], [[p[0], p[1], 0], [q[0], q[1], wallH], [p[0], p[1], wallH]]); });
+    out.push(...ATModel.cap([ring], 0, false), ...ATModel.cap([ring], wallH, true), ...ATModel.dome(c[0], c[1], wallH, Math.min(hw, hl), roofH, 24, 8).filter(tr => tr.some(q => q[2] > wallH + 1e-6)));
+    return out;
+  }
+  // Where the roof line bends along the outline (two pieces meet as the lowest): those points go into the outline, so
+  // the wall tops follow the roof; the floor and the wall feet keep the outline as it is (no points in a straight line,
+  // which the triangulation would drop, leaving gaps).
+  const lin = (f, p) => f[0] + f[1] * A(p) + f[2] * Bv(p), low = p => Math.min(...F.map(f => lin(f, p))), pairs = [];
+  for (let i = 0; i < F.length; i++) for (let j = i + 1; j < F.length; j++) pairs.push([F[i], F[j]]);
+  const dense = [], bends = ring.map(() => []);
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length]; dense.push(p);
+    const ts = [];
+    pairs.forEach(([f, g]) => { const dp = lin(f, p) - lin(g, p), dq = lin(f, q) - lin(g, q); if (dp * dq >= 0) return;
+      const s = dp / (dp - dq), x = [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s];
+      if (s > 1e-6 && s < 1 - 1e-6 && Math.abs(lin(f, x) - low(x)) < 1e-6) ts.push(s); });
+    ts.sort((x, y) => x - y).forEach(s => { const x = [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]; dense.push(x); bends[i].push(x); });
+  });
+  ring.forEach((p, i) => {   // each wall as a fan from its foot at p: foot p → foot q → top q → bends back → top p
+    const q = ring[(i + 1) % ring.length], tops = [[q[0], q[1], z(q)], ...bends[i].slice().reverse().map(x => [x[0], x[1], z(x)]), [p[0], p[1], z(p)]], a0 = [p[0], p[1], 0];
+    out.push([a0, [q[0], q[1], 0], tops[0]]);
+    for (let k = 0; k + 1 < tops.length; k++) out.push([a0, tops[k], tops[k + 1]]);
+  });
+  out.push(...ATModel.cap([ring], 0, false));
+  // Each piece's face: the outline clipped to where that piece is the lowest (Sutherland–Hodgman, half-plane by half-plane).
+  F.forEach((f, i) => {
+    let poly = dense;
+    F.forEach((g, j) => {
+      if (j === i || poly.length < 3) return;
+      const d = p => lin(f, p) - lin(g, p), res = [];
+      poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length], dp = d(p), dq = d(q);
+        if (dp <= 1e-9) res.push(p);
+        if ((dp < -1e-9 && dq > 1e-9) || (dp > 1e-9 && dq < -1e-9)) { const s = dp / (dp - dq); res.push([p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]); } });
+      poly = res;
+    });
+    if (poly.length < 3 || Math.abs(signedArea(poly)) < 0.01) return;
+    if (signedArea(poly) < 0) poly = poly.slice().reverse();
+    ATModel.cap([poly], 0, true).forEach(tr => out.push(tr.map(q => [q[0], q[1], z(q)])));
+  });
+  return out;
+}
+// Gives masses their roof shape: m.roof = { kind, guessed, h }, m.lod2 = { tris, h } (drawn like a LoD2 building) and
+// the top m.z1 when the roof goes on top of the walls. keep(m) says which may take one (e.g. those not cut by the edge).
+function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
+  let n = 0, g = 0;
+  ms.forEach(m => {
+    if (m.zm == null || !keep(m)) return;
+    const plan = roofPlan(m, floorH, guess); if (!plan) return;
+    let tris; try { tris = roofSolid(m, plan); } catch (e) { return; }
+    if (!tris.length) return;
+    const h = plan.wallH + plan.roofH;
+    m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || 'hipped', h: plan.roofH };
+    n++; if (plan.guessed) g++;
+  });
+  return { n, guessed: g };
+}
+
+window.ATFabric = { roofKind, roofPlan, roofSolid, roofs, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();
