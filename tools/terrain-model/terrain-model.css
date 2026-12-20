@@ -11,6 +11,14 @@
 .rc-proj + .hint { margin: 6px 0 12px; }
 .dl-tabs { margin-bottom: 10px; }
 .dl .exports + .grid-2, .dl .grid-2 + .exports { margin-top: 8px; }
+/* Laser: sheet size fields, the 3D print picker */
+.dl .field[hidden], .dl .grid-2[hidden], .pick-row[hidden], .exports .btn[hidden] { display: none; }
+.dl .wh { display: flex; align-items: center; gap: 6px; }
+.dl .wh input { width: 100%; min-width: 0; }
+.dl .xgroup .check { display: flex; }
+.pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.pick-row .hint { margin: 0; }
+#lPick.on { border-color: var(--accent); color: var(--accent); }
 
 .tm-view { overflow: hidden; background: var(--map-bg); }
 .tm-stage { position: absolute; inset: 0; }

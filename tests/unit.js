@@ -1,7 +1,7 @@
 // Unit checks for shared libraries (no browser). Run: node tests/unit.js
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
-const ctx = { window: {}, console, setTimeout, clearTimeout, AbortController, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
+const ctx = { window: {}, console, setTimeout, clearTimeout, AbortController, Blob, Response, CompressionStream, DecompressionStream, earcut: require('earcut'), ClipperLib: require('clipper-lib'), Math, TextEncoder, Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Map, Set, TextDecoder };
 vm.createContext(ctx);
 ['assets/lib/fabric.js', 'assets/lib/model.js', 'assets/lib/utm.js', 'assets/lib/cog.js', 'assets/lib/terrain.js', 'assets/lib/land.js', 'assets/lib/export3d.js', 'assets/lib/pmtiles.js', 'assets/lib/overture.js', 'assets/lib/gisfiles.js', 'assets/lib/sentinel.js', 'assets/lib/landcover.js', 'assets/lib/opendata.js', 'assets/lib/sun.js', 'assets/lib/sunwind.js', 'assets/lib/laser.js', 'assets/lib/importfiles.js', 'assets/lib/data.js', 'assets/lib/sheet.js', 'assets/lib/parcel.js', 'assets/lib/ghsl.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f }));
 const { ATGhsl: GH, ATFabric: F, ATModel: M, ATUtm: U, ATTerrain: TR, ATLand: LD, ATExport: EX, ATPmtiles: PM, ATOverture: OV, ATGis: GIS, ATSentinel: S2, ATCover: CV, ATOpen: OD, ATSun: SUN, ATSunWind: SW, ATLaser: LZ, ATImport: IM, ATData: DA } = ctx.window;
@@ -181,6 +181,30 @@ const laserChecks = (async () => {
   const pdf = new Uint8Array(await (await LZ.pdf(sheets, 100, 60, { title: 'Test' })).arrayBuffer()), txt = new TextDecoder('latin1').decode(pdf);
   const xrefAt = +txt.match(/startxref\n(\d+)/)[1], offs = [...txt.slice(xrefAt).matchAll(/^(\d{10}) 00000 n /gm)].map(m => +m[1]);
   ok(txt.startsWith('%PDF-1.4') && (txt.match(/\/Type \/Page /g) || []).length === 2 && txt.slice(xrefAt).startsWith('xref') && offs.every((o, i) => txt.slice(o).startsWith(`${i + 1} 0 obj`)) && /MediaBox \[0 0 283\.46 170\.08\]/.test(txt), 'laser PDF: one page per sheet at the sheet size, cross-reference offsets point at their objects');
+  // Preview beside the sheets (never cut): grey PREVIEW layer in the DXF, tool layer T1 in LightBurn, page 1 of the PDF,
+  // with the credit drawn in single-stroke letters (ş, U, C and © included; ö and ı fall back to o and i).
+  const pv = { lines: [{ pts: [[0, 0], [50, 0], [50, 50], [0, 50]], closed: true }], w: 50, h: 50, title: ['Kadıköy · 1:1000', 'preview, do not cut'] };
+  const dx = LZ.dxf(sheets, 100, 60, { preview: pv }), lbp = LZ.lbrn2(sheets, 100, 60, { title: 'T', preview: pv }), svp = LZ.svg(sheets, 100, 60, 'T', { preview: pv });
+  const pdp = new TextDecoder('latin1').decode(new Uint8Array(await (await LZ.pdf(sheets, 100, 60, { title: 'T', preview: pv })).arrayBuffer()));
+  const credit = LZ.strokeText(LZ.CREDIT, 0, 0, 6, 'left'), sheetX = [...dx.matchAll(/\n8\nSHEET\n10\n([\d.]+)/g)].map(m => +m[1]);
+  ok(/\n2\nPREVIEW\n/.test(dx) && /8\nPREVIEW/.test(dx) && sheetX[0] >= 110 && /CutIndex="30"/.test(lbp) && /id="preview"/.test(svp) && svp.includes('Utku Coşkuner') && (pdp.match(/\/Type \/Page /g) || []).length === 3 && pdp.includes('/Author (\\(c\\) 2026 Utku Coskuner)'),
+    `laser preview: a PREVIEW layer left of the sheets (first sheet at x ${sheetX[0]}), T1 in LightBurn, page 1 of the PDF, the credit in the files`);
+  ok(credit.length >= 20 && LZ.strokeText('Kadıköy', 0, 0, 4).length === LZ.strokeText('kadikoy', 0, 0, 4).length && LZ.strokeText('ş', 0, 0, 4).length === 2, `single-stroke credit (${credit.length} strokes) and Turkish letters folded`);
+  // Streets one plate down on the cone (plates at 10, 20, 30, 40 m: radii 320, 240, 160, 80) with a 20 m street
+  // through the middle: on each plate the street is cut away where the next plate does not cover it; the top plate
+  // falls in two; the base keeps it; a hollow plate keeps a rim under the next one.
+  const levels = [10, 20, 30, 40], regs = [[{ outer: [[-500, -500], [500, -500], [500, 500], [-500, 500]], holes: [] }], ...levels.map(z => TR.plateRegions(T1, z))];
+  const road = LZ.strips([{ pts: [[-500, 0], [500, 0]], hw: 10 }]), low = LZ.lowerRoads(regs, road);
+  const inReg = (rg, p) => rg.some(g => TR.inside(p, g.outer) && !g.holes.some(h => TR.inside(p, h)));
+  const areaOf = rg => rg.reduce((a, g) => a + Math.abs(LZ.ringArea(g.outer)) - g.holes.reduce((b, h) => b + Math.abs(LZ.ringArea(h)), 0), 0);
+  const lowOk = [1, 2, 3].every(k => { const r = [320, 240, 160, 80][k - 1], r2 = [320, 240, 160, 80][k]; return !inReg(low[k], [(r + r2) / 2, 0]) && inReg(low[k], [(r + r2) / 2, 30]) && inReg(low[k], [r2 / 2, 0]) && inReg(low[k - 1], [(r + r2) / 2, 0]); });
+  const cutA = areaOf(regs[2]) - areaOf(low[2]);
+  ok(lowOk && low[4].length === 2 && !inReg(low[4], [0, 0]) && areaOf(low[0]) === 1e6 && near(cutA, 2 * 20 * 80, 160), `streets one plate down: cut on each plate up to the next one's contour (plate 2 loses ${Math.round(cutA)} m², 3200 expected), the top plate in two, the base whole`);
+  const hol = LZ.hollow(low, 20);
+  ok(!inReg(hol[1], [0, 120]) && inReg(hol[1], [0, 230]) && inReg(hol[1], [0, 280]) && inReg(hol[1], [200, 0]) && hol[0].length === 1 && !hol[0][0].holes.length && areaOf(hol[4]) === areaOf(low[4]),
+    'hollow plates: cut away under the next plate but for a 20 m rim (and under its street notch), the base and the top plate whole');
+  const lp = LZ.labelPoint(hol[1][0].outer, hol[1][0].holes, 3);
+  ok(inReg(hol[1], lp), 'a plate label sits on the plate, not in its hollow');
   const kml = '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>26.40,40.14,0 26.41,40.14,0 26.41,40.15,0 26.40,40.14,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,2 3,3</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></kml>';
   const kr = IM.fromKml(kml), gj = IM.fromGeoJson({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[26.4, 40.1], [26.5, 40.1], [26.5, 40.2], [26.4, 40.1]]]] } }] });
   const site = { lat: 40.1467, lng: 26.4086 }, z = U.toUtm(site.lat, site.lng);

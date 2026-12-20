@@ -104,6 +104,34 @@ Mock-ups were made as static HTML (not in the repo). Rebuild them from this desc
    Archivo and IBM Plex Mono, the tools' own output as pictures (grey, colour and a slight zoom on hover), made by
    `tests/hub-images.js` from live data (Kadıköy, Moda, Kars Kalesi). The whole site opens light.
 
+## Laser by material in Site Model (20.12.2026, branch `laser-cut`)
+
+Built from the owner's own workflow (told in chat on 20.12.2026): plates of corrugated board, buildings often in
+another material (e.g. 2 mm grey board), sheets of 50 × 100 cm (some machines take 50 × 90), streets that sit one level
+down, the exploded preview starting from 0.
+- **Streets one plate down** (default, `lRoad=lower`): street strips (all but tunnels, bridges and squares) are cut out of
+  each plate up to the next plate's contour, so the street lies on the plate below; its outline is scored there as the
+  road bed. Narrower than 1 mm at the scale (`ROAD_CUT_MM`): scored. The base keeps its streets, scored. A plate a street
+  splits gets letters (3a, 3b). Done with Clipper 6.4.2 (`clipper-lib`, jsDelivr with SHA-384, whole numbers in mm):
+  polygon-clipping 0.15.7 was tried first and failed on the hollow plates ("Unable to complete output ring").
+- **Materials**: ground plates, an optional base plate (`lBase`) and the buildings each have material, thickness and
+  sheet (50 × 100, 35 × 50 cm, A3–A0, Custom with W × H typed). One file per material, zipped when several
+  (`laserFiles`). Old projects with 800 × 500 fall back to 50 × 100 (`sheetWH`).
+- **Buildings made as** (`lMake`): laser-cut layers (each footprint × round(height / thickness), number on each piece,
+  "×n" on the first), wood blocks (once, height in mm), all 3D printed, laser-cut with some 3D printed (*Pick buildings
+  to print*, click in the view; `PRINT` set of building ids, blue outlines in `pickLayer`, kept in the project file as
+  `print`, not in the link), not made. 3D printed ones: *Buildings to print .stl* (`blockStl`), in place, mm.
+- **Preview on the left** of every file (grey, never cut): all plates stacked with the buildings once each, or the
+  buildings in place with numbers; DXF layer PREVIEW, LightBurn tool layer T1 (index 30), PDF page 1. The credit is
+  drawn there in the single-stroke font (new glyphs: U, C, ©, ş, punctuation; ö, ı… fold to o, i). The PDF Author
+  field carries the credit too. The old *Building blocks .pdf* button is gone (the buildings are in every format now).
+- **Hollow plates** (`lHollow`, off by default): cut away more than 8 mm inside the next plate (`HOLLOW_RIM_MM`), kept
+  whole under building holes. Plate labels sit near the longest edge (`ATLaser.labelPoint`), never in a hollow.
+- Exploded preview: spread starts at 0; plates in their material's colour, road cuts and hollows shown, printed
+  buildings blue. The plate regions are cached on the model (`M.plates`) so the slider stays quick.
+- Not checked on a real machine: LightBurn's handling of T1 and of the zip contents; kerf is not compensated (the owner
+  was unsure what it would give); alignment pin holes were declined by the owner.
+
 ## Last done: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
 
 - **Scale:** the shared local plane took 110 540 m a degree of latitude, so plans and models were 0.45–0.65% short

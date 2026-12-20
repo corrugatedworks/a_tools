@@ -402,6 +402,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
       let m;
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
       if ((m = q.match(/npm\/rhino3dm@8\.17\.0\/(.*)$/))) return file(r, path.join(NM, 'rhino3dm', m[1]));
       if ((m = q.match(/npm\/pdfjs-dist@6\.5\.438\/(.*)$/))) return file(r, path.join(NM, 'pdfjs-dist', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
@@ -462,12 +463,33 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         return { w: u.w, h: u.h, mm: u.pageMm.map(Math.round), mid: px(u.w / 2, u.h / 2), corner: px(5, 5) }; } catch (e) { return { err: e.why || e.message }; } });
     ok(pdf.w === 2400 && pdf.h === 1200 && pdf.mm[0] === 71 && pdf.mid.every(v => v < 40) && pdf.corner.every(v => v > 240), `Site Model: a PDF underlay is drawn by pdf.js 6 (page 1, a black box on white, 71 mm wide) ${JSON.stringify(pdf)}`);
     ok(files.laserLines > 3 && files.laserBld > files.blocks / 2 && files.nums > 10, 'Site Model: laser plates carry the streets, the parcel, the building outlines and their numbers');
+    // Laser by material: streets cut one plate down (less plate than with scored streets), one file per material with
+    // the stacked preview, every building as many pieces as its height takes sheets, a base plate in another material,
+    // hollow plates, a custom sheet size, wood blocks once each.
+    const lz = await p.evaluate(async () => {
+      const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
+      const area = L => L.regions.slice(1).flat().reduce((a, g) => a + Math.abs(ATTerrain.signedArea(g.outer)) - g.holes.reduce((b, h) => b + Math.abs(ATTerrain.signedArea(h)), 0), 0);
+      const holes = L => L.regions.slice(1).flat().reduce((a, g) => a + g.holes.length, 0), count = S => S.reduce((a, s) => a + s.items.length, 0);
+      const out = { gap: document.getElementById('lGap').value, road: document.getElementById('lRoad').value };
+      set('lRoad', 'score'); const S = TM.laser(); set('lRoad', 'lower'); const D = TM.laser();
+      const F = await TM.laserFiles('dxf'), B = TM.blockSheets();
+      set('lBase', true); set('lHollow', true); const H = TM.laser(), F3 = await TM.laserFiles('lbrn2');
+      set('lSheet', 'custom'); out.wh = !document.getElementById('lSheetWH').hidden; set('lSheetW', '900'); set('lSheetH', '500'); const C = TM.laser();
+      set('lMake', 'wood'); const W = TM.blockSheets(); out.matHidden = document.getElementById('lBMatBox').hidden;
+      set('lBase', false); set('lHollow', false); set('lSheet', '1000x500'); set('lMake', 'layers');
+      return Object.assign(out, { score: Math.round(area(S)), lower: Math.round(area(D)), note: D.note, files: F.map(f => f.name), prev: /\nPREVIEW\n/.test(F[0].data) && /\nPREVIEW\n/.test(F[1].data),
+        pieces: count(B.sheets), want: B.blocks.reduce((a, x) => a + x.layers, 0), multi: B.blocks.filter(x => x.layers > 1).length, groups: H.groups.map(g => g.id).join(), hollow: holes(H) > holes(D),
+        f3: F3.map(f => f.name.replace(/^.*-(plates|base|buildings)-/, '$1-')), custom: [C.W, C.H], wood: count(W.sheets), nb: W.blocks.length });
+    });
+    ok(lz.gap === '0' && lz.road === 'lower' && !lz.note && lz.lower < lz.score && lz.files.length === 2 && /-plates-2mm-corrugated-board-1to\d+\.dxf$/.test(lz.files[0]) && /-buildings-2mm-grey-board-/.test(lz.files[1]) && lz.prev
+      && lz.pieces === lz.want && lz.multi > 0 && lz.groups === 'plates,base' && lz.hollow && lz.f3.length === 3 && /^base-3mm-mdf-/.test(lz.f3[1]) && lz.wh && lz.custom.join() === '900,500' && lz.wood === lz.nb && lz.matHidden && !p.errs.length,
+      `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks ${p.errs.join(' ')}`);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
     ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides');
     const sizes = {};
-    for (const k of ['lbrn', 'lpdf', 'bpdf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', '3mf', 'glb', 'dae', 'ifc', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
+    for (const k of ['lbrn', 'lpdf', 'ldxf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', '3mf', 'glb', 'dae', 'ifc', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }
     }
     const failedDl = Object.keys(sizes).filter(k => !sizes[k]); if (failedDl.length) console.log('  (no download event for: ' + failedDl.join(' ') + ')');
@@ -701,6 +723,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const u = r.request().url(), q = u.split('?')[0]; let m;
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -726,6 +749,21 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       }
       return null;
     }, skip);
+    // Laser, some buildings 3D printed: Pick buildings to print, a click puts one in (a blue outline, the count), the
+    // .stl holds it, the building sheets leave it out, the project keeps it; Esc ends picking (then back to plain laser-cut layers).
+    await p.evaluate(() => { const s = document.getElementById('lMake'); s.value = 'mixed'; s.dispatchEvent(new Event('change')); document.getElementById('lPick').click(); });
+    const pc = await pick([]); if (pc) { await p.mouse.click(pc.x, pc.y); await p.waitForTimeout(400); }
+    const pk = await p.evaluate(async () => {
+      const B = TM.blockSheets(), stl = TM.blockStl(), F = await TM.laserFiles('svg');
+      return { pr: TM.print.length, n: document.getElementById('lPickN').textContent, outline: TM.pickLayer.children.length, sel: !!TM.SEL, hint: document.getElementById('viewHint').textContent,
+        pieces: B.sheets.reduce((a, s) => a + s.items.length, 0), want: B.blocks.filter(x => !x.print).reduce((a, x) => a + x.layers, 0), printed: new Set(B.blocks.filter(x => x.print).map(x => x.b.gid)).size,
+        stl: stl.byteLength || stl.length, files: F.length, proj: (JSON.parse(TM.projectJson()).print || []).length, stlBtn: !document.querySelector('[data-x="bstl"]').hidden };
+    });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+    const after = await p.evaluate(() => ({ btn: document.getElementById('lPick').textContent, hint: document.getElementById('viewHint').textContent }));
+    ok(pc && pk.pr === 1 && /^1 to print/.test(pk.n) && pk.outline === 1 && !pk.sel && /3D print/.test(pk.hint) && pk.pieces === pk.want && pk.printed === 1 && pk.stl > 84 && pk.files === 2 && pk.proj === 1 && pk.stlBtn && /^Pick/.test(after.btn) && !/3D print/.test(after.hint) && !errs.length,
+      `Site Model laser: a building picked for 3D printing by a click (${pk.n}), in the .stl (${pk.stl} bytes), left out of the ${pk.pieces} building pieces, kept in the project; Esc ends picking ${JSON.stringify(Object.assign({}, pk, after))} ${errs.slice(0, 2).join(' ')}`);
+    await p.evaluate(() => { document.getElementById('lPickClear').click(); const s = document.getElementById('lMake'); s.value = 'layers'; s.dispatchEvent(new Event('change')); });
     const sel = () => p.evaluate(() => TM.SEL && { gid: TM.SEL.gid, h: TM.SEL.height, z: TM.SEL.z1 - TM.SEL.z0, info: document.getElementById('vInfo').innerText, field: !!document.getElementById('beM'), arrow: !document.getElementById('bArrow').hidden });
     const a = await pick([]); if (a) { await p.mouse.click(a.x, a.y); await p.waitForTimeout(500); }
     const A0 = await sel();
@@ -832,6 +870,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         return r.fulfill({ status: 206, body: gem.subarray(a, b + 1), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Range': `bytes ${a}-${b}/${gem.length}`, 'Content-Type': 'image/tiff' } });
       }
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -896,6 +935,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(page) });
       }
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+      if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });

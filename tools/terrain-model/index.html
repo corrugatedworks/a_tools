@@ -263,26 +263,45 @@
       </div>
 
       <div class="dl" data-tab="laser" hidden>
+        <div class="xgroup"><div class="xg-head"><b>Ground plates</b><span>One plate per contour step, stacked and glued.</span></div>
         <div class="grid-2">
           <div class="field"><label for="lScale">Scale</label><select id="lScale"></select></div>
-          <div class="field"><label for="lThick">Sheet thickness <span class="unit">mm</span></label><input id="lThick" type="number" value="2" min="0.5" max="10" step="0.5"></div>
-          <div class="field"><label for="lSheet">Sheet</label><select id="lSheet"><option value="600x400">600 × 400 mm</option><option value="800x500" selected>800 × 500 mm</option><option value="1000x600">1000 × 600 mm</option><option value="420x297">A3</option><option value="594x420">A2</option></select></div>
           <div class="field"><label for="lVx">Height × </label><select id="lVx"><option value="1">1 (true)</option><option value="1.5">1.5</option><option value="2" selected>2</option><option value="3">3</option></select></div>
-        </div>
-        <div class="grid-2">
+          <div class="field"><label for="lMat">Material</label><select id="lMat"><option value="corrugated" selected>Corrugated board</option><option value="grey">Grey board</option><option value="mdf">MDF</option><option value="plywood">Plywood</option><option value="acrylic">Acrylic</option><option value="balsa">Balsa</option><option value="other">Other</option></select></div>
+          <div class="field"><label for="lThick">Thickness <span class="unit">mm</span></label><input id="lThick" type="number" value="2" min="0.5" max="10" step="0.5"></div>
+          <div class="field"><label for="lSheet">Sheet</label><select id="lSheet"><option value="1000x500" selected>50 × 100 cm</option><option value="500x350">35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">Custom…</option></select></div>
+          <div class="field" id="lSheetWH" hidden><label for="lSheetW">Size <span class="unit">mm</span></label><div class="wh"><input id="lSheetW" type="number" value="900" min="50" max="3000" step="1" aria-label="Width in mm"><span>×</span><input id="lSheetH" type="number" value="500" min="50" max="3000" step="1" aria-label="Height in mm"></div></div>
+          <div class="field"><label for="lRoad">Streets</label><select id="lRoad"><option value="lower" selected>Cut one plate down</option><option value="score">Scored edges</option><option value="centre">Scored centre line</option><option value="off">Leave off</option></select></div>
           <div class="field"><label for="lBld">Buildings on the plates</label><select id="lBld"><option value="score">Scored outline</option><option value="hole">Cut as holes (for blocks)</option><option value="off">Leave off</option></select></div>
-          <div class="field"><label for="lRoad">Streets on the plates</label><select id="lRoad"><option value="score">Scored edges</option><option value="centre">Scored centre line</option><option value="off">Leave off</option></select></div>
         </div>
-        <label class="check" style="margin-top:6px"><input type="checkbox" id="lNum" checked>Number the buildings (to match the block sheet)</label>
+        <label class="check" style="margin-top:6px"><input type="checkbox" id="lNum" checked>Number the buildings (to match the building sheets)</label>
+        <label class="check"><input type="checkbox" id="lHollow">Hollow the plates under the next one (an 8 mm rim carries it)</label>
+        <label class="check"><input type="checkbox" id="lBase">Base plate in another material</label>
+        <div class="grid-2" id="lBaseBox" hidden>
+          <div class="field"><label for="lBaseMat">Base material</label><select id="lBaseMat"><option value="corrugated">Corrugated board</option><option value="grey">Grey board</option><option value="mdf" selected>MDF</option><option value="plywood">Plywood</option><option value="acrylic">Acrylic</option><option value="balsa">Balsa</option><option value="other">Other</option></select></div>
+          <div class="field"><label for="lBaseThick">Thickness <span class="unit">mm</span></label><input id="lBaseThick" type="number" value="3" min="0.5" max="20" step="0.5"></div>
+          <div class="field"><label for="lBaseSheet">Sheet</label><select id="lBaseSheet"><option value="1000x500" selected>50 × 100 cm</option><option value="500x350">35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">Custom…</option></select></div>
+          <div class="field" id="lBaseSheetWH" hidden><label for="lBaseSheetW">Size <span class="unit">mm</span></label><div class="wh"><input id="lBaseSheetW" type="number" value="900" min="50" max="3000" step="1" aria-label="Width in mm"><span>×</span><input id="lBaseSheetH" type="number" value="500" min="50" max="3000" step="1" aria-label="Height in mm"></div></div>
+        </div></div>
+        <div class="xgroup"><div class="xg-head"><b>Buildings</b><span>Their own material and sheets.</span></div>
+        <div class="grid-2">
+          <div class="field"><label for="lMake">Made as</label><select id="lMake"><option value="layers" selected>Laser-cut layers</option><option value="mixed">Laser-cut, some 3D printed</option><option value="wood">Wood blocks (CNC or by hand)</option><option value="print">All 3D printed</option><option value="off">Not made</option></select></div>
+          <div class="field" id="lBMatBox"><label for="lBMat">Material</label><select id="lBMat"><option value="corrugated">Corrugated board</option><option value="grey" selected>Grey board</option><option value="mdf">MDF</option><option value="plywood">Plywood</option><option value="acrylic">Acrylic</option><option value="balsa">Balsa</option><option value="other">Other</option></select></div>
+          <div class="field" id="lBThickBox"><label for="lBThick">Thickness <span class="unit">mm</span></label><input id="lBThick" type="number" value="2" min="0.5" max="10" step="0.5"></div>
+          <div class="field" id="lBSheetBox"><label for="lBSheet">Sheet</label><select id="lBSheet"><option value="1000x500">50 × 100 cm</option><option value="500x350" selected>35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">Custom…</option></select></div>
+          <div class="field" id="lBSheetWH" hidden><label for="lBSheetW">Size <span class="unit">mm</span></label><div class="wh"><input id="lBSheetW" type="number" value="900" min="50" max="3000" step="1" aria-label="Width in mm"><span>×</span><input id="lBSheetH" type="number" value="500" min="50" max="3000" step="1" aria-label="Height in mm"></div></div>
+        </div>
+        <div class="pick-row" id="lPickBox" hidden><button class="btn" type="button" id="lPick">Pick buildings to print</button><button class="btn" type="button" id="lPickClear" disabled>Clear</button><span id="lPickN" class="hint">none picked</span></div>
+        </div>
         <p class="hint" id="lInfo">Build a model to see the plates.</p>
         <div class="exports">
-          <button class="btn" data-x="lsvg" disabled>Plates .svg</button><button class="btn" data-x="ldxf" disabled>Plates .dxf</button>
-          <button class="btn" data-x="lbrn" disabled>LightBurn .lbrn2</button><button class="btn" data-x="lpdf" disabled>Laser .pdf</button>
-          <button class="btn" data-x="bpdf" disabled>Building blocks .pdf</button><button class="btn" data-x="bcsv" disabled>Building list .csv</button>
+          <button class="btn" data-x="ldxf" disabled>.dxf</button><button class="btn" data-x="lbrn" disabled>LightBurn .lbrn2</button>
+          <button class="btn" data-x="lpdf" disabled>Laser .pdf</button><button class="btn" data-x="lsvg" disabled>.svg</button>
+          <button class="btn" data-x="bstl" disabled hidden>Buildings to print .stl</button><button class="btn" data-x="bcsv" disabled>Building list .csv</button>
         </div>
         <label class="check" style="margin-top:8px"><input type="checkbox" id="lExplode" disabled>Exploded preview of the plates in 3D</label>
-        <div class="field" id="lExpBox" hidden><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0.5"></div>
-        <p class="hint">Layers: Cut (red, through), Score (blue: the outline of the next plate for gluing in register, buildings, streets, your parcel), Numbers (black, engraved as lines with a single-stroke font). The PDF has one page per sheet with hairlines in pure RGB, for the Trotec and Epilog print drivers. The block sheet cuts each building footprint with its number and its height at the scale engraved. Check the files before cutting.</p>
+        <div class="field" id="lExpBox" hidden><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0"></div>
+        <p class="hint">One file per material (ground plates, base plate, buildings), in a .zip when there are several. Each has a preview on the left, all plates stacked or the buildings in place: it is grey and not for cutting (in LightBurn on the tool layer T1, in the PDF on page 1). Layers: Cut (red, through), Score (blue: the outline of the next plate for gluing in register, road beds, buildings, streets, your parcel), Numbers (black, engraved as lines with a single-stroke font). Streets cut one plate down lie on the plate below; narrower than 1 mm at the scale, they are scored. A laser-cut building comes as many times as its height takes sheets, with its number on every piece and the count (×6) on the first; a wood block once, with its height in mm. The PDF has hairlines in pure RGB for the Trotec and Epilog print drivers. Check the files before cutting.</p>
       </div>
       <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H and GHS-BUILT-C R2023A, EC JRC (CC BY 4.0); Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Tree heights Meta and WRI Global Canopy Height v2 (CC BY 4.0) when a proxy is set. Otherwise trees inside woods and from satellite are placed by rule, not measured.</p>
         </div>
@@ -313,6 +332,7 @@
 <script src="../../assets/lib/overture.js"></script>
 <script src="../../assets/lib/export3d.js"></script>
 <script src="../../assets/lib/gisfiles.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js" integrity="sha384-oV9/r5hoq7qHFHfbghYwt50E2fe8J20vXRW0eIGQl20k40zMEAhSXMCh9ANASVB9" crossorigin="anonymous"></script>
 <script src="../../assets/lib/laser.js"></script>
 <script src="../../assets/lib/importfiles.js"></script>
 <script src="../../assets/lib/canopy.js"></script>
