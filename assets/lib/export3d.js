@@ -420,11 +420,12 @@ function geotiff(data, w, h, west, north, dLng, dLat, nodata = -9999) {
 // (MaxRects) with the 90° turn, for pieces that already lie on their minimum-area rectangle (piece.variants lists the
 // ways a piece may lie, each a complete piece with its labels beside it).
 const bbox = r => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; r.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 }; };
-// A piece turned by a radians about the origin; its text turns with it (p.rot).
+// A piece turned by a radians about the origin. Its text stays upright: the label is put on the turned piece again
+// (p.relabel) where there is one, else it keeps its place relative to the piece.
 function turnPiece(p, a) {
   const c = Math.cos(a), s = Math.sin(a), pt = ([x, y]) => [x * c - y * s, x * s + y * c], rg = r => r.map(pt);
-  const q = { ...p, outer: rg(p.outer), holes: (p.holes || []).map(rg), score: (p.score || []).map(rg), lines: (p.lines || []).map(rg), cut: (p.cut || []).map(rg), rot: (p.rot || 0) + a };
-  if (p.labelAt) q.labelAt = pt(p.labelAt);
+  const q = { ...p, outer: rg(p.outer), holes: (p.holes || []).map(rg), score: (p.score || []).map(rg), lines: (p.lines || []).map(rg), cut: (p.cut || []).map(rg) };
+  if (p.labelAt) q.labelAt = p.relabel ? p.relabel(q) : pt(p.labelAt);
   if (p.nums) q.nums = p.nums.map(n => ({ ...n, at: pt(n.at) }));
   if (p.packBox) { const b = bbox([p.packBox[0], p.packBox[1], [p.packBox[0][0], p.packBox[1][1]], [p.packBox[1][0], p.packBox[0][1]]].map(pt)); q.packBox = [[b.x0, b.y0], [b.x1, b.y1]]; }
   return q;

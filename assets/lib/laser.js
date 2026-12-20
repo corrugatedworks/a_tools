@@ -216,10 +216,8 @@ function layers(sheet) {
     [p.outer, ...(p.holes || []), ...(p.cut || [])].forEach(r => cut.push({ pts: mv(r), closed: true }));
     (p.score || []).forEach(r => score.push({ pts: mv(r), closed: true }));
     (p.lines || []).forEach(l => score.push({ pts: mv(l), closed: false }));
-    // text turns with a piece that was turned to fit the sheet (p.rot)
-    const a = p.rot || 0, cs = Math.cos(a), sn = Math.sin(a), spin = (ls, x, y) => (a ? ls.map(l => l.map(([u, v]) => [x + (u - x) * cs - (v - y) * sn, y + (u - x) * sn + (v - y) * cs])) : ls);
-    if (p.labelAt) spin(strokeText(p.label, p.labelAt[0] + it.dx, p.labelAt[1] + it.dy, p.labelH || 4), p.labelAt[0] + it.dx, p.labelAt[1] + it.dy).forEach(l => num.push({ pts: l, closed: false }));
-    (p.nums || []).forEach(t => spin(strokeText(t.text, t.at[0] + it.dx, t.at[1] + it.dy, t.h || 2), t.at[0] + it.dx, t.at[1] + it.dy).forEach(l => num.push({ pts: l, closed: false })));
+    if (p.labelAt) strokeText(p.label, p.labelAt[0] + it.dx, p.labelAt[1] + it.dy, p.labelH || 4).forEach(l => num.push({ pts: l, closed: false }));
+    (p.nums || []).forEach(t => strokeText(t.text, t.at[0] + it.dx, t.at[1] + it.dy, t.h || 2).forEach(l => num.push({ pts: l, closed: false })));
   });
   return { cut, score, num };
 }
