@@ -26,6 +26,10 @@ export default async (req, context) => {
   const origin = req.headers.get('origin') || '', head = cors(origin);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: head });
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: head });
+  // Only the allowed sites: a browser always sends Origin on these cross-site reads, so a request without it, or from
+  // another site, is someone else using the free quota (hotlinking, scripts) and is refused before anything is fetched.
+  const list = allowed();
+  if (!list.includes('*') && !list.includes(origin)) return new Response('Forbidden', { status: 403, headers: head });
   const key = (context.params && context.params.key) || new URL(req.url).pathname.split('/').pop();
   const m = /^([0-3]{6,12})\.tif$/.exec(key || '');
   if (!m) return new Response('Not found', { status: 404, headers: head });
