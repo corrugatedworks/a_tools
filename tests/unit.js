@@ -243,6 +243,12 @@ const laserChecks = (async () => {
     'hollow plates: cut away under the next plate but for a 20 m rim (and under its street notch), the base and the top plate whole');
   const lp = LZ.labelPoint(hol[1][0].outer, hol[1][0].holes, 3);
   ok(inReg(hol[1], lp), 'a plate label sits on the plate, not in its hollow');
+  // Guide lines: open polylines, never on a cut line, never over a hole or outside the piece.
+  const gp = LZ.guides({ outer: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [[[40, 40], [40, 60], [60, 60], [60, 40]]], cut: [], score: [[[10, 10], [30, 10], [30, 30], [10, 30]], [[0, 0], [100, 0], [100, 100], [0, 100]]], lines: [[[5, 50], [95, 50]], [[50, 0], [50, 100]]] });
+  const gs = gp.lines, ringL = gs.find(l => l.length === 5);
+  ok(gp.score.length === 0 && ringL && ringL[0].join() === '10,10' && ringL[4].join() === '10,10' && gs.length === 5 && !gs.some(l => l.some(([x, y]) => (x < 0.5 || x > 99.5 || y < 0.5 || y > 99.5) && l.length !== 5)),
+    'guide lines: a building ring becomes an open line from its first point back to it; the plate edge, copied as a guide, is dropped');
+  ok(gs.filter(l => l[0][1] === 50).length === 2 && !gs.some(l => l.some(([x, y]) => x > 40.2 && x < 59.8 && y > 40.2 && y < 59.8)) && gs.filter(l => l[0][0] === 50).length === 2, 'guide lines stop at a hole of the piece and start again on the far side');
   const kml = '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>26.40,40.14,0 26.41,40.14,0 26.41,40.15,0 26.40,40.14,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,2 3,3</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></kml>';
   const kr = IM.fromKml(kml), gj = IM.fromGeoJson({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[26.4, 40.1], [26.5, 40.1], [26.5, 40.2], [26.4, 40.1]]]] } }] });
   const site = { lat: 40.1467, lng: 26.4086 }, z = U.toUtm(site.lat, site.lng);

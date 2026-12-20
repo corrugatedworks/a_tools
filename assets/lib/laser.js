@@ -149,6 +149,39 @@ function inside(p, r) {
   return c;
 }
 
+// Guide (score) lines of a piece, made safe for the laser: every guide becomes an open polyline (a ring starts and ends
+// at its first point, so no closing segment is burnt twice), and no guide runs along a cut line (a cut line would burn
+// through it anyway) or over the empty parts of the piece, such as the area a hollow plate has lost. Rings in
+// piece.score and polylines in piece.lines end up in piece.lines; piece.score is left empty. Millimetres.
+function guides(p, eps = 0.12, step = 0.6) {
+  const cutR = [p.outer, ...(p.holes || []), ...(p.cut || [])].map(unclose), CS = 5, grid = new Map(), key = (i, j) => i * 100003 + j;
+  cutR.forEach(r => r.forEach((a, k) => {
+    const b = r[(k + 1) % r.length], x0 = Math.min(a[0], b[0]) - eps, x1 = Math.max(a[0], b[0]) + eps, y0 = Math.min(a[1], b[1]) - eps, y1 = Math.max(a[1], b[1]) + eps;
+    for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(y0 / CS); j <= Math.floor(y1 / CS); j++) { const g = grid.get(key(i, j)); if (g) g.push([a, b]); else grid.set(key(i, j), [[a, b]]); }
+  }));
+  const onCut = (x, y) => (grid.get(key(Math.floor(x / CS), Math.floor(y / CS))) || []).some(([a, b]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < eps;
+  });
+  const ox = p.outer.map(q => q[0]), oy = p.outer.map(q => q[1]), bx0 = Math.min(...ox), bx1 = Math.max(...ox), by0 = Math.min(...oy), by1 = Math.max(...oy);
+  const solid = (x, y) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && inside([x, y], p.outer) && !(p.holes || []).some(h => inside([x, y], h));
+  const src = [...(p.lines || []), ...(p.score || []).map(r => { const u = unclose(r); return [...u, u[0]]; })], out = [];
+  src.forEach(line => {
+    let run = [];
+    const flush = () => { if (run.length > 1) { const keep = run.filter((q, i) => !q.mid || i === 0 || i === run.length - 1); out.push(keep.map(q => [q[0], q[1]])); } run = []; };
+    for (let i = 0; i < line.length; i++) {
+      const a = line[i], b = line[i + 1] || a, n = i + 1 < line.length ? Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)) : 1;
+      for (let j = 0; j < (i + 1 < line.length ? n : 1); j++) {
+        const t = j / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+        if (onCut(x, y) || !solid(x, y)) { flush(); continue; }
+        const q = [x, y]; q.mid = j > 0; q.seg = i; run.push(q);
+      }
+    }
+    flush();
+  });
+  p.lines = out; p.score = []; return p;
+}
+
 // ---------- Sheet layers ----------
 // → { cut: [{ pts, closed }], score: [...], num: [...] } in sheet millimetres (y up).
 function layers(sheet) {
@@ -281,5 +314,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview } = {})
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea };
+window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides };
 })();
