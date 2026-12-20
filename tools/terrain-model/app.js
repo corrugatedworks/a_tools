@@ -167,8 +167,14 @@ async function build(opts = {}) {
   step('wind', 'run');
   const windY = pin.windYear || new Date().getUTCFullYear() - 1;
   const wind = run('wind', () => ATSunWind.fetchWind(o, windY).then(hours => { step('wind', 'ok', `${windY} · ${hours.length.toLocaleString('en-US')} hours`); return { year: windY, hours }; }, e => { step('wind', 'fail', e.why || 'not reached'); return null; }));
-  if (want.p) step('wd', 'run'); else step('wd', 'skip', 'off');
-  const wd = want.p ? run('wd', () => ATOpen.heritage(o, half).then(r => { step('wd', 'ok', `${r.length} listed or historic`); return r; }, () => { step('wd', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
+  if (want.p) step('wd', 'run', 'after the map data'); else step('wd', 'skip', 'off');
+  // Listed and historic buildings: the Wikidata items that the map data names (they carry height and heritage status),
+  // and a box search as a second source; so this step starts once the map data is in.
+  if (opts.late) redo.add('wd');
+  const wd = want.p ? run('wd', () => Promise.all([osm, ovt]).then(([j0, v0]) => {
+    const W = ATData.wikidataIds([...(j0 ? j0.elements : []), ...(v0 ? v0.elements : [])]);
+    return ATOpen.heritage(o, half, W);
+  }).then(r => { step('wd', r.partial ? 'fail' : 'ok', `${r.length} listed or historic` + (r.partial === 'box' ? ' · box search not reached' : r.partial === 'entities' ? ' · items named on the map not reached' : '')); return r; }, () => { step('wd', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
   if (want.h) step('hist', 'run'); else step('hist', 'skip', 'off');
   const hist = want.h ? run('hist', () => waterHistory(o, half).then(r => { step('hist', 'ok', r.any ? 'water found' : 'no water recorded'); return r; }, () => { step('hist', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
 

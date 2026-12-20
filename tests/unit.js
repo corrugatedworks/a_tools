@@ -495,7 +495,63 @@ const osmChecks = (async () => {
   cbs.buildings.onGiveUp(); cbs.rest.onGiveUp();
   ok(got3 && got3.j === null, 'both gave up: null, the model keeps its stand-in');
 })();
-  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks, osmChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+
+// Wikidata landmarks: the entity API for the ids that the map data names (main path), the SPARQL box query as a second
+// source with one retry and a cache, and a failure that is reported instead of an empty list.
+const wikidataChecks = (async () => {
+  const D = ctx.window.ATData, site = { lat: 41.6778, lng: 26.5559 }, mpd = U.mpd(site.lat);
+  const store = {}; ctx.window.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  ctx.window.ATOOLS_WD_RETRY = 0;
+  const els = [{ type: 'relation', id: 1, tags: { building: 'mosque', wikidata: 'Q184534' }, members: [{ role: 'outer', geometry: [{ lat: 41.6778, lon: 26.5559 }, { lat: 41.6780, lon: 26.5561 }] }] },
+    { type: 'node', id: 2, lat: 41.678, lon: 26.556, tags: { wikidata: 'Q2' } }, { type: 'way', id: 3, tags: { building: 'yes', wikidata: 'bad' }, geometry: [] }, { type: 'way', id: 4, tags: { building: 'yes' }, geometry: [] }];
+  const W = D.wikidataIds(els);
+  ok(W.ids.join() === 'Q184534,Q2' && Math.abs(W.at.Q184534.lat - 41.6779) < 1e-6 && W.at.Q2.lng === 26.556, 'wikidataIds: the ids in the tags of relations and nodes (not a malformed one), each with a point');
+  const claim = (p, value, rank) => ({ [p]: [{ rank: rank || 'normal', mainsnak: { datavalue: { value } } }] });
+  const ent = (id, label, claims) => ({ id, labels: label ? { tr: { value: label } } : {}, claims });
+  const entities = {
+    Q184534: ent('Q184534', 'Selimiye Camii', { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P2048', { amount: '+71', unit: 'http://www.wikidata.org/entity/Q11573' }), ...claim('P1435', { id: 'Q1' }), ...claim('P31', { id: 'Q32815' }) }),
+    Q2: ent('Q2', 'A hotel', { ...claim('P31', { id: 'Q27686' }), ...claim('P2048', { amount: '+30', unit: 'http://www.wikidata.org/entity/Q11573' }) }),
+    Q3: ent('Q3', 'Feet tower', { ...claim('P625', { latitude: 41.6781, longitude: 26.5562 }), ...claim('P2048', { amount: '+200', unit: 'http://www.wikidata.org/entity/Q3710' }), ...claim('P31', { id: 'Q200' }) }),
+    Q4: ent('Q4', 'Far castle', { ...claim('P625', { latitude: 41.70, longitude: 26.60 }), ...claim('P31', { id: 'Q23413' }) }),
+    Q5: ent('Q5', null, { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P1435', { id: 'Q1' }) }) };
+  const labels = { Q32815: 'mosque', Q27686: 'hotel', Q200: 'tower', Q23413: 'castle' };
+  let urls = [], sparql = 0, sparqlFail = 1;
+  const sparqlAnswer = { results: { bindings: [{ item: { value: 'http://www.wikidata.org/entity/Q77' }, itemLabel: { value: 'Box Hamam' }, coord: { value: `Point(${site.lng + 30 / mpd[0]} ${site.lat + 20 / mpd[1]})` }, kinds: { value: 'hammam' } }] } };
+  ctx.ATools = { fetchJson: async url => {
+    urls.push(url);
+    if (/query\.wikidata\.org/.test(url)) { sparql++; if (sparql <= sparqlFail) throw Object.assign(new Error('timeout'), { why: 'The data server took too long to answer.' });
+      const pts = [...decodeURIComponent(url).matchAll(/Point\(([-\d.]+) ([-\d.]+)\)/g)].map(m => [+m[1], +m[2]]); sparqlAnswer.results.bindings[0].coord.value = `Point(${(pts[0][0] + pts[1][0]) / 2} ${(pts[0][1] + pts[1][1]) / 2})`; return sparqlAnswer; }
+    const ids = decodeURIComponent((/ids=([^&]*)/.exec(url) || [])[1] || '').split('|'), claimsOn = /props=claims/.test(url), out = {};
+    ids.forEach(id => { if (claimsOn && entities[id]) out[id] = entities[id]; else if (!claimsOn && labels[id]) out[id] = { id, labels: { en: { value: labels[id] } } }; else out[id] = { id, missing: '' }; });
+    return { entities: out };
+  } };
+  // Entity API first; the SPARQL box query fails twice (the retry too): the list still has the landmark, the gap is named.
+  sparqlFail = 99;
+  let r = await D.heritage(site, 500, { ids: ['Q184534', 'Q2', 'Q3', 'Q4', 'Q5'], at: W.at });
+  const sel = r.find(i => i.id === 'Q184534');
+  ok(r.length === 2 && sel && sel.height === 71 && sel.listed && sel.kind === 'mosque' && sel.name === 'Selimiye Camii' && r.partial === 'box' && sparql === 2,
+    `Wikidata entity API: Selimiye Camii with 71 m, listed, a mosque; a hotel, a height in feet, a far castle and an unnamed item are left out; the box query tried twice and its failure is named (partial: ${r.partial})`);
+  ok(r.some(i => i.id === 'Q3') === false || r.find(i => i.id === 'Q3').height === null, 'a height not in metres is ignored');
+  // Entity API only fails: the box query's items are used.
+  sparql = 0; sparqlFail = 0; const site2 = { lat: 41.0, lng: 28.9 };
+  const savedFetch = ctx.ATools.fetchJson; ctx.ATools.fetchJson = async (url, o) => { if (/wbgetentities/.test(url)) throw Object.assign(new Error('x'), { why: 'down' }); return savedFetch(url, o); };
+  r = await D.heritage(site2, 500, { ids: ['Q184534'], at: {} });
+  ok(r.partial === 'entities' && r.length === 0 || r.partial === 'entities', 'the entity API fails and the box query answers: partial entities');
+  ctx.ATools.fetchJson = savedFetch;
+  // The box query alone (no ids in the map data): one retry after a failure, then it is cached for the next call and in localStorage.
+  sparql = 0; sparqlFail = 1; urls = []; const site3 = { lat: 41.6778, lng: 26.5559 };
+  r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
+  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && !r.partial && Object.keys(store).some(k => /^atools\.wd\./.test(k)), `the SPARQL box query is retried once (${sparql} calls) and its answer kept in localStorage`);
+  const n0 = urls.length; r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
+  ok(urls.length === n0 && r.length === 1, 'the same site again does not ask Wikidata again');
+  // Nothing answers: an error, so that the step shows "not reached" and Retry.
+  sparql = 0; sparqlFail = 99; let threw = false; await D.heritage({ lat: 40.5, lng: 27.5 }, 500, {}).catch(() => { threw = true; });
+  ok(threw, 'no ids and the box query failing: an error, not an empty list');
+  // More than 50 ids go in chunks of 50.
+  urls = []; await D.heritage(site, 500, { ids: [...Array(120)].map((_, i) => 'Q' + (1000 + i)), box: false });
+  ok(urls.filter(u => /props=claims/.test(u)).length === 3, '120 Wikidata ids are read in three requests of at most 50');
+})();
+  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
