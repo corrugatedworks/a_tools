@@ -28,10 +28,10 @@
       <div class="group" id="gSite">
         <p class="group-title"><span class="step">1</span>Site</p>
         <div class="row">
-          <input id="q" type="text" placeholder="Search a place or paste lat, lng">
-          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
+          <input id="q" type="text" placeholder="Loading search…" disabled>
+          <button id="go" class="btn" style="flex:0 0 auto" disabled>Go</button>
         </div>
-        <div id="pick"></div>
+        <div id="pick"><div class="map-wait" id="mapWait" role="status">Loading map…</div></div>
         <p class="hint" id="where">Tap the map to move the square.</p>
         <div class="seg" id="size" style="margin-top:10px"><button data-v="250">250 m</button><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
       </div>

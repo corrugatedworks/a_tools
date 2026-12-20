@@ -12,6 +12,11 @@ let picking = false;
 
 // ---------- Site picker ----------
 const pick = ATools.baseMap('pick', [site.lat, site.lng], 14, { start: true });
+// The map and the search say "Loading…" until the first tiles are drawn (and the search box until this script runs).
+{ const wait = $('mapWait'), ready = () => { if (wait) wait.hidden = true; };
+  pick.eachLayer(l => { if (l instanceof L.TileLayer) { l.once('load', ready); l.once('tileerror', () => setTimeout(ready, 2000)); } });
+  setTimeout(ready, 12000);
+  $('q').disabled = false; $('go').disabled = false; $('q').placeholder = 'Search a place or paste lat, lng'; }
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
 // The site square: dark ink on the light map, light ink on the dark one.
 const squareInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#ecebe6' : '#1b1b19';
