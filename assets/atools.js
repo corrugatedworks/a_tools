@@ -72,7 +72,19 @@
   // vector tiles), then Overture Maps, and that answer is used if every mirror fails too.
   // opts.merge: add the buildings Overture has and OpenStreetMap lacks (for drawings and 3D of buildings).
   // The JSON says where it came from: j.fallback = 'openfreemap' | 'overture' (absent for Overpass).
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+  // Servers, in the order they are asked. overpass.private.coffee and overpass.kumi.systems answered 200 with an XML
+  // "runtime error" (their database is missing) on every call on 21.12.2026 and are left out; the French community
+  // server answered a 1 km building query in 0.4 s (the main server 20-60 s, maps.mail.ru 12 s or 504).
+  const OVERPASS = ['https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+  // The whole time budget for OpenStreetMap in one place (milliseconds; the tests read it as ATools.overpassBudget()).
+  //   first    the first server of a try may take this long, the others `mirror`
+  //   wait     old behaviour (no standInAfter): keep trying this long after every server failed, before the stand-in
+  //   standIn  Site Model default: use the stand-in when OpenStreetMap has not answered after this long
+  //   stagger  hedging (standInAfter): the next server is asked when the one before has not answered after this long
+  //   retry, retries   after a stand-in is used, OpenStreetMap is asked again every `retry`, `retries` times
+  const BUDGET = { first: 60000, mirror: 30000, wait: 75000, standIn: 20000, stagger: 4000, retry: 30000, retries: 10 };
+  const budget = () => ({ ...BUDGET, wait: window.ATOOLS_OSM_WAIT != null ? window.ATOOLS_OSM_WAIT : BUDGET.wait, retry: window.ATOOLS_OSM_RETRY != null ? window.ATOOLS_OSM_RETRY : BUDGET.retry,
+    stagger: window.ATOOLS_OSM_STAGGER != null ? window.ATOOLS_OSM_STAGGER : BUDGET.stagger });
   const SELF = (document.currentScript && document.currentScript.src) || '';
   let dataP = null;
   function dataLayer() {
@@ -84,37 +96,94 @@
     return dataP;
   }
   // Busy servers usually answer again within a minute, and the stand-ins lack most of the detail (land use, stops,
-  // landmarks), so: when every mirror fails, keep trying for OSM_WAIT before falling back. With opts.onOsm the
-  // fallback answer is used at once, but OpenStreetMap is asked again in the background every OSM_RETRY for a few
-  // minutes, and onOsm(j) gets its answer to redraw with; opts.onGiveUp() when it never answers. (Tests set window.ATOOLS_OSM_WAIT / ATOOLS_OSM_RETRY.)
-  const OSM_WAIT = () => window.ATOOLS_OSM_WAIT != null ? window.ATOOLS_OSM_WAIT : 75000;
-  const OSM_RETRY = () => window.ATOOLS_OSM_RETRY != null ? window.ATOOLS_OSM_RETRY : 30000;
+  // landmarks), so by default: when every mirror fails, keep trying for `wait` before falling back. With opts.onOsm the
+  // fallback answer is used at once, but OpenStreetMap is asked again in the background every `retry` for a few
+  // minutes, and onOsm(j) gets its answer to redraw with; opts.onGiveUp() when it never answers.
+  // opts.standInAfter (ms): do not wait for the servers to fail, use the stand-in when OpenStreetMap has not answered by
+  // then (the servers are asked one after the other, 4 s apart, the first answer wins), and go on asking in the background.
+  // (Tests set window.ATOOLS_OSM_WAIT / ATOOLS_OSM_RETRY / ATOOLS_OSM_STAGGER.)
   const sleep = t => new Promise(r => setTimeout(r, t));
+  const hopeless = e => /too big/.test((e && e.why) || '') || navigator.onLine === false;
+  // An answer that is a page, a runtime error or has no elements counts as a failure.
+  function checkAnswer(j) {
+    if (!j || !Array.isArray(j.elements)) throw Object.assign(new Error('no elements'), { why: 'The data server answered without data.' });
+    // Overpass reports its own timeouts inside a 200 response.
+    if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark))
+      throw Object.assign(new Error(j.remark), { why: 'The area is too big or the server too busy for this query.' });
+    return j;
+  }
   async function overpassOnce(q, ms, first, onFail) {
     let last;
     for (let i = 0; i < OVERPASS.length; i++) {
       try {
-        const j = await fetchJson(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(q) }, first && !i ? ms : Math.min(ms, 30000));
-        // Overpass reports its own timeouts inside a 200 response.
-        if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark))
-          throw Object.assign(new Error(j.remark), { why: 'The area is too big or the server too busy for this query.' });
-        return { j };
+        return { j: checkAnswer(await fetchJson(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(q) }, first && !i ? ms : Math.min(ms, BUDGET.mirror))) };
       } catch (e) { last = e; if (i === 0 && onFail) onFail(); }
     }
     return { last };
   }
-  async function overpass(q, ms = 60000, opts = {}) {
+  // One try over the servers with hedging: the next server is asked when the one before has failed or has not answered
+  // within `stagger`; the first good answer wins and the others are stopped.
+  function overpassHedged(q, ms) {
+    return new Promise(resolve => {
+      const ctl = new AbortController(), stagger = budget().stagger;
+      let started = 0, failed = 0, last, over = false, timer;
+      const finish = r => { over = true; clearTimeout(timer); ctl.abort(); resolve(r); };
+      const next = () => {
+        clearTimeout(timer);
+        if (over || started >= OVERPASS.length) return;
+        const i = started++;
+        fetchJson(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal }, i ? Math.min(ms, BUDGET.mirror) : ms).then(checkAnswer).then(
+          j => { if (!over) finish({ j }); },
+          e => { if (over) return; last = e; if (++failed >= OVERPASS.length) finish({ last }); else next(); });
+        if (started < OVERPASS.length) timer = setTimeout(next, stagger);
+      };
+      next();
+    });
+  }
+  // Tries again and again until `total` ms have passed; { j } on success, else { last }.
+  async function overpassChain(q, ms, total) {
+    const t0 = Date.now(); let r;
+    for (let k = 0; ; k++) {
+      r = await overpassHedged(q, ms);
+      const left = total - (Date.now() - t0);
+      if (r.j || hopeless(r.last) || left <= 0) return r;
+      await sleep(Math.min([5000, 10000, 20000][k] || 30000, left));
+    }
+  }
+  async function overpassEarly(q, ms, opts, startBackup, getBackup, done) {
+    const B = budget(), after = opts.standInAfter, chain = overpassChain(q, ms, after + B.retries * B.retry);
+    // The stand-in is read from 8 s on, so that it is ready when the wait is over.
+    const early = setTimeout(startBackup, Math.min(after, 8000));
+    const quick = await Promise.race([chain, sleep(after).then(() => null)]);
+    clearTimeout(early);
+    if (quick && quick.j) return done(quick.j);
+    startBackup();
+    const bk = getBackup().then(j => ({ standIn: j }), () => ({ standIn: null }));
+    const first = await Promise.race([chain.then(r => ({ r })), bk]);
+    if (first.r && first.r.j) return done(first.r.j);
+    let stand = first.standIn;
+    if (stand === undefined) stand = (await bk).standIn;
+    if (!stand) { const r = first.r || await chain; if (r.j) return done(r.j); throw r.last; }
+    toast(stand.fallback === 'openfreemap' ? 'OpenStreetMap is slow to answer, so this map starts with OpenFreeMap (updated weekly, with less detail).' : 'OpenStreetMap is slow to answer, so this map starts with Overture Maps data.', 9000);
+    (first.r ? Promise.resolve(first.r) : chain).then(r => {
+      if (r.j && !hopeless(r.last)) Promise.resolve(done(r.j)).then(opts.onOsm || (() => {}));
+      else if (opts.onGiveUp) opts.onGiveUp();
+    });
+    return done(stand);
+  }
+  async function overpass(q, ms = BUDGET.first, opts = {}) {
     let backup = null;
     const startBackup = () => { if (!backup && !opts.direct) { backup = dataLayer().then(D => D.fallback(q)); backup.catch(() => {}); } };
     const done = j => opts.merge ? merged(j, q) : j;
+    if (opts.standInAfter != null && !opts.direct) return overpassEarly(q, ms, opts, startBackup, () => backup, done);
     let r = await overpassOnce(q, ms, true, startBackup);
     if (r.j) return done(r.j);
     if (opts.direct) throw r.last;   // the caller wants OpenStreetMap itself, not a stand-in
     // Wait for OpenStreetMap a little, unless the query itself is too big or the browser is offline.
-    const hopeless = e => /too big/.test((e && e.why) || '') || navigator.onLine === false;
-    for (let t0 = Date.now(), k = 0; !hopeless(r.last) && Date.now() - t0 < OSM_WAIT(); k++) {
+    const B = budget();
+    for (let t0 = Date.now(), k = 0; !hopeless(r.last) && Date.now() - t0 < B.wait; k++) {
       toast('The OpenStreetMap servers are busy: trying again…', 6000);
-      await sleep(Math.min([5000, 10000, 20000][k] || 30000, Math.max(0, OSM_WAIT() - (Date.now() - t0))));
+      await sleep(Math.min([5000, 10000, 20000][k] || 30000, Math.max(0, B.wait - (Date.now() - t0))));
       const again = await overpassOnce(q, ms, false); if (again.j) return done(again.j); r = again;
     }
     let j;
@@ -122,7 +191,7 @@
     if (!j) throw r.last;
     toast(j.fallback === 'openfreemap' ? 'The OpenStreetMap servers are busy, so this map uses OpenFreeMap (updated weekly, with less detail).' : 'OpenStreetMap could not be reached, so this map uses Overture Maps data.', 9000);
     if (opts.onOsm && !hopeless(r.last)) (async () => {
-      for (let k = 0; k < 10; k++) { await sleep(OSM_RETRY()); const again = await overpassOnce(q, ms, false); if (again.j) { opts.onOsm(await done(again.j)); return; } }
+      for (let k = 0; k < B.retries; k++) { await sleep(B.retry); const again = await overpassOnce(q, ms, false); if (again.j) { opts.onOsm(await done(again.j)); return; } }
       if (opts.onGiveUp) opts.onGiveUp();
     })();
     else if (opts.onGiveUp) opts.onGiveUp();
@@ -447,7 +516,7 @@
     return el._rc;
   }
 
-  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer,
+  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer,
     theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
   startCounter();
   // The height of the view tool bar (it wraps when narrow) in --vt-h on its parent, so a compass can sit under it.

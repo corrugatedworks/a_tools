@@ -16,10 +16,10 @@
 (function () {
 const S = [
   // ---------- Maps and buildings ----------
+  { id: 'overpass-fr', group: 'overpass', name: 'Overpass API (overpass.openstreetmap.fr)', licence: 'ODbL', tools: ['all'],
+    probe: { url: 'https://overpass.openstreetmap.fr/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
   { id: 'overpass-de', group: 'overpass', name: 'Overpass API (overpass-api.de)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://overpass-api.de/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
-  { id: 'overpass-coffee', group: 'overpass', name: 'Overpass API (private.coffee)', licence: 'ODbL', tools: ['all'],
-    probe: { url: 'https://overpass.private.coffee/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
   { id: 'overpass-vk', group: 'overpass', name: 'Overpass API (maps.mail.ru)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
   { id: 'openfreemap', name: 'OpenFreeMap', licence: 'ODbL', tools: ['all'],

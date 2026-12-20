@@ -426,7 +426,76 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   }
   ok(pages.length >= 18 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
 }
-  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+
+// OpenStreetMap time budget and stand-in (assets/atools.js overpass) and its use in ATLand.load, against mocked servers.
+const osmChecks = (async () => {
+  const noop = () => {}, el = () => new Proxy(function () {}, { get: (t, k) => k === 'style' || k === 'classList' || k === 'dataset' ? new Proxy({}, { get: () => noop }) : el(), apply: () => el(), set: () => true });
+  const doc = new Proxy({ currentScript: null, readyState: 'complete', documentElement: el(), body: el(), head: el() }, { get: (t, k) => k in t ? t[k] : k === 'querySelector' ? () => null : k === 'querySelectorAll' ? () => [] : k === 'getElementById' ? () => null : k === 'createElement' ? () => el() : noop });
+  const w = { dispatchEvent: noop, addEventListener: noop }, x = { window: w, document: doc, navigator: { onLine: true }, console, setTimeout, clearTimeout, AbortController, CustomEvent: function () {}, Event: function () {},
+    location: { hostname: 'localhost', search: '', hash: '', href: 'http://localhost/' }, localStorage: { getItem: () => null, setItem: noop }, addEventListener: noop, matchMedia: () => ({ matches: false, addEventListener: noop }), URL };
+  x.self = x; vm.createContext(x);
+  vm.runInContext(fs.readFileSync(path.join(root, 'assets/atools.js'), 'utf8'), x, { filename: 'assets/atools.js' });
+  const AT = w.ATools, sleep = t => new Promise(r => setTimeout(r, t));
+  const Q = '[out:json];way["building"];out geom;', good = (n = 3) => ({ elements: [...Array(n)].map((_, i) => ({ type: 'way', id: i + 1, tags: { building: 'yes' }, geometry: [] })), osm3s: { timestamp_osm_base: 'now' } });
+  const answer = j => ({ ok: true, status: 200, json: async () => j });
+  const standIn = { elements: [{ type: 'way', id: 9, tags: { building: 'yes' }, geometry: [] }], fallback: 'overture' };
+  w.ATData = { fallback: async () => standIn };
+  Object.assign(w, { ATOOLS_OSM_STAGGER: 15, ATOOLS_OSM_RETRY: 15, ATOOLS_OSM_WAIT: 0 });
+  const B = AT.overpassBudget();
+  ok(B.first === 60000 && B.mirror === 30000 && B.standIn === 20000 && B.retries === 10 && AT.overpassServers.length >= 2 && AT.overpassServers.every(u => /^https:/.test(u)) && !AT.overpassServers.some(u => /private\.coffee|kumi/.test(u)),
+    'OpenStreetMap time budget in one place: first server 60 s, mirrors 30 s, stand-in after 20 s; the servers with a missing database are not asked');
+  const withFetch = async (fn, run) => { x.fetch = fn; try { return await run(); } finally { delete x.fetch; } };
+  // An XML page and a runtime error answered with 200 are failures: the next server's answer is used.
+  let calls = [];
+  let r = await withFetch(async u => { calls.push(u); return calls.length === 1 ? { ok: true, status: 200, json: async () => { throw new SyntaxError('xml'); } } : calls.length === 2 ? answer({ remark: 'runtime error: open64: 2 No such file', elements: [] }) : answer(good()); },
+    () => AT.overpass(Q, 60000, { direct: true }));
+  ok(r.elements.length === 3 && calls.length === 3, `an XML answer and a "runtime error" answer count as failures (${calls.length} servers asked, the third answered)`);
+  // Hedging: the first server hangs, the second answers; the stand-in is not used when OpenStreetMap answers in time.
+  calls = [];
+  r = await withFetch(async (u, o) => { calls.push(u); return calls.length === 1 ? new Promise((_, rej) => o.signal.addEventListener('abort', () => rej(Object.assign(new Error('abort'), { name: 'AbortError' })))) : answer(good(4)); },
+    () => AT.overpass(Q, 60000, { standInAfter: 400 }));
+  ok(r.elements.length === 4 && !r.fallback && calls.length === 2, 'standInAfter: a server that does not answer is passed over after the stagger; OpenStreetMap answered, no stand-in');
+  // Slow OpenStreetMap: the stand-in is used after standInAfter, the answer comes later through onOsm.
+  let late = null, gaveUp = false, t0 = Date.now();
+  r = await withFetch(async () => { await sleep(300); return answer(good(5)); }, async () => {
+    const j = await AT.overpass(Q, 60000, { standInAfter: 60, onOsm: v => { late = v; }, onGiveUp: () => { gaveUp = true; } });
+    const used = Date.now() - t0, early = late; await sleep(900); return { j, used, early };
+  });
+  ok(r.j.fallback === 'overture' && r.early === null && late && late.elements.length === 5 && !gaveUp, `a slow OpenStreetMap: the stand-in is used after the wait, before OpenStreetMap has answered (${r.used} ms), the OpenStreetMap answer follows through onOsm`);
+  // OpenStreetMap never answers: onGiveUp after the retries; a stand-in that fails too throws the OpenStreetMap error.
+  late = null; gaveUp = false;
+  r = await withFetch(async () => { throw new TypeError('down'); }, async () => { const j = await AT.overpass(Q, 60000, { standInAfter: 30, onOsm: v => { late = v; }, onGiveUp: () => { gaveUp = true; } }); await sleep(1500); return j; });
+  ok(r.fallback === 'overture' && !late && gaveUp, 'OpenStreetMap that never answers: the stand-in stays and onGiveUp is called after the retries');
+  w.ATData = { fallback: async () => { throw new Error('none'); } };
+  let threw = false; await withFetch(async () => { throw new TypeError('down'); }, () => AT.overpass(Q, 60000, { standInAfter: 20 })).catch(() => { threw = true; });
+  ok(threw, 'neither OpenStreetMap nor the stand-in answers: an error, not an empty model');
+  // ATLand.load with standInAfter: both parts use the stand-in; late() gives the OpenStreetMap elements once both have answered.
+  const LA = ctx.window.ATLand; ctx.ATools = { overpass: null };
+  const cbs = {};
+  ctx.ATools.overpass = async (q, ms, o) => {
+    if (o && o.direct) throw new Error('no forts');
+    const part = /building/.test(q) && !/highway/.test(q) ? 'buildings' : 'rest';
+    cbs[part] = o;
+    return { elements: [{ type: 'way', id: part === 'rest' ? 100 : 200, tags: part === 'rest' ? { highway: 'residential' } : { building: 'yes' }, geometry: [] }], fallback: 'openfreemap' };
+  };
+  const site = { lat: 41.6778, lng: 26.5559 };
+  const L = await LA.load(site, 500, { standInAfter: 20000 });
+  ok(L.late && L.late.parts.length === 2 && L.fallback === 'openfreemap' && L.elements.length === 2, 'ATLand.load with a stand-in names the parts waiting for OpenStreetMap');
+  let got = null; L.late((j, parts) => { got = { j, parts }; });
+  cbs.buildings.onOsm({ elements: [{ type: 'way', id: 1, tags: { building: 'yes' }, geometry: [] }, { type: 'way', id: 2, tags: { building: 'yes' }, geometry: [] }], osm3s: { timestamp_osm_base: 't' } });
+  ok(got === null, 'the update waits until every part that used a stand-in has answered');
+  cbs.rest.onOsm({ elements: [{ type: 'way', id: 3, tags: { highway: 'service' }, geometry: [] }], osm3s: { timestamp_osm_base: 't' } });
+  ok(got && got.parts.length === 2 && got.j.elements.length === 3 && !got.j.fallback && got.j.failed.length === 0 && !got.j.elements.some(e => e.id === 100 || e.id === 200), 'when both answered, the OpenStreetMap elements replace the stand-in ones (no stand-in left)');
+  const L2 = await LA.load(site, 500, { standInAfter: 20000 });
+  let got2 = 'x'; L2.late((j, parts) => { got2 = { j, parts }; });
+  cbs.buildings.onOsm({ elements: [{ type: 'way', id: 1, tags: { building: 'yes' }, geometry: [] }] }); cbs.rest.onGiveUp();
+  ok(got2 && got2.parts.length === 1 && got2.j.fallback === 'openfreemap' && got2.j.elements.length === 2, 'one part answered and one gave up: the answered part replaces its stand-in, the other stays');
+  const L3 = await LA.load(site, 500, { standInAfter: 20000 });
+  let got3 = 'x'; L3.late((j, parts) => { got3 = { j, parts }; });
+  cbs.buildings.onGiveUp(); cbs.rest.onGiveUp();
+  ok(got3 && got3.j === null, 'both gave up: null, the model keeps its stand-in');
+})();
+  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks, osmChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.

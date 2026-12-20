@@ -50,11 +50,25 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
   return head + (buildings ? B : '') + rest;
 }
 // → { elements, osm3s, failed: ['buildings' | 'rest'] }; throws only when every part failed.
+// opts.standInAfter (ms): use a stand-in for a part when OpenStreetMap has not answered by then and keep asking; the
+// answer then has `late(cb)`: cb({ elements, osm3s, failed, fallback, from }, answered) is called once when OpenStreetMap
+// has answered (or given up: then with null) for every part that used a stand-in; `late.parts` names them.
 async function load(o, half, opts = {}) {
   const L = ATUtm.local(o), sw = L.ll(-half, -half), ne = L.ll(half, half);
   const bb = [sw.lat, sw.lng, ne.lat, ne.lng].map(x => x.toFixed(6)).join(',');
   const parts = opts.buildings === false ? ['rest'] : ['buildings', 'rest'];
-  const res = await Promise.allSettled(parts.map(part => ATools.overpass(query(bb, { part }), 60000)));
+  const early = opts.standInAfter != null, answers = {}, standEls = {};
+  let waiter = null, pending = null, fortEls = [];
+  const settle = (part, j) => { answers[part] = j || false; fire(); };
+  const fire = () => {
+    if (!waiter || !pending || !pending.every(p => p in answers)) return;
+    const cb = waiter; waiter = null;
+    const got = pending.filter(p => answers[p]);
+    if (!got.length) return cb(null, []);
+    const els = parts.flatMap(p => answers[p] ? answers[p].elements || [] : standEls[p] || []).concat(got.includes('rest') ? [] : fortEls);
+    cb({ elements: els, osm3s: (answers[got[0]] || {}).osm3s, failed: [], fallback: got.length < pending.length ? out.fallback : undefined }, got);
+  };
+  const res = await Promise.allSettled(parts.map(part => ATools.overpass(query(bb, { part }), 60000, early ? { standInAfter: opts.standInAfter, onOsm: j => settle(part, j), onGiveUp: () => settle(part, false) } : {})));
   const ok = res.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!ok.length) throw res[0].reason;
   const out = { elements: ok.flatMap(j => j.elements || []), osm3s: ok[0].osm3s, failed: parts.filter((_, i) => res[i].status !== 'fulfilled') };
@@ -62,8 +76,14 @@ async function load(o, half, opts = {}) {
   const restJ = res[parts.indexOf('rest')], fb = restJ && restJ.status === 'fulfilled' && restJ.value.fallback;
   if (fb) {
     out.fallback = fb;
-    try { const f = await ATools.overpass(FORTS_Q(bb), 30000, { direct: true }); const seen = new Set(out.elements.map(e => e.type + e.id)); (f.elements || []).forEach(e => { if (!seen.has(e.type + e.id)) out.elements.push(e); }); out.forts = 'osm'; }
+    try { const f = await ATools.overpass(FORTS_Q(bb), 30000, { direct: true }); const seen = new Set(out.elements.map(e => e.type + e.id)); (f.elements || []).forEach(e => { if (!seen.has(e.type + e.id)) { out.elements.push(e); fortEls.push(e); } }); out.forts = 'osm'; }
     catch (e) { out.forts = 'missing'; }
+  }
+  if (early) {
+    parts.forEach((p, i) => { if (res[i].status === 'fulfilled') standEls[p] = res[i].value.elements || []; });
+    pending = parts.filter((p, i) => res[i].status === 'fulfilled' && res[i].value.fallback);
+    out.late = cb => { waiter = cb; fire(); };
+    out.late.parts = pending;
   }
   return out;
 }

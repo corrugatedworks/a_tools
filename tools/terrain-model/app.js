@@ -67,13 +67,22 @@ seg('dlTab', v => document.querySelectorAll('.dl').forEach(d => d.hidden = d.dat
 // ---------- Progress card ----------
 const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHS-BUILT-H, 90 m)'], ['ghslc', 'Building height bands and use (GHS-BUILT-C, 10 m)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
   ['hist', 'Water history 1984–2021 (JRC)'], ['bathy', 'Sea floor (EMODnet or ETOPO1)'], ['chm', 'Tree heights (Meta / WRI canopy, 1 m)'], ['lod2', 'Roof shapes (3DBAG LoD 2.2)'], ['wind', 'Wind, last year hour by hour (ERA5)'], ['wd', 'Listed buildings (Wikidata)'], ['shape', 'Shaping the ground'], ['analyse', 'Slope, aspect and flow'], ['assemble', 'Assembling the 3D model']];
-let prog = {};
+let prog = {}, stepNote = {}, stepT0 = {}, stepEl = {}, tickTimer = 0;
 function progress(title) {
-  prog = {}; const el = $('progress'); el.hidden = false; $('empty').hidden = true;
-  el.innerHTML = `<h3>${title}<span id="pPct">0%</span></h3><div class="bar"><i id="pBar"></i></div><ol>${STEPS.map(([k, t]) => `<li id="p-${k}"><span>${t}</span><em></em></li>`).join('')}</ol>`;
+  prog = {}; stepNote = {}; stepT0 = {}; stepEl = {}; const el = $('progress'); el.hidden = false; $('empty').hidden = true;
+  el.innerHTML = `<h3>${title}<span id="pPct">0%</span></h3><div class="bar"><i id="pBar"></i></div><ol>${STEPS.map(([k, t]) => `<li id="p-${k}"><span>${t}</span><em></em><small class="el"></small></li>`).join('')}</ol>`;
+  clearInterval(tickTimer); tickTimer = setInterval(showElapsed, 1000);
+}
+// The time each step has taken, ticking while it runs (from 3 s on) and kept when it is done.
+function showElapsed() {
+  STEPS.forEach(([k]) => { const li = $('p-' + k); if (!li) return; const t = stepEl[k] != null ? stepEl[k] : stepT0[k] ? (Date.now() - stepT0[k]) / 1000 : 0;
+    li.querySelector('.el').textContent = t >= 3 ? Math.round(t) + ' s' : ''; });
+  if (!Object.keys(stepT0).some(k => stepEl[k] == null)) clearInterval(tickTimer);
 }
 function step(k, state, note = '') {
-  prog[k] = state; const li = $('p-' + k); if (!li) return;
+  prog[k] = state; if (note !== null) stepNote[k] = note;
+  if (state === 'run') { if (!stepT0[k]) { stepT0[k] = Date.now(); delete stepEl[k]; } } else if (stepT0[k] && stepEl[k] == null) stepEl[k] = (Date.now() - stepT0[k]) / 1000;
+  const li = $('p-' + k); if (!li) return;
   li.className = state; if (note !== null) li.querySelector('em').textContent = note;
   const done = STEPS.filter(([s]) => /ok|skip|fail/.test(prog[s] || '')).length;
   $('pBar').style.width = Math.round(100 * done / STEPS.length) + '%'; $('pPct').textContent = Math.round(100 * done / STEPS.length) + '%';
@@ -105,46 +114,63 @@ async function waterHistory(o, half, size = 512) {
 
 // ---------- Build ----------
 const lineInBox = (pts, h) => pts.some(([x, y]) => Math.abs(x) <= h && Math.abs(y) <= h);
-async function build() {
+// The answers of the last build, step by step: a retry or the update with a late OpenStreetMap answer builds again
+// from these and asks only for the steps being redone (DATA.v[step] = { v: the value, state, note }).
+let DATA = null, BUILD_ID = 0;
+const DATA_IDS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'dChm', 'dLod2'];
+const dataKey = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, segVal('ground'), ...DATA_IDS.map(id => $(id).checked)]);
+// opts.redo: a Set of step keys to fetch again (the others are taken from DATA); opts.late: the OpenStreetMap answer that
+// came after a stand-in build (used instead of asking again).
+async function build(opts = {}) {
+  const myId = ++BUILD_ID, key0 = dataKey(), reuse = (opts.redo || opts.late) && DATA && DATA.key === dataKey() ? DATA.v : null, redo = opts.redo || new Set(), store = {};
+  const run = (k, fn, keys = [k]) => {
+    const old = reuse && reuse[k];
+    if (old && !redo.has(k)) { keys.forEach(x => step(x, old.state[x], old.note[x])); store[k] = old; return Promise.resolve(old.v); }
+    return fn().then(v => { store[k] = { v, state: Object.fromEntries(keys.map(x => [x, prog[x]])), note: Object.fromEntries(keys.map(x => [x, stepNote[x]])) }; return v; });
+  };
+  hideNote();
   const sig = buildSig(), o = { ...site }, half = SIZE / 2, want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
   progress(`Building model · ${SIZE >= 1000 ? +(SIZE * SIZE / 1e6).toFixed(2) + ' km²' : +(SIZE * SIZE / 1e4).toFixed(2) + ' ha'}`);
   const n = SIZE <= 500 && DETAIL > 401 ? 401 : DETAIL;
   step('dem', 'run');
-  const dem = ATTerrain.load(o, half, { n, ground: segVal('ground') || 'surface', onStep: s => step('dem', 'run', s) }).then(T => { step('dem', 'ok', `${T.src.split(' (')[0]} · ${n}×${n}`); return T; }, e => { step('dem', 'fail', e.why || e.message); throw e; });
+  const dem = run('dem', () => ATTerrain.load(o, half, { n, ground: segVal('ground') || 'surface', onStep: s => step('dem', 'run', s) }).then(T => { step('dem', 'ok', `${T.src.split(' (')[0]} · ${n}×${n}`); return T; }, e => { step('dem', 'fail', e.why || e.message); throw e; }));
   const needOsm = want.b || want.r || want.w || want.t;
   if (needOsm) step('osm', 'run'); else step('osm', 'skip', 'off');
-  const osm = needOsm ? ATLand.load(o, half, { buildings: want.b }).then(j => { step('osm', j.failed.length || j.forts === 'missing' ? 'fail' : 'ok', `${j.elements.length.toLocaleString('en-US')} features` + (j.failed.length ? ` · ${j.failed.join(', ')} not reached` : '') + (j.fallback ? ` · from ${j.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'} (OpenStreetMap busy)` : '') + (j.forts === 'missing' ? ' · castle walls and bridges missing: press Rebuild' : '')); return j; }, e => { step('osm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  // With "Start with the stand-in" the stand-in is used when OpenStreetMap has not answered in a while; it keeps asking.
+  const standIn = $('osmBusy').value === 'standin' ? ATools.overpassBudget().standIn : undefined;
+  const osm = !needOsm ? Promise.resolve(null) : opts.late ? Promise.resolve(opts.late).then(j => { step('osm', 'ok', `${j.elements.length.toLocaleString('en-US')} features · OpenStreetMap answered after the stand-in`); store.osm = { v: j, state: { osm: 'ok' }, note: { osm: stepNote.osm } }; return j; })
+    : run('osm', () => ATLand.load(o, half, { buildings: want.b, standInAfter: standIn }).then(j => { step('osm', j.failed.length || j.forts === 'missing' ? 'fail' : 'ok', `${j.elements.length.toLocaleString('en-US')} features` + (j.failed.length ? ` · ${j.failed.join(', ')} not reached` : '') + (j.fallback ? ` · from ${j.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'} (OpenStreetMap busy)` : '') + (j.forts === 'missing' ? ' · castle walls and bridges missing: press Rebuild' : '')); return j; }, e => { step('osm', 'fail', e.why || 'not reached'); return null; }));
   // Overture Maps: buildings OpenStreetMap lacks (traced from satellite imagery), and roads, water and land cover when OpenStreetMap is not reached.
   const themes = [want.b && 'buildings', want.r && 'transportation', (want.w || want.t || want.s) && 'base', want.p && 'places'].filter(Boolean);
   if (themes.length) step('ovt', 'run'); else step('ovt', 'skip', 'off');
   const pin = PIN || {}; PIN = null;
-  const ovt = themes.length ? ATOverture.load(o, half, { themes, release: pin.overture, onStep: s => step('ovt', 'run', s) }).then(r => { step('ovt', 'ok', `${r.release.slice(0, 10)} · ${(r.counts.buildings || 0).toLocaleString('en-US')} buildings`); return r; }, e => { step('ovt', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const ovt = themes.length ? run('ovt', () => ATOverture.load(o, half, { themes, release: pin.overture, onStep: s => step('ovt', 'run', s) }).then(r => { step('ovt', 'ok', `${r.release.slice(0, 10)} · ${(r.counts.buildings || 0).toLocaleString('en-US')} buildings`); return r; }, e => { step('ovt', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   if (want.b) { step('ghsl', 'run'); step('ghslc', 'run'); } else { step('ghsl', 'skip', 'off'); step('ghslc', 'skip', 'off'); }
   // Unknown heights: the 90 m average (GHS-BUILT-H), bounded by the 10 m height band and use class (GHS-BUILT-C).
   const pct = (n, all) => { const v = 100 * n / Math.max(1, all); return v > 0 && v < 1 ? '<1' : v > 99 && v < 100 ? '>99' : Math.round(v); };
-  const ghsl = want.b ? Promise.all([
+  const ghsl = want.b ? run('ghsl', () => Promise.all([
     ATGhsl.load(o, half).then(g => { step('ghsl', 'ok', g.cells ? `median ${g.median.toFixed(0)} m` : 'no built cells'); return g.cells ? g : null; }, () => { step('ghsl', 'fail', 'not reached'); return null; }),
     ATGhsl.classes(o, half).then(c => { step('ghslc', 'ok', c.cells ? `${pct(c.share.residential, c.cells)}% residential · ${pct(c.share['non-residential'], c.cells)}% other` : 'no built cells'); return c.cells ? c : null; }, () => { step('ghslc', 'fail', 'not reached'); return null; })
-  ]).then(([g, c]) => g || c ? Object.assign(g || { median: 0, cells: 0, at: () => 0, each: () => {} }, { cls: c }) : null) : Promise.resolve(null);
+  ]).then(([g, c]) => g || c ? Object.assign(g || { median: 0, cells: 0, at: () => 0, each: () => {} }, { cls: c }) : null), ['ghsl', 'ghslc']) : Promise.resolve(null);
   if (want.s) step('s2', 'run'); else step('s2', 'skip', 'off');
-  const s2 = want.s ? ATSentinel.load(o, half, { id: pin.s2, onStep: s => step('s2', 'run', s) }).then(r => { step('s2', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const s2 = want.s ? run('s2', () => ATSentinel.load(o, half, { id: pin.s2, onStep: s => step('s2', 'run', s) }).then(r => { step('s2', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   if (want.s) step('s2w', 'run'); else step('s2w', 'skip', 'off');
-  const s2w = want.s ? ATSentinel.load(o, half, { id: pin.s2w, season: 'leafOff', bands: ['red', 'nir', 'green'], rgb: false, maxCloud: 40, tries: 3, onStep: s => step('s2w', 'run', s) }).then(r => { step('s2w', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2w', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const s2w = want.s ? run('s2w', () => ATSentinel.load(o, half, { id: pin.s2w, season: 'leafOff', bands: ['red', 'nir', 'green'], rgb: false, maxCloud: 40, tries: 3, onStep: s => step('s2w', 'run', s) }).then(r => { step('s2w', 'ok', `${r.date} · cloud ${Math.round(r.siteCloud * 100)}% on site`); return r; }, e => { step('s2w', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   // Measured tree heights: the open copy with CORS by default, or the owner's proxy when one is set.
   const proxy = ATools.chmProxy(), wantChm = want.t && $('dChm').checked;
   if (wantChm) step('chm', 'run'); else step('chm', 'skip', 'off');
-  const chm = wantChm ? ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}`); return r; }, e => { step('chm', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const chm = wantChm ? run('chm', () => ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}`); return r; }, e => { step('chm', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   if (want.sea) step('bathy', 'run'); else step('bathy', 'skip', 'off');
-  const bathy = want.sea ? ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
+  const bathy = want.sea ? run('bathy', () => ATOpen.bathymetry(o, half, n).then(r => { step('bathy', 'ok', r.src); return r; }, () => { step('bathy', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
   step('wind', 'run');
   const windY = pin.windYear || new Date().getUTCFullYear() - 1;
-  const wind = ATSunWind.fetchWind(o, windY).then(hours => { step('wind', 'ok', `${windY} · ${hours.length.toLocaleString('en-US')} hours`); return { year: windY, hours }; }, e => { step('wind', 'fail', e.why || 'not reached'); return null; });
+  const wind = run('wind', () => ATSunWind.fetchWind(o, windY).then(hours => { step('wind', 'ok', `${windY} · ${hours.length.toLocaleString('en-US')} hours`); return { year: windY, hours }; }, e => { step('wind', 'fail', e.why || 'not reached'); return null; }));
   if (want.p) step('wd', 'run'); else step('wd', 'skip', 'off');
-  const wd = want.p ? ATOpen.heritage(o, half).then(r => { step('wd', 'ok', `${r.length} listed or historic`); return r; }, () => { step('wd', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
+  const wd = want.p ? run('wd', () => ATOpen.heritage(o, half).then(r => { step('wd', 'ok', `${r.length} listed or historic`); return r; }, () => { step('wd', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
   if (want.h) step('hist', 'run'); else step('hist', 'skip', 'off');
-  const hist = want.h ? waterHistory(o, half).then(r => { step('hist', 'ok', r.any ? 'water found' : 'no water recorded'); return r; }, () => { step('hist', 'fail', 'not reached'); return null; }) : Promise.resolve(null);
+  const hist = want.h ? run('hist', () => waterHistory(o, half).then(r => { step('hist', 'ok', r.any ? 'water found' : 'no water recorded'); return r; }, () => { step('hist', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
 
   let T0;
   try { T0 = await dem; } catch (e) { $('status').textContent = 'Could not load the elevation. ' + (e.why || 'Try again in a minute.'); $('build').disabled = false; $('progress').hidden = true; if (!M) $('empty').hidden = false; return; }
@@ -153,7 +179,7 @@ async function build() {
   if ($('p-lod2')) $('p-lod2').hidden = !lodA;
   if (wantLod && SIZE > 1000) step('lod2', 'skip', 'up to 1 km squares');
   else if (wantLod) step('lod2', 'run'); else step('lod2', 'skip', 'off');
-  const lod = wantLod && SIZE <= 1000 ? lodA.buildings3d(o, half, { onStep: s => step('lod2', 'run', s) }).then(r => { step('lod2', 'ok', `${r.buildings.length.toLocaleString('en-US')} buildings${r.failed ? ` · ${r.failed} pages not read` : ''}`); return r; }, e => { step('lod2', 'fail', e.why || 'not reached'); return null; }) : Promise.resolve(null);
+  const lod = wantLod && SIZE <= 1000 ? run('lod2', () => lodA.buildings3d(o, half, { onStep: s => step('lod2', 'run', s) }).then(r => { step('lod2', 'ok', `${r.buildings.length.toLocaleString('en-US')} buildings${r.failed ? ` · ${r.failed} pages not read` : ''}`); return r; }, e => { step('lod2', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   const [jo, OV, G, S2, H, W, BA, WD, WI, CH, LB] = await Promise.all([osm, ovt, ghsl, s2, hist, s2w, bathy, wd, wind, chm, lod]);
   const j = mergeSources(jo, OV, o, half);
   await tick();
@@ -219,7 +245,7 @@ async function build() {
   }
   if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
   ED.site = { lat: o.lat, lng: o.lng };
-  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date() };
+  M = { site: o, half, T, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo) };
   M.interval = autoInterval(rep.relief);
   applyEdits();
   buildScene();
@@ -235,11 +261,71 @@ async function build() {
     (jo && jo.fallback ? ` OpenStreetMap was busy, so roads, water and land cover come from ${jo.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'}${jo.forts === 'missing' ? '; castle walls, towers and bridges need OpenStreetMap itself and are missing: press "Rebuild" in a minute' : ''}.` : '');
   setTimeout(() => { $('progress').hidden = true; }, miss.length || osmGone ? 2500 : 700);
   builtSig = sig; buildState();
+  DATA = { key: key0, v: store };
+  if (myId === BUILD_ID) watchOsm(myId, jo, key0);
   strip.fold(true);   // the setup folds to its strip; the notes of the build would be hidden with it
   if (strip.folded() && $('status').textContent !== 'Model ready.') ATools.toast($('status').textContent, 9000);
   ATools.track('terrain-model/build/' + SIZE);
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
+// ---------- Sources that did not answer: a note in the corner, Retry, and the late OpenStreetMap answer ----------
+const SHORT = { dem: 'Elevation', osm: 'OpenStreetMap', ovt: 'Overture Maps', ghsl: 'Building heights (GHSL)', s2: 'Sentinel-2 summer', s2w: 'Sentinel-2 winter', hist: 'Water history', bathy: 'Sea floor', chm: 'Tree heights', lod2: '3DBAG roofs', wind: 'Wind', wd: 'Listed buildings (Wikidata)' };
+// Where the roads, water, land cover and buildings of the model came from.
+function mapSource(jo, OV) {
+  if (jo && jo.fallback) return jo.fallback === 'overture' ? 'Overture stand-in' : 'OpenFreeMap stand-in';
+  if (jo && !jo.failed.length) return 'OpenStreetMap';
+  if (jo) return OV ? 'OpenStreetMap (part) and Overture' : 'OpenStreetMap (part)';
+  return OV ? 'Overture stand-in' : 'none';
+}
+// The steps to offer a Retry for: failed ones, and OpenStreetMap when a stand-in stands in for it.
+function failedSteps(store, jo) {
+  const out = Object.entries(store).filter(([k, e]) => Object.values(e.state).some(x => x === 'fail')).map(([k]) => k);
+  if (jo && (jo.fallback || jo.failed.length) && !out.includes('osm') && !(jo.late && jo.late.parts.length)) out.push('osm');
+  if (!jo && !out.includes('osm') && ($('dBuild').checked || $('dRoads').checked || $('dWater').checked || $('dTrees').checked)) out.push('osm');
+  return out;
+}
+let noteTimer = 0, noteState = { osmT0: 0, msg: '', failed: [] };
+function hideNote() { clearInterval(noteTimer); noteState = { osmT0: 0, msg: '', failed: [] }; $('dataNote').hidden = true; }
+function renderNote() {
+  const el = $('dataNote'), n = noteState, rows = [];
+  if (n.osmT0) { const t = Math.round((Date.now() - n.osmT0) / 1000); rows.push(`<div class="row"><i class="spin"></i><span>Waiting for OpenStreetMap… ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span></div>`); }
+  if (n.msg) rows.push(`<div class="row"><span>${escH(n.msg)}</span></div>`);
+  if (n.failed.length) rows.push(`<div class="row"><span>Not reached: ${n.failed.map(k => escH(SHORT[k] || k)).join(', ')}</span><button type="button" class="btn" data-retry="${n.failed.join(',')}">Retry</button></div>`);
+  el.innerHTML = rows.join(''); el.hidden = !rows.length;
+  if (!n.osmT0) clearInterval(noteTimer);
+}
+function retrySteps(keys) {
+  if (!M || $('build').disabled) return;
+  build({ redo: new Set(keys) });
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-retry]'); if (b) retrySteps(b.dataset.retry.split(',')); });
+// After a build: show what did not answer, and follow the stand-in's OpenStreetMap request until it answers or gives up.
+function watchOsm(id, jo, key0) {
+  noteState = { osmT0: 0, msg: '', failed: (M && M.failed) || [] };
+  const late = jo && jo.late && jo.late.parts.length ? jo.late : null;
+  if (late) {
+    noteState.osmT0 = Date.now(); noteState.failed = noteState.failed.filter(k => k !== 'osm');
+    clearInterval(noteTimer); noteTimer = setInterval(renderNote, 1000);
+    late((j, got) => {
+      if (id !== BUILD_ID) return;
+      noteState.osmT0 = 0;
+      if (!j) { noteState.msg = 'OpenStreetMap did not answer. The model keeps the stand-in.'; noteState.failed = [...new Set([...noteState.failed, 'osm'])]; if (M) { M.failed = noteState.failed.slice(); dataQuality(); } renderNote(); return; }
+      noteState.msg = ''; renderNote(); askRebuild(id, j, key0);
+    });
+  }
+  renderNote();
+}
+// OpenStreetMap answered after the model was built from the stand-in: never replace the model without asking.
+function askRebuild(id, j, key0) {
+  if (dataKey() !== key0) { ATools.toast('OpenStreetMap answered for the earlier site or settings. Build again to use it.', 8000); hideNote(); return; }
+  const changed = builtSig != null && buildSig() !== builtSig;
+  const d = document.createElement('dialog'); d.className = 'tm-ask'; d.id = 'osmAsk';
+  d.innerHTML = `<p><b>OpenStreetMap answered.</b> Rebuild the model with it?</p><p class="hint">${changed ? 'You changed settings since this model was built, so the rebuild uses the new settings. ' : ''}The ground and the other data already loaded are kept, so this is quick. The model stays as it is until you say yes.</p><div class="row"><button type="button" class="btn" data-a="no">Keep this model</button><button type="button" class="btn primary" data-a="yes">Rebuild with OpenStreetMap</button></div>`;
+  const close = yes => { d.close(); d.remove(); hideNote(); if (yes && id === BUILD_ID && !$('build').disabled) build({ late: j }); };
+  d.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-a]'); if (a) close(a.dataset.a === 'yes'); });
+  d.addEventListener('cancel', () => { d.remove(); hideNote(); });
+  document.body.appendChild(d); d.showModal();
+}
 let PIN = null;   // scenes and releases of an opened project, used by the next build
 // Landmarks with their own height (the rules live in ATFabric.masses, shared by every tool); OSM and Overture
 // landmarks without a Wikidata item keep the type defaults of ATFabric.estimate and are named here.
@@ -1403,7 +1489,9 @@ function dataQuality() {
     const k = osm / nt >= 0.8 ? 'measured' : me / nt >= 0.8 ? 'derived' : (osm + me) / nt >= 0.2 ? 'partial' : 'estimate';
     rows.push(['Trees', k, `${fmt(nt)} trees and shrubs: ${pct(osm, nt)} mapped in OpenStreetMap, ${pct(nt - osm, nt)} placed from land cover or the canopy map; ${pct(me, nt)} with a canopy height from satellite (Meta / WRI model)${me < nt ? ', the rest a typical height' : ''}`]); }
   rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Sentinel-2 ${M.s2 ? M.s2.date : ''}, nine classes by rule` : 'No Sentinel-2 scene (the switch is off or none was clear)']);
-  $('dq').innerHTML = `<div class="dq-head">Data quality</div>` + rows.map(([t, k, s]) => `<div class="dq-row">${dqPill(k)}<b>${t}</b><small>${escH(s)}</small></div>`).join('');
+  rows.splice(1, 0, ['Map data', M.mapSrc === 'OpenStreetMap' ? 'measured' : M.mapSrc === 'none' ? 'none' : 'partial', `Roads, water, land cover and buildings from: ${M.mapSrc || 'OpenStreetMap'}`]);
+  $('dq').innerHTML = `<div class="dq-head">Data quality</div>` + rows.map(([t, k, s]) => `<div class="dq-row">${dqPill(k)}<b>${t}</b><small>${escH(s)}</small></div>`).join('') +
+    (M.failed || []).map(k => `<div class="dq-row">${dqPill('none')}<b>${escH(SHORT[k] || k)}</b><small>Not reached. <button type="button" class="btn retry" data-retry="${k}">Retry</button></small></div>`).join('');
 }
 function report() {
   dataQuality();
