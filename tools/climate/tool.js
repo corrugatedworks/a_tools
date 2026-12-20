@@ -1,0 +1,112 @@
+const $ = id => document.getElementById(id);
+const { MONTH_NAMES, chartTemp, chartHeat, chartComfort, chartRainSun, r1 } = ATClimate;
+let data = null, windSeason = 'year';
+
+// ---------- Location ----------
+const saved = ATools.getSite();
+let site = saved || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
+const pick = ATools.baseMap('pick', [site.lat, site.lng], saved ? 12 : 10, { start: true });
+const marker = L.circleMarker([site.lat, site.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
+function setSite(s, save = true) {
+  site = s; marker.setLatLng([s.lat, s.lng]);
+  $('where').textContent = (s.name ? s.name + ' · ' : '') + s.lat.toFixed(4) + ', ' + s.lng.toFixed(4);
+  if (save) ATools.setSite(s);
+}
+setSite(site, false);
+pick.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
+$('go').onclick = async () => {
+  const q = $('q').value.trim(); if (!q) return;
+  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); pick.setView([s.lat, s.lng], 11); setSite(s); }
+  catch { alert('Search failed. Tap the map instead.'); }
+};
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+const lastYear = new Date().getFullYear() - 1;
+for (let y = lastYear; y >= lastYear - 10; y--) $('year').add(new Option(y, y));
+const yearSum = () => { $('loadSum').textContent = $('year').value; }; yearSum(); $('year').addEventListener('change', yearSum);
+
+// ---------- Data ----------
+async function load() {
+  const y = $('year').value;
+  $('status').innerHTML = '<span class="spinner"></span>Downloading 8,760 hours of weather…';
+  $('load').disabled = true;
+  try {
+    data = await ATClimate.fetchYear(site, y);
+    $('status').textContent = `Loaded ${data.n.toLocaleString('en-US')} hours for ${y}.`;
+    render();
+  } catch (e) {
+    // The other cards (hazards, climate to 2050, air quality) come from other servers: show them anyway.
+    $('status').textContent = ATools.errorText(e, 'weather data') + ' The cards below come from other sources.';
+    $('sheet').innerHTML = '';
+  }
+  extras();
+  $('load').disabled = false;
+}
+
+// Future climate and air quality: two more cards, loaded after the year's weather.
+async function extras() {
+  const add = (id, h, sub) => { const c = document.createElement('div'); c.className = 'card wide'; c.id = id; c.innerHTML = `<h3>${h}</h3><p class="sub">${sub}</p><div class="body"><span class="spinner"></span>Loading…</div>`; $('sheet').appendChild(c); return c.querySelector('.body'); };
+  const hb = add('cHaz', 'Ground hazards', 'Earthquakes of magnitude 4.5+ since 1900 (USGS) and active faults (GEM) within 150 km; circles grow with magnitude');
+  const fb = add('cFuture', 'Climate to 2050', 'Annual mean temperature (thin line, the mean of each ten years in red) and days over 30 °C (bars), 2005–2014 against 2041–2050, model EC-Earth3P-HR (CMIP6 HighResMIP, high emissions)');
+  const ab = add('cAir', 'Air quality, last three months', 'Daily means from the Copernicus Atmosphere Monitoring Service (CAMS, about 11 km in Europe, 40 km elsewhere), against the WHO 2021 guidelines');
+  const [A, Qs, Fs] = await Promise.allSettled([ATClimate.fetchAir(site), ATHazards.quakes(site, 150), ATHazards.faults(site, 150)]);
+  // The projection is a heavy request for the weather server: only on demand.
+  fb.innerHTML = '<button class="btn" type="button" id="futLoad">Load the projection</button> <span class="hint">A large download; the weather server allows only a few an hour.</span>';
+  $('futLoad').onclick = async () => { fb.innerHTML = '<span class="spinner"></span>Loading…'; future(await ATClimate.fetchFuture(site).then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }))); };
+  if (Qs.status === 'fulfilled' || Fs.status === 'fulfilled') { const q = Qs.status === 'fulfilled' ? Qs.value : [], f = Fs.status === 'fulfilled' ? Fs.value : [];
+    hb.innerHTML = `<div style="display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:18px;align-items:start">${ATHazards.svg(q, f, 150)}<ul class="notes">${ATHazards.notes(q, f).map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('')}</ul></div>`
+      + (Qs.status !== 'fulfilled' ? `<p class="hint">${ATools.errorText(Qs.reason, 'the earthquake catalogue')}</p>` : '') + (Fs.status !== 'fulfilled' ? `<p class="hint">${ATools.errorText(Fs.reason, 'the fault map')}</p>` : ''); }
+  else hb.textContent = ATools.errorText(Qs.reason, 'earthquake and fault data');
+  const future = F => {
+  if (F.status === 'fulfilled') { const f = F.value, d = f.fut.t - f.base.t;
+    fb.innerHTML = ATClimate.chartFuture(f) + `<ul class="notes" style="margin-top:10px"><li data-i="1"><span><b>${d >= 0 ? '+' : ''}${r1(d)} °C</b> warmer on average in 2041–2050 than in 2005–2014 (${r1(f.base.t)} → ${r1(f.fut.t)} °C).</span></li>`
+      + `<li data-i="2"><span><b>${Math.round(f.base.hot)} → ${Math.round(f.fut.hot)}</b> days a year over 30 °C. ${f.fut.hot - f.base.hot > 10 ? 'Plan for shade, night cooling and heat-safe outdoor space.' : 'Overheating stays a summer question; keep shading in the design.'}</span></li>`
+      + `<li data-i="3"><span>Rain ${Math.round(f.base.rain)} → ${Math.round(f.fut.rain)} mm a year. One model and one scenario: read it as a direction, not a forecast.</span></li></ul>`; }
+  else fb.textContent = ATools.errorText(F.reason, 'the climate projection');
+  };
+  if (A.status === 'fulfilled' && A.value.length) { const a = A.value, worst = a.slice().sort((x, y) => y.mean / y.year - x.mean / x.year)[0];
+    ab.innerHTML = ATClimate.chartAir(a) + `<p class="hint">${worst.mean > worst.year ? `${worst.name} is the main concern here (${Math.round(worst.mean)} µg/m³, WHO annual guideline ${worst.year}). Keep air intakes and bedrooms away from the busiest road; consider filtered ventilation.` : 'All four pollutants are within the WHO annual guidelines on average.'} Three months of one season: the yearly picture can differ.</p>`; }
+  else ab.textContent = ATools.errorText(A.reason, 'air quality data');
+}
+
+// ---------- Render ----------
+function render() {
+  const d = data, ms = d.months;
+  const { hot, cold } = ATClimate.extremes(d);
+  $('kT').textContent = r1(d.mean) + ' °C';
+  $('kRange').textContent = r1(d.range) + ' °C';
+  $('kHot').textContent = `${MONTH_NAMES[hot]} ${r1(ms[hot].max)} °C`;
+  $('kCold').textContent = `${MONTH_NAMES[cold]} ${r1(ms[cold].min)} °C`;
+  $('kHDD').textContent = Math.round(d.hdd).toLocaleString('en-US');
+  $('kCDD').textContent = Math.round(d.cdd).toLocaleString('en-US');
+  $('kRain').textContent = Math.round(d.rain) + ' mm';
+  $('kSun').textContent = Math.round(d.sun).toLocaleString('en-US') + ' kWh/m²';
+
+  $('sheet').innerHTML = `
+    <div class="card wide"><h3>Design notes</h3><p class="sub">What this climate suggests for form, openings and materials · ${d.year}</p><ul class="notes" id="notes"></ul></div>
+    <div class="card"><h3>Temperature by month</h3><p class="sub">Mean daily min–max band, monthly mean line, comfort zone 18–26 °C</p>${chartTemp(ms)}
+      <div class="legend"><span><i style="background:#f3c9bd"></i>Daily min–max</span><span><i style="background:#c8553d"></i>Mean</span><span><i style="background:#e6efe0"></i>Comfort</span></div></div>
+    <div class="card"><h3>Wind rose</h3><p class="sub">Share of hours from each direction, by wind speed (m/s)</p>
+      <div class="chips noprint" id="seasons">
+        <button class="chip" data-s="year">Year</button><button class="chip" data-s="winter">Winter</button>
+        <button class="chip" data-s="spring">Spring</button><button class="chip" data-s="summer">Summer</button><button class="chip" data-s="autumn">Autumn</button>
+      </div><div id="rose"></div>
+      <div class="legend">${ATClimate.roseLegend()}</div></div>
+    <div class="card wide"><h3>Hourly temperature</h3><p class="sub">Every hour of the year: day of year across, hour of day down</p>${chartHeat(d.hours)}
+      <div class="legend"><span><i style="background:#2f5d8a"></i>&lt; 0 °C</span><span><i style="background:#9fbcd6"></i>10</span><span><i style="background:#f4f1ea"></i>20</span><span><i style="background:#e58a6e"></i>30</span><span><i style="background:#8e2a1a"></i>&gt; 38 °C</span></div></div>
+    <div class="card"><h3>Comfort hours</h3><p class="sub">Share of hours below 18 °C, between 18–26 °C, above 26 °C</p>${chartComfort(ms)}
+      <div class="legend"><span><i style="background:#9fbcd6"></i>Cold</span><span><i style="background:#cfe0c3"></i>Comfortable</span><span><i style="background:#e58a6e"></i>Hot</span></div></div>
+    <div class="card"><h3>Rain and sun</h3><p class="sub">Monthly precipitation (mm) and daily solar radiation (kWh/m²)</p>${chartRainSun(ms)}
+      <div class="legend"><span><i style="background:#5e8cb8"></i>Precipitation</span><span><i style="background:#e0a23a"></i>Solar radiation</span></div></div>`;
+  document.querySelectorAll('#seasons .chip').forEach(c => c.onclick = () => { windSeason = c.dataset.s; drawRose(); });
+  drawRose();
+  $('notes').innerHTML = ATClimate.notes(d).map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('');
+}
+
+function drawRose() {
+  document.querySelectorAll('#seasons .chip').forEach(c => c.classList.toggle('on', c.dataset.s === windSeason));
+  $('rose').innerHTML = ATClimate.rose(data, windSeason);
+}
+
+$('load').onclick = () => { pick.atFull && pick.atFull(false); load(); };
+$('print').onclick = () => ATSheet.fromPage({ title: 'Site climate', kicker: 'Site climate', name: 'climate-sheet', root: $('sheet'), statsRoot: $('cres'),
+  sources: 'Weather: Open-Meteo historical archive (ERA5 reanalysis, ECMWF / Copernicus). Comfort band 18–26 °C is a rule of thumb. Made with a_tools.' });

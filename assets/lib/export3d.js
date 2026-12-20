@@ -23,7 +23,12 @@ function rhinoFactory() {
   rhinoP.catch(() => { rhinoP = null; });
   return rhinoP;
 }
-const rhino = () => rhinoFactory().then(f => f({ locateFile: n => RHINO + n }));
+// The .wasm the script would fetch itself is fetched here instead, checked against its SHA-384, and handed over.
+let wasmP = null;
+const rhinoWasm = () => wasmP || (wasmP = fetch(RHINO + 'rhino3dm.wasm', { integrity: 'sha384-IXuH/YkgmzaQbFqb+UqlBEzkqZtR3dTr6XbyG9O1UXVKYpBaS7mZCk1hCrGZtQ9S', credentials: 'omit' })
+  .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
+  .catch(e => { wasmP = null; throw Object.assign(e, { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }); }));
+const rhino = () => Promise.all([rhinoFactory(), rhinoWasm()]).then(([f, wasmBinary]) => f({ wasmBinary, locateFile: n => RHINO + n }));
 
 async function write3dm(X) {
   const rh = await rhino(), doc = new rh.File3dm();

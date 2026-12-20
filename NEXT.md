@@ -10,7 +10,7 @@ A handover note for the next working session (a person or Claude). Read this fir
 - Work on a branch, open a PR to `main`; the owner merges. Say before pushing more to a branch whose PR may be
   merged at that moment (commits pushed after a merge are left out and need a new PR).
 - Tests: `node tests/unit.js` (seconds) and `node tests/browser.js` (3–4 minutes, Playwright with Chromium, needs
-  `npm install --no-save earcut@2.2.4 leaflet@1.9.4 rhino3dm@8.17.0 three@0.170.0` in `tests/`). Run the tool's own
+  `npm ci` in `tests/`, which installs the locked versions). Run the tool's own
   checks while working and the full suite once before a PR. Keep `README.md` and `tests/README.md` up to date.
 - Site language is English; the owner speaks Turkish (answer in Turkish, short and plain).
 - Rules: everything is read live in the browser (no server, no stored data); no non-commercial data
@@ -20,6 +20,12 @@ A handover note for the next working session (a person or Claude). Read this fir
   Never name other 3D map or site-model products or websites (ones looked at for ideas) in files, commits, PR titles
   or bodies, or issues; write the ideas as our own. A removal commit or PR does not say what was removed.
 - When the owner says so in chat, Claude may merge a PR.
+- Security: every page has a Content-Security-Policy meta tag. No inline `<script>` and no `on…=` attributes: a tool's
+  code is in `tools/<tool>/tool.js` (the hub's in `assets/hub.js`, the Site Model's in `app.js`). Scripts only from the
+  site and jsDelivr; a new CDN file gets an `integrity` hash (files a library loads itself are fetched with
+  `fetch(url, { integrity })`, as pdf.js and the rhino3dm `.wasm` are). The Site Model import map's hash is in its
+  policy: change the map and `node tests/unit.js` prints the new hash. Outside text (OSM, Wikidata, place search,
+  links, files) is never put into `innerHTML` unescaped.
 - Credit line on every page and sheet: "© 2026 Utku Coşkuner" (`ATools.CREDIT`, `ATSheet` CREDIT). Visits are counted
   with GoatCounter (`corrugatedcardboard`).
 - Test sites: Çanakkale (40.1467, 26.4086), Şirince (37.944, 27.428), Kadıköy (40.9875, 29.0263), Kars Kalesi

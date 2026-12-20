@@ -3,7 +3,7 @@
 //   are read as degrees (when they look like longitude and latitude), as UTM in the site's zone (when they are
 //   large), else as metres from the site.
 // - ATImport.underlay(file) → { canvas, w, h, name } from an image or the first page of a PDF (pdf.js, loaded on
-//   first use from cdnjs).
+//   first use from jsDelivr, checked by its SHA-384).
 // Needs ATUtm and ATGis.
 (function () {
 const dec = new TextDecoder();
@@ -75,23 +75,30 @@ async function boundary(file, site) {
 }
 
 // ---------- Underlays ----------
-// isEvalSupported: false below keeps a crafted PDF from running script through its fonts (CVE-2024-4367 in pdf.js 3.x).
-const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+// pdf.js (Apache 2.0) from jsDelivr, both files checked against their SHA-384 before use: the module and its worker
+// are fetched with fetch()'s integrity check and run from blob: copies, so a changed file on the CDN is refused.
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/';
+const PDF_SRI = { 'pdf.min.mjs': 'sha384-6MTG6VynDVMfHzijur0VKc9BdrA6HaXHZd+pK6iGWh2acDj3CibR0CRwHizMoy1N',
+  'pdf.worker.min.mjs': 'sha384-/+r9qqXFj/8aZJ0d2yiuf6sqAR9T1UyN6NdZoI8cMvzccicdUNx62wDS8JsPedce' };
 let pdfP = null;
+async function checkedBlob(file) {
+  const r = await fetch(PDFJS + file, { integrity: PDF_SRI[file], credentials: 'omit' });
+  if (!r.ok) throw new Error(String(r.status));
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'text/javascript' }));
+}
 function pdfjs() {
-  if (!pdfP) pdfP = new Promise((res, rej) => {
-    const s = document.createElement('script'); s.src = PDFJS + 'pdf.min.js'; s.crossOrigin = 'anonymous';
-    s.integrity = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';   // the exact 3.11.174 file
-    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; res(window.pdfjsLib); };
-    s.onerror = () => { pdfP = null; rej(Object.assign(new Error('pdf.js'), { why: 'The PDF reader could not be loaded. Export the plan as PNG or JPG instead.' })); };
-    document.head.appendChild(s);
-  });
+  if (!pdfP) pdfP = (async () => {
+    const [lib, worker] = await Promise.all([checkedBlob('pdf.min.mjs'), checkedBlob('pdf.worker.min.mjs')]);
+    const m = await import(lib);
+    m.GlobalWorkerOptions.workerSrc = worker;
+    return m;
+  })().catch(e => { pdfP = null; throw Object.assign(e, { why: 'The PDF reader could not be loaded. Export the plan as PNG or JPG instead.' }); });
   return pdfP;
 }
 async function underlay(file, { px = 2400 } = {}) {
   const name = file.name;
   if (/\.pdf$/i.test(name)) {
-    const lib = await pdfjs(), doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise, page = await doc.getPage(1);
+    const lib = await pdfjs(), doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, page = await doc.getPage(1);
     const v0 = page.getViewport({ scale: 1 }), sc = px / Math.max(v0.width, v0.height), v = page.getViewport({ scale: sc });
     const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);

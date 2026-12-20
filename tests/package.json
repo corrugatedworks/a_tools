@@ -2,6 +2,15 @@
   "name": "a-tools-tests",
   "private": true,
   "description": "Regression checks for a_tools. All network calls are mocked.",
-  "scripts": { "test": "node unit.js && node browser.js" },
-  "devDependencies": { "earcut": "2.2.4", "leaflet": "1.9.4", "playwright": "1.66.0", "rhino3dm": "8.17.0", "three": "0.170.0" }
+  "scripts": {
+    "test": "node unit.js && node browser.js"
+  },
+  "devDependencies": {
+    "earcut": "2.2.4",
+    "leaflet": "1.9.4",
+    "pdfjs-dist": "6.5.438",
+    "playwright": "1.66.0",
+    "rhino3dm": "8.17.0",
+    "three": "0.170.0"
+  }
 }
