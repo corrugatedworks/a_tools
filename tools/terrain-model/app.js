@@ -1371,7 +1371,31 @@ function siteSummary(stat) {
   if (M.wind) { const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); h += stat(DIR8[k].replace('north', 'N').replace('south', 'S').replace('east', 'E').replace('west', 'W').replace('-', ''), `Prevailing wind ${M.wind.year} (${Math.round(100 * R.freq[k])}% of hours)`); }
   return h;
 }
+// Data quality at the head of the report: how much of each part of the model is measured and how much estimated.
+function dataQuality() {
+  const pct = (a, n) => n ? Math.round(100 * a / n) + '%' : '0%', fmt = v => v.toLocaleString('en-US'), rows = [];
+  const lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate';
+  const T = M.T, lid = /lidar/.test(T.src);
+  rows.push(['Ground', lid ? 'measured' : T.ground === 'bare' ? 'derived' : 'measured', T.src + (lid ? '' : T.ground === 'bare' ? ': roofs and trees taken out by a model' : ': a surface model (roofs and trees raise it in towns and woods)')]);
+  const b = M.buildings.filter(x => !x.wall && !x.bridge), n = b.length;
+  if (n) {
+    const mapped = b.filter(x => x.known || x.est === '3dbag').length, lm = b.filter(x => !x.known && (x.est === 'wikidata' || x.est === 'landmark rule')).length, ed = b.filter(x => x.edited).length;
+    const traced = b.filter(x => x.tags && x.tags['overture:source'] != null).length;
+    rows.push(['Building heights', lvl(mapped + ed, n), `${fmt(n)} buildings: ${pct(mapped, n)} mapped height (OpenStreetMap${M.lod2 ? ', 3DBAG' : ''}), ${lm ? pct(lm, n) + ' landmark data or rule, ' : ''}${pct(n - mapped - lm - ed, n)} estimated (GHSL, type rules)${ed ? ', ' + pct(ed, n) + ' edited by hand' : ''}`]);
+    rows.push(['Building outlines', traced / n > 0.5 ? 'derived' : 'measured', `${pct(n - traced, n)} mapped in OpenStreetMap${traced ? `, ${pct(traced, n)} traced from imagery (Overture)` : ''}`]);
+    const lod = M.lod2 ? M.lod2.n : 0, rd = M.roofs ? M.roofs.n - M.roofs.guessed : 0, rg = M.roofs ? M.roofs.guessed : 0;
+    rows.push(['Roof shapes', !(lod + rd + rg) ? 'none' : lod + rd >= rg ? 'partial' : 'estimate', !(lod + rd + rg) ? 'Flat roofs: the data gives no roof shapes here' + ($('dRoofs').checked ? '' : ' (Roof shapes is off)') :
+      `${lod ? fmt(lod) + ' from 3DBAG, ' : ''}${rd ? fmt(rd) + ' from the data (roof:shape, building parts), ' : ''}${rg ? fmt(rg) + ' guessed on houses, ' : ''}the rest flat`]);
+  } else rows.push(['Buildings', 'none', 'No buildings in the data here']);
+  const tr = M.trees, nt = tr.length;
+  if (nt) { const me = tr.filter(t => t.measured).length, osm = tr.filter(t => t.src === 'osm').length;
+    const k = osm / nt >= 0.8 ? 'measured' : me / nt >= 0.8 ? 'derived' : (osm + me) / nt >= 0.2 ? 'partial' : 'estimate';
+    rows.push(['Trees', k, `${fmt(nt)} trees and shrubs: ${pct(osm, nt)} mapped in OpenStreetMap, ${pct(nt - osm, nt)} placed from land cover or the canopy map; ${pct(me, nt)} with a canopy height from satellite (Meta / WRI model)${me < nt ? ', the rest a typical height' : ''}`]); }
+  rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Sentinel-2 ${M.s2 ? M.s2.date : ''}, nine classes by rule` : 'No Sentinel-2 scene (the switch is off or none was clear)']);
+  $('dq').innerHTML = `<div class="dq-head">Data quality</div>` + rows.map(([t, k, s]) => `<div class="dq-row">${dqPill(k)}<b>${t}</b><small>${escH(s)}</small></div>`).join('');
+}
 function report() {
+  dataQuality();
   const r = M.rep, b = M.buildings.filter(x => !x.wall && !x.bridge), known = b.filter(x => x.known).length, osmT = M.trees.filter(t => t.src === 'osm').length;
   const roadKm = M.lay.roads.filter(x => x.car).reduce((s, x) => s + x.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - x.pts[i - 1][0], p[1] - x.pts[i - 1][1]) : 0, 0), 0) / 1000;
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], dom = r.aspects.slice(0, 8).indexOf(Math.max(...r.aspects.slice(0, 8)));
@@ -2280,6 +2304,21 @@ function glIcon(k) {
   if (['tpi', 'lc', 'leaf', 'wc', 'change', 'burn', 'basins'].includes(k)) return `<span class="gl-ico squares">${cs.slice(0, 6).map(c => `<i style="background:${c}"></i>`).join('')}</span>`;
   return strip(cs.filter(Boolean));
 }
+// What kind of data each map is: measured (read from a survey or an image), derived (computed from measured data),
+// estimate (a rule, a model or a projection), or none for this site. The pill sits at the right of the row.
+const GL_KIND = { elev: 'measured', 'img:s2': 'measured', 'img:eox': 'measured', 'img:oam': 'measured', ndvi: 'measured', ndmi: 'measured', ndwi: 'measured', ndbi: 'measured', hist: 'measured',
+  slope: 'derived', aspect: 'derived', tri: 'derived', tpi: 'derived', curv: 'derived', wet: 'derived', flood: 'derived', basins: 'derived', sunh: 'derived', irr: 'derived', chm: 'derived', wc: 'derived',
+  'img:satlas': 'estimate', lc: 'estimate', leaf: 'estimate', change: 'estimate', burn: 'estimate', wind: 'estimate', slr: 'estimate' };
+const DQ_NAME = { measured: 'Measured', derived: 'Derived', estimate: 'Estimate', partial: 'Partial', none: 'No data' };
+const DQ_TIP = { measured: 'Read from a survey, a satellite image or a mapped record', derived: 'Computed from measured data (the elevation model, the image)',
+  estimate: 'A rule, a model or a projection: for early design; check on site', partial: 'Part measured, part estimated', none: 'No data for this site' };
+const dqPill = k => `<span class="dq-pill ${k}" title="${DQ_TIP[k]}">${DQ_NAME[k]}</span>`;
+function glKind(k) {
+  if (!k) return null;
+  if (!glHas(k)) return 'none';
+  if (k === 'elev' && M && M.T.ground === 'bare' && !/lidar/.test(M.T.src)) return 'derived';   // GEM-15 / GEDTM30 are models of the bare ground
+  return GL_KIND[k] || null;
+}
 // Is there data for this layer on this site? Rows without are dimmed (they still say why in the legend).
 function glHas(k) {
   if (!M) return true;
@@ -2302,7 +2341,7 @@ function glDraw() {
   $('glCats').innerHTML = GL.map(([cat, name, rows]) => `<button type="button" class="chip${cat === glCat ? ' on' : ''}" data-cat="${cat}">${name}<b>${rows.length}</b></button>`).join('');
   GL_HOME.append(SLRBOX, LEG);
   const rows = GL.find(g => g[0] === glCat)[2];
-  $('glList').innerHTML = rows.map(([k, name, desc]) => `<button type="button" class="gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' off'}" data-k="${k}">${glIcon(k)}<span><b>${name}</b><small>${desc}</small></span></button>`).join('');
+  $('glList').innerHTML = rows.map(([k, name, desc]) => `<button type="button" class="gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' off'}" data-k="${k}">${glIcon(k)}<span><b>${name}</b><small>${desc}</small></span>${glKind(k) ? dqPill(glKind(k)) : ''}</button>`).join('');
   const on = $('glList').querySelector(`.gl-row.on[data-k="${cur}"]`) || $('glList').querySelector('.gl-row.on');
   if (on && !on.dataset.k.startsWith('img:') && on.dataset.k) { const box = document.createElement('div'); box.className = 'gl-legend'; on.after(box); if (cur === 'slr') box.append(SLRBOX); box.append(LEG); }
   const name = cur ? GL_ROWS[cur] && GL_ROWS[cur].name : img ? GL_ROWS[img].name : 'Plain';
