@@ -127,6 +127,20 @@ otherwise.
 - Open: guessed roofs need Overpass answering (on a busy day Şirince gave 4 buildings); colour bodies follow the
   print grid (≤ 401 points a side), so green and road edges are stepped at about 0.5 mm; not yet sliced in Bambu
   Studio or PrusaSlicer.
+- **Handover (20.12.2026):** PR #51 (branch `site-model-roofs-badges-print`) is open, has main 3aef2d7 (#49, the
+  strict CSP) merged in, passes both suites, and is not merged (the owner decides). Laser work is PR #52 (laser-cut
+  session); it overlaps #51 only in `SETTINGS`, the `download()` lines and `tests/browser.js`: whichever merges second
+  merges `main` and resolves. Start the next items from #51's branch while it is unmerged (stack), else from `main`.
+  Follow the CSP rules under "How to work" (no inline script or `on…=`, new CDN files with `integrity`, ask before
+  changing the import map). Do not edit the laser functions (`laser`, `laserParams`, `blockSheets`, `blockCsv`,
+  `explode`, `assets/lib/laser.js`, the laser tab). Starting points for the next items:
+  - **4 section line:** `section()` and `#secBox` in `app.js` (today N–S / E–W only); draw a polyline on the plan.
+  - **5 axonometric drawing:** new export next to `planSvg`; hidden lines from the 3D view; `assets/lib/sheet.js`.
+  - **6 purpose presets:** a short choice before the first build that sets the Data, detail and Export settings.
+  - **8 view and sky view factor:** from the horizon scan in `assets/lib/sunwind.js`; a clicked point.
+  - **11 site shapes:** the square is built into the build (`half`, `clipSquare`, `cut`); a SITE layer in exports.
+  - **12 road surfaces:** widths are already in `assets/lib/land.js` (`width`, `lanes`); export surfaces with kerbs.
+  - **13 building classes:** OSM `building` values plus the GHSL use into five layers in the 3D and plan exports.
 
 ## Earlier: Site Model exports by program and the true scale (item 5 of "Next options", 15.12.2026, PR #45)
 
