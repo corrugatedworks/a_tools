@@ -397,6 +397,11 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
     p.on('dialog', d => { p.errs.push('dialog: ' + d.message()); d.dismiss(); });
     const osm = F.osm(); let satlasHits = 0;
+    // Landmark rules: a minaret node beside a mosque, a monument with a height, an underground station and a metro tunnel.
+    const ring = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => LL([a, b]));
+    osm.elements.push({ type: 'node', id: 9100001, ...LL([-60, 80]), tags: { man_made: 'tower', 'tower:type': 'minaret', name: 'Test Minare' } }, { type: 'node', id: 9100002, ...LL([150, -150]), tags: { historic: 'monument', height: '22', name: 'Test Anıtı' } },
+      { type: 'way', id: 9100003, tags: { building: 'train_station', layer: '-1', name: 'Deep Station' }, geometry: ring(-200, 150, 40) },
+      { type: 'way', id: 9100004, tags: { railway: 'subway', tunnel: 'yes', layer: '-2', ref: 'M1', name: 'Test Metro' }, geometry: [LL([-240, 0]), LL([240, 20])] });
     await p.route('**/*', r => {
       const u = r.request().url(), q = u.split('?')[0];
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
@@ -427,6 +432,10 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     ok(tm && tm.buildings > 20 && tm.roads > 0, `Site Model: buildings and roads from OSM (${tm && tm.buildings} buildings, ${tm && tm.roads} roads)`);
     const extra = await p.evaluate(() => { const M = TM.M; return { places: M.places.map(p => p.name), bathy: M.bathy, min: M.T.min, minNatural: M.T0.min, gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'place').length, svg: /id="Labels"[^>]*>.*Test Camii/.test(TM.planSvg()), landmarks: M.landmarks, stats: document.getElementById('stats').innerText.replace(/\s+/g, ' ') }; });
     ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /Prevailing wind/.test(extra.stats), `Site Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);
+    const lm = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()).features; return { minaret: M.buildings.filter(b => b.spire === 'minaret').length, monument: M.buildings.filter(b => b.spire === 'monument').map(b => b.height), station: M.buildings.some(b => b.tags && b.tags.name === 'Deep Station'), metro: M.lay.metro.length, gjMetro: g.filter(f => f.properties.layer === 'metro').length, rails: M.lay.rails.length }; });
+    ok(lm.minaret >= 1 && lm.monument[0] === 22 && !lm.station, `Site Model: landmarks by rule (minaret node, 22 m monument, underground station left out): ${JSON.stringify(lm)}`);
+    await p.evaluate(() => { const e = document.getElementById('sMetro'); e.checked = true; e.dispatchEvent(new Event('change')); }); await p.waitForTimeout(300);
+    ok(lm.metro >= 1 && lm.gjMetro === lm.metro, 'Site Model: the metro tunnel is its own layer, in the .geojson, drawn when switched on');
     ok(extra.places.includes('Test Camii') && extra.places.includes('Test Kulesi') && !extra.places.includes('Test Oteli') && extra.gj === extra.places.length && extra.svg, `Site Model: Wikidata listed and historic buildings become labels (not the hotel), in GeoJSON and the plan ${JSON.stringify(extra.places)}`);
     // Layout once the model is there, at 1280 px: the setup folds to a 56 px strip of its steps, the card leaves the view
     // tools (Reset) clear and folds to its tabs, a changed setting lights Rebuild (and its strip button), changed back it

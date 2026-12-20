@@ -334,6 +334,9 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
     const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), zm = (Math.max(...gs) + z0) / 2, tris = window.ATModel.spire(p, r, 0, h - cone, cone, n);
     out.push({ outer: ring, holes: [], z0, zm, z1: zm + h, height: h, known: est === 'osm', est: est === 'osm' ? null : est, wall: true, spire: kind, lod2: { tris, h }, tags: { name, historic: kind === 'monument' ? 'monument' : 'tower', 'tower:type': kind === 'minaret' || kind === 'bell tower' ? kind.replace(' ', '_') : undefined }, landmark: name || '' });
   };
+  // The same node twice (two queries both returning it) is one tower.
+  const uniq = (arr, f) => arr.filter((m, i) => !arr.slice(0, i).some(o => Math.hypot(o.p[0] - m.p[0], o.p[1] - m.p[1]) < 0.5 && f(o, m)));
+  spires = uniq(spires, () => true); monuments = uniq(monuments, () => true);
   spires.forEach(sp => {
     if (parts.some(i => inside(sp.p, i.b.outer))) return;
     const minaret = sp.kind === 'minaret', host = nearest(sp.p, minaret ? isMosque : isChurch, 150);
