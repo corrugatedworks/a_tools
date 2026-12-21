@@ -298,7 +298,7 @@ function mapSource(jo, OV) {
   return OV ? 'Overture stand-in' : 'none';
 }
 // ---------- Do the building outlines cover the built-up land? (satellite built-up surface against the footprints) ----------
-const COVER_LOW = 0.6;   // below this share the outlines are called incomplete
+const COVER_LOW = 0.5;   // below this share the outlines are called incomplete
 // Which sources the outlines in the model come from, for the sentence that says they are incomplete.
 function outlineSources(bs) {
   const b = bs.filter(x => !x.wall && !x.bridge), traced = x => x.tags && x.tags['overture:source'] != null, ovt = b.some(traced), osm = b.some(x => !traced(x));
