@@ -41,7 +41,7 @@
         <div class="switches">
           <label class="switch"><input type="checkbox" id="dBuild" checked>Buildings</label>
           <label class="switch" title="Gabled, hipped, pyramidal, single-pitch and domed roofs where OpenStreetMap or Overture gives the roof shape, and building parts (a dome on its drum, minarets)"><input type="checkbox" id="dRoofs" checked>Roof shapes</label>
-          <label class="switch" title="A hipped roof on small, low houses (30–300 m², 4–10 m) with no roof shape in the data, marked as guessed; their height stays"><input type="checkbox" id="dRoofGuess">Guess house roofs</label>
+          <label class="switch" title="A hipped roof on small, low houses (30–300 m², 4–10 m) with no roof shape in the data, marked as guessed; their height stays"><input type="checkbox" id="dRoofGuess" checked>Guess house roofs</label>
           <label class="switch"><input type="checkbox" id="dRoads" checked>Roads, paths</label>
           <label class="switch"><input type="checkbox" id="dWater" checked>Water</label>
           <label class="switch"><input type="checkbox" id="dTrees" checked>Trees</label>
@@ -274,6 +274,9 @@
       </div>
 
       <div class="dl" data-tab="laser" hidden>
+        <div class="xgroup lx-preview"><label class="switch"><input type="checkbox" id="lExplode" disabled>Exploded preview of the plates in 3D</label>
+          <div id="lExpBox" hidden><div class="field"><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0"></div>
+            <label class="switch"><input type="checkbox" id="lExpBld" checked>Show the buildings in the preview</label></div></div>
         <div class="xgroup"><div class="xg-head"><b>Ground plates</b><span>One plate per contour step, stacked and glued.</span></div>
         <div class="grid-2">
           <div class="field"><label for="lScale">Scale</label><select id="lScale"></select></div>
@@ -285,12 +288,12 @@
           <div class="field"><label for="lRoad">Streets</label><select id="lRoad"><option value="lower" selected>Cut one plate down</option><option value="score">Scored edges</option><option value="centre">Scored centre line</option><option value="off">Leave off</option></select></div>
           <div class="field"><label for="lBld">Buildings on the plates</label><select id="lBld"><option value="score">Scored outline</option><option value="hole">Cut as holes (for blocks)</option><option value="off">Leave off</option></select></div>
         </div>
-        <label class="check" style="margin-top:6px"><input type="checkbox" id="lNum" checked>Number the buildings (to match the building sheets)</label>
-        <label class="check"><input type="checkbox" id="lHollow">Hollow the plates under the next one (a rim around the opening carries it)</label>
+        <label class="switch"><input type="checkbox" id="lNum" checked>Number the buildings (to match the building sheets)</label>
+        <label class="switch"><input type="checkbox" id="lHollow">Hollow the plates under the next one (a rim around the opening carries it)</label>
         <div class="field" id="lRimBox" hidden><label for="lRim">Rim and ribs</label><select id="lRim"><option value="slim">Slim rim of 12 mm, no ribs</option><option value="standard" selected>Rim by the model size, with ribs across wide openings</option><option value="broad">Broad rim, with closer ribs</option></select></div>
-        <label class="check"><input type="checkbox" id="lNest" checked>Fit the plates tightly on the sheets (they may be turned, and small pieces go into openings)</label>
-        <label class="check"><input type="checkbox" id="lBTurn">Turn the buildings to their smallest rectangle when fitting them (leave off for board with a grain)</label>
-        <label class="check"><input type="checkbox" id="lBase">Base plate in another material</label>
+        <label class="switch"><input type="checkbox" id="lNest" checked>Fit the plates tightly on the sheets (they may be turned, and small pieces go into openings)</label>
+        <label class="switch"><input type="checkbox" id="lBTurn">Turn the buildings to their smallest rectangle when fitting them (leave off for board with a grain)</label>
+        <label class="switch"><input type="checkbox" id="lBase">Base plate in another material</label>
         <div class="grid-2" id="lBaseBox" hidden>
           <div class="field"><label for="lBaseThick">Thickness <span class="unit">mm</span></label><input id="lBaseThick" type="number" value="3" min="0.5" max="20" step="0.5"></div>
           <div class="field"><label for="lBaseSheet">Sheet</label><select id="lBaseSheet"><option value="1000x700" selected>70 × 100 cm</option><option value="700x500">50 × 70 cm</option><option value="500x350">35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">Custom…</option></select></div>
@@ -311,9 +314,6 @@
           <button class="btn" data-x="lpdf" disabled>Laser .pdf</button><button class="btn" data-x="lsvg" disabled>.svg</button>
           <button class="btn" data-x="bstl" disabled hidden>Buildings to print .stl</button><button class="btn" data-x="bcsv" disabled>Building list .csv</button>
         </div>
-        <label class="check" style="margin-top:8px"><input type="checkbox" id="lExplode" disabled>Exploded preview of the plates in 3D</label>
-        <div id="lExpBox" hidden><div class="field"><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0"></div>
-          <label class="check"><input type="checkbox" id="lExpBld" checked>Show the buildings in the preview</label></div>
         <p class="hint">One file per material (ground plates, base plate, buildings), in a .zip when there are several. Each has a preview on the left, all plates stacked or the buildings in place: it is grey and not for cutting (in LightBurn on the tool layer T1, in the PDF on page 1). Layers: Cut (red, through), Score (blue: building outlines, streets and your parcel, drawn as open lines and never over a cut line or over a part a hollow plate has lost), Numbers (black, engraved as lines with a single-stroke font). Streets cut one plate down lie on the plate below; narrower than 1 mm at the scale, they are scored. A laser-cut building comes as many times as its height takes sheets, with its number on every piece and the count (×6) on the first; a wood block once, with its height in mm. The PDF has hairlines in pure RGB for the Trotec and Epilog print drivers. Check the files before cutting.</p>
       </div>
       <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H and GHS-BUILT-C R2023A, EC JRC (CC BY 4.0); Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Tree heights Meta and WRI Global Canopy Height v2 (CC BY 4.0) when a proxy is set. Otherwise trees inside woods and from satellite are placed by rule, not measured.</p>

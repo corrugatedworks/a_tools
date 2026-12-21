@@ -193,3 +193,7 @@
 .dq-row .dq-pill { justify-self: start; text-align: center; }
 .dq-row b { font-size: 12.5px; font-weight: 600; }
 .dq-row small { grid-column: 2; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+/* Laser tab: switches with a calm gap; the preview switch sits at the top. */
+.dl[data-tab=laser] .switch { margin: 9px 0; }
+.dl[data-tab=laser] .lx-preview { padding-bottom: 4px; }
+.dl[data-tab=laser] .lx-preview .field { margin: 2px 0 6px 36px; }

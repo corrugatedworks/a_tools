@@ -2259,15 +2259,18 @@ function explode() {
     let L; try { L = laser(); } catch (e) { $('lExplode').checked = false; $('lExpBox').hidden = true; Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); alert(e.why || e.message); return; }
     const p = laserParams(), vx = VX(), gap = +$('lGap').value * M.half * 0.9 / Math.max(1, L.regions.length), gr = new THREE.Group(), P = [], C = [], col = new THREE.Color();
     const tone = k => col.set(k === 0 && p.base ? TONE.base[0] : TONE.plates[k % 2]);
+    // Buildings cut as holes: the footprint is a hole in the plate it stands on, shown whether or not the buildings are.
+    const cutBy = new Map(), holeMode = $('lBld').value === 'hole' && p.make !== 'off';
+    if (holeMode) L.blocks.forEach(x => { const k = plateOf(x.z0, L.base, L.stepM, L.regions.length), c = ATTerrain.interiorPoint(x.ring) || x.ring[0], pg = (L.regions[k] || []).find(g => ATTerrain.inside(c, g.outer) && !g.holes.some(h => ATTerrain.inside(c, h))); if (pg) (cutBy.get(pg) || cutBy.set(pg, []).get(pg)).push(x.ring); });
     L.regions.forEach((rg, k) => {
       const z0 = (L.base + k * L.stepM - M.zRef) * vx + k * gap, z1 = z0 + L.stepM * vx; tone(k);
-      rg.forEach(pg => { try { const rings = [pg.outer, ...pg.holes]; [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)].forEach(t => t.forEach(q => { P.push(q[0], q[1], q[2]); C.push(col.r, col.g, col.b); })); } catch (e) {} });
+      rg.forEach(pg => { try { const rings = [pg.outer, ...pg.holes, ...(cutBy.get(pg) || [])]; [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)].forEach(t => t.forEach(q => { P.push(q[0], q[1], q[2]); C.push(col.r, col.g, col.b); })); } catch (e) {} });
     });
     const add = (pos, colour) => { if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (!colour) g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial(colour ? { color: colour, roughness: 1 } : { vertexColors: true, roughness: 1 })); m.castShadow = m.receiveShadow = true; gr.add(m); };
     add(P);
     if (p.make !== 'off' && $('lExpBld').checked) {
       const B = [], BP = [], n = L.regions.length;
-      L.blocks.forEach(x => { const k = plateOf(x.z0, L.base, L.stepM, n), z0 = (L.base + (k + 1) * L.stepM - M.zRef) * vx + k * gap; try { [...ATModel.walls([x.ring], z0, z0 + x.h), ...ATModel.cap([x.ring], z0 + x.h, true)].forEach(t => t.forEach(q => (x.print ? BP : B).push(q[0], q[1], q[2]))); } catch (e) {} });
+      L.blocks.forEach(x => { const k = plateOf(x.z0, L.base, L.stepM, n), z0 = (L.base + (holeMode ? k : k + 1) * L.stepM - M.zRef) * vx + k * gap; try { [...ATModel.walls([x.ring], z0, z0 + x.h), ...ATModel.cap([x.ring], z0 + x.h, true)].forEach(t => t.forEach(q => (x.print ? BP : B).push(q[0], q[1], q[2]))); } catch (e) {} });
       add(B, p.make === 'wood' ? TONE.wood[0] : TONE.blocks[0]); add(BP, '#8fb8de');
     }
     parts.plates = gr; world.add(gr);
