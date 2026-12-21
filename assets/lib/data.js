@@ -159,13 +159,14 @@ async function mergeBuildings(j, q) {
 // ---------- Wikidata: listed and historic buildings ----------
 // Two sources, merged by item id. The main one reads the items that OpenStreetMap and Overture name in their `wikidata`
 // tags through the entity API (fast, answers to any page: height P2048, heritage P1435, label, coordinates). The second is
-// the SPARQL box query for landmarks the map has no tag for: it often times out from a page, so it has a shorter limit,
-// one retry and a week's cache in localStorage per site. A landmark is { id, name, x, y, lat, lng, kinds, kind, listed,
+// the items in the box for landmarks the map has no tag for (the geosearch, else the SPARQL box query; both only list the
+// items and their points, the details come from the entity API too): a shorter limit, one retry and a week's cache in localStorage per site. A landmark is { id, name, x, y, lat, lng, kinds, kind, listed,
 // height, floors } (x, y in metres east and north of the site).
 const WD = 'https://query.wikidata.org/sparql?format=json&query=';
+const WDGEO = 'https://www.wikidata.org/w/api.php?action=query&list=geosearch&format=json&origin=*&gslimit=500&gscoord=';
 const WDAPI = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&languages=';
 const KINDS = /castle|fortress|fort\b|citadel|tower|mosque|church|cathedral|basilica|chapel|synagogue|monastery|madrasa|türbe|tomb|mausoleum|minaret|bridge|aqueduct|palace|lighthouse|monument|memorial|clock tower|bath|hammam|caravanserai|han\b|inn|theatre|museum|archaeological|ruin|city walls|gate|kiosk/i;
-const WD_TTL = 7 * 24 * 3600 * 1000, WD_TIMEOUT = 12000;
+const WD_TTL = 7 * 24 * 3600 * 1000, WD_TIMEOUT = 12000, WD_MAX_IDS = 400;
 const wdCache = new Map();
 const kindOf = v => (v.kinds.split('|').find(k => KINDS.test(k)) || v.kinds.split('|')[0] || (v.listed ? 'listed building' : '')).toLowerCase();
 // The Wikidata ids in the tags of map elements, with a point for each (for items that have no coordinates of their own).
@@ -217,30 +218,36 @@ async function heritageBox(o, R) {
   const ck = boxKey(o, R), lk = 'atools.wd.' + ck, ls = store();
   if (wdCache.has(ck)) return wdCache.get(ck);
   try { const c = ls && JSON.parse(ls.getItem(lk) || 'null'); if (c && Date.now() - c.t < WD_TTL && Array.isArray(c.v)) return c.v; } catch (e) {}
-  const q = `SELECT ?item ?itemLabel ?coord ?heritage ?h ?floors (GROUP_CONCAT(DISTINCT ?instL; separator="|") AS ?kinds) WHERE {
-  SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSouthWest "Point(${B.w} ${B.s})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerNorthEast "Point(${B.e} ${B.n})"^^geo:wktLiteral. }
-  OPTIONAL { ?item wdt:P1435 ?heritage. }
-  OPTIONAL { ?item p:P2048/psv:P2048 [ wikibase:quantityAmount ?h; wikibase:quantityUnit wd:Q11573 ]. }
-  OPTIONAL { ?item wdt:P1101 ?floors. }
-  OPTIONAL { ?item wdt:P31 ?inst. ?inst rdfs:label ?instL. FILTER(LANG(?instL) = "en") }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "tr,en". }
-} GROUP BY ?item ?itemLabel ?coord ?heritage ?h ?floors LIMIT 3000`;
+  // The box query asks only for the items and their points: any join in it (heritage status, height, kinds) makes the
+  // service take 8 to 40 s or time out (measured at Sinop, 1 km: 1 to 40 s with the joins, 0.3 to 4 s without). Everything
+  // else about those items comes from the entity API, which answers in about half a second.
+  const q = `SELECT ?item ?coord WHERE { SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSouthWest "Point(${B.w} ${B.s})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerNorthEast "Point(${B.e} ${B.n})"^^geo:wktLiteral. } } LIMIT 3000`;
   const ask = () => ATools.fetchJson(WD + encodeURIComponent(q), { headers: { Accept: 'application/sparql-results+json' } }, WD_TIMEOUT);
   const p = (async () => {
-    let j; try { j = await ask(); } catch (e) { await new Promise(r => setTimeout(r, window.ATOOLS_WD_RETRY != null ? window.ATOOLS_WD_RETRY : 1500)); j = await ask(); }   // one retry
-    const byId = new Map(), xy = (lat, lng) => [(lng - o.lng) * ATUtm.mpd(o.lat)[0], (lat - o.lat) * ATUtm.mpd(o.lat)[1]];
-    (j.results && j.results.bindings || []).forEach(b => {
-      const id = b.item.value.split('/').pop(), m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.coord.value); if (!m) return;
-      const kinds = (b.kinds && b.kinds.value) || '', listed = !!b.heritage;
-      if (!listed && !KINDS.test(kinds)) return;
-      const name = b.itemLabel ? b.itemLabel.value : id; if (/^Q\d+$/.test(name)) return;
-      const [x, y] = xy(+m[2], +m[1]); if (Math.abs(x) > R || Math.abs(y) > R) return;
-      const prev = byId.get(id) || { id, name, x, y, lat: +m[2], lng: +m[1], kinds, listed, height: null, floors: null };
-      if (b.h && +b.h.value > 0 && +b.h.value < 300) prev.height = Math.max(prev.height || 0, +b.h.value);
-      if (b.floors && +b.floors.value > 0) prev.floors = +b.floors.value;
-      prev.listed = prev.listed || listed; byId.set(id, prev);
-    });
-    const v = [...byId.values()].map(it => ({ ...it, kind: kindOf(it) }));
+    // The items in the box: the Wikidata geosearch first (0.4 to 3.5 s in nine of ten tries at Sinop; one try hung). When it has not
+    // answered after 4 s or fails, the SPARQL box query (one retry) is asked as well and the first answer is used. A full
+    // geosearch (500 items) is topped up from the SPARQL query when that answers.
+    const at = {}, ids = [], add = x => { if (/^Q\d+$/.test(x.id) && !at[x.id] && isFinite(x.lat) && isFinite(x.lng)) { at[x.id] = { lat: +x.lat, lng: +x.lng }; ids.push(x.id); } };
+    const geoSearch = async () => {
+      const g = await ATools.fetchJson(`${WDGEO}${encodeURIComponent(o.lat + '|' + o.lng)}&gsradius=${Math.min(10000, Math.ceil(R * Math.SQRT2) + 10)}`, {}, WD_TIMEOUT);
+      if (!g || !g.query || !Array.isArray(g.query.geosearch)) throw new Error('geosearch');
+      return g.query.geosearch.map(x => ({ id: x.title, lat: x.lat, lng: x.lon }));
+    };
+    const sparqlList = async () => {
+      let j; try { j = await ask(); } catch (e) { await new Promise(r => setTimeout(r, window.ATOOLS_WD_RETRY != null ? window.ATOOLS_WD_RETRY : 1500)); j = await ask(); }   // one retry
+      return (j.results && j.results.bindings || []).map(b => { const m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.coord.value); return m ? { id: b.item.value.split('/').pop(), lat: +m[2], lng: +m[1] } : null; }).filter(Boolean);
+    };
+    let sp = null; const startSparql = () => sp || (sp = sparqlList(), sp.catch(() => {}), sp);
+    const anyOf = ps => new Promise((res, rej) => { let n = 0; ps.forEach(x => x.then(res, e => { if (++n === ps.length) rej(e); })); });
+    const geoP = geoSearch(); geoP.catch(() => {});
+    const first = await Promise.race([geoP.then(r => r, () => null), new Promise(r => setTimeout(() => r('slow'), window.ATOOLS_WD_HEDGE != null ? window.ATOOLS_WD_HEDGE : 4000))]);
+    let list;
+    if (first === 'slow') list = await anyOf([geoP, startSparql()]);
+    else if (first) list = first;
+    else list = await startSparql();
+    list.forEach(add);
+    if (list.length >= 500) { try { (await startSparql()).forEach(add); } catch (e) {} }
+    const v = ids.length ? await fromEntities(ids.slice(0, WD_MAX_IDS), o, R, at) : [];
     try { if (ls) ls.setItem(lk, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
     return v;
   })();

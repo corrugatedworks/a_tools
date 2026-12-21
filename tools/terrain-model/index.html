@@ -76,6 +76,14 @@
         <p class="group-title"><span class="step">4</span>Your files <span class="opt">· optional, stay in this browser</span></p>
         <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><button type="button" class="add" id="tkgmBtn" title="The cadastral parcel at the site centre, from the TKGM parcel query (Türkiye)" hidden>+ TKGM</button><label class="add">+ Add<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden></label></div>
         <p class="hint" id="parcelNote"></p>
+        <div class="file-row"><div><b>Building outlines</b><small>.geojson .kml .kmz .dxf</small></div><label class="add">+ Add<input type="file" id="fOwn" accept=".geojson,.json,.kml,.kmz,.dxf" hidden></label></div>
+        <div id="ownBox" hidden>
+          <div class="field"><label for="ownCrs">Coordinates in the file</label>
+            <select id="ownCrs"><option value="auto">Find out from the file</option><option value="wgs84">Longitude and latitude (WGS 84)</option><option value="utm">UTM, the zone of the site</option><option value="local">Metres from the site centre</option></select></div>
+          <div class="switches"><label class="switch" title="Leave out every building of OpenStreetMap and Overture, so the model shows only the outlines of your file"><input type="checkbox" id="ownOnly">Use only my file for buildings</label></div>
+          <button type="button" class="btn" id="ownClear">Remove these outlines</button>
+        </div>
+        <p class="hint" id="ownNote">Your own building outlines replace the map's buildings under them. Heights are read from height, levels or floors when the file has them.</p>
         <div class="file-row"><div><b>Reference model</b><small>.3dm .obj .glb</small></div><label class="add">+ Add<input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf" hidden></label></div>
         <div id="refBox" hidden>
           <div class="grid-2">
