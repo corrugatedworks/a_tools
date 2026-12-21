@@ -463,7 +463,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.setInputFiles('#fRef', { name: 'box.obj', mimeType: 'text/plain', buffer: Buffer.from('v 0 0 0\nv 20 0 0\nv 20 30 0\nv 0 30 0\nv 0 0 -10\nv 20 0 -10\nv 20 30 -10\nv 0 30 -10\nf 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n') });
     await p.setInputFiles('#fUnder', DEM);
     await p.waitForFunction(() => TM.UNDER && TM.REF && TM.M.parcel, null, { timeout: 30000 }).catch(e => p.errs.push('files: ' + e.message)); await p.waitForTimeout(300);
-    const files = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()), L = TM.laser(); return { parcel: M.parcel && Math.round(M.parcel.area), gj: g.features.filter(f => f.properties.layer === 'parcel').length, svg: /id="Parcel"/.test(TM.planSvg()) && /id="Underlay"/.test(TM.planSvg()), scene: TM.exportScene().lines.filter(l => l.layer === 'Site::Parcel').length, ref: !!TM.REF && TM.REF.size.z > 25, under: !!TM.UNDER, laserLines: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), laserBld: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.score.length, 0), nums: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.nums.length, 0), blocks: L.blocks.length, note: document.getElementById('refNote').textContent }; });
+    const files = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()), L = TM.laser(); return { parcel: M.parcel && Math.round(M.parcel.area), gj: g.features.filter(f => f.properties.layer === 'parcel').length, svg: /id="Parcel"/.test(TM.planSvg()) && /id="Underlay"/.test(TM.planSvg()), scene: TM.exportScene().lines.filter(l => l.layer === 'Site::Parcel').length, ref: !!TM.REF && TM.REF.size.z > 25, under: !!TM.UNDER, laserLines: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), laserBld: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), nums: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.nums.length, 0), blocks: L.blocks.length, note: document.getElementById('refNote').textContent }; });
     ok(files.parcel > 21000 && files.parcel < 23000 && files.gj === 1 && files.svg && files.scene === 1 && files.ref && files.under, `Site Model: a parcel (GeoJSON), a reference model (OBJ, Y up) and an underlay load and show in the plan and the 3D file ${JSON.stringify(files)}`);
     // A PDF underlay: pdf.js (the CDN copy, checked by its SHA-384, here served from node_modules) draws page 1.
     const pdf = await p.evaluate(async () => {
@@ -481,18 +481,22 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const holes = L => L.regions.slice(1).flat().reduce((a, g) => a + g.holes.length, 0), count = S => S.reduce((a, s) => a + s.items.length, 0);
       const out = { gap: document.getElementById('lGap').value, road: document.getElementById('lRoad').value };
       set('lRoad', 'score'); const S = TM.laser(); set('lRoad', 'lower'); const D = TM.laser();
+      const Fm = await TM.laserFiles('dxf'); out.merged = Fm.length + ':' + TM.laser().merged;   // buildings as thick as the plates share their sheets
+      set('lBThick', '3');
+      set('lNest', false); const N0 = TM.laser(), B0 = TM.blockSheets(); set('lNest', true); const N1 = TM.laser(), B1 = TM.blockSheets(), items = S_ => S_.reduce((a, sh) => a + sh.items.length, 0);
+      out.nest = [N0.sheets.length, N1.sheets.length, B0.sheets.length, B1.sheets.length]; out.nestSame = items(N0.sheets) === items(N1.sheets) && items(B0.sheets) === items(B1.sheets);
       const F = await TM.laserFiles('dxf'), B = TM.blockSheets();
       set('lBase', true); set('lHollow', true); const H = TM.laser(), F3 = await TM.laserFiles('lbrn2');
       set('lSheet', 'custom'); out.wh = !document.getElementById('lSheetWH').hidden; set('lSheetW', '900'); set('lSheetH', '500'); const C = TM.laser();
-      set('lMake', 'wood'); const W = TM.blockSheets(); out.matHidden = document.getElementById('lBMatBox').hidden;
-      set('lBase', false); set('lHollow', false); set('lSheet', '1000x500'); set('lMake', 'layers');
+      set('lMake', 'wood'); const W = TM.blockSheets(); out.matHidden = document.getElementById('lBThickBox').hidden;
+      set('lBase', false); set('lHollow', false); set('lSheet', '1000x700'); set('lMake', 'layers'); set('lBThick', '2');
       return Object.assign(out, { score: Math.round(area(S)), lower: Math.round(area(D)), note: D.note, files: F.map(f => f.name), prev: /\nPREVIEW\n/.test(F[0].data) && /\nPREVIEW\n/.test(F[1].data),
         pieces: count(B.sheets), want: B.blocks.reduce((a, x) => a + x.layers, 0), multi: B.blocks.filter(x => x.layers > 1).length, groups: H.groups.map(g => g.id).join(), hollow: holes(H) > holes(D),
         f3: F3.map(f => f.name.replace(/^.*-(plates|base|buildings)-/, '$1-')), custom: [C.W, C.H], wood: count(W.sheets), nb: W.blocks.length });
     });
-    ok(lz.gap === '0' && lz.road === 'lower' && !lz.note && lz.lower < lz.score && lz.files.length === 2 && /-plates-2mm-corrugated-board-1to\d+\.dxf$/.test(lz.files[0]) && /-buildings-2mm-grey-board-/.test(lz.files[1]) && lz.prev
-      && lz.pieces === lz.want && lz.multi > 0 && lz.groups === 'plates,base' && lz.hollow && lz.f3.length === 3 && /^base-3mm-mdf-/.test(lz.f3[1]) && lz.wh && lz.custom.join() === '900,500' && lz.wood === lz.nb && lz.matHidden && !p.errs.length,
-      `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks ${p.errs.join(' ')}`);
+    ok(lz.gap === '0' && lz.road === 'lower' && !lz.note && lz.lower < lz.score && lz.files.length === 2 && /-plates-2mm-1to\d+\.dxf$/.test(lz.files[0]) && /-buildings-3mm-1to/.test(lz.files[1]) && lz.prev
+      && lz.pieces === lz.want && lz.multi > 0 && lz.groups === 'plates,base' && lz.hollow && lz.f3.length === 3 && /^base-3mm-1to/.test(lz.f3[1]) && lz.wh && lz.custom.join() === '900,500' && lz.wood === lz.nb && lz.matHidden && lz.merged === '1:true' && lz.nestSame && lz.nest[1] <= lz.nest[0] && lz.nest[3] <= lz.nest[2] && !p.errs.length,
+      `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks, sheets with and without tight fitting (plates ${lz.nest[0]} → ${lz.nest[1]}, buildings ${lz.nest[2]} → ${lz.nest[3]}) ${p.errs.join(' ')}`);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
@@ -787,7 +791,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     });
     await p.keyboard.press('Escape'); await p.waitForTimeout(100);
     const after = await p.evaluate(() => ({ btn: document.getElementById('lPick').textContent, hint: document.getElementById('viewHint').textContent }));
-    ok(pc && pk.pr === 1 && /^1 to print/.test(pk.n) && pk.outline === 1 && !pk.sel && /3D print/.test(pk.hint) && pk.pieces === pk.want && pk.printed === 1 && pk.stl > 84 && pk.files === 2 && pk.proj === 1 && pk.stlBtn && /^Pick/.test(after.btn) && !/3D print/.test(after.hint) && !errs.length,
+    ok(pc && pk.pr === 1 && /^1 to print/.test(pk.n) && pk.outline === 1 && !pk.sel && /3D print/.test(pk.hint) && pk.pieces === pk.want && pk.printed === 1 && pk.stl > 84 && pk.files === 1 && pk.proj === 1 && pk.stlBtn && /^Pick/.test(after.btn) && !/3D print/.test(after.hint) && !errs.length,
       `Site Model laser: a building picked for 3D printing by a click (${pk.n}), in the .stl (${pk.stl} bytes), left out of the ${pk.pieces} building pieces, kept in the project; Esc ends picking ${JSON.stringify(Object.assign({}, pk, after))} ${errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => { document.getElementById('lPickClear').click(); const s = document.getElementById('lMake'); s.value = 'layers'; s.dispatchEvent(new Event('change')); });
     const sel = () => p.evaluate(() => TM.SEL && { gid: TM.SEL.gid, h: TM.SEL.height, z: TM.SEL.z1 - TM.SEL.z0, info: document.getElementById('vInfo').innerText, field: !!document.getElementById('beM'), arrow: !document.getElementById('bArrow').hidden });

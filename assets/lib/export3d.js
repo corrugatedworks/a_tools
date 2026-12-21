@@ -414,10 +414,25 @@ function geotiff(data, w, h, west, north, dLng, dLat, nodata = -9999) {
 }
 
 // ---------- Laser-cut sheets ----------
-// pieces: [{ plate, outer: [[x, y]] mm, holes, score: [[[x, y]]] mm, label }]; shelf-packed onto sheets W × H mm.
-function pack(pieces, W, H, gap = 4) {
-  const bb = r => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; r.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 }; };
-  const items = pieces.map(p => ({ p, b: bb(p.packBox || p.outer) })).sort((a, b) => b.b.h - a.b.h);   // packBox: room for labels beside a piece
+// pieces: [{ plate, outer: [[x, y]] mm, holes, score: [[[x, y]]] mm, label }] packed onto sheets W × H mm, gap apart.
+// opts.mode: undefined = shelves of bounding boxes, pieces as they are; 'shape' = true-shape nesting on a raster, pieces
+// turned in steps of 90° and small ones put into the openings and gaps of others; 'rect' = rectangle packing
+// (MaxRects) with the 90° turn, for pieces that already lie on their minimum-area rectangle (piece.variants lists the
+// ways a piece may lie, each a complete piece with its labels beside it).
+const bbox = r => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; r.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 }; };
+// A piece turned by a radians about the origin. Its text stays upright: the label is put on the turned piece again
+// (p.relabel) where there is one, else it keeps its place relative to the piece.
+function turnPiece(p, a) {
+  const c = Math.cos(a), s = Math.sin(a), pt = ([x, y]) => [x * c - y * s, x * s + y * c], rg = r => r.map(pt);
+  const q = { ...p, outer: rg(p.outer), holes: (p.holes || []).map(rg), score: (p.score || []).map(rg), lines: (p.lines || []).map(rg), cut: (p.cut || []).map(rg) };
+  if (p.labelAt) q.labelAt = p.relabel ? p.relabel(q) : pt(p.labelAt);
+  if (p.nums) q.nums = p.nums.map(n => ({ ...n, at: pt(n.at) }));
+  if (p.packBox) { const b = bbox([p.packBox[0], p.packBox[1], [p.packBox[0][0], p.packBox[1][1]], [p.packBox[1][0], p.packBox[0][1]]].map(pt)); q.packBox = [[b.x0, b.y0], [b.x1, b.y1]]; }
+  return q;
+}
+const ways = (p, rect) => p.variants || (rect ? [p, turnPiece(p, Math.PI / 2)] : [0, 1, 2, 3].map(k => (k ? turnPiece(p, k * Math.PI / 2) : p)));
+function packShelf(pieces, W, H, gap) {
+  const items = pieces.map(p => ({ p, b: bbox(p.packBox || p.outer) })).sort((a, b) => b.b.h - a.b.h);   // packBox: room for labels beside a piece
   const sheets = [];
   items.forEach(it => {
     if (it.b.w > W - 2 * gap || it.b.h > H - 2 * gap) { sheets.push({ items: [{ ...it, dx: gap - it.b.x0, dy: gap - it.b.y0 }], over: true }); return; }
@@ -432,6 +447,105 @@ function pack(pieces, W, H, gap = 4) {
     if (!placed) sheets.push({ shelves: [{ y: gap, h: it.b.h, x: gap + it.b.w + gap }], items: [{ ...it, dx: gap - it.b.x0, dy: gap - it.b.y0 }] });
   });
   return sheets.map(s => ({ items: s.items, over: !!s.over }));
+}
+// Rectangle packing, MaxRects with the best short side fit; the sheet's free rectangles are cut as pieces land.
+function packRects(pieces, W, H, gap) {
+  const items = pieces.map(p => { const v = ways(p, true).map(q => ({ p: q, b: bbox(q.packBox || q.outer) })); return { v, area: Math.max(...v.map(x => x.b.w * x.b.h)), side: Math.max(...v.map(x => Math.max(x.b.w, x.b.h))) }; })
+    .sort((a, b) => b.side - a.side || b.area - a.area);
+  const sheets = [], BW = W - gap, BH = H - gap;
+  const fit = (s, v) => {   // → { v, x, y, score } of the best free rectangle for the pieces' ways
+    let best = null;
+    for (const q of v) {
+      const w = q.b.w + gap, h = q.b.h + gap;
+      for (const f of s.free) if (w <= f.w && h <= f.h) { const sc = Math.min(f.w - w, f.h - h), lo = Math.max(f.w - w, f.h - h); if (!best || sc < best.sc || (sc === best.sc && lo < best.lo)) best = { q, x: f.x, y: f.y, w, h, sc, lo }; }
+    }
+    return best;
+  };
+  const place = (s, b) => {
+    const next = [];
+    s.free.forEach(f => {
+      if (b.x >= f.x + f.w || b.x + b.w <= f.x || b.y >= f.y + f.h || b.y + b.h <= f.y) { next.push(f); return; }
+      if (b.x > f.x) next.push({ x: f.x, y: f.y, w: b.x - f.x, h: f.h });
+      if (b.x + b.w < f.x + f.w) next.push({ x: b.x + b.w, y: f.y, w: f.x + f.w - b.x - b.w, h: f.h });
+      if (b.y > f.y) next.push({ x: f.x, y: f.y, w: f.w, h: b.y - f.y });
+      if (b.y + b.h < f.y + f.h) next.push({ x: f.x, y: b.y + b.h, w: f.w, h: f.y + f.h - b.y - b.h });
+    });
+    s.free = next.filter((f, i) => !next.some((g, j) => j !== i && g.x <= f.x && g.y <= f.y && g.x + g.w >= f.x + f.w && g.y + g.h >= f.y + f.h && (g.x < f.x || g.y < f.y || g.w > f.w || g.h > f.h || j < i)));
+    s.items.push({ p: b.q.p, dx: gap + b.x - b.q.b.x0, dy: gap + b.y - b.q.b.y0 });
+  };
+  items.forEach(it => {
+    if (!it.v.some(q => q.b.w <= BW - gap && q.b.h <= BH - gap)) { const q = it.v[0]; sheets.push({ items: [{ p: q.p, dx: gap - q.b.x0, dy: gap - q.b.y0 }], over: true, free: [] }); return; }
+    for (const s of sheets) { if (s.over) continue; const b = fit(s, it.v); if (b) { place(s, b); return; } }
+    const s = { items: [], free: [{ x: 0, y: 0, w: BW, h: BH }] }; sheets.push(s); place(s, fit(s, it.v));
+  });
+  return sheets.map(s => ({ items: s.items, over: !!s.over }));
+}
+// True-shape nesting on a raster of 2 mm cells. A piece covers its inside and its outline; holes stay free, so small
+// pieces can sit in the openings. The pieces already placed are grown by the gap before the next one is tried.
+function packShapes(pieces, W, H, gap) {
+  const C = 2, GW = Math.ceil(W / C), GH = Math.ceil(H / C), R = Math.max(1, Math.round(gap / C)), M = R;
+  const mask = q => {   // rows of [x0, x1) spans, cells counted from the lower-left of the piece's box
+    const b = bbox(q.packBox || q.outer), w = Math.ceil(b.w / C) + 1, h = Math.ceil(b.h / C) + 1, rings = [q.outer, ...(q.holes || [])];
+    const rows = Array.from({ length: h }, () => new Uint8Array(w)), mark = (x, y) => { const i = Math.floor((x - b.x0) / C), j = Math.floor((y - b.y0) / C); if (i >= 0 && i < w && j >= 0 && j < h) rows[j][i] = 1; };
+    for (let j = 0; j < h; j++) {   // inside, by the even-odd rule, at the cell centres
+      const y = b.y0 + (j + 0.5) * C, xs = [];
+      rings.forEach(r => { for (let k = 0, n = r.length; k < n; k++) { const p = r[k], o = r[(k + 1) % n]; if ((p[1] > y) !== (o[1] > y)) xs.push(p[0] + (y - p[1]) / (o[1] - p[1]) * (o[0] - p[0])); } });
+      xs.sort((a, c) => a - c);
+      for (let k = 0; k + 1 < xs.length; k += 2) for (let i = Math.max(0, Math.ceil((xs[k] - b.x0) / C - 0.5)); i <= Math.min(w - 1, Math.floor((xs[k + 1] - b.x0) / C - 0.5)); i++) rows[j][i] = 1;
+    }
+    rings.forEach(r => { for (let k = 0, n = r.length; k < n; k++) { const p = r[k], o = r[(k + 1) % n], l = Math.hypot(o[0] - p[0], o[1] - p[1]), m = Math.max(1, Math.ceil(l / (C / 2))); for (let t = 0; t <= m; t++) mark(p[0] + (o[0] - p[0]) * t / m, p[1] + (o[1] - p[1]) * t / m); } });   // the outline
+    const spans = rows.map(row => { const out = []; for (let i = 0; i < w; i++) if (row[i]) { let e = i; while (e < w && row[e]) e++; out.push([i, e]); i = e; } return out; });
+    let cells = 0; spans.forEach(sp => sp.forEach(([a, e]) => { cells += e - a; }));
+    // grown by the gap (a disc of R cells): spans widened row by row
+    const grown = Array.from({ length: h + 2 * R }, () => []);
+    spans.forEach((sp, j) => { for (let dy = -R; dy <= R; dy++) { const ext = Math.floor(Math.sqrt(R * R - dy * dy + 1e-9)); sp.forEach(([a, e]) => grown[j + dy + R].push([a - ext, e + ext])); } });
+    return { q, b, w, h, rows: spans, cells, grown: grown.map(sp => { sp.sort((a, c) => a[0] - c[0]); const m = []; sp.forEach(s => { if (m.length && s[0] <= m[m.length - 1][1]) m[m.length - 1][1] = Math.max(m[m.length - 1][1], s[1]); else m.push(s.slice()); }); return m; }) };
+  };
+  const items = pieces.map(p => { const v = ways(p, false).map(mask); return { v, cells: v[0].cells }; }).sort((a, b) => b.cells - a.cells);
+  const sheets = [], newSheet = () => ({ items: [], pref: Array.from({ length: GH }, () => new Int32Array(GW + 1)), occ: Array.from({ length: GH }, () => new Uint8Array(GW)) });
+  const free = (s, m, x, y) => {   // does the piece, lower-left at cell x, y, touch nothing placed? Coarse rows first.
+    const test = j => { const pr = s.pref[y + j]; for (const [a, e] of m.rows[j]) if (pr[x + e] - pr[x + a]) return false; return true; };
+    for (let j = 0; j < m.h; j += 5) if (!test(j)) return false;
+    for (let j = 0; j < m.h; j++) if (j % 5 && !test(j)) return false;
+    return true;
+  };
+  const find = (s, v) => {
+    let best = null;
+    for (const m of v) {
+      if (m.w + 2 * M > GW || m.h + 2 * M > GH) continue;
+      for (let y = M; y + m.h <= GH - M && (!best || y + m.h <= best.top); y += 2) {
+        let hit = -1;
+        for (let x = M; x + m.w <= GW - M; x += 2) if (free(s, m, x, y)) { hit = x; break; }
+        if (hit >= 0) {
+          let x = hit, yy = y, moved = true;   // let it settle down and left
+          while (moved) { moved = false; if (yy > M && free(s, m, x, yy - 1)) { yy--; moved = true; } if (x > M && free(s, m, x - 1, yy)) { x--; moved = true; } }
+          const top = yy + m.h; if (!best || top < best.top || (top === best.top && x < best.x)) best = { m, x, y: yy, top };
+          break;
+        }
+      }
+    }
+    return best;
+  };
+  const put = (s, b) => {
+    const { m, x, y } = b;
+    m.grown.forEach((sp, j) => { const yy = y + j - R; if (yy < 0 || yy >= GH) return; sp.forEach(([a, e]) => { for (let i = Math.max(0, x + a); i < Math.min(GW, x + e); i++) s.occ[yy][i] = 1; }); const pr = s.pref[yy]; for (let i = 0; i < GW; i++) pr[i + 1] = pr[i] + s.occ[yy][i]; });
+    s.items.push({ p: m.q, dx: x * C - m.b.x0, dy: y * C - m.b.y0 });
+  };
+  items.forEach(it => {
+    if (!it.v.some(m => m.w + 2 * M <= GW && m.h + 2 * M <= GH)) { const m = it.v[0]; sheets.push({ items: [{ p: m.q, dx: gap - m.b.x0, dy: gap - m.b.y0 }], over: true }); return; }
+    for (const s of sheets) { if (s.over) continue; const b = find(s, it.v); if (b) { put(s, b); return; } }
+    const s = newSheet(); sheets.push(s); const b = find(s, it.v); put(s, b);
+  });
+  return sheets.map(s => ({ items: s.items, over: !!s.over }));
+}
+function pack(pieces, W, H, gap = 4, opts = {}) {
+  return opts.mode === 'shape' ? packShapes(pieces, W, H, gap) : opts.mode === 'rect' ? packRects(pieces, W, H, gap) : packShelf(pieces, W, H, gap);
+}
+// The share of the sheets' area that the pieces' material covers (holes not counted), for comparing ways of packing.
+function packUse(sheets, W, H) {
+  const area = r => { let a = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
+  let used = 0; sheets.forEach(s => s.items.forEach(it => { used += area(it.p.outer) - (it.p.holes || []).reduce((a, h) => a + area(h), 0); }));
+  return { sheets: sheets.length, used, share: sheets.length ? used / (sheets.length * W * H) : 0 };
 }
 // Sheets side by side in one SVG (mm). Red = cut, blue = score, black = engrave.
 function laserSvg(sheets, W, H, title) {
@@ -467,5 +581,5 @@ function laserDxf(sheets, W, H) {
   return o.join('\n') + '\n';
 }
 
-window.ATExport = { rhino, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, laserSvg, laserDxf, aci };
+window.ATExport = { rhino, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, packUse, turnPiece, laserSvg, laserDxf, aci };
 })();

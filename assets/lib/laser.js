@@ -120,8 +120,9 @@ function lowerRoads(regions, roads) {
 }
 // Hollow plates: the part of a plate more than rim inside the next plate's outline (and its holes) is cut away; the
 // rim carries the plate above. keep[k]: rings on plate k (building holes) whose blocks stand on the plate below, which
-// stays whole under them and a rim around. The base stays whole.
-function hollow(regions, rim, keep = []) {
+// stays whole under them and a rim around. ribs { pitch, width }: an opening wider than pitch keeps bars of that width
+// across it, spaced no more than pitch apart, so a wide hollow cannot sag or break. The base stays whole.
+function hollow(regions, rim, keep = [], ribs = null) {
   return regions.map((rg, k) => {
     const next = regions[k + 1];
     if (k === 0 || !next || !next.length || !rg.length) return rg;
@@ -129,6 +130,16 @@ function hollow(regions, rim, keep = []) {
     const kp = (keep[k + 1] || []).filter(r => r.length >= 3);
     if (kp.length && inner.length) inner = clipOp('diff', inner, offset(kp.map(r => toPath(orient(r, 1))), rim, 'polygon'), { subjFill: 'nonzero', asPaths: true });
     const C = CL(); inner = inner.filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim * 4; });
+    if (ribs && inner.length) {
+      const bars = [], w = ribs.width * SC / 2;
+      inner.filter(p => C.Clipper.Area(p) > 0).forEach(p => {
+        const xs = p.map(q => q.X), ys = p.map(q => q.Y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), P = ribs.pitch * SC;
+        const nx = Math.ceil((x1 - x0) / P), ny = Math.ceil((y1 - y0) / P);
+        for (let i = 1; i < nx; i++) { const x = Math.round(x0 + (x1 - x0) * i / nx); bars.push([{ X: x - w, Y: y0 - SC }, { X: x + w, Y: y0 - SC }, { X: x + w, Y: y1 + SC }, { X: x - w, Y: y1 + SC }]); }
+        for (let j = 1; j < ny; j++) { const y = Math.round(y0 + (y1 - y0) * j / ny); bars.push([{ X: x0 - SC, Y: y - w }, { X: x1 + SC, Y: y - w }, { X: x1 + SC, Y: y + w }, { X: x0 - SC, Y: y + w }]); }
+      });
+      if (bars.length) inner = clipOp('diff', inner, bars, { subjFill: 'nonzero', asPaths: true }).filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim; });
+    }
     return inner.some(p => C.Clipper.Area(p) > 0) ? clipOp('diff', regPaths(rg), inner) : rg;
   });
 }
@@ -143,10 +154,57 @@ function labelPoint(outer, holes = [], d = 3) {
   }
   return outer[0];
 }
+// The angle (radians) that turns a ring onto its minimum-area bounding rectangle, so its sides run along the axes:
+// rotating the ring by -angle does it. Convex hull, then each hull edge as the axis (rotating calipers, brute force).
+function rectAngle(ring) {
+  const P = ring.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), H = [];
+  for (const dir of [1, -1]) { const lo = H.length; for (const q of dir > 0 ? P : P.slice().reverse()) { while (H.length >= lo + 2 && cr(H[H.length - 2], H[H.length - 1], q) <= 0) H.pop(); H.push(q); } H.pop(); }
+  let best = 0, area = Infinity;
+  H.forEach((a, i) => {
+    const b = H[(i + 1) % H.length], t = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(-t), s = Math.sin(-t);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    H.forEach(([x, y]) => { const u = x * c - y * s, v = x * s + y * c; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); });
+    if ((x1 - x0) * (y1 - y0) < area - 1e-9) { area = (x1 - x0) * (y1 - y0); best = t; }
+  });
+  return best;
+}
 function inside(p, r) {
   let c = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; }
   return c;
+}
+
+// Guide (score) lines of a piece, made safe for the laser: every guide becomes an open polyline (a ring starts and ends
+// at its first point, so no closing segment is burnt twice), and no guide runs along a cut line (a cut line would burn
+// through it anyway) or over the empty parts of the piece, such as the area a hollow plate has lost. Rings in
+// piece.score and polylines in piece.lines end up in piece.lines; piece.score is left empty. Millimetres.
+function guides(p, eps = 0.12, step = 0.6) {
+  const cutR = [p.outer, ...(p.holes || []), ...(p.cut || [])].map(unclose), CS = 5, grid = new Map(), key = (i, j) => i * 100003 + j;
+  cutR.forEach(r => r.forEach((a, k) => {
+    const b = r[(k + 1) % r.length], x0 = Math.min(a[0], b[0]) - eps, x1 = Math.max(a[0], b[0]) + eps, y0 = Math.min(a[1], b[1]) - eps, y1 = Math.max(a[1], b[1]) + eps;
+    for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(y0 / CS); j <= Math.floor(y1 / CS); j++) { const g = grid.get(key(i, j)); if (g) g.push([a, b]); else grid.set(key(i, j), [[a, b]]); }
+  }));
+  const onCut = (x, y) => (grid.get(key(Math.floor(x / CS), Math.floor(y / CS))) || []).some(([a, b]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < eps;
+  });
+  const ox = p.outer.map(q => q[0]), oy = p.outer.map(q => q[1]), bx0 = Math.min(...ox), bx1 = Math.max(...ox), by0 = Math.min(...oy), by1 = Math.max(...oy);
+  const solid = (x, y) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && inside([x, y], p.outer) && !(p.holes || []).some(h => inside([x, y], h));
+  const src = [...(p.lines || []), ...(p.score || []).map(r => { const u = unclose(r); return [...u, u[0]]; })], out = [];
+  src.forEach(line => {
+    let run = [];
+    const flush = () => { if (run.length > 1) { const keep = run.filter((q, i) => !q.mid || i === 0 || i === run.length - 1); out.push(keep.map(q => [q[0], q[1]])); } run = []; };
+    for (let i = 0; i < line.length; i++) {
+      const a = line[i], b = line[i + 1] || a, n = i + 1 < line.length ? Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)) : 1;
+      for (let j = 0; j < (i + 1 < line.length ? n : 1); j++) {
+        const t = j / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+        if (onCut(x, y) || !solid(x, y)) { flush(); continue; }
+        const q = [x, y]; q.mid = j > 0; q.seg = i; run.push(q);
+      }
+    }
+    flush();
+  });
+  p.lines = out; p.score = []; return p;
 }
 
 // ---------- Sheet layers ----------
@@ -281,5 +339,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview } = {})
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea };
+window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
 })();

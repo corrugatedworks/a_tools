@@ -241,8 +241,17 @@ const laserChecks = (async () => {
   const hol = LZ.hollow(low, 20);
   ok(!inReg(hol[1], [0, 120]) && inReg(hol[1], [0, 230]) && inReg(hol[1], [0, 280]) && inReg(hol[1], [200, 0]) && hol[0].length === 1 && !hol[0][0].holes.length && areaOf(hol[4]) === areaOf(low[4]),
     'hollow plates: cut away under the next plate but for a 20 m rim (and under its street notch), the base and the top plate whole');
+  const rib = LZ.hollow(low, 20, [], { pitch: 120, width: 10 });
+  ok(inReg(rib[1], [0, 60]) && inReg(rib[1], [110, 60]) && inReg(rib[1], [60, 110]) && !inReg(rib[1], [55, 55]) && !inReg(rib[1], [-55, 55]) && !inReg(rib[1], [55, 165]) && inReg(rib[1], [0, 230]) && areaOf(rib[1]) > areaOf(hol[1]) && areaOf(rib[4]) === areaOf(hol[4]),
+    'hollow plates with ribs: bars of 10 m cross the 440 m opening every 110 m, the openings between them stay cut away, the rim and the top plate are as before');
   const lp = LZ.labelPoint(hol[1][0].outer, hol[1][0].holes, 3);
   ok(inReg(hol[1], lp), 'a plate label sits on the plate, not in its hollow');
+  // Guide lines: open polylines, never on a cut line, never over a hole or outside the piece.
+  const gp = LZ.guides({ outer: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [[[40, 40], [40, 60], [60, 60], [60, 40]]], cut: [], score: [[[10, 10], [30, 10], [30, 30], [10, 30]], [[0, 0], [100, 0], [100, 100], [0, 100]]], lines: [[[5, 50], [95, 50]], [[50, 0], [50, 100]]] });
+  const gs = gp.lines, ringL = gs.find(l => l.length === 5);
+  ok(gp.score.length === 0 && ringL && ringL[0].join() === '10,10' && ringL[4].join() === '10,10' && gs.length === 5 && !gs.some(l => l.some(([x, y]) => (x < 0.5 || x > 99.5 || y < 0.5 || y > 99.5) && l.length !== 5)),
+    'guide lines: a building ring becomes an open line from its first point back to it; the plate edge, copied as a guide, is dropped');
+  ok(gs.filter(l => l[0][1] === 50).length === 2 && !gs.some(l => l.some(([x, y]) => x > 40.2 && x < 59.8 && y > 40.2 && y < 59.8)) && gs.filter(l => l[0][0] === 50).length === 2, 'guide lines stop at a hole of the piece and start again on the far side');
   const kml = '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>26.40,40.14,0 26.41,40.14,0 26.41,40.15,0 26.40,40.14,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,2 3,3</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></kml>';
   const kr = IM.fromKml(kml), gj = IM.fromGeoJson({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[26.4, 40.1], [26.5, 40.1], [26.5, 40.2], [26.4, 40.1]]]] } }] });
   const site = { lat: 40.1467, lng: 26.4086 }, z = U.toUtm(site.lat, site.lng);
@@ -579,8 +588,26 @@ const X7 = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain', [200, 20
 const d7 = EX.writeDxf(X7), counts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[1]);
 ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation-Trees\n2\nTREE/.test(d7), `DXF: ${counts.length} polyface chunks under 32767 vertices, tree inserted as a block`);
 // Laser sheets: every piece lands inside a sheet.
-const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
-ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+{
+  const rect = (w, h, x = 0, y = 0) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], at = it => { const xs = it.p.outer.map(q => q[0] + it.dx), ys = it.p.outer.map(q => q[1] + it.dy); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  // Small pieces go into the opening of a big one, tall pieces are turned to fit, and nothing touches anything else.
+  const frame = { outer: rect(200, 200), holes: [rect(150, 150, 25, 25).reverse()], label: 'f' }, smalls = [0, 1, 2].map(k => ({ outer: rect(40, 40), holes: [], label: 's' + k }));
+  const nest = EX.pack([frame, ...smalls], 210, 210, 4, { mode: 'shape' }), bx = nest[0].items.map(at), fr = bx.find(b => b.x1 - b.x0 > 190);
+  ok(nest.length === 1 && bx.length === 4 && bx.filter(b => b !== fr).every(b => b.x0 > fr.x0 + 25 && b.x1 < fr.x1 - 25 && b.y0 > fr.y0 + 25 && b.y1 < fr.y1 - 25), 'true-shape nesting: three small pieces sit in the opening of a frame, all on one sheet');
+  const tall = EX.pack([{ outer: rect(100, 250), holes: [], label: 't' }], 300, 120, 4, { mode: 'shape' }), tall2 = EX.pack([{ outer: rect(100, 250), holes: [], label: 't' }], 300, 120, 4, { mode: 'rect' });
+  ok([tall, tall2].every(t => t.length === 1 && !t[0].over && (b => b.x1 <= 296 && b.y1 <= 116 && b.x0 >= 4 && b.y0 >= 4)(at(t[0].items[0]))), 'packing turns a long piece by 90° so it fits the sheet (shape and rectangle packing)');
+  const many = [...Array(14)].map((_, k) => ({ outer: rect(20 + (k * 7) % 31, 15 + (k * 11) % 37), holes: [], label: String(k) }));
+  ['shape', 'rect'].forEach(mode => {
+    const r = EX.pack(many, 160, 140, 4, { mode }), bs = r.flatMap(sheet => sheet.items.map(it => ({ sheet, ...at(it) })));
+    const clash = bs.some((a, i) => bs.some((b, j) => j > i && a.sheet === b.sheet && a.x0 < b.x1 + 3 && b.x0 < a.x1 + 3 && a.y0 < b.y1 + 3 && b.y0 < a.y1 + 3)), inside = bs.every(b => b.x0 >= 3.9 && b.y0 >= 3.9 && b.x1 <= 156.1 && b.y1 <= 136.1);
+    ok(bs.length === 14 && !clash && inside && r.length <= EX.pack(many, 160, 140).length, `${mode} packing: 14 rectangles, none closer than the gap, all inside the margins, on ${r.length} sheets (shelves: ${EX.pack(many, 160, 140).length})`);
+  });
+  const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
+  ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+  const tilt = 0.52, tr = [[0, 0], [40, 0], [40, 10], [0, 10]].map(([x, y]) => [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)]), A = LZ.rectAngle(tr);
+  const rr = tr.map(([x, y]) => [x * Math.cos(-A) - y * Math.sin(-A), x * Math.sin(-A) + y * Math.cos(-A)]), bw = Math.max(...rr.map(q => q[0])) - Math.min(...rr.map(q => q[0])), bh = Math.max(...rr.map(q => q[1])) - Math.min(...rr.map(q => q[1]));
+  ok(Math.abs(bw * bh - 400) < 1e-6, 'a tilted block is turned onto its minimum-area rectangle (40 × 10 mm, area 400)');
+}
 
 // glTF, COLLADA, 3MF and IFC from one small scene: a 3 × 3 ground, a 10 × 8 × 12 m building, a contour, a label, a
 // tree; with a made-up UTM origin, so the centred writers take it off and record it.
