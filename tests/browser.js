@@ -397,6 +397,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
     p.on('dialog', d => { p.errs.push('dialog: ' + d.message()); d.dismiss(); });
     const osm = F.osm(); let satlasHits = 0;
+    const srf = require('./fixtures/ghsl-file.js').ghslFile(new Uint8Array(512 * 512).fill(100));
     // Landmark rules: a minaret node beside a mosque, a monument with a height, an underground station and a metro tunnel.
     const ring = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => LL([a, b]));
     osm.elements.push({ type: 'node', id: 9100001, ...LL([-60, 80]), tags: { man_made: 'tower', 'tower:type': 'minaret', name: 'Test Minare' } }, { type: 'node', id: 9100002, ...LL([150, -150]), tags: { historic: 'monument', height: '22', name: 'Test Anıtı' } },
@@ -416,6 +417,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
       if (u.includes('se-tile-api.allen.ai/mosaic/superres/sr2023/')) { satlasHits++; return r.fulfill({ path: DEM, contentType: 'image/webp' }); }   // any picture will do
       if (/overpass|interpreter/.test(u)) return json(r, osm);
+      if (u.includes('ghs-built-s')) {   // built-up land everywhere (every 10 m cell fully built), far more than the outlines of the fixture
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range' };
+        if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+        const g = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range || ''), a = +g[1], b = +g[2];
+        return r.fulfill({ status: 206, body: srf.range(a, b), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/37517959727`, 'Content-Type': 'image/tiff' } });
+      }
       if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
       if (u.includes('query.wikidata.org')) return json(r, { results: { bindings: [
         { item: { value: 'http://www.wikidata.org/entity/Q1' }, itemLabel: { value: 'Test Camii' }, coord: { value: `Point(${lng0 + 60 * mLng} ${lat0 + 40 * mLat})` }, heritage: { value: 'x' }, h: { value: '42' }, kinds: { value: 'mosque' } },
@@ -429,6 +436,15 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const st = (await p.textContent('#status')).trim();
     const tm = await p.evaluate(() => { const M = TM.M; return M && { n: M.T.n, src: M.T.src, relief: M.T.max - M.T.min, buildings: M.buildings.length, trees: M.trees.length, roads: M.lay.roads.length, streams: M.A.streams.length }; });
     ok(/Model ready/.test(st) && tm && tm.n === 201 && tm.relief > 1, `Site Model builds from the fallback DEM tiles: ${st} ${JSON.stringify(tm)}`);
+    // Coverage check: the satellite says built-up land everywhere, the outlines cover a small part of it.
+    const cover = await p.evaluate(async () => { const M = TM.M, note = () => document.getElementById('dataNote'), row = [...document.querySelectorAll('#dq .dq-row')].find(r => /Building outlines/.test(r.textContent)), g = document.getElementById('sGap'), gj = JSON.parse(TM.geoJson());
+      const out = { share: M.outlineCover && M.outlineCover.share, gap: M.outlineCover && M.outlineCover.gap.length, note: note().innerText, hidden: note().hidden, row: row ? row.textContent : '', pill: row ? row.querySelector('.dq-pill').className : '', enabled: !g.disabled, attr: gj.attribution, dxf: TM.exportScene().note, step: document.getElementById('p-ghsls').textContent };
+      g.checked = true; g.dispatchEvent(new Event('change', { bubbles: true })); const painted = TM.paint(512).getContext('2d').getImageData(0, 0, 512, 512).data; let orange = 0; for (let i = 0; i < painted.length; i += 4) if (painted[i] > 180 && painted[i + 1] < 140 && painted[i + 2] < 100) orange++;
+      out.orange = orange; g.checked = false; g.dispatchEvent(new Event('change', { bubbles: true })); const dis = document.querySelector('#dataNote [data-gap="dismiss"]'); if (dis) dis.click(); out.after = note().hidden || !/incomplete/.test(note().innerText); return out; });
+    ok(cover.share > 0 && cover.share < 0.5 && cover.gap > 100 && /^Buildings are incomplete here: only about \d+ % of the built-up area has an outline in (OpenStreetMap|Overture|OpenStreetMap and Overture)\.\s/.test(cover.note) && /Show where/.test(cover.note) && cover.after,
+      `Site Model coverage check: ${Math.round(100 * cover.share)} % of the built-up land has an outline, a dismissable note says so ("${cover.note.split('\n')[0]}"), ${cover.gap} gap cells`);
+    ok(/About \d+ % of the built-up area has a building outline/.test(cover.row) && /partial|estimate/.test(cover.pill) && cover.enabled && cover.orange > 500 && /incomplete here/.test(cover.attr) && /incomplete here/.test(cover.dxf) && /m² of building/.test(cover.step),
+      `Site Model coverage check: the report row says it (${cover.pill.replace('dq-pill ', '')}), the gap layer paints ${cover.orange} px, the .geojson and the 3D file notes carry a clause`);
     ok(tm && tm.buildings > 20 && tm.roads > 0, `Site Model: buildings and roads from OSM (${tm && tm.buildings} buildings, ${tm && tm.roads} roads)`);
     const extra = await p.evaluate(() => { const M = TM.M; return { places: M.places.map(p => p.name), bathy: M.bathy, min: M.T.min, minNatural: M.T0.min, gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'place').length, svg: /id="Labels"[^>]*>.*Test Camii/.test(TM.planSvg()), landmarks: M.landmarks, stats: document.getElementById('stats').innerText.replace(/\s+/g, ' ') }; });
     ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /Prevailing wind/.test(extra.stats), `Site Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);

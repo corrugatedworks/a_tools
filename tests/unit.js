@@ -307,26 +307,22 @@ const laserChecks = (async () => {
   const [x0, y0] = GH.moll(0, 0), [xe] = GH.moll(0, 180), [, yn] = GH.moll(90, 0);
   ok(x0 === 0 && y0 === 0 && near(xe, 18040095.7, 1) && near(yn, 9020047.8, 1), 'Mollweide (ESRI:54009): origin, the edge at 180°, the pole');
 }
+// A made-up 10 m GHSL file (Mollweide, 512 × 512 tiles, every tile the same) served by range requests through ctx.fetch.
+// Returns how many requests were made so far.
+function mockGhslFile(raw) {
+  const file = require('./fixtures/ghsl-file.js').ghslFile(raw), state = { asked: 0 };
+  ctx.fetch = async (u, o) => {
+    const [a, b] = o.headers.Range.slice(6).split('-').map(Number); state.asked++;
+    const buf = file.range(a, b);
+    return { status: 206, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) };
+  };
+  return state;
+}
 // GHS-BUILT-C reader against a made-up 10 m file: tiles read by range, local metres to cells within a few metres.
 const ghslChecks = (async () => {
-  const zlib = require('zlib'), W = 3608200, OFFS = 1e6, CNTS = 3e8, DATA = 4e9, NT = Math.ceil(W / 512) * Math.ceil(1800000 / 512);
   // Cells in 50 m stripes by column: 24 (non-residential 15–30 m), then 13 (residential 6–15 m).
   const raw = new Uint8Array(512 * 512); for (let i = 0; i < raw.length; i++) raw[i] = Math.floor((i % 512) / 5) % 2 ? 13 : 24;
-  const tileZ = zlib.deflateSync(raw), head = new DataView(new ArrayBuffer(4096)), le = true;
-  head.setUint16(0, 0x4949); head.setUint16(2, 43, le); head.setUint16(4, 8, le); head.setBigUint64(8, 16n, le);
-  const tags = [[256, 4, 1, W], [257, 4, 1, 1800000], [258, 3, 1, 8], [259, 3, 1, 8], [317, 3, 1, 1], [322, 3, 1, 512], [323, 3, 1, 512], [324, 16, NT, OFFS], [325, 4, NT, CNTS], [33550, 12, 3, 1000], [33922, 12, 6, 1100]];
-  head.setBigUint64(16, BigInt(tags.length), le);
-  tags.forEach(([id, type, cnt, v], i) => { const e = 24 + i * 20; head.setUint16(e, id, le); head.setUint16(e + 2, type, le); head.setBigUint64(e + 4, BigInt(cnt), le); if (type === 3) head.setUint16(e + 12, v, le); else if (type === 4) head.setUint32(e + 12, v, le); else head.setBigUint64(e + 12, BigInt(v), le); });
-  [10, 10, 0].forEach((v, i) => head.setFloat64(1000 + 8 * i, v, le)); [0, 0, 0, -18041000, 9000000, 0].forEach((v, i) => head.setFloat64(1100 + 8 * i, v, le));
-  let asked = 0;
-  ctx.fetch = async (u, o) => {
-    const [a, b] = o.headers.Range.slice(6).split('-').map(Number), out = new DataView(new ArrayBuffer(b - a + 1)); asked++;
-    if (a === 0) new Uint8Array(out.buffer).set(new Uint8Array(head.buffer, 0, b + 1));
-    else if (a >= OFFS && a < CNTS) out.setBigUint64(0, BigInt(DATA), le);
-    else if (a >= CNTS && a < DATA) out.setUint32(0, tileZ.length, le);
-    else new Uint8Array(out.buffer).set(tileZ);
-    return { status: 206, arrayBuffer: async () => out.buffer };
-  };
+  const mock = mockGhslFile(raw);
   try {
     const site = { lat: 40.9875, lng: 29.0263 }, R = 1200, c = await GH.classes(site, R), mG = 1 / U.mpd(site.lat)[0];
     // Points in the middle of a stripe (by the exact projection) must read that stripe's class.
@@ -337,13 +333,37 @@ const ghslChecks = (async () => {
       n++; if (c.at(x, y) !== (Math.floor((Math.floor(col) % 512) / 5) % 2 ? 13 : 24)) bad++;
     }
     const b = c.of([[-8, -8], [8, -8], [8, 8], [-8, 8]]);
-    ok(n > 500 && !bad && c.cells > 50000 && c.share.residential && c.share['non-residential'] && b && /^(residential|non-residential)$/.test(b.use) && asked < 30,
-      `GHS-BUILT-C reader: ${n} points mid-stripe all read their class over 2.4 km (${bad} wrong), ${c.cells} built cells, ${asked} range requests`);
+    ok(n > 500 && !bad && c.cells > 50000 && c.share.residential && c.share['non-residential'] && b && /^(residential|non-residential)$/.test(b.use) && mock.asked < 30,
+      `GHS-BUILT-C reader: ${n} points mid-stripe all read their class over 2.4 km (${bad} wrong), ${c.cells} built cells, ${mock.asked} range requests`);
   } finally { delete ctx.fetch; }
 })();
+// Coverage of the building outlines against the GHS-BUILT-S built-up surface, on a made-up file: 100 m stripes of columns
+// with 60 m² of building in every 10 m cell, every second stripe empty.
+const coverChecks = ghslChecks.then(async () => {
+  const raw = new Uint8Array(512 * 512); for (let i = 0; i < raw.length; i++) raw[i] = Math.floor((i % 512) / 10) % 2 ? 0 : 60;
+  mockGhslFile(raw);
+  try {
+    const site = { lat: 40.9875, lng: 29.0263 }, R = 250, S = await GH.surface(site, R);
+    const stripe = c => Math.floor((c.c % 512) / 10), built = S.cells.filter(c => stripe(c) % 2 === 0), sq = (x, y) => ({ outer: [[x - 5, y - 5], [x + 5, y - 5], [x + 5, y + 5], [x - 5, y + 5]], holes: [] });
+    ok(S.count > 100 && S.count === built.length && near(S.total, 60 * S.count, 1e-6) && S.cells.every(c => Math.abs(c.x) <= R && Math.abs(c.y) <= R), `built-up surface: ${S.count} built cells of the 500 m square, ${Math.round(S.total)} m² of building, none outside the square`);
+    const full = GH.coverage(S, S.cells.map(c => sq(c.x, c.y)), R), half = GH.coverage(S, S.cells.filter(c => Math.floor(stripe(c) / 2) % 2 === 0).map(c => sq(c.x, c.y)), R), none = GH.coverage(S, [], R);
+    ok(full.share > 0.97 && full.gap.length === 0, `coverage: outlines on every built cell give ${Math.round(100 * full.share)} %, no gap cells`);
+    const wrong = half.gap.filter(g => { const c = S.cells.reduce((m, q) => Math.hypot(q.x - g.x, q.y - g.y) < Math.hypot(m.x - g.x, m.y - g.y) ? q : m); return Math.floor(stripe(c) / 2) % 2 === 0; }).length;
+    ok(half.share > 0.4 && half.share < 0.6 && half.gap.length > 0.3 * S.count && wrong <= 0.1 * half.gap.length, `coverage: outlines on half of the built land give ${Math.round(100 * half.share)} %, ${half.gap.length} gap cells (${wrong} on covered land)`);
+    ok(none.share === 0 && none.gap.length === S.count && none.footprint === 0 && none.outlined === 0, 'coverage: no outlines at all give 0 % and every built cell as a gap');
+    // Outlines shifted by 8 m (the two sources never agree to the metre) still count, a hole in a building does not cover.
+    const shifted = GH.coverage(S, S.cells.map(c => sq(c.x + 8, c.y)), R), holed = GH.coverage(S, [{ outer: [[-R, -R], [R, -R], [R, R], [-R, R]], holes: [[[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, y]) => [x * 0.99, y * 0.99])] }], R);
+    ok(shifted.share > 0.9, `coverage: outlines 8 m off still count (${Math.round(100 * shifted.share)} %)`);
+    ok(holed.share < 0.1, `coverage: a building whose hole leaves only a thin rim covers little (${Math.round(100 * holed.share)} %)`);
+    // Walls and bridges are not buildings; too little built-up land gives no share.
+    const wall = GH.coverage(S, S.cells.map(c => ({ ...sq(c.x, c.y), wall: true })), R), tiny = GH.coverage({ ...S, total: 500 }, [], R);
+    ok(wall.share === 0 && tiny.share === null, 'coverage: wall and bridge pieces are not outlines; under 3000 m² of built-up land no share is given');
+  } finally { delete ctx.fetch; }
+});
+
 const { floatTiff } = require('./fixtures/tiff.js');
 // Bare ground: GEM-15 (15 m, UTM) with a lake masked out, GEDTM30 (30 m, lat/lng, predictor 2) filling the lake.
-const bareChecks = ghslChecks.then(async () => {
+const bareChecks = coverChecks.then(async () => {
   const site = { lat: 40.9875, lng: 29.0263 }, u = U.toUtm(site.lat, site.lng, 35, false), gx0 = Math.floor(u.e) - 3000, gy0 = Math.floor(u.n) + 3000;
   const Lc = U.local(site), lake = (lat, lng) => { const [x, y] = Lc.xy(lat, lng); return Math.hypot(x - 200, y) < 150; };
   const gemF = (i, j) => { const X = gx0 + (i + 0.5) * 15, Y = gy0 - (j + 0.5) * 15, ll = U.fromUtm(X, Y, 35, false); return lake(ll.lat, ll.lng) ? NaN : 50 + 0.01 * (X - gx0); };
@@ -562,7 +582,7 @@ const wikidataChecks = (async () => {
   urls = []; await D.heritage(site, 500, { ids: [...Array(120)].map((_, i) => 'Q' + (1000 + i)), box: false });
   ok(urls.filter(u => /props=claims/.test(u)).length === 3, '120 Wikidata ids are read in three requests of at most 50');
 })();
-  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
