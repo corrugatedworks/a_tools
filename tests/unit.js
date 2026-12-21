@@ -589,9 +589,9 @@ const d7 = EX.writeDxf(X7), counts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(
 ok(faceCounts.length >= 2 && faceCounts.every(c => c <= 32767), `DXF: no polyface chunk has more than 32767 faces (the face count is 16-bit; AutoCAD refuses the file otherwise): ${faceCounts.join(', ')}`);
 ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation-Trees\n2\nTREE/.test(d7), `DXF: ${counts.length} polyface chunks under 32767 vertices, tree inserted as a block`);
 { // AutoCAD refuses an R12 layer name with a space ("Improper table entry name"): no layer name in the file may hold one.
-  const Xs = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain::Contours index', [90, 84, 74]], ['Buildings::Walls and towers', [205, 190, 165]], ['Metro (underground)', [180, 80, 60]]], meshes: [], points: [], lines: [{ layer: 'Terrain::Contours index', pts: [[0, 0, 0], [1, 1, 0]] }] };
+  const Xs = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain::Contours index', [90, 84, 74]], ['Buildings::Walls and towers', [205, 190, 165]], ['Metro (underground)', [180, 80, 60]], ['Analysis::Flood (under 2 m above water)', [60, 100, 160]], ['Analysis::Flood (under 2 m above wave)', [60, 100, 160]], ['Land cover::Bare ground, sand, rock', [200, 190, 150]]], meshes: [], points: [], lines: [{ layer: 'Terrain::Contours index', pts: [[0, 0, 0], [1, 1, 0]] }] };
   const dd = EX.writeDxf(Xs).split('\n'), names = dd.filter((v, i) => dd[i - 1] === '2' && dd[i - 2] === 'LAYER' || dd[i - 1] === '8');
-  ok(names.length >= 4 && names.every(v => /^[A-Za-z0-9_-]+$/.test(v)), `DXF: layer names have only letters, digits, _ and - (${[...new Set(names)].join(', ')})`);
+  ok(names.length >= 4 && names.every(v => /^[A-Za-z0-9_-]{1,31}$/.test(v)) && new Set(dd.filter((v, i) => dd[i - 1] === '2' && dd[i - 2] === 'LAYER').map(v => v.toUpperCase())).size === 7, `DXF: layer names have only letters, digits, _ and -, at most 31 characters, and stay unique (${[...new Set(names)].join(', ')})`);
 }
 // Laser sheets: every piece lands inside a sheet.
 {

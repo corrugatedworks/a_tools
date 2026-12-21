@@ -109,6 +109,16 @@ async function write3dm(X) {
 const f3 = v => (Math.round(v * 1000) / 1000).toString();
 // AutoCAD reads this R12 file strictly: a layer name may hold only letters, digits, _ and -, so a space is turned into _.
 const dxfName = p => p.replace(/::/g, '-').replace(/[^A-Za-z0-9_\-]/g, '_');
+// An R12 layer name holds at most 31 characters (a longer one makes AutoCAD stop with "Improper table entry name"): cut it, and keep the names unique.
+function layerNamer() {
+  const by = new Map(), used = new Set();
+  return p => {
+    if (by.has(p)) return by.get(p);
+    const base = dxfName(p); let n = base.slice(0, 31), k = 1;
+    while (used.has(n.toUpperCase())) { const sfx = '_' + (++k); n = base.slice(0, 31 - sfx.length) + sfx; }
+    used.add(n.toUpperCase()); by.set(p, n); return n;
+  };
+}
 // Nearest AutoCAD colour index for an RGB colour (greys and a few hues are enough for layer colours).
 function aci([r, g, b]) {
   const pal = [[1, 255, 0, 0], [2, 255, 255, 0], [3, 0, 255, 0], [4, 0, 255, 255], [5, 0, 0, 255], [6, 255, 0, 255], [8, 128, 128, 128], [9, 192, 192, 192],
@@ -135,6 +145,7 @@ function polyface(o, layer, pos, ix, P) {
   }
 }
 function writeDxf(X) {
+  const dxfName = layerNamer();
   const o = ['999', X.note, '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC'];
   o.push('0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', String(X.layers.length + 1));
   o.push('0', 'LAYER', '2', '0', '70', '0', '62', '7', '6', 'CONTINUOUS');
