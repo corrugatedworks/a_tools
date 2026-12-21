@@ -107,7 +107,8 @@ async function write3dm(X) {
 
 // ---------- DXF (R12) ----------
 const f3 = v => (Math.round(v * 1000) / 1000).toString();
-const dxfName = p => p.replace(/::/g, '-').replace(/[^A-Za-z0-9_\- ]/g, '_');
+// AutoCAD reads this R12 file strictly: a layer name may hold only letters, digits, _ and -, so a space is turned into _.
+const dxfName = p => p.replace(/::/g, '-').replace(/[^A-Za-z0-9_\-]/g, '_');
 // Nearest AutoCAD colour index for an RGB colour (greys and a few hues are enough for layer colours).
 function aci([r, g, b]) {
   const pal = [[1, 255, 0, 0], [2, 255, 255, 0], [3, 0, 255, 0], [4, 0, 255, 255], [5, 0, 0, 255], [6, 255, 0, 255], [8, 128, 128, 128], [9, 192, 192, 192],
