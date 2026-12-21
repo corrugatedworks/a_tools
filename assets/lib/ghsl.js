@@ -3,6 +3,8 @@
 // Licence CC BY 4.0: credit "GHS-BUILT-H R2023A, European Commission JRC". No API key, CORS open.
 // ATGhsl.load(site, R) → { at(x, y) → metres or 0 where nothing is built, median } in local metres around the site.
 // ATGhsl.classes(site, R) → the 10 m GHS-BUILT-C classes (residential / non-residential × height band), see below.
+// ATGhsl.surface(site, R) → the 10 m GHS-BUILT-S built-up surface, and ATGhsl.coverage(…) compares it with the building
+// outlines of a model: how much of the built-up land has an outline, and where it has none.
 (function () {
 const URL_ = 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif';
 // Population (GHS-POP R2023A, residents per ~90 m cell, 2025): the same kind of file.
@@ -10,6 +12,8 @@ const POP = 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GH
 // Built-up classes (GHS-BUILT-C MSZ R2023A, 10 m, 2018, Mollweide ESRI:54009, one byte per cell): 11–15 residential,
 // 21–25 non-residential, by building height ≤3, 3–6, 6–15, 15–30, >30 m; 1–5 open spaces; 0 no data. Licence CC BY 4.0.
 const CLS = 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif';
+// Built-up surface (GHS-BUILT-S R2023A, 10 m, 2018, Mollweide, one byte per cell): square metres of building in the 10 × 10 m cell, 0–100.
+const SRF = 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-s/r2023a/54009/10m/2018/GHS_BUILT_S_E2018_GLOBE_R2023A_54009_10_V1_0.tif';
 const BANDS = [[0, 3], [3, 6], [6, 15], [15, 30], [30, Infinity]];
 // Class code → { lo, hi (metres), use, label } or null for open space and no data.
 function bin(code) {
@@ -85,15 +89,15 @@ function moll(lat, lng) {
   for (let i = 0; i < 40; i++) { const f = 2 * t + Math.sin(2 * t) - s, d = 2 + 2 * Math.cos(2 * t); if (Math.abs(f) < 1e-12 || d < 1e-12) break; t -= f / d; }
   const A = 6378137; return [A * 2 * Math.SQRT2 / Math.PI * lng * rad * Math.cos(t), A * Math.SQRT2 * Math.sin(t)];
 }
-// The 10 m classes around the site. Over a few kilometres Mollweide is near enough linear, so local metres (x east,
-// y north, as ATFabric.xy) go to file cells by one affine step worked out at the site.
-// → { cells (built cells), at(x, y) → class code, of(ring) → bin of the class most cells under the footprint have
-//   (else of the cells round its middle) or null, share: { residential, 'non-residential' } built cells }.
-async function classes(site, R) {
-  const h = await header(CLS), mLng = 1 / ATUtm.mpd(site.lat)[0], mLat = 1 / ATUtm.mpd(site.lat)[1], e = 50;
+// The cells of a 10 m Mollweide file under the square of half-side R round the site: header, the step from local metres to
+// file columns and rows (and back), the cell range and a reader of one cell. Reads only the tiles the square needs.
+async function grid10(url, site, R) {
+  const h = await header(url), mLng = 1 / ATUtm.mpd(site.lat)[0], mLat = 1 / ATUtm.mpd(site.lat)[1], e = 50;
   const [X, Y] = moll(site.lat, site.lng), [Xe, Ye] = moll(site.lat, site.lng + e * mLng), [Xn, Yn] = moll(site.lat + e * mLat, site.lng);
-  const a = (Xe - X) / e, b = (Xn - X) / e, c = (Ye - Y) / e, d = (Yn - Y) / e;
+  const a = (Xe - X) / e, b = (Xn - X) / e, c = (Ye - Y) / e, d = (Yn - Y) / e, det = a * d - b * c;
   const col = (x, y) => (X + a * x + b * y - h.x0) / h.sx, row = (x, y) => (h.y0 - (Y + c * x + d * y)) / h.sy;
+  // File position (fractional column and row) → local metres.
+  const local = (C, Rw) => { const u = h.x0 + C * h.sx - X, v = h.y0 - Rw * h.sy - Y; return [(d * u - b * v) / det, (-c * u + a * v) / det]; };
   const cs = [[-R, -R], [R, -R], [-R, R], [R, R]], cx = cs.map(([x, y]) => col(x, y)), cy = cs.map(([x, y]) => row(x, y));
   const X0 = Math.floor(Math.min(...cx)), X1 = Math.floor(Math.max(...cx)), Y0 = Math.floor(Math.min(...cy)), Y1 = Math.floor(Math.max(...cy));
   const TA = Math.ceil(h.W / h.TW), keys = new Set();
@@ -101,6 +105,14 @@ async function classes(site, R) {
   if (keys.size > 9) throw new Error('GHSL: area too large');
   const tiles = {}; await Promise.all([...keys].map(async k => { tiles[k] = await tile(h, k); }));
   const cell = (C, Rw) => { const t = tiles[Math.floor(Rw / h.TH) * TA + Math.floor(C / h.TW)]; return t ? t[(Rw % h.TH) * h.TW + (C % h.TW)] : 0; };
+  return { h, col, row, local, X0, X1, Y0, Y1, cell };
+}
+// The 10 m classes around the site. Over a few kilometres Mollweide is near enough linear, so local metres (x east,
+// y north, as ATFabric.xy) go to file cells by one affine step worked out at the site.
+// → { cells (built cells), at(x, y) → class code, of(ring) → bin of the class most cells under the footprint have
+//   (else of the cells round its middle) or null, share: { residential, 'non-residential' } built cells }.
+async function classes(site, R) {
+  const { col, row, X0, X1, Y0, Y1, cell } = await grid10(CLS, site, R);
   const at = (x, y) => cell(Math.floor(col(x, y)), Math.floor(row(x, y)));
   const share = { residential: 0, 'non-residential': 0 }; let cells = 0;
   for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const v = bin(cell(x, y)); if (v) { cells++; share[v.use]++; } }
@@ -115,6 +127,51 @@ async function classes(site, R) {
     return bin(k);
   }
   return { cells, share, at, of };
+}
+// Built-up surface (GHS-BUILT-S, 10 m): the cells of the square with some building in them, each as its middle in local
+// metres and the square metres of building (1–100) in it.
+// → { total (m² of building in the square), count (cells), cells: [{ x, y, v, c, r }], local } or total 0 where nothing is built.
+async function surface(site, R) {
+  const g = await grid10(SRF, site, R), cells = []; let total = 0;
+  for (let r = g.Y0; r <= g.Y1; r++) for (let c = g.X0; c <= g.X1; c++) {
+    const v = g.cell(c, r); if (!(v > 0 && v <= 100)) continue;
+    const [x, y] = g.local(c + 0.5, r + 0.5); if (Math.abs(x) > R || Math.abs(y) > R) continue;
+    cells.push({ x, y, v, c, r }); total += v;
+  }
+  return { total, count: cells.length, cells, local: g.local };
+}
+// How much of the built-up land has a building outline. S is a surface() result, buildings are the model's footprints
+// ({ outer, holes } in local metres, wall and bridge pieces ignored). Position errors of a few metres between the two
+// sources are tolerated by comparing in blocks of 3 × 3 cells (30 m): a block counts as covered up to the footprint area in it.
+// → { builtUp (m²), outlined (m²), share (0–1 of the built-up area that has an outline, null when there is too little
+//   built-up land to say), footprint (m² of the outlines in the square), gap: [{ x, y, v }] cells of the blocks where less than
+//   half of the built-up area has an outline }.
+function coverage(S, buildings, R) {
+  const BIN = 25, idx = new Map(), key = (i, j) => i + ',' + j; let footprint = 0;
+  const rings = [];
+  const area = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a) / 2; };
+  (buildings || []).forEach(b => {
+    if (b.wall || b.bridge || !b.outer || b.outer.length < 3) return;
+    const all = [b.outer, ...(b.holes || [])]; footprint += area(b.outer) - (b.holes || []).reduce((t, h) => t + area(h), 0);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    b.outer.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    const k = rings.push(all) - 1;
+    for (let i = Math.floor(x0 / BIN); i <= Math.floor(x1 / BIN); i++) for (let j = Math.floor(y0 / BIN); j <= Math.floor(y1 / BIN); j++) { const q = key(i, j); if (!idx.has(q)) idx.set(q, []); idx.get(q).push(k); }
+  });
+  const under = (x, y) => (idx.get(key(Math.floor(x / BIN), Math.floor(y / BIN))) || []).some(k => { const rs = rings[k]; let n = inside([x, y], rs[0]) ? 1 : 0; for (let h = 1; n && h < rs.length; h++) if (inside([x, y], rs[h])) n = 0; return n; });
+  const blocks = new Map(), bk = c => key(Math.floor(c.c / 3), Math.floor(c.r / 3));
+  S.cells.forEach(c => { const q = bk(c); let b = blocks.get(q); if (!b) blocks.set(q, b = { s: 0, f: 0, cells: [] }); b.s += c.v; b.cells.push(c); });
+  // Footprint area in every cell of a block that has built-up land, sampled at nine points per cell.
+  blocks.forEach((b, q) => {
+    const [bi, bj] = q.split(',').map(Number);
+    for (let r = bj * 3; r < bj * 3 + 3; r++) for (let c = bi * 3; c < bi * 3 + 3; c++) {
+      let n = 0; for (const dr of [1 / 6, 0.5, 5 / 6]) for (const dc of [1 / 6, 0.5, 5 / 6]) { const [x, y] = S.local(c + dc, r + dr); if (under(x, y)) n++; }
+      b.f += n / 9 * 100;
+    }
+  });
+  let outlined = 0; const gap = [];
+  blocks.forEach(b => { outlined += Math.min(b.s, b.f); if (b.f < 0.5 * b.s) b.cells.forEach(c => { if (c.v >= 20) gap.push({ x: c.x, y: c.y, v: c.v }); }); });
+  return { builtUp: S.total, outlined, share: S.total >= 3000 ? Math.min(1, outlined / S.total) : null, footprint, gap };
 }
 function inside(p, r) {
   let c = false;
@@ -133,5 +190,5 @@ async function built(site, R) {
 // The GHSL products behind a built() result, for credit lines: 'GHS-BUILT-H and GHS-BUILT-C' or one of them.
 const names = g => !g ? '' : [g.cells ? 'GHS-BUILT-H' : '', g.cls ? 'GHS-BUILT-C' : ''].filter(Boolean).join(' and ');
 const creditOf = g => g ? `${names(g)} R2023A (2018), European Commission JRC (CC BY 4.0)` : '';
-window.ATGhsl = { load, classes, built, bin, moll, names, creditOf, population, url: URL_, clsUrl: CLS, popUrl: POP, popCredit: 'GHS-POP R2023A (2025), European Commission JRC (CC BY 4.0)', credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)', clsCredit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)' };
+window.ATGhsl = { load, classes, surface, coverage, built, bin, moll, names, creditOf, population, url: URL_, clsUrl: CLS, srfUrl: SRF, popUrl: POP, popCredit: 'GHS-POP R2023A (2025), European Commission JRC (CC BY 4.0)', credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)', clsCredit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)', srfCredit: 'GHS-BUILT-S R2023A (2018), European Commission JRC (CC BY 4.0)' };
 })();
