@@ -585,7 +585,8 @@ for (let j = 0; j < n7; j++) for (let i = 0; i < n7; i++) pos7.set([i, j, 0], 3 
 for (let j = 0; j + 1 < n7; j++) for (let i = 0; i + 1 < n7; i++) { const a = j * n7 + i; idx7.push(a, a + 1, a + n7 + 1, a, a + n7 + 1, a + n7); }
 const X7 = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain', [200, 200, 200]], ['Vegetation::Trees', [100, 140, 90]]], meshes: [{ name: 'g', layer: 'Terrain', pos: pos7, idx: Uint32Array.from(idx7) }], lines: [], points: [],
   blocks: { TREE: { layer: 'Vegetation::Trees', pos: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 1]), idx: new Uint32Array([0, 1, 2]) } }, inserts: [{ block: 'TREE', layer: 'Vegetation::Trees', p: [1, 2, 3], s: [2, 2, 8] }] };
-const d7 = EX.writeDxf(X7), counts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[1]);
+const d7 = EX.writeDxf(X7), counts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[1]), faceCounts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[2]);
+ok(faceCounts.length >= 2 && faceCounts.every(c => c <= 32767), `DXF: no polyface chunk has more than 32767 faces (the face count is 16-bit; AutoCAD refuses the file otherwise): ${faceCounts.join(', ')}`);
 ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation-Trees\n2\nTREE/.test(d7), `DXF: ${counts.length} polyface chunks under 32767 vertices, tree inserted as a block`);
 { // AutoCAD refuses an R12 layer name with a space ("Improper table entry name"): no layer name in the file may hold one.
   const Xs = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain::Contours index', [90, 84, 74]], ['Buildings::Walls and towers', [205, 190, 165]], ['Metro (underground)', [180, 80, 60]]], meshes: [], points: [], lines: [{ layer: 'Terrain::Contours index', pts: [[0, 0, 0], [1, 1, 0]] }] };

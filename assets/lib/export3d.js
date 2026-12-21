@@ -117,14 +117,14 @@ function aci([r, g, b]) {
   let best = 7, bd = Infinity; pal.forEach(([c, R, G, B]) => { const d = (r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2; if (d < bd) { bd = d; best = c; } }); return best;
 }
 function polyface(o, layer, pos, ix, P) {
-  // R12 polyface meshes hold at most 32767 vertices: split into chunks.
+  // R12 polyface meshes hold at most 32767 vertices and 32767 faces (both counts are 16-bit): split into chunks of at most 32000 of each.
   let start = 0;
   while (start < ix.length) {
     const map = new Map(), verts = [], faces = [];
     let k = start;
     for (; k < ix.length; k += 3) {
       const need = [ix[k], ix[k + 1], ix[k + 2]].filter(v => !map.has(v)).length;
-      if (verts.length + need > 32000) break;
+      if (verts.length + need > 32000 || faces.length >= 32000) break;
       faces.push([ix[k], ix[k + 1], ix[k + 2]].map(v => { if (!map.has(v)) { map.set(v, verts.length + 1); verts.push(v); } return map.get(v); }));
     }
     o.push('0', 'POLYLINE', '8', layer, '66', '1', '10', '0', '20', '0', '30', '0', '70', '64', '71', String(verts.length), '72', String(faces.length));
