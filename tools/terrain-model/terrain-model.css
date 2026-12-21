@@ -11,7 +11,12 @@
 .dl[hidden] { display: none; }
 .rc-proj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .rc-proj + .hint { margin: 6px 0 12px; }
-.dl-tabs { margin-bottom: 10px; }
+.dl-tabs { margin-bottom: 12px; }
+/* The four kinds of export are four separate, clearly marked choices, the chosen one filled. */
+#dlTab { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: none; padding: 0; }
+#dlTab button { height: 38px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; font-size: 13px; border-radius: var(--radius-sm); box-shadow: none; }
+#dlTab button:hover { border-color: var(--ink); }
+#dlTab button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); box-shadow: none; }
 .dl .exports + .grid-2, .dl .grid-2 + .exports { margin-top: 8px; }
 /* Laser: sheet size fields, the 3D print picker */
 .dl .field[hidden], .dl .grid-2[hidden], .pick-row[hidden], .exports .btn[hidden] { display: none; }
