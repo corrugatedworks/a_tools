@@ -262,6 +262,40 @@ const laserChecks = (async () => {
     'boundaries: KML outer ring (holes left out), GeoJSON multipolygon, DXF in metres from the site and in UTM');
   const zz = await GIS.zip([{ name: 'doc.kml', data: kml }, { name: 'files/a.txt', data: 'x'.repeat(500) }]), un = await GIS.unzip(zz);
   ok(un.length === 2 && new TextDecoder().decode(un[0].data) === kml && un[1].data.length === 500, 'KMZ: the ZIP reader gets back what the writer stored and deflated');
+  {
+  // Your own building outlines: GeoJSON, KML and DXF, heights and levels, coordinates found out or declared.
+  const file = (name, str) => ({ name, arrayBuffer: async () => { const b = Buffer.from(str); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
+  const osn = { lat: 42.026058, lng: 35.147468 }, Ls = U.local(osn), bsq = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]], llOf = ring => ring.map(([e, n]) => { const g = Ls.ll(e, n); return [g.lng, g.lat]; });
+  const gjb = { type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: { name: 'Hall', Height: '12,5 m' }, geometry: { type: 'Polygon', coordinates: [llOf(bsq(0, 0, 40)), llOf(bsq(10, 10, 10))] } },
+    { type: 'Feature', properties: { 'building:levels': 4 }, geometry: { type: 'MultiPolygon', coordinates: [[llOf(bsq(60, 0, 20))], [llOf(bsq(90, 0, 20))]] } }] };
+  const o1 = await IM.buildings(file('own.geojson', JSON.stringify(gjb)), osn), back1 = Ls.xy(...o1.items[0].rings[0][1]);
+  ok(o1.items.length === 3 && o1.items[0].rings.length === 2 && o1.items[0].height === 12.5 && o1.items[0].label === 'Hall' && o1.items[1].levels === 4 && !o1.items[1].height && o1.crs.mode === 'wgs84' && !o1.crs.assumed && near(back1[0], 40, 0.05) && near(back1[1], 0, 0.05),
+    'own buildings (GeoJSON): polygons with a hole and multipolygons, height "12,5 m" and levels read, WGS 84 found, positions exact');
+  const zS = U.toUtm(osn.lat, osn.lng), proj = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [bsq(0, 0, 30).map(([e, n]) => [zS.e + e, zS.n + n])] } }] };
+  const o2 = await IM.buildings(file('p.geojson', JSON.stringify(proj)), osn), o3 = await IM.buildings(file('p.geojson', JSON.stringify({ ...proj, crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:EPSG::32636' } } })), osn);
+  ok(o2.crs.mode === 'utm' && o2.crs.assumed && /guess/.test(o2.crs.text) && near(Math.hypot(...Ls.xy(...o2.items[0].rings[0][2])), 42.43, 0.1) && o3.crs.mode === 'utm' && !o3.crs.assumed && /EPSG:32636/.test(o3.crs.text),
+    'own buildings: projected numbers without a crs are read as UTM of the site and said to be a guess; a declared UTM crs is used and not a guess');
+  let why = ''; try { await IM.buildings(file('x.geojson', JSON.stringify({ ...proj, crs: { type: 'name', properties: { name: 'EPSG:5254' } } })), osn); } catch (e) { why = e.why; }
+  const o4 = await IM.buildings(file('x.geojson', JSON.stringify({ ...proj, crs: { type: 'name', properties: { name: 'EPSG:5254' } } })), osn, { crs: 'utm' });
+  ok(/EPSG:5254.*cannot read/.test(why) && o4.items.length === 1, 'own buildings: a crs this tool cannot read is said plainly, and the user can still choose the coordinates');
+  const kmlb = '<kml><Document><Placemark><name>Shop</name><ExtendedData><SchemaData><SimpleData name="floors">3</SimpleData></SchemaData></ExtendedData><MultiGeometry>' +
+    [bsq(0, 0, 20), bsq(40, 0, 20)].map((r, k) => `<Polygon><outerBoundaryIs><LinearRing><coordinates>${llOf(r).map(c => c.join(',') + ',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs>${k ? '' : `<innerBoundaryIs><LinearRing><coordinates>${llOf(bsq(5, 5, 5)).map(c => c.join(',')).join(' ')}</coordinates></LinearRing></innerBoundaryIs>`}</Polygon>`).join('') + '</MultiGeometry></Placemark></Document></kml>';
+  const o5 = await IM.buildings(file('own.kml', kmlb), osn);
+  ok(o5.items.length === 2 && o5.items[0].rings.length === 2 && o5.items[1].rings.length === 1 && o5.items.every(i => i.levels === 3 && i.label === 'Shop') && o5.crs.mode === 'wgs84', 'own buildings (KML): two polygons of one placemark, the hole, the name and floors from its data');
+  const dx = (pairs, extra = [], head = []) => [...head, '0', 'SECTION', '2', 'ENTITIES', ...pairs, ...extra, '0', 'ENDSEC', '0', 'EOF'].join('\n');
+  const lw = (r, flag, thick) => ['0', 'LWPOLYLINE', '8', 'B', '90', String(r.length), '70', String(flag), ...(thick ? ['39', String(thick)] : []), ...r.flatMap(([x, y]) => ['10', String(x), '20', String(y)])];
+  const plv = r => ['0', 'POLYLINE', '8', 'B', '66', '1', '70', '1', ...r.flatMap(([x, y]) => ['0', 'VERTEX', '8', 'B', '10', String(x), '20', String(y)]), '0', 'SEQEND'];
+  const dxfb = dx([...lw(bsq(0, 0, 30).slice(0, 4), 1, 9), ...lw(bsq(50, 0, 30), 0), ...plv(bsq(100, 0, 20).slice(0, 4)), ...lw(bsq(150, 0, 20).slice(0, 3), 0)]);
+  const o6 = await IM.buildings(file('own.dxf', dxfb), osn, { crs: 'local' });
+  ok(o6.items.length === 3 && o6.items[0].height === 9 && !o6.items[1].height && near(Ls.xy(...o6.items[1].rings[0][0])[0], 50, 0.05) && o6.crs.mode === 'local' && /metres from the site centre/.test(o6.crs.text),
+    'own buildings (DXF): closed polylines (flag, repeated first point, POLYLINE with vertices) are buildings, open ones are not, a thickness is the height');
+  const dmm = dx([...lw(bsq(0, 0, 20000).slice(0, 4), 1)], [], ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC']);
+  const o7 = await IM.buildings(file('mm.dxf', dmm), osn, { crs: 'local' });
+  ok(near(Ls.xy(...o7.items[0].rings[0][1])[0], 20, 0.05) && /0\.001 m/.test(o7.crs.text), 'own buildings (DXF): a drawing in millimetres is scaled to metres, and the text says so');
+  let w1 = '', w2 = '', w3 = ''; try { await IM.buildings(file('o.dxf', dx(lw(bsq(0, 0, 9).slice(0, 4), 0))), osn); } catch (e) { w1 = e.why; } try { await IM.buildings(file('o.zip', 'x'), osn); } catch (e) { w2 = e.why; } try { await IM.buildings(file('o.geojson', JSON.stringify({ type: 'Point', coordinates: [1, 2] })), osn); } catch (e) { w3 = e.why; }
+  ok(/closed polylines/.test(w1) && /Shapefiles cannot be read/.test(w2) && /polygons/.test(w3), 'own buildings: files with no building outline say so in plain words');
+  }
 })();
 // Shared heights: the same building gets the same height whatever the radius of the call, the source (ids differ
 // between Overpass, OpenFreeMap and Overture) and the tool; a Wikidata item lifts the building it stands in.
@@ -544,12 +578,15 @@ const wikidataChecks = (async () => {
     Q2: ent('Q2', 'A hotel', { ...claim('P31', { id: 'Q27686' }), ...claim('P2048', { amount: '+30', unit: 'http://www.wikidata.org/entity/Q11573' }) }),
     Q3: ent('Q3', 'Feet tower', { ...claim('P625', { latitude: 41.6781, longitude: 26.5562 }), ...claim('P2048', { amount: '+200', unit: 'http://www.wikidata.org/entity/Q3710' }), ...claim('P31', { id: 'Q200' }) }),
     Q4: ent('Q4', 'Far castle', { ...claim('P625', { latitude: 41.70, longitude: 26.60 }), ...claim('P31', { id: 'Q23413' }) }),
-    Q5: ent('Q5', null, { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P1435', { id: 'Q1' }) }) };
-  const labels = { Q32815: 'mosque', Q27686: 'hotel', Q200: 'tower', Q23413: 'castle' };
-  let urls = [], sparql = 0, sparqlFail = 1;
-  const sparqlAnswer = { results: { bindings: [{ item: { value: 'http://www.wikidata.org/entity/Q77' }, itemLabel: { value: 'Box Hamam' }, coord: { value: `Point(${site.lng + 30 / mpd[0]} ${site.lat + 20 / mpd[1]})` }, kinds: { value: 'hammam' } }] } };
+    Q5: ent('Q5', null, { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P1435', { id: 'Q1' }) }),
+    Q77: ent('Q77', 'Box Hamam', { ...claim('P31', { id: 'Q90' }), ...claim('P2048', { amount: '+14', unit: 'http://www.wikidata.org/entity/Q11573' }) }) };
+  const labels = { Q32815: 'mosque', Q27686: 'hotel', Q200: 'tower', Q23413: 'castle', Q90: 'hammam' };
+  let urls = [], sparql = 0, sparqlFail = 1, geo = 0, geoFail = true, geoHang = false;
+  const sparqlAnswer = { results: { bindings: [{ item: { value: 'http://www.wikidata.org/entity/Q77' }, coord: { value: `Point(${site.lng + 30 / mpd[0]} ${site.lat + 20 / mpd[1]})` } }] } };
   ctx.ATools = { fetchJson: async url => {
     urls.push(url);
+    if (/list=geosearch/.test(url)) { geo++; if (geoHang) return new Promise(() => {}); if (geoFail) throw Object.assign(new Error('timeout'), { why: 'The data server took too long to answer.' });
+      const [la, ln] = decodeURIComponent(/gscoord=([^&]*)/.exec(url)[1]).split('|').map(Number); return { query: { geosearch: [{ title: 'Q77', lat: la + 20 / mpd[1], lon: ln + 30 / mpd[0] }, { title: 'bad', lat: 1, lon: 1 }] } }; }
     if (/query\.wikidata\.org/.test(url)) { sparql++; if (sparql <= sparqlFail) throw Object.assign(new Error('timeout'), { why: 'The data server took too long to answer.' });
       const pts = [...decodeURIComponent(url).matchAll(/Point\(([-\d.]+) ([-\d.]+)\)/g)].map(m => [+m[1], +m[2]]); sparqlAnswer.results.bindings[0].coord.value = `Point(${(pts[0][0] + pts[1][0]) / 2} ${(pts[0][1] + pts[1][1]) / 2})`; return sparqlAnswer; }
     const ids = decodeURIComponent((/ids=([^&]*)/.exec(url) || [])[1] || '').split('|'), claimsOn = /props=claims/.test(url), out = {};
@@ -563,18 +600,27 @@ const wikidataChecks = (async () => {
   ok(r.length === 2 && sel && sel.height === 71 && sel.listed && sel.kind === 'mosque' && sel.name === 'Selimiye Camii' && r.partial === 'box' && sparql === 2,
     `Wikidata entity API: Selimiye Camii with 71 m, listed, a mosque; a hotel, a height in feet, a far castle and an unnamed item are left out; the box query tried twice and its failure is named (partial: ${r.partial})`);
   ok(r.some(i => i.id === 'Q3') === false || r.find(i => i.id === 'Q3').height === null, 'a height not in metres is ignored');
-  // Entity API only fails: the box query's items are used.
+  // The entity API fails: both parts need it, so the whole step fails.
   sparql = 0; sparqlFail = 0; const site2 = { lat: 41.0, lng: 28.9 };
   const savedFetch = ctx.ATools.fetchJson; ctx.ATools.fetchJson = async (url, o) => { if (/wbgetentities/.test(url)) throw Object.assign(new Error('x'), { why: 'down' }); return savedFetch(url, o); };
-  r = await D.heritage(site2, 500, { ids: ['Q184534'], at: {} });
-  ok(r.partial === 'entities' && r.length === 0 || r.partial === 'entities', 'the entity API fails and the box query answers: partial entities');
+  let down = false; await D.heritage(site2, 500, { ids: ['Q184534'], at: {} }).catch(() => { down = true; });
+  ok(down, 'the entity API down: the items of the box query cannot be named either, so it is an error (the step shows "not reached" and Retry), not an empty list');
   ctx.ATools.fetchJson = savedFetch;
   // The box query alone (no ids in the map data): one retry after a failure, then it is cached for the next call and in localStorage.
   sparql = 0; sparqlFail = 1; urls = []; const site3 = { lat: 41.6778, lng: 26.5559 };
   r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
-  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && !r.partial && Object.keys(store).some(k => /^atools\.wd\./.test(k)), `the SPARQL box query is retried once (${sparql} calls) and its answer kept in localStorage`);
+  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && r[0].kind === 'hammam' && !/OPTIONAL|P1435|P2048/.test(decodeURIComponent(urls.find(u => /query\.wikidata/.test(u)))) && !r.partial && Object.keys(store).some(k => /^atools\.wd\./.test(k)), `the SPARQL box query lists only items and points (no joins, which time out), is retried once (${sparql} calls), the entity API names them (Box Hamam, 14 m, a hammam) and the answer is kept in localStorage`);
   const n0 = urls.length; r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
   ok(urls.length === n0 && r.length === 1, 'the same site again does not ask Wikidata again');
+  // The geosearch answers: the SPARQL service is not asked at all.
+  geoFail = false; sparql = 0; geo = 0; urls = [];
+  r = await D.heritage({ lat: 41.2, lng: 29.2 }, 500, {});
+  ok(geo === 1 && sparql === 0 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && !r.partial && /gsradius=7\d\d(&|$)/.test(urls[0]), `the geosearch lists the items in the box (radius ${(/gsradius=(\d+)/.exec(urls[0]) || [])[1]} m for a 1 km square), the entity API names them, the SPARQL service is not asked (${sparql} calls)`);
+  // The geosearch hangs: after the hedge delay the SPARQL box query is asked too, and its answer is used.
+  geoHang = true; ctx.window.ATOOLS_WD_HEDGE = 15; sparql = 0; sparqlFail = 0; geo = 0;
+  r = await D.heritage({ lat: 41.3, lng: 29.3 }, 500, {});
+  ok(geo === 1 && sparql === 1 && r.length === 1 && r[0].name === 'Box Hamam', 'a geosearch that does not answer: the SPARQL box query is asked as well after a short wait and the first answer is used');
+  geoHang = false; delete ctx.window.ATOOLS_WD_HEDGE; geoFail = true;
   // Nothing answers: an error, so that the step shows "not reached" and Retry.
   sparql = 0; sparqlFail = 99; let threw = false; await D.heritage({ lat: 40.5, lng: 27.5 }, 500, {}).catch(() => { threw = true; });
   ok(threw, 'no ids and the box query failing: an error, not an empty list');

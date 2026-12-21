@@ -424,10 +424,15 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         return r.fulfill({ status: 206, body: srf.range(a, b), headers: { ...cors, 'Content-Range': `bytes ${a}-${b}/37517959727`, 'Content-Type': 'image/tiff' } });
       }
       if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
-      if (u.includes('query.wikidata.org')) return json(r, { results: { bindings: [
-        { item: { value: 'http://www.wikidata.org/entity/Q1' }, itemLabel: { value: 'Test Camii' }, coord: { value: `Point(${lng0 + 60 * mLng} ${lat0 + 40 * mLat})` }, heritage: { value: 'x' }, h: { value: '42' }, kinds: { value: 'mosque' } },
-        { item: { value: 'http://www.wikidata.org/entity/Q2' }, itemLabel: { value: 'Test Kulesi' }, coord: { value: `Point(${lng0 - 120 * mLng} ${lat0 - 90 * mLat})` }, kinds: { value: 'clock tower' } },
-        { item: { value: 'http://www.wikidata.org/entity/Q3' }, itemLabel: { value: 'Test Oteli' }, coord: { value: `Point(${lng0} ${lat0})` }, kinds: { value: 'hotel' } }] } });
+      // Wikidata: the geosearch lists three items near the site, the entity API names them (a listed mosque of 42 m, a clock tower, a hotel).
+      if (u.includes('wikidata.org/w/api.php') && /list=geosearch/.test(u)) return json(r, { query: { geosearch: [{ title: 'Q1', lat: lat0 + 40 * mLat, lon: lng0 + 60 * mLng }, { title: 'Q2', lat: lat0 - 90 * mLat, lon: lng0 - 120 * mLng }, { title: 'Q3', lat: lat0, lon: lng0 }] } });
+      if (u.includes('wikidata.org/w/api.php') && /wbgetentities/.test(u)) {
+        const q = new URL(u).searchParams, ids = (q.get('ids') || '').split('|'), claimsOn = /claims/.test(q.get('props') || ''), cl = (p, v) => ({ [p]: [{ rank: 'normal', mainsnak: { datavalue: { value: v } } }] }), lab = t => ({ tr: { value: t } });
+        const E = { Q1: { labels: lab('Test Camii'), claims: { ...cl('P31', { id: 'Q10' }), ...cl('P1435', { id: 'Q99' }), ...cl('P2048', { amount: '+42', unit: 'http://www.wikidata.org/entity/Q11573' }) } },
+          Q2: { labels: lab('Test Kulesi'), claims: cl('P31', { id: 'Q11' }) }, Q3: { labels: lab('Test Oteli'), claims: cl('P31', { id: 'Q12' }) } }, kinds = { Q10: 'mosque', Q11: 'clock tower', Q12: 'hotel' }, out = {};
+        ids.forEach(id => { if (claimsOn && E[id]) out[id] = { id, ...E[id] }; else if (!claimsOn && kinds[id]) out[id] = { id, labels: { en: { value: kinds[id] } } }; else out[id] = { id, missing: '' }; });
+        return json(r, { entities: out });
+      }
       return r.abort();   // Mapterhorn, Sentinel-2, JRC, GHSL, EMODnet, map tiles: offline
     });
     await p.goto('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(500);
@@ -517,6 +522,38 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
     ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides');
+    // Your own building outlines (a GeoJSON file of ten footprints, one lying on a map building), the note's OpenStreetMap link
+    // and the quiet Retry for the sources that did not answer (satellite scenes are offline here).
+    {
+      const wait = () => p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled && !document.getElementById('progress').offsetParent, null, { timeout: 120000 }).catch(e => p.errs.push('own: ' + e.message));
+      const stat = () => p.evaluate(() => { const o = b => b.tags && b.tags['atools:source'] === 'own file', all = TM.M.buildings.filter(b => !b.wall && !b.bridge && !b.spire);
+        return { own: all.filter(o).length, map: all.filter(b => !o(b)).length, from: TM.M.from, ownH: all.filter(o).map(b => Math.round(b.z1 - b.z0)), note: document.getElementById('ownNote').textContent }; });
+      const before = await stat();
+      const seaTop = await p.evaluate(() => { const M = TM.M; if (!M.sea || M.bathy) return null; let mx = -9, n = 0; for (let k = 0; k < M.sea.length; k++) if (M.sea[k]) { n++; mx = Math.max(mx, M.T.z[k]); } return { n, mx }; });
+      ok(!seaTop || seaTop.mx <= 0.001, `Site Model: the flat sea stays at sea level after benches and pads (${seaTop ? seaTop.n + ' sea nodes, highest ' + seaTop.mx.toFixed(3) + ' m' : 'no sea in this square'})`);
+      const b0 = await p.evaluate(() => { const b = TM.M.buildings.find(x => !x.wall && !x.bridge && !x.spire && x.outer.length >= 4 && Math.abs(x.outer[0][0]) < 200 && Math.abs(x.outer[0][1]) < 200); return b.outer; });
+      const ring = r => [...r, r[0]].map(q => { const g = LL(q); return [g.lon, g.lat]; }), south = [...Array(9)].map((_, i) => ring([[-240 + i * 55, -235], [-240 + i * 55 + 20, -235], [-240 + i * 55 + 20, -215], [-240 + i * 55, -215]]));
+      const own = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'On a map building', height: 33 }, geometry: { type: 'Polygon', coordinates: [ring(b0)] } },
+        ...south.map((r, i) => ({ type: 'Feature', properties: i % 3 === 0 ? { 'building:levels': 5 } : i % 3 === 1 ? { Height: '14,5 m' } : {}, geometry: { type: 'Polygon', coordinates: [r] } }))] };
+      await p.setInputFiles('#fOwn', { name: 'own.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(own)) });
+      await p.waitForFunction(() => TM.M && TM.M.from && TM.M.from.ownBuildings === 10, null, { timeout: 120000 }).catch(e => p.errs.push('own import: ' + e.message)); await wait();
+      const a = await stat(), ui = await p.evaluate(() => { const gj = JSON.parse(TM.geoJson()), row = [...document.querySelectorAll('#dq .dq-row')].find(r => /Building outlines/.test(r.textContent));
+        return { gj: gj.features.filter(f => f.properties.outline_source === 'your file').length, attr: gj.attribution, row: row ? row.textContent : '', proj: (JSON.parse(TM.projectJson()).ownBuildings || { items: [] }).items.length, dxf: TM.exportScene().note,
+          link: (document.querySelector('#dataNote a[href*="openstreetmap.org/edit"]') || {}).href || '', quiet: [...document.querySelectorAll('#dataNote .quiet')].map(e => e.parentElement.textContent), dqQuiet: document.querySelectorAll('#dq .dq-row .quiet').length }; });
+      ok(a.own === 10 && a.from.ownBuildings === 10 && a.map < before.map && a.ownH.includes(33) && a.ownH.some(v => v === 14 || v === 15) && /10 building outlines/.test(a.note) && /lie inside the square/.test(a.note) && /WGS 84/.test(a.note),
+        `Site Model, your building outlines: 10 outlines from a GeoJSON file are in the model (heights ${[...new Set(a.ownH)].join(', ')} m), ${before.map - a.map} map buildings under them left out, the note says "${a.note.slice(0, 70)}…"`);
+      ok(ui.gj === 10 && /your file/.test(ui.attr) && /from your file/.test(ui.row) && ui.proj === 10 && /your file/.test(ui.dxf), 'Site Model, your building outlines: marked in the GeoJSON, its credit, the report row, the 3D file note and saved in the project file');
+      ok(/^https:\/\/www\.openstreetmap\.org\/edit#map=18\/[\d.]+\/[\d.]+$/.test(ui.link), `Site Model: the incomplete-buildings note links to the OpenStreetMap editor at the site (${ui.link})`);
+      ok(ui.quiet.length >= 1 && ui.quiet.every(t => /did not answer.*Retry$/.test(t.trim())) && ui.dqQuiet >= 1, `Site Model: a source that did not answer says what is missing in a plain sentence with a quiet Retry beside it ("${(ui.quiet[0] || '').trim().slice(0, 90)}")`);
+      await p.evaluate(() => { const e = document.getElementById('ownOnly'); e.checked = true; e.dispatchEvent(new Event('change', { bubbles: true })); });
+      await p.waitForFunction(() => TM.M.from.ownDropped > 0 && TM.M.buildings.filter(b => !b.wall && !b.bridge && !b.spire && !(b.tags && b.tags['atools:source'] === 'own file')).length === 0, null, { timeout: 120000 }).catch(e => p.errs.push('own only: ' + e.message)); await wait();
+      const only = await stat();
+      ok(only.own === 10 && only.map === 0, `Site Model, your building outlines: "Use only my file" leaves out every map building (${only.map} left, ${only.own} of yours)`);
+      await p.evaluate(() => document.getElementById('ownClear').click());
+      await p.waitForFunction(() => !(TM.M.from && TM.M.from.ownBuildings), null, { timeout: 120000 }).catch(e => p.errs.push('own clear: ' + e.message)); await wait();
+      const back = await stat();
+      ok(back.own === 0 && back.map === before.map, `Site Model, your building outlines: removing the outlines brings the map buildings back (${back.map} of ${before.map})`);
+    }
     const sizes = {};
     for (const k of ['lbrn', 'lpdf', 'ldxf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', '3mf', 'glb', 'dae', 'ifc', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }

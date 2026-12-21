@@ -55,6 +55,8 @@ const S = [
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
   { id: 'wikidata-sparql', name: 'Wikidata Query Service', licence: 'CC0', tools: ['site-model', 'precedents', 'all'],
     probe: { url: 'https://query.wikidata.org/sparql?format=json&query=ASK%7B%7D' } },
+  { id: 'wikidata-geosearch', name: 'Wikidata API (items near a point, and the entity API)', licence: 'CC0', tools: ['site-model'],
+    probe: { url: 'https://www.wikidata.org/w/api.php?action=query&list=geosearch&gscoord=42.0247%7C35.1508&gsradius=500&gslimit=5&format=json&origin=*' } },
   { id: 'wikidata-api', name: 'Wikidata API (search suggestions)', licence: 'CC0', tools: ['precedents'],
     probe: { url: 'https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Sinan&language=en&limit=1&format=json&origin=*' } },
   { id: 'commons-api', name: 'Wikimedia Commons API', licence: 'per file', tools: ['precedents'],
