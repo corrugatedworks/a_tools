@@ -347,12 +347,19 @@ function plateRegions(T, level, zArr = T.z) {
   const lines = isolines(zp, n2, T.step, T.half + T.step, (lo, hi) => (lo < level && hi >= level ? [level] : []));
   const clamp = p => [Math.max(-T.half, Math.min(T.half, p[0])), Math.max(-T.half, Math.min(T.half, p[1]))];
   const rings = lines.filter(l => l.closed).map(l => l.pts.slice(0, -1).map(clamp)).filter(r => r.length >= 3 && Math.abs(signedArea(r)) > T.step * T.step * 0.5);
-  // Outer rings enclose high ground; decide by sampling just inside each ring.
-  const isOuter = r => { const c = interiorPoint(r); return c ? at(T, c[0], c[1], zArr) >= level : signedArea(r) > 0; };
+  // The outlines of one level never cross, and the low border lies outside them all: an outline inside an odd number of
+  // others is a hole. (Sampling the ground just inside an outline is not safe: close to the line it can read the other
+  // side, and a whole plate was lost that way.) Each outline is judged by a point off the edge of the square.
+  const off = r => r.find(p => Math.abs(p[0]) < T.half && Math.abs(p[1]) < T.half) || r[0];
+  const boxes = rings.map(r => r.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]));
   const outers = [], holes = [];
-  rings.forEach(r => (isOuter(r) ? outers : holes).push(r));
+  rings.forEach((r, i) => {
+    const p = off(r); let depth = 0;
+    rings.forEach((o, j) => { const b = boxes[j]; if (i !== j && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && inside(p, o)) depth++; });
+    (depth % 2 ? holes : outers).push(r);
+  });
   const res = outers.map(o => ({ outer: signedArea(o) > 0 ? o : o.slice().reverse(), holes: [] }));
-  holes.forEach(h => { const p = h[0], hosts = res.filter(o => inside(p, o.outer)).sort((a, b) => Math.abs(signedArea(a.outer)) - Math.abs(signedArea(b.outer))); if (hosts[0]) hosts[0].holes.push(signedArea(h) < 0 ? h : h.slice().reverse()); });
+  holes.forEach(h => { const p = off(h), hosts = res.filter(o => inside(p, o.outer)).sort((a, b) => Math.abs(signedArea(a.outer)) - Math.abs(signedArea(b.outer))); if (hosts[0]) hosts[0].holes.push(signedArea(h) < 0 ? h : h.slice().reverse()); });
   return res;
 }
 // A point just inside a ring (offset from the middle of its longest edge, to the inside).
