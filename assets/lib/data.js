@@ -4,7 +4,8 @@
 //   parks and points of interest). ATools.overpass uses it when every Overpass server fails.
 // ATData.overture(query) → the same from Overture Maps, the next fallback.
 // ATData.mergeBuildings(json, query) → the same JSON plus the Overture buildings OpenStreetMap does not have.
-// ATData.heritage(site, R) → listed and historic buildings from Wikidata (with height and floors when known).
+// ATData.heritage(site, R, { ids, at }) → listed and historic buildings from Wikidata (with height and floors when known):
+//   the items named in the map data (ATData.wikidataIds(elements), entity API) and the SPARQL box query as a second source.
 // ATData.context(site, R) → { ghsl, heritage } for ATFabric.masses: one height rule for every tool.
 // Needs ATUtm, ATPmtiles and ATOverture (loaded on first use from the same folder).
 (function () {
@@ -85,7 +86,7 @@ async function openfreemap(q) {
   const a = areaOf(q); if (!a) throw Object.assign(new Error('no area'), { why: 'The map server did not answer.' });
   await need('utm', 'ATUtm'); await need('pmtiles', 'ATPmtiles'); await need('overture', 'ATOverture');
   if (!ofmTiles) ofmTiles = ATools.fetchJson(OFM, {}, 15000).then(j => j.tiles[0]).catch(e => { ofmTiles = null; throw e; });
-  const tpl = await ofmTiles, L = ATUtm.local(a.o), h = Math.min(a.half, 2500) + 30, sw = L.ll(-h, -h), ne = L.ll(h, h);
+  const tpl = await ofmTiles, L = ATUtm.local(a.o), h = ATools.clampHalf(a.half) + 30, sw = L.ll(-h, -h), ne = L.ll(h, h);
   const tiles = ATPmtiles.cover(sw.lng, sw.lat, ne.lng, ne.lat, 14);
   if (tiles.length > 64) throw Object.assign(new Error('too many tiles'), { why: 'The area is too big for the map tiles.' });
   const want = themesOf(q), layersOf = { buildings: ['building'], transportation: ['transportation'], base: ['water', 'waterway', 'landcover', 'landuse', 'park'], places: ['poi'] };
@@ -124,7 +125,7 @@ const seaEls = (sea, id0) => sea.map((pg, k) => ({ type: 'relation', id: id0 + k
 async function overture(q, { themes = null } = {}) {
   const a = areaOf(q); if (!a) throw Object.assign(new Error('no area'), { why: 'The map server did not answer.' });
   await deps();
-  const r = await ATOverture.load(a.o, Math.min(a.half, 2500), { themes: themes || themesOf(q), allPlaces: true });
+  const r = await ATOverture.load(a.o, ATools.clampHalf(a.half), { themes: themes || themesOf(q), allPlaces: true });
   // Like Overpass: only what touches the queried area (the tiles reach well beyond it).
   const L = ATUtm.local(a.o), S = L.ll(-a.half, -a.half), N = L.ll(a.half, a.half), inBox = (lat, lon) => lat >= S.lat && lat <= N.lat && lon >= S.lng && lon <= N.lng;
   r.elements = r.elements.filter(e => e.type === 'node' ? inBox(e.lat, e.lon) : (e.geometry || (e.members || []).flatMap(m => m.geometry || [])).some(g => inBox(g.lat, g.lon)));
@@ -134,7 +135,7 @@ async function overture(q, { themes = null } = {}) {
 async function mergeBuildings(j, q) {
   const a = areaOf(q); if (!a || !/"building"/.test(q)) return j;
   await deps();
-  let ov; try { ov = await ATOverture.load(a.o, Math.min(a.half, 2500), { themes: ['buildings'] }); } catch (e) { return j; }
+  let ov; try { ov = await ATOverture.load(a.o, ATools.clampHalf(a.half), { themes: ['buildings'] }); } catch (e) { return j; }
   const L = ATUtm.local(a.o), cell = 50, grid = new Map(), key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
   const inside = (p, r) => { let c = false; for (let i = 0, k = r.length - 1; i < r.length; k = i++) if ((r[i][1] > p[1]) !== (r[k][1] > p[1]) && p[0] < (r[k][0] - r[i][0]) * (p[1] - r[i][1]) / (r[k][1] - r[i][1]) + r[i][0]) c = !c; return c; };
   const rings = e => (e.type === 'way' ? [e.geometry] : (e.members || []).filter(m => m.role !== 'inner').map(m => m.geometry)).filter(g => g && g.length > 3).map(g => g.map(p => L.xy(p.lat, p.lon)));
@@ -156,42 +157,123 @@ async function mergeBuildings(j, q) {
 }
 
 // ---------- Wikidata: listed and historic buildings ----------
+// Two sources, merged by item id. The main one reads the items that OpenStreetMap and Overture name in their `wikidata`
+// tags through the entity API (fast, answers to any page: height P2048, heritage P1435, label, coordinates). The second is
+// the items in the box for landmarks the map has no tag for (the geosearch, else the SPARQL box query; both only list the
+// items and their points, the details come from the entity API too): a shorter limit, one retry and a week's cache in localStorage per site. A landmark is { id, name, x, y, lat, lng, kinds, kind, listed,
+// height, floors } (x, y in metres east and north of the site).
 const WD = 'https://query.wikidata.org/sparql?format=json&query=';
+const WDGEO = 'https://www.wikidata.org/w/api.php?action=query&list=geosearch&format=json&origin=*&gslimit=500&gscoord=';
+const WDAPI = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&languages=';
 const KINDS = /castle|fortress|fort\b|citadel|tower|mosque|church|cathedral|basilica|chapel|synagogue|monastery|madrasa|türbe|tomb|mausoleum|minaret|bridge|aqueduct|palace|lighthouse|monument|memorial|clock tower|bath|hammam|caravanserai|han\b|inn|theatre|museum|archaeological|ruin|city walls|gate|kiosk/i;
+const WD_TTL = 7 * 24 * 3600 * 1000, WD_TIMEOUT = 12000, WD_MAX_IDS = 400;
 const wdCache = new Map();
-async function heritage(o, R) {
-  const dLat = R / ATUtm.mpd(o.lat)[1], dLng = R / ATUtm.mpd(o.lat)[0], B = { w: o.lng - dLng, s: o.lat - dLat, e: o.lng + dLng, n: o.lat + dLat };
-  const ck = [B.w, B.s, B.e, B.n].map(v => v.toFixed(4)).join(','); if (wdCache.has(ck)) return wdCache.get(ck);
-  const q = `SELECT ?item ?itemLabel ?coord ?heritage ?h ?floors (GROUP_CONCAT(DISTINCT ?instL; separator="|") AS ?kinds) WHERE {
-  SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSouthWest "Point(${B.w} ${B.s})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerNorthEast "Point(${B.e} ${B.n})"^^geo:wktLiteral. }
-  OPTIONAL { ?item wdt:P1435 ?heritage. }
-  OPTIONAL { ?item p:P2048/psv:P2048 [ wikibase:quantityAmount ?h; wikibase:quantityUnit wd:Q11573 ]. }
-  OPTIONAL { ?item wdt:P1101 ?floors. }
-  OPTIONAL { ?item wdt:P31 ?inst. ?inst rdfs:label ?instL. FILTER(LANG(?instL) = "en") }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "tr,en". }
-} GROUP BY ?item ?itemLabel ?coord ?heritage ?h ?floors LIMIT 3000`;
-  const p = ATools.fetchJson(WD + encodeURIComponent(q), { headers: { Accept: 'application/sparql-results+json' } }, 25000).then(j => {
-    const byId = new Map(), xy = (lat, lng) => [(lng - o.lng) * ATUtm.mpd(o.lat)[0], (lat - o.lat) * ATUtm.mpd(o.lat)[1]];
-    (j.results && j.results.bindings || []).forEach(b => {
-      const id = b.item.value.split('/').pop(), m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.coord.value); if (!m) return;
-      const kinds = (b.kinds && b.kinds.value) || '', listed = !!b.heritage;
-      if (!listed && !KINDS.test(kinds)) return;
-      const name = b.itemLabel ? b.itemLabel.value : id; if (/^Q\d+$/.test(name)) return;
-      const [x, y] = xy(+m[2], +m[1]); if (Math.abs(x) > R || Math.abs(y) > R) return;
-      const prev = byId.get(id) || { id, name, x, y, lat: +m[2], lng: +m[1], kinds, listed, height: null, floors: null };
-      if (b.h && +b.h.value > 0 && +b.h.value < 300) prev.height = Math.max(prev.height || 0, +b.h.value);
-      if (b.floors && +b.floors.value > 0) prev.floors = +b.floors.value;
-      prev.listed = prev.listed || listed; byId.set(id, prev);
-    });
-    return [...byId.values()].map(v => ({ ...v, kind: (v.kinds.split('|').find(k => KINDS.test(k)) || v.kinds.split('|')[0] || (v.listed ? 'listed building' : '')).toLowerCase() }));
+const kindOf = v => (v.kinds.split('|').find(k => KINDS.test(k)) || v.kinds.split('|')[0] || (v.listed ? 'listed building' : '')).toLowerCase();
+// The Wikidata ids in the tags of map elements, with a point for each (for items that have no coordinates of their own).
+function wikidataIds(elements) {
+  const ids = new Set(), at = {};
+  (elements || []).forEach(e => {
+    const id = e.tags && e.tags.wikidata; if (!/^Q\d+$/.test(id || '')) return;
+    ids.add(id);
+    const g = e.type === 'node' ? [{ lat: e.lat, lon: e.lon }] : e.geometry || (e.members || []).flatMap(m => m.geometry || []);
+    if (g.length && !at[id]) at[id] = { lat: g.reduce((s, q) => s + q.lat, 0) / g.length, lng: g.reduce((s, q) => s + q.lon, 0) / g.length };
   });
+  return { ids: [...ids], at };
+}
+// wbgetentities in chunks of 50 ids; { Q…: entity }.
+async function wbGet(ids, props, langs) {
+  const chunks = []; for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+  const out = {};
+  await Promise.all(chunks.map(async c => {
+    const j = await ATools.fetchJson(`${WDAPI}${langs}&props=${props}&ids=${c.join('|')}`, {}, 15000);
+    if (!j || !j.entities) throw Object.assign(new Error('no entities'), { why: 'Wikidata answered without data.' });
+    Object.assign(out, j.entities);
+  }));
+  return out;
+}
+const claimVals = (e, p) => ((e.claims || {})[p] || []).filter(c => c.rank !== 'deprecated' && c.mainsnak && c.mainsnak.datavalue).map(c => c.mainsnak.datavalue.value);
+async function fromEntities(ids, o, R, at = {}) {
+  const ents = await wbGet(ids, 'claims|labels', 'tr|en'), M = ATUtm.mpd(o.lat), inst = new Set();
+  Object.values(ents).forEach(e => claimVals(e, 'P31').forEach(v => v && v.id && inst.add(v.id)));
+  let labs = {}; if (inst.size) { try { labs = await wbGet([...inst], 'labels', 'en'); } catch (e) { labs = {}; } }
+  const out = [];
+  Object.values(ents).forEach(e => {
+    if (!e || !e.id || e.missing !== undefined) return;
+    const c = claimVals(e, 'P625')[0], pt = c && c.latitude != null ? { lat: +c.latitude, lng: +c.longitude } : at[e.id]; if (!pt) return;
+    const x = (pt.lng - o.lng) * M[0], y = (pt.lat - o.lat) * M[1]; if (Math.abs(x) > R || Math.abs(y) > R) return;
+    const lab = e.labels || {}, name = (lab.tr || lab.en || {}).value; if (!name) return;
+    const kinds = claimVals(e, 'P31').map(v => v && v.id && labs[v.id] && labs[v.id].labels && labs[v.id].labels.en && labs[v.id].labels.en.value).filter(Boolean).join('|'), listed = claimVals(e, 'P1435').length > 0;
+    if (!listed && !KINDS.test(kinds)) return;
+    const hs = claimVals(e, 'P2048').filter(v => v && /Q11573$/.test(v.unit || '') && +v.amount > 0 && +v.amount < 300).map(v => +v.amount);
+    const fl = claimVals(e, 'P1101').map(v => v && +v.amount).filter(v => v > 0);
+    const it = { id: e.id, name, x, y, lat: pt.lat, lng: pt.lng, kinds, listed, height: hs.length ? Math.max(...hs) : null, floors: fl.length ? Math.max(...fl) : null };
+    out.push({ ...it, kind: kindOf(it) });
+  });
+  return out;
+}
+const boxKey = (o, R) => [o.lng.toFixed(3), o.lat.toFixed(3), Math.round(R)].join(',');
+const store = () => { try { return window.localStorage || null; } catch (e) { return null; } };
+async function heritageBox(o, R) {
+  const dLat = R / ATUtm.mpd(o.lat)[1], dLng = R / ATUtm.mpd(o.lat)[0], B = { w: o.lng - dLng, s: o.lat - dLat, e: o.lng + dLng, n: o.lat + dLat };
+  const ck = boxKey(o, R), lk = 'atools.wd.' + ck, ls = store();
+  if (wdCache.has(ck)) return wdCache.get(ck);
+  try { const c = ls && JSON.parse(ls.getItem(lk) || 'null'); if (c && Date.now() - c.t < WD_TTL && Array.isArray(c.v)) return c.v; } catch (e) {}
+  // The box query asks only for the items and their points: any join in it (heritage status, height, kinds) makes the
+  // service take 8 to 40 s or time out (measured at Sinop, 1 km: 1 to 40 s with the joins, 0.3 to 4 s without). Everything
+  // else about those items comes from the entity API, which answers in about half a second.
+  const q = `SELECT ?item ?coord WHERE { SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSouthWest "Point(${B.w} ${B.s})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerNorthEast "Point(${B.e} ${B.n})"^^geo:wktLiteral. } } LIMIT 3000`;
+  const ask = () => ATools.fetchJson(WD + encodeURIComponent(q), { headers: { Accept: 'application/sparql-results+json' } }, WD_TIMEOUT);
+  const p = (async () => {
+    // The items in the box: the Wikidata geosearch first (0.4 to 3.5 s in nine of ten tries at Sinop; one try hung). When it has not
+    // answered after 4 s or fails, the SPARQL box query (one retry) is asked as well and the first answer is used. A full
+    // geosearch (500 items) is topped up from the SPARQL query when that answers.
+    const at = {}, ids = [], add = x => { if (/^Q\d+$/.test(x.id) && !at[x.id] && isFinite(x.lat) && isFinite(x.lng)) { at[x.id] = { lat: +x.lat, lng: +x.lng }; ids.push(x.id); } };
+    const geoSearch = async () => {
+      const g = await ATools.fetchJson(`${WDGEO}${encodeURIComponent(o.lat + '|' + o.lng)}&gsradius=${Math.min(10000, Math.ceil(R * Math.SQRT2) + 10)}`, {}, WD_TIMEOUT);
+      if (!g || !g.query || !Array.isArray(g.query.geosearch)) throw new Error('geosearch');
+      return g.query.geosearch.map(x => ({ id: x.title, lat: x.lat, lng: x.lon }));
+    };
+    const sparqlList = async () => {
+      let j; try { j = await ask(); } catch (e) { await new Promise(r => setTimeout(r, window.ATOOLS_WD_RETRY != null ? window.ATOOLS_WD_RETRY : 1500)); j = await ask(); }   // one retry
+      return (j.results && j.results.bindings || []).map(b => { const m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.coord.value); return m ? { id: b.item.value.split('/').pop(), lat: +m[2], lng: +m[1] } : null; }).filter(Boolean);
+    };
+    let sp = null; const startSparql = () => sp || (sp = sparqlList(), sp.catch(() => {}), sp);
+    const anyOf = ps => new Promise((res, rej) => { let n = 0; ps.forEach(x => x.then(res, e => { if (++n === ps.length) rej(e); })); });
+    const geoP = geoSearch(); geoP.catch(() => {});
+    const first = await Promise.race([geoP.then(r => r, () => null), new Promise(r => setTimeout(() => r('slow'), window.ATOOLS_WD_HEDGE != null ? window.ATOOLS_WD_HEDGE : 4000))]);
+    let list;
+    if (first === 'slow') list = await anyOf([geoP, startSparql()]);
+    else if (first) list = first;
+    else list = await startSparql();
+    list.forEach(add);
+    if (list.length >= 500) { try { (await startSparql()).forEach(add); } catch (e) {} }
+    const v = ids.length ? await fromEntities(ids.slice(0, WD_MAX_IDS), o, R, at) : [];
+    try { if (ls) ls.setItem(lk, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
+    return v;
+  })();
   wdCache.set(ck, p); p.catch(() => wdCache.delete(ck));
   return p;
 }
+// opts.ids / opts.at: the Wikidata ids found in the map data and a point for each (wikidataIds); opts.box = false skips
+// the SPARQL query. Resolves with the landmarks; the array's `partial` names a part that did not answer ('entities' or
+// 'box'); throws when nothing could be read.
+async function heritage(o, R, opts = {}) {
+  const ids = [...new Set((opts.ids || []).filter(id => /^Q\d+$/.test(id)))];
+  const a = ids.length ? fromEntities(ids, o, R, opts.at || {}) : Promise.resolve([]), b = opts.box === false ? Promise.resolve([]) : heritageBox(o, R);
+  const [ra, rb] = await Promise.allSettled([a, b]);
+  if ((ra.status === 'rejected' && rb.status === 'rejected') || (!ids.length && rb.status === 'rejected')) throw (rb.reason || ra.reason);
+  if (ra.status === 'rejected' && !ids.length) throw ra.reason;
+  const byId = new Map();
+  (rb.status === 'fulfilled' ? rb.value : []).forEach(it => byId.set(it.id, it));
+  (ra.status === 'fulfilled' ? ra.value : []).forEach(it => { const old = byId.get(it.id); byId.set(it.id, old ? { ...old, ...it, height: it.height || old.height, floors: it.floors || old.floors, kinds: it.kinds || old.kinds, listed: it.listed || old.listed } : it); });
+  const out = [...byId.values()];
+  out.partial = ra.status === 'rejected' ? 'entities' : rb.status === 'rejected' ? 'box' : null;
+  return out;
+}
 // What ATFabric.masses needs for heights beyond OSM: GHSL (90 m built height and the 10 m height and use classes, from
 // satellite data, ATGhsl.built) and Wikidata landmarks. Any part may be missing; heights then fall back as before.
-async function context(o, R, { ghsl = true, wikidata = true } = {}) {
-  const [g, h] = await Promise.allSettled([ghsl && window.ATGhsl ? ATGhsl.built(o, R) : null, wikidata ? heritage(o, R) : null]);
+async function context(o, R, { ghsl = true, wikidata = true, ids = null } = {}) {
+  const [g, h] = await Promise.allSettled([ghsl && window.ATGhsl ? ATGhsl.built(o, R) : null, wikidata ? heritage(o, R, ids || {}) : null]);
   const G = g.status === 'fulfilled' && g.value ? g.value : null;
   return { ghsl: G, heritage: h.status === 'fulfilled' && h.value ? h.value : [], site: o };
 }
@@ -199,5 +281,5 @@ async function context(o, R, { ghsl = true, wikidata = true } = {}) {
 // When Overpass fails: OpenFreeMap, then Overture.
 async function fallback(q) { try { return await openfreemap(q); } catch (e) { return overture(q); } }
 
-window.ATData = { fallback, openfreemap, ofmTags, overture, mergeBuildings, heritage, context, areaOf, themesOf };
+window.ATData = { fallback, openfreemap, ofmTags, overture, mergeBuildings, heritage, wikidataIds, context, areaOf, themesOf };
 })();

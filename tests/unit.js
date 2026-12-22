@@ -127,6 +127,43 @@ ok(pl.length === 1 && near(Math.abs(TR.signedArea(pl[0].outer)), Math.PI * 240 *
 const T2 = cone(101, 10, (x, y) => 30 + x / 20 - 20 * Math.exp(-(x * x + y * y) / 2e4));   // a slope with a hollow: plate with a hole
 const pl2 = TR.plateRegions(T2, 25);
 ok(pl2.length >= 1 && pl2.some(p => p.holes.length === 1 || p.outer.some(([x]) => near(Math.abs(x), 500, 1e-6))), 'plate on a slope closes along the square edge');
+// Plates on rough ground: every grid point clearly above the level is on the plate and none clearly below it is. (A
+// big outline was once mistaken for a hole and the whole plate lost.)
+{
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const bumps = [...Array(60)].map(() => [rnd() * 200 - 100, rnd() * 200 - 100, 3 + rnd() * 9, rnd() * 8 - 4]);
+  const T = cone(161, 1.25, (x, y) => 12 + x / 12 + bumps.reduce((a, [u, v, r, h]) => a + h * Math.exp(-((x - u) ** 2 + (y - v) ** 2) / (r * r)), 0));
+  let wrong = 0, levels = 0;
+  for (let L = Math.ceil(T.min) + 1; L < T.max; L += 0.5, levels++) {
+    const rg = TR.plateRegions(T, L);
+    for (let j = 2; j < T.n; j += 5) for (let i = 2; i < T.n; i += 5) {
+      const z = T.z[j * T.n + i], q = [-T.half + i * T.step, -T.half + j * T.step];
+      if (Math.abs(z - L) > 0.4 && rg.some(g => TR.inside(q, g.outer) && !g.holes.some(h => TR.inside(q, h))) !== z > L) wrong++;
+    }
+  }
+  ok(!wrong && levels > 20, `plates on rough ground: ${levels} levels, no grid point on the wrong side (${wrong})`);
+}
+// The ground mesh for the files: within the tolerance of every grid point, no cracks, far fewer triangles; thinned lines.
+{
+  const n = 129, T = cone(n, 2, (x, y) => (x < 0 ? 0 : x * x / 400 + 3 * Math.sin(y / 17) * Math.min(1, x / 30)));
+  const g = EX.gridMesh(T.z, n, 2, T.half, 0.05), edges = new Map(), nv = g.pos.length / 3; let area = 0, worst = 0, down = 0;
+  for (let t = 0; t < g.idx.length; t += 3) {
+    const v = [0, 1, 2].map(c => { const k = g.idx[t + c]; return [(g.pos[3 * k] + T.half) / 2, (g.pos[3 * k + 1] + T.half) / 2, g.pos[3 * k + 2]]; }), [a, b, c] = v;
+    const d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (d <= 0) down++; area += d / 2;
+    for (let y = Math.min(a[1], b[1], c[1]); y <= Math.max(a[1], b[1], c[1]); y++) for (let x = Math.min(a[0], b[0], c[0]); x <= Math.max(a[0], b[0], c[0]); x++) {
+      const u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / d, w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / d;
+      if (u >= 0 && w >= 0 && u + w <= 1) worst = Math.max(worst, Math.abs(a[2] + u * (b[2] - a[2]) + w * (c[2] - a[2]) - T.z[y * n + x]));
+    }
+    for (let e = 0; e < 3; e++) { const p = g.idx[t + e], q = g.idx[t + (e + 1) % 3]; edges.set(p * nv + q, (edges.get(p * nv + q) || 0) + 1); }
+  }
+  const border = (p, q) => [0, 1].some(c => Math.abs(g.pos[3 * p + c]) === T.half && g.pos[3 * p + c] === g.pos[3 * q + c]);
+  const cracks = [...edges].filter(([k, c]) => c > 1 || (!edges.has(k % nv * nv + Math.floor(k / nv)) && !border(Math.floor(k / nv), k % nv))).length;
+  const full = 2 * (n - 1) ** 2;
+  ok(area === (n - 1) ** 2 && !down && !cracks && worst <= 0.05 && g.idx.length / 3 < full / 3, `ground mesh for the files: ${g.idx.length / 3} of ${full} triangles, at most ${(worst * 100).toFixed(1)} cm off, no cracks`);
+  const line = [...Array(101)].map((_, i) => [i, 0, i === 50 ? 2 : 0.001 * (i % 2)]), thin = EX.thinLine(line, false, 0.05);
+  const ring = EX.thinLine([[0, 0], [5, 0], [10, 0], [10, 10], [0, 10]], true, 0.05);
+  ok(thin.length === 5 && thin.some(p => p[2] === 2) && ring.length === 4, `lines thinned within 5 cm (${line.length} → ${thin.length} points), a ring stays a ring`);
+}
 // Shaping: a pad levels the ground under a building, a bench levels a road across a slope, a bed never rises downstream.
 const T3 = cone(101, 4, (x, y) => 100 + 0.1 * x);
 const bld = { outer: [[-20, -10], [20, -10], [20, 10], [-20, 10]], holes: [] };
@@ -241,8 +278,17 @@ const laserChecks = (async () => {
   const hol = LZ.hollow(low, 20);
   ok(!inReg(hol[1], [0, 120]) && inReg(hol[1], [0, 230]) && inReg(hol[1], [0, 280]) && inReg(hol[1], [200, 0]) && hol[0].length === 1 && !hol[0][0].holes.length && areaOf(hol[4]) === areaOf(low[4]),
     'hollow plates: cut away under the next plate but for a 20 m rim (and under its street notch), the base and the top plate whole');
+  const rib = LZ.hollow(low, 20, [], { pitch: 120, width: 10 });
+  ok(inReg(rib[1], [0, 60]) && inReg(rib[1], [110, 60]) && inReg(rib[1], [60, 110]) && !inReg(rib[1], [55, 55]) && !inReg(rib[1], [-55, 55]) && !inReg(rib[1], [55, 165]) && inReg(rib[1], [0, 230]) && areaOf(rib[1]) > areaOf(hol[1]) && areaOf(rib[4]) === areaOf(hol[4]),
+    'hollow plates with ribs: bars of 10 m cross the 440 m opening every 110 m, the openings between them stay cut away, the rim and the top plate are as before');
   const lp = LZ.labelPoint(hol[1][0].outer, hol[1][0].holes, 3);
   ok(inReg(hol[1], lp), 'a plate label sits on the plate, not in its hollow');
+  // Guide lines: open polylines, never on a cut line, never over a hole or outside the piece.
+  const gp = LZ.guides({ outer: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [[[40, 40], [40, 60], [60, 60], [60, 40]]], cut: [], score: [[[10, 10], [30, 10], [30, 30], [10, 30]], [[0, 0], [100, 0], [100, 100], [0, 100]]], lines: [[[5, 50], [95, 50]], [[50, 0], [50, 100]]] });
+  const gs = gp.lines, ringL = gs.find(l => l.length === 5);
+  ok(gp.score.length === 0 && ringL && ringL[0].join() === '10,10' && ringL[4].join() === '10,10' && gs.length === 5 && !gs.some(l => l.some(([x, y]) => (x < 0.5 || x > 99.5 || y < 0.5 || y > 99.5) && l.length !== 5)),
+    'guide lines: a building ring becomes an open line from its first point back to it; the plate edge, copied as a guide, is dropped');
+  ok(gs.filter(l => l[0][1] === 50).length === 2 && !gs.some(l => l.some(([x, y]) => x > 40.2 && x < 59.8 && y > 40.2 && y < 59.8)) && gs.filter(l => l[0][0] === 50).length === 2, 'guide lines stop at a hole of the piece and start again on the far side');
   const kml = '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>26.40,40.14,0 26.41,40.14,0 26.41,40.15,0 26.40,40.14,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,2 3,3</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></kml>';
   const kr = IM.fromKml(kml), gj = IM.fromGeoJson({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[26.4, 40.1], [26.5, 40.1], [26.5, 40.2], [26.4, 40.1]]]] } }] });
   const site = { lat: 40.1467, lng: 26.4086 }, z = U.toUtm(site.lat, site.lng);
@@ -253,6 +299,40 @@ const laserChecks = (async () => {
     'boundaries: KML outer ring (holes left out), GeoJSON multipolygon, DXF in metres from the site and in UTM');
   const zz = await GIS.zip([{ name: 'doc.kml', data: kml }, { name: 'files/a.txt', data: 'x'.repeat(500) }]), un = await GIS.unzip(zz);
   ok(un.length === 2 && new TextDecoder().decode(un[0].data) === kml && un[1].data.length === 500, 'KMZ: the ZIP reader gets back what the writer stored and deflated');
+  {
+  // Your own building outlines: GeoJSON, KML and DXF, heights and levels, coordinates found out or declared.
+  const file = (name, str) => ({ name, arrayBuffer: async () => { const b = Buffer.from(str); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } });
+  const osn = { lat: 42.026058, lng: 35.147468 }, Ls = U.local(osn), bsq = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]], llOf = ring => ring.map(([e, n]) => { const g = Ls.ll(e, n); return [g.lng, g.lat]; });
+  const gjb = { type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: { name: 'Hall', Height: '12,5 m' }, geometry: { type: 'Polygon', coordinates: [llOf(bsq(0, 0, 40)), llOf(bsq(10, 10, 10))] } },
+    { type: 'Feature', properties: { 'building:levels': 4 }, geometry: { type: 'MultiPolygon', coordinates: [[llOf(bsq(60, 0, 20))], [llOf(bsq(90, 0, 20))]] } }] };
+  const o1 = await IM.buildings(file('own.geojson', JSON.stringify(gjb)), osn), back1 = Ls.xy(...o1.items[0].rings[0][1]);
+  ok(o1.items.length === 3 && o1.items[0].rings.length === 2 && o1.items[0].height === 12.5 && o1.items[0].label === 'Hall' && o1.items[1].levels === 4 && !o1.items[1].height && o1.crs.mode === 'wgs84' && !o1.crs.assumed && near(back1[0], 40, 0.05) && near(back1[1], 0, 0.05),
+    'own buildings (GeoJSON): polygons with a hole and multipolygons, height "12,5 m" and levels read, WGS 84 found, positions exact');
+  const zS = U.toUtm(osn.lat, osn.lng), proj = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [bsq(0, 0, 30).map(([e, n]) => [zS.e + e, zS.n + n])] } }] };
+  const o2 = await IM.buildings(file('p.geojson', JSON.stringify(proj)), osn), o3 = await IM.buildings(file('p.geojson', JSON.stringify({ ...proj, crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:EPSG::32636' } } })), osn);
+  ok(o2.crs.mode === 'utm' && o2.crs.assumed && /guess/.test(o2.crs.text) && near(Math.hypot(...Ls.xy(...o2.items[0].rings[0][2])), 42.43, 0.1) && o3.crs.mode === 'utm' && !o3.crs.assumed && /EPSG:32636/.test(o3.crs.text),
+    'own buildings: projected numbers without a crs are read as UTM of the site and said to be a guess; a declared UTM crs is used and not a guess');
+  let why = ''; try { await IM.buildings(file('x.geojson', JSON.stringify({ ...proj, crs: { type: 'name', properties: { name: 'EPSG:5254' } } })), osn); } catch (e) { why = e.why; }
+  const o4 = await IM.buildings(file('x.geojson', JSON.stringify({ ...proj, crs: { type: 'name', properties: { name: 'EPSG:5254' } } })), osn, { crs: 'utm' });
+  ok(/EPSG:5254.*cannot read/.test(why) && o4.items.length === 1, 'own buildings: a crs this tool cannot read is said plainly, and the user can still choose the coordinates');
+  const kmlb = '<kml><Document><Placemark><name>Shop</name><ExtendedData><SchemaData><SimpleData name="floors">3</SimpleData></SchemaData></ExtendedData><MultiGeometry>' +
+    [bsq(0, 0, 20), bsq(40, 0, 20)].map((r, k) => `<Polygon><outerBoundaryIs><LinearRing><coordinates>${llOf(r).map(c => c.join(',') + ',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs>${k ? '' : `<innerBoundaryIs><LinearRing><coordinates>${llOf(bsq(5, 5, 5)).map(c => c.join(',')).join(' ')}</coordinates></LinearRing></innerBoundaryIs>`}</Polygon>`).join('') + '</MultiGeometry></Placemark></Document></kml>';
+  const o5 = await IM.buildings(file('own.kml', kmlb), osn);
+  ok(o5.items.length === 2 && o5.items[0].rings.length === 2 && o5.items[1].rings.length === 1 && o5.items.every(i => i.levels === 3 && i.label === 'Shop') && o5.crs.mode === 'wgs84', 'own buildings (KML): two polygons of one placemark, the hole, the name and floors from its data');
+  const dx = (pairs, extra = [], head = []) => [...head, '0', 'SECTION', '2', 'ENTITIES', ...pairs, ...extra, '0', 'ENDSEC', '0', 'EOF'].join('\n');
+  const lw = (r, flag, thick) => ['0', 'LWPOLYLINE', '8', 'B', '90', String(r.length), '70', String(flag), ...(thick ? ['39', String(thick)] : []), ...r.flatMap(([x, y]) => ['10', String(x), '20', String(y)])];
+  const plv = r => ['0', 'POLYLINE', '8', 'B', '66', '1', '70', '1', ...r.flatMap(([x, y]) => ['0', 'VERTEX', '8', 'B', '10', String(x), '20', String(y)]), '0', 'SEQEND'];
+  const dxfb = dx([...lw(bsq(0, 0, 30).slice(0, 4), 1, 9), ...lw(bsq(50, 0, 30), 0), ...plv(bsq(100, 0, 20).slice(0, 4)), ...lw(bsq(150, 0, 20).slice(0, 3), 0)]);
+  const o6 = await IM.buildings(file('own.dxf', dxfb), osn, { crs: 'local' });
+  ok(o6.items.length === 3 && o6.items[0].height === 9 && !o6.items[1].height && near(Ls.xy(...o6.items[1].rings[0][0])[0], 50, 0.05) && o6.crs.mode === 'local' && /metres from the site centre/.test(o6.crs.text),
+    'own buildings (DXF): closed polylines (flag, repeated first point, POLYLINE with vertices) are buildings, open ones are not, a thickness is the height');
+  const dmm = dx([...lw(bsq(0, 0, 20000).slice(0, 4), 1)], [], ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC']);
+  const o7 = await IM.buildings(file('mm.dxf', dmm), osn, { crs: 'local' });
+  ok(near(Ls.xy(...o7.items[0].rings[0][1])[0], 20, 0.05) && /0\.001 m/.test(o7.crs.text), 'own buildings (DXF): a drawing in millimetres is scaled to metres, and the text says so');
+  let w1 = '', w2 = '', w3 = ''; try { await IM.buildings(file('o.dxf', dx(lw(bsq(0, 0, 9).slice(0, 4), 0))), osn); } catch (e) { w1 = e.why; } try { await IM.buildings(file('o.zip', 'x'), osn); } catch (e) { w2 = e.why; } try { await IM.buildings(file('o.geojson', JSON.stringify({ type: 'Point', coordinates: [1, 2] })), osn); } catch (e) { w3 = e.why; }
+  ok(/closed polylines/.test(w1) && /Shapefiles cannot be read/.test(w2) && /polygons/.test(w3), 'own buildings: files with no building outline say so in plain words');
+  }
 })();
 // Shared heights: the same building gets the same height whatever the radius of the call, the source (ids differ
 // between Overpass, OpenFreeMap and Overture) and the tool; a Wikidata item lifts the building it stands in.
@@ -298,26 +378,22 @@ const laserChecks = (async () => {
   const [x0, y0] = GH.moll(0, 0), [xe] = GH.moll(0, 180), [, yn] = GH.moll(90, 0);
   ok(x0 === 0 && y0 === 0 && near(xe, 18040095.7, 1) && near(yn, 9020047.8, 1), 'Mollweide (ESRI:54009): origin, the edge at 180°, the pole');
 }
+// A made-up 10 m GHSL file (Mollweide, 512 × 512 tiles, every tile the same) served by range requests through ctx.fetch.
+// Returns how many requests were made so far.
+function mockGhslFile(raw) {
+  const file = require('./fixtures/ghsl-file.js').ghslFile(raw), state = { asked: 0 };
+  ctx.fetch = async (u, o) => {
+    const [a, b] = o.headers.Range.slice(6).split('-').map(Number); state.asked++;
+    const buf = file.range(a, b);
+    return { status: 206, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) };
+  };
+  return state;
+}
 // GHS-BUILT-C reader against a made-up 10 m file: tiles read by range, local metres to cells within a few metres.
 const ghslChecks = (async () => {
-  const zlib = require('zlib'), W = 3608200, OFFS = 1e6, CNTS = 3e8, DATA = 4e9, NT = Math.ceil(W / 512) * Math.ceil(1800000 / 512);
   // Cells in 50 m stripes by column: 24 (non-residential 15–30 m), then 13 (residential 6–15 m).
   const raw = new Uint8Array(512 * 512); for (let i = 0; i < raw.length; i++) raw[i] = Math.floor((i % 512) / 5) % 2 ? 13 : 24;
-  const tileZ = zlib.deflateSync(raw), head = new DataView(new ArrayBuffer(4096)), le = true;
-  head.setUint16(0, 0x4949); head.setUint16(2, 43, le); head.setUint16(4, 8, le); head.setBigUint64(8, 16n, le);
-  const tags = [[256, 4, 1, W], [257, 4, 1, 1800000], [258, 3, 1, 8], [259, 3, 1, 8], [317, 3, 1, 1], [322, 3, 1, 512], [323, 3, 1, 512], [324, 16, NT, OFFS], [325, 4, NT, CNTS], [33550, 12, 3, 1000], [33922, 12, 6, 1100]];
-  head.setBigUint64(16, BigInt(tags.length), le);
-  tags.forEach(([id, type, cnt, v], i) => { const e = 24 + i * 20; head.setUint16(e, id, le); head.setUint16(e + 2, type, le); head.setBigUint64(e + 4, BigInt(cnt), le); if (type === 3) head.setUint16(e + 12, v, le); else if (type === 4) head.setUint32(e + 12, v, le); else head.setBigUint64(e + 12, BigInt(v), le); });
-  [10, 10, 0].forEach((v, i) => head.setFloat64(1000 + 8 * i, v, le)); [0, 0, 0, -18041000, 9000000, 0].forEach((v, i) => head.setFloat64(1100 + 8 * i, v, le));
-  let asked = 0;
-  ctx.fetch = async (u, o) => {
-    const [a, b] = o.headers.Range.slice(6).split('-').map(Number), out = new DataView(new ArrayBuffer(b - a + 1)); asked++;
-    if (a === 0) new Uint8Array(out.buffer).set(new Uint8Array(head.buffer, 0, b + 1));
-    else if (a >= OFFS && a < CNTS) out.setBigUint64(0, BigInt(DATA), le);
-    else if (a >= CNTS && a < DATA) out.setUint32(0, tileZ.length, le);
-    else new Uint8Array(out.buffer).set(tileZ);
-    return { status: 206, arrayBuffer: async () => out.buffer };
-  };
+  const mock = mockGhslFile(raw);
   try {
     const site = { lat: 40.9875, lng: 29.0263 }, R = 1200, c = await GH.classes(site, R), mG = 1 / U.mpd(site.lat)[0];
     // Points in the middle of a stripe (by the exact projection) must read that stripe's class.
@@ -328,13 +404,37 @@ const ghslChecks = (async () => {
       n++; if (c.at(x, y) !== (Math.floor((Math.floor(col) % 512) / 5) % 2 ? 13 : 24)) bad++;
     }
     const b = c.of([[-8, -8], [8, -8], [8, 8], [-8, 8]]);
-    ok(n > 500 && !bad && c.cells > 50000 && c.share.residential && c.share['non-residential'] && b && /^(residential|non-residential)$/.test(b.use) && asked < 30,
-      `GHS-BUILT-C reader: ${n} points mid-stripe all read their class over 2.4 km (${bad} wrong), ${c.cells} built cells, ${asked} range requests`);
+    ok(n > 500 && !bad && c.cells > 50000 && c.share.residential && c.share['non-residential'] && b && /^(residential|non-residential)$/.test(b.use) && mock.asked < 30,
+      `GHS-BUILT-C reader: ${n} points mid-stripe all read their class over 2.4 km (${bad} wrong), ${c.cells} built cells, ${mock.asked} range requests`);
   } finally { delete ctx.fetch; }
 })();
+// Coverage of the building outlines against the GHS-BUILT-S built-up surface, on a made-up file: 100 m stripes of columns
+// with 60 m² of building in every 10 m cell, every second stripe empty.
+const coverChecks = ghslChecks.then(async () => {
+  const raw = new Uint8Array(512 * 512); for (let i = 0; i < raw.length; i++) raw[i] = Math.floor((i % 512) / 10) % 2 ? 0 : 60;
+  mockGhslFile(raw);
+  try {
+    const site = { lat: 40.9875, lng: 29.0263 }, R = 250, S = await GH.surface(site, R);
+    const stripe = c => Math.floor((c.c % 512) / 10), built = S.cells.filter(c => stripe(c) % 2 === 0), sq = (x, y) => ({ outer: [[x - 5, y - 5], [x + 5, y - 5], [x + 5, y + 5], [x - 5, y + 5]], holes: [] });
+    ok(S.count > 100 && S.count === built.length && near(S.total, 60 * S.count, 1e-6) && S.cells.every(c => Math.abs(c.x) <= R && Math.abs(c.y) <= R), `built-up surface: ${S.count} built cells of the 500 m square, ${Math.round(S.total)} m² of building, none outside the square`);
+    const full = GH.coverage(S, S.cells.map(c => sq(c.x, c.y)), R), half = GH.coverage(S, S.cells.filter(c => Math.floor(stripe(c) / 2) % 2 === 0).map(c => sq(c.x, c.y)), R), none = GH.coverage(S, [], R);
+    ok(full.share > 0.97 && full.gap.length === 0, `coverage: outlines on every built cell give ${Math.round(100 * full.share)} %, no gap cells`);
+    const wrong = half.gap.filter(g => { const c = S.cells.reduce((m, q) => Math.hypot(q.x - g.x, q.y - g.y) < Math.hypot(m.x - g.x, m.y - g.y) ? q : m); return Math.floor(stripe(c) / 2) % 2 === 0; }).length;
+    ok(half.share > 0.4 && half.share < 0.6 && half.gap.length > 0.3 * S.count && wrong <= 0.1 * half.gap.length, `coverage: outlines on half of the built land give ${Math.round(100 * half.share)} %, ${half.gap.length} gap cells (${wrong} on covered land)`);
+    ok(none.share === 0 && none.gap.length === S.count && none.footprint === 0 && none.outlined === 0, 'coverage: no outlines at all give 0 % and every built cell as a gap');
+    // Outlines shifted by 8 m (the two sources never agree to the metre) still count, a hole in a building does not cover.
+    const shifted = GH.coverage(S, S.cells.map(c => sq(c.x + 8, c.y)), R), holed = GH.coverage(S, [{ outer: [[-R, -R], [R, -R], [R, R], [-R, R]], holes: [[[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, y]) => [x * 0.99, y * 0.99])] }], R);
+    ok(shifted.share > 0.9, `coverage: outlines 8 m off still count (${Math.round(100 * shifted.share)} %)`);
+    ok(holed.share < 0.1, `coverage: a building whose hole leaves only a thin rim covers little (${Math.round(100 * holed.share)} %)`);
+    // Walls and bridges are not buildings; too little built-up land gives no share.
+    const wall = GH.coverage(S, S.cells.map(c => ({ ...sq(c.x, c.y), wall: true })), R), tiny = GH.coverage({ ...S, total: 500 }, [], R);
+    ok(wall.share === 0 && tiny.share === null, 'coverage: wall and bridge pieces are not outlines; under 3000 m² of built-up land no share is given');
+  } finally { delete ctx.fetch; }
+});
+
 const { floatTiff } = require('./fixtures/tiff.js');
 // Bare ground: GEM-15 (15 m, UTM) with a lake masked out, GEDTM30 (30 m, lat/lng, predictor 2) filling the lake.
-const bareChecks = ghslChecks.then(async () => {
+const bareChecks = coverChecks.then(async () => {
   const site = { lat: 40.9875, lng: 29.0263 }, u = U.toUtm(site.lat, site.lng, 35, false), gx0 = Math.floor(u.e) - 3000, gy0 = Math.floor(u.n) + 3000;
   const Lc = U.local(site), lake = (lat, lng) => { const [x, y] = Lc.xy(lat, lng); return Math.hypot(x - 200, y) < 150; };
   const gemF = (i, j) => { const X = gx0 + (i + 0.5) * 15, Y = gy0 - (j + 0.5) * 15, ll = U.fromUtm(X, Y, 35, false); return lake(ll.lat, ll.lng) ? NaN : 50 + 0.01 * (X - gx0); };
@@ -426,7 +526,146 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   }
   ok(pages.length >= 18 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
 }
-  Promise.all([sunChecks, laserChecks, ghslChecks, bareChecks, nationalChecks, writerChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+
+// OpenStreetMap time budget and stand-in (assets/atools.js overpass) and its use in ATLand.load, against mocked servers.
+const osmChecks = (async () => {
+  const noop = () => {}, el = () => new Proxy(function () {}, { get: (t, k) => k === 'style' || k === 'classList' || k === 'dataset' ? new Proxy({}, { get: () => noop }) : el(), apply: () => el(), set: () => true });
+  const doc = new Proxy({ currentScript: null, readyState: 'complete', documentElement: el(), body: el(), head: el() }, { get: (t, k) => k in t ? t[k] : k === 'querySelector' ? () => null : k === 'querySelectorAll' ? () => [] : k === 'getElementById' ? () => null : k === 'createElement' ? () => el() : noop });
+  const w = { dispatchEvent: noop, addEventListener: noop }, x = { window: w, document: doc, navigator: { onLine: true }, console, setTimeout, clearTimeout, AbortController, CustomEvent: function () {}, Event: function () {},
+    location: { hostname: 'localhost', search: '', hash: '', href: 'http://localhost/' }, localStorage: { getItem: () => null, setItem: noop }, addEventListener: noop, matchMedia: () => ({ matches: false, addEventListener: noop }), URL };
+  x.self = x; vm.createContext(x);
+  vm.runInContext(fs.readFileSync(path.join(root, 'assets/atools.js'), 'utf8'), x, { filename: 'assets/atools.js' });
+  const AT = w.ATools, sleep = t => new Promise(r => setTimeout(r, t));
+  const Q = '[out:json];way["building"];out geom;', good = (n = 3) => ({ elements: [...Array(n)].map((_, i) => ({ type: 'way', id: i + 1, tags: { building: 'yes' }, geometry: [] })), osm3s: { timestamp_osm_base: 'now' } });
+  const answer = j => ({ ok: true, status: 200, json: async () => j });
+  const standIn = { elements: [{ type: 'way', id: 9, tags: { building: 'yes' }, geometry: [] }], fallback: 'overture' };
+  w.ATData = { fallback: async () => standIn };
+  Object.assign(w, { ATOOLS_OSM_STAGGER: 15, ATOOLS_OSM_RETRY: 15, ATOOLS_OSM_WAIT: 0 });
+  const B = AT.overpassBudget();
+  ok(B.first === 60000 && B.mirror === 30000 && B.standIn === 21000 && B.retries === 10 && AT.overpassServers.length >= 2 && AT.overpassServers.every(u => /^https:/.test(u)) && !AT.overpassServers.some(u => /private\.coffee|kumi/.test(u)),
+    'OpenStreetMap time budget in one place: first server 60 s, mirrors 30 s, stand-in after 21 s; the servers with a missing database are not asked');
+  ok(AT.MAX_HALF === 2500 && AT.clampHalf(9999) === 2500 && AT.clampHalf(2500) === 2500 && AT.clampHalf(500) === 500 && AT.clampHalf(NaN) === 1 && AT.clampHalf(-5) === 1,
+    'size guard: no area is larger than a 5 km square (half 2500 m); anything bigger or not a number is brought back');
+  const withFetch = async (fn, run) => { x.fetch = fn; try { return await run(); } finally { delete x.fetch; } };
+  // An XML page and a runtime error answered with 200 are failures: the next server's answer is used.
+  let calls = [];
+  let r = await withFetch(async u => { calls.push(u); return calls.length === 1 ? { ok: true, status: 200, json: async () => { throw new SyntaxError('xml'); } } : calls.length === 2 ? answer({ remark: 'runtime error: open64: 2 No such file', elements: [] }) : answer(good()); },
+    () => AT.overpass(Q, 60000, { direct: true }));
+  ok(r.elements.length === 3 && calls.length === 3, `an XML answer and a "runtime error" answer count as failures (${calls.length} servers asked, the third answered)`);
+  // Hedging: the first server hangs, the second answers; the stand-in is not used when OpenStreetMap answers in time.
+  calls = [];
+  r = await withFetch(async (u, o) => { calls.push(u); return calls.length === 1 ? new Promise((_, rej) => o.signal.addEventListener('abort', () => rej(Object.assign(new Error('abort'), { name: 'AbortError' })))) : answer(good(4)); },
+    () => AT.overpass(Q, 60000, { standInAfter: 400 }));
+  ok(r.elements.length === 4 && !r.fallback && calls.length === 2, 'standInAfter: a server that does not answer is passed over after the stagger; OpenStreetMap answered, no stand-in');
+  // Slow OpenStreetMap: the stand-in is used after standInAfter, the answer comes later through onOsm.
+  let late = null, gaveUp = false, t0 = Date.now();
+  r = await withFetch(async () => { await sleep(300); return answer(good(5)); }, async () => {
+    const j = await AT.overpass(Q, 60000, { standInAfter: 60, onOsm: v => { late = v; }, onGiveUp: () => { gaveUp = true; } });
+    const used = Date.now() - t0, early = late; await sleep(900); return { j, used, early };
+  });
+  ok(r.j.fallback === 'overture' && r.early === null && late && late.elements.length === 5 && !gaveUp, `a slow OpenStreetMap: the stand-in is used after the wait, before OpenStreetMap has answered (${r.used} ms), the OpenStreetMap answer follows through onOsm`);
+  // OpenStreetMap never answers: onGiveUp after the retries; a stand-in that fails too throws the OpenStreetMap error.
+  late = null; gaveUp = false;
+  r = await withFetch(async () => { throw new TypeError('down'); }, async () => { const j = await AT.overpass(Q, 60000, { standInAfter: 30, onOsm: v => { late = v; }, onGiveUp: () => { gaveUp = true; } }); await sleep(1500); return j; });
+  ok(r.fallback === 'overture' && !late && gaveUp, 'OpenStreetMap that never answers: the stand-in stays and onGiveUp is called after the retries');
+  w.ATData = { fallback: async () => { throw new Error('none'); } };
+  let threw = false; await withFetch(async () => { throw new TypeError('down'); }, () => AT.overpass(Q, 60000, { standInAfter: 20 })).catch(() => { threw = true; });
+  ok(threw, 'neither OpenStreetMap nor the stand-in answers: an error, not an empty model');
+  // ATLand.load with standInAfter: both parts use the stand-in; late() gives the OpenStreetMap elements once both have answered.
+  const LA = ctx.window.ATLand; ctx.ATools = { overpass: null };
+  const cbs = {};
+  ctx.ATools.overpass = async (q, ms, o) => {
+    if (o && o.direct) throw new Error('no forts');
+    const part = /building/.test(q) && !/highway/.test(q) ? 'buildings' : 'rest';
+    cbs[part] = o;
+    return { elements: [{ type: 'way', id: part === 'rest' ? 100 : 200, tags: part === 'rest' ? { highway: 'residential' } : { building: 'yes' }, geometry: [] }], fallback: 'openfreemap' };
+  };
+  const site = { lat: 41.6778, lng: 26.5559 };
+  const L = await LA.load(site, 500, { standInAfter: 20000 });
+  ok(L.late && L.late.parts.length === 2 && L.fallback === 'openfreemap' && L.elements.length === 2, 'ATLand.load with a stand-in names the parts waiting for OpenStreetMap');
+  let got = null; L.late((j, parts) => { got = { j, parts }; });
+  cbs.buildings.onOsm({ elements: [{ type: 'way', id: 1, tags: { building: 'yes' }, geometry: [] }, { type: 'way', id: 2, tags: { building: 'yes' }, geometry: [] }], osm3s: { timestamp_osm_base: 't' } });
+  ok(got === null, 'the update waits until every part that used a stand-in has answered');
+  cbs.rest.onOsm({ elements: [{ type: 'way', id: 3, tags: { highway: 'service' }, geometry: [] }], osm3s: { timestamp_osm_base: 't' } });
+  ok(got && got.parts.length === 2 && got.j.elements.length === 3 && !got.j.fallback && got.j.failed.length === 0 && !got.j.elements.some(e => e.id === 100 || e.id === 200), 'when both answered, the OpenStreetMap elements replace the stand-in ones (no stand-in left)');
+  const L2 = await LA.load(site, 500, { standInAfter: 20000 });
+  let got2 = 'x'; L2.late((j, parts) => { got2 = { j, parts }; });
+  cbs.buildings.onOsm({ elements: [{ type: 'way', id: 1, tags: { building: 'yes' }, geometry: [] }] }); cbs.rest.onGiveUp();
+  ok(got2 && got2.parts.length === 1 && got2.j.fallback === 'openfreemap' && got2.j.elements.length === 2, 'one part answered and one gave up: the answered part replaces its stand-in, the other stays');
+  const L3 = await LA.load(site, 500, { standInAfter: 20000 });
+  let got3 = 'x'; L3.late((j, parts) => { got3 = { j, parts }; });
+  cbs.buildings.onGiveUp(); cbs.rest.onGiveUp();
+  ok(got3 && got3.j === null, 'both gave up: null, the model keeps its stand-in');
+})();
+
+// Wikidata landmarks: the entity API for the ids that the map data names (main path), the SPARQL box query as a second
+// source with one retry and a cache, and a failure that is reported instead of an empty list.
+const wikidataChecks = (async () => {
+  const D = ctx.window.ATData, site = { lat: 41.6778, lng: 26.5559 }, mpd = U.mpd(site.lat);
+  const store = {}; ctx.window.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  ctx.window.ATOOLS_WD_RETRY = 0;
+  const els = [{ type: 'relation', id: 1, tags: { building: 'mosque', wikidata: 'Q184534' }, members: [{ role: 'outer', geometry: [{ lat: 41.6778, lon: 26.5559 }, { lat: 41.6780, lon: 26.5561 }] }] },
+    { type: 'node', id: 2, lat: 41.678, lon: 26.556, tags: { wikidata: 'Q2' } }, { type: 'way', id: 3, tags: { building: 'yes', wikidata: 'bad' }, geometry: [] }, { type: 'way', id: 4, tags: { building: 'yes' }, geometry: [] }];
+  const W = D.wikidataIds(els);
+  ok(W.ids.join() === 'Q184534,Q2' && Math.abs(W.at.Q184534.lat - 41.6779) < 1e-6 && W.at.Q2.lng === 26.556, 'wikidataIds: the ids in the tags of relations and nodes (not a malformed one), each with a point');
+  const claim = (p, value, rank) => ({ [p]: [{ rank: rank || 'normal', mainsnak: { datavalue: { value } } }] });
+  const ent = (id, label, claims) => ({ id, labels: label ? { tr: { value: label } } : {}, claims });
+  const entities = {
+    Q184534: ent('Q184534', 'Selimiye Camii', { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P2048', { amount: '+71', unit: 'http://www.wikidata.org/entity/Q11573' }), ...claim('P1435', { id: 'Q1' }), ...claim('P31', { id: 'Q32815' }) }),
+    Q2: ent('Q2', 'A hotel', { ...claim('P31', { id: 'Q27686' }), ...claim('P2048', { amount: '+30', unit: 'http://www.wikidata.org/entity/Q11573' }) }),
+    Q3: ent('Q3', 'Feet tower', { ...claim('P625', { latitude: 41.6781, longitude: 26.5562 }), ...claim('P2048', { amount: '+200', unit: 'http://www.wikidata.org/entity/Q3710' }), ...claim('P31', { id: 'Q200' }) }),
+    Q4: ent('Q4', 'Far castle', { ...claim('P625', { latitude: 41.70, longitude: 26.60 }), ...claim('P31', { id: 'Q23413' }) }),
+    Q5: ent('Q5', null, { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P1435', { id: 'Q1' }) }),
+    Q77: ent('Q77', 'Box Hamam', { ...claim('P31', { id: 'Q90' }), ...claim('P2048', { amount: '+14', unit: 'http://www.wikidata.org/entity/Q11573' }) }) };
+  const labels = { Q32815: 'mosque', Q27686: 'hotel', Q200: 'tower', Q23413: 'castle', Q90: 'hammam' };
+  let urls = [], sparql = 0, sparqlFail = 1, geo = 0, geoFail = true, geoHang = false;
+  const sparqlAnswer = { results: { bindings: [{ item: { value: 'http://www.wikidata.org/entity/Q77' }, coord: { value: `Point(${site.lng + 30 / mpd[0]} ${site.lat + 20 / mpd[1]})` } }] } };
+  ctx.ATools = { fetchJson: async url => {
+    urls.push(url);
+    if (/list=geosearch/.test(url)) { geo++; if (geoHang) return new Promise(() => {}); if (geoFail) throw Object.assign(new Error('timeout'), { why: 'The data server took too long to answer.' });
+      const [la, ln] = decodeURIComponent(/gscoord=([^&]*)/.exec(url)[1]).split('|').map(Number); return { query: { geosearch: [{ title: 'Q77', lat: la + 20 / mpd[1], lon: ln + 30 / mpd[0] }, { title: 'bad', lat: 1, lon: 1 }] } }; }
+    if (/query\.wikidata\.org/.test(url)) { sparql++; if (sparql <= sparqlFail) throw Object.assign(new Error('timeout'), { why: 'The data server took too long to answer.' });
+      const pts = [...decodeURIComponent(url).matchAll(/Point\(([-\d.]+) ([-\d.]+)\)/g)].map(m => [+m[1], +m[2]]); sparqlAnswer.results.bindings[0].coord.value = `Point(${(pts[0][0] + pts[1][0]) / 2} ${(pts[0][1] + pts[1][1]) / 2})`; return sparqlAnswer; }
+    const ids = decodeURIComponent((/ids=([^&]*)/.exec(url) || [])[1] || '').split('|'), claimsOn = /props=claims/.test(url), out = {};
+    ids.forEach(id => { if (claimsOn && entities[id]) out[id] = entities[id]; else if (!claimsOn && labels[id]) out[id] = { id, labels: { en: { value: labels[id] } } }; else out[id] = { id, missing: '' }; });
+    return { entities: out };
+  } };
+  // Entity API first; the SPARQL box query fails twice (the retry too): the list still has the landmark, the gap is named.
+  sparqlFail = 99;
+  let r = await D.heritage(site, 500, { ids: ['Q184534', 'Q2', 'Q3', 'Q4', 'Q5'], at: W.at });
+  const sel = r.find(i => i.id === 'Q184534');
+  ok(r.length === 2 && sel && sel.height === 71 && sel.listed && sel.kind === 'mosque' && sel.name === 'Selimiye Camii' && r.partial === 'box' && sparql === 2,
+    `Wikidata entity API: Selimiye Camii with 71 m, listed, a mosque; a hotel, a height in feet, a far castle and an unnamed item are left out; the box query tried twice and its failure is named (partial: ${r.partial})`);
+  ok(r.some(i => i.id === 'Q3') === false || r.find(i => i.id === 'Q3').height === null, 'a height not in metres is ignored');
+  // The entity API fails: both parts need it, so the whole step fails.
+  sparql = 0; sparqlFail = 0; const site2 = { lat: 41.0, lng: 28.9 };
+  const savedFetch = ctx.ATools.fetchJson; ctx.ATools.fetchJson = async (url, o) => { if (/wbgetentities/.test(url)) throw Object.assign(new Error('x'), { why: 'down' }); return savedFetch(url, o); };
+  let down = false; await D.heritage(site2, 500, { ids: ['Q184534'], at: {} }).catch(() => { down = true; });
+  ok(down, 'the entity API down: the items of the box query cannot be named either, so it is an error (the step shows "not reached" and Retry), not an empty list');
+  ctx.ATools.fetchJson = savedFetch;
+  // The box query alone (no ids in the map data): one retry after a failure, then it is cached for the next call and in localStorage.
+  sparql = 0; sparqlFail = 1; urls = []; const site3 = { lat: 41.6778, lng: 26.5559 };
+  r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
+  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && r[0].kind === 'hammam' && !/OPTIONAL|P1435|P2048/.test(decodeURIComponent(urls.find(u => /query\.wikidata/.test(u)))) && !r.partial && Object.keys(store).some(k => /^atools\.wd\./.test(k)), `the SPARQL box query lists only items and points (no joins, which time out), is retried once (${sparql} calls), the entity API names them (Box Hamam, 14 m, a hammam) and the answer is kept in localStorage`);
+  const n0 = urls.length; r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
+  ok(urls.length === n0 && r.length === 1, 'the same site again does not ask Wikidata again');
+  // The geosearch answers: the SPARQL service is not asked at all.
+  geoFail = false; sparql = 0; geo = 0; urls = [];
+  r = await D.heritage({ lat: 41.2, lng: 29.2 }, 500, {});
+  ok(geo === 1 && sparql === 0 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && !r.partial && /gsradius=7\d\d(&|$)/.test(urls[0]), `the geosearch lists the items in the box (radius ${(/gsradius=(\d+)/.exec(urls[0]) || [])[1]} m for a 1 km square), the entity API names them, the SPARQL service is not asked (${sparql} calls)`);
+  // The geosearch hangs: after the hedge delay the SPARQL box query is asked too, and its answer is used.
+  geoHang = true; ctx.window.ATOOLS_WD_HEDGE = 15; sparql = 0; sparqlFail = 0; geo = 0;
+  r = await D.heritage({ lat: 41.3, lng: 29.3 }, 500, {});
+  ok(geo === 1 && sparql === 1 && r.length === 1 && r[0].name === 'Box Hamam', 'a geosearch that does not answer: the SPARQL box query is asked as well after a short wait and the first answer is used');
+  geoHang = false; delete ctx.window.ATOOLS_WD_HEDGE; geoFail = true;
+  // Nothing answers: an error, so that the step shows "not reached" and Retry.
+  sparql = 0; sparqlFail = 99; let threw = false; await D.heritage({ lat: 40.5, lng: 27.5 }, 500, {}).catch(() => { threw = true; });
+  ok(threw, 'no ids and the box query failing: an error, not an empty list');
+  // More than 50 ids go in chunks of 50.
+  urls = []; await D.heritage(site, 500, { ids: [...Array(120)].map((_, i) => 'Q' + (1000 + i)), box: false });
+  ok(urls.filter(u => /props=claims/.test(u)).length === 3, '120 Wikidata ids are read in three requests of at most 50');
+})();
+  Promise.all([sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
@@ -449,11 +688,35 @@ for (let j = 0; j < n7; j++) for (let i = 0; i < n7; i++) pos7.set([i, j, 0], 3 
 for (let j = 0; j + 1 < n7; j++) for (let i = 0; i + 1 < n7; i++) { const a = j * n7 + i; idx7.push(a, a + 1, a + n7 + 1, a, a + n7 + 1, a + n7); }
 const X7 = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain', [200, 200, 200]], ['Vegetation::Trees', [100, 140, 90]]], meshes: [{ name: 'g', layer: 'Terrain', pos: pos7, idx: Uint32Array.from(idx7) }], lines: [], points: [],
   blocks: { TREE: { layer: 'Vegetation::Trees', pos: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 1]), idx: new Uint32Array([0, 1, 2]) } }, inserts: [{ block: 'TREE', layer: 'Vegetation::Trees', p: [1, 2, 3], s: [2, 2, 8] }] };
-const d7 = EX.writeDxf(X7), counts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[1]);
+const d7 = EX.writeDxf(X7), counts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[1]), faceCounts = [...d7.matchAll(/\n70\n64\n71\n(\d+)\n72\n(\d+)/g)].map(m => +m[2]);
+ok(faceCounts.length >= 2 && faceCounts.every(c => c <= 32767), `DXF: no polyface chunk has more than 32767 faces (the face count is 16-bit; AutoCAD refuses the file otherwise): ${faceCounts.join(', ')}`);
 ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation-Trees\n2\nTREE/.test(d7), `DXF: ${counts.length} polyface chunks under 32767 vertices, tree inserted as a block`);
+{ // AutoCAD refuses an R12 layer name with a space ("Improper table entry name"): no layer name in the file may hold one.
+  const Xs = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain::Contours index', [90, 84, 74]], ['Buildings::Walls and towers', [205, 190, 165]], ['Metro (underground)', [180, 80, 60]], ['Analysis::Flood (under 2 m above water)', [60, 100, 160]], ['Analysis::Flood (under 2 m above wave)', [60, 100, 160]], ['Land cover::Bare ground, sand, rock', [200, 190, 150]]], meshes: [], points: [], lines: [{ layer: 'Terrain::Contours index', pts: [[0, 0, 0], [1, 1, 0]] }] };
+  const dd = EX.writeDxf(Xs).split('\n'), names = dd.filter((v, i) => dd[i - 1] === '2' && dd[i - 2] === 'LAYER' || dd[i - 1] === '8');
+  ok(names.length >= 4 && names.every(v => /^[A-Za-z0-9_-]{1,31}$/.test(v)) && new Set(dd.filter((v, i) => dd[i - 1] === '2' && dd[i - 2] === 'LAYER').map(v => v.toUpperCase())).size === 7, `DXF: layer names have only letters, digits, _ and -, at most 31 characters, and stay unique (${[...new Set(names)].join(', ')})`);
+}
 // Laser sheets: every piece lands inside a sheet.
-const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
-ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+{
+  const rect = (w, h, x = 0, y = 0) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], at = it => { const xs = it.p.outer.map(q => q[0] + it.dx), ys = it.p.outer.map(q => q[1] + it.dy); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  // Small pieces go into the opening of a big one, tall pieces are turned to fit, and nothing touches anything else.
+  const frame = { outer: rect(200, 200), holes: [rect(150, 150, 25, 25).reverse()], label: 'f' }, smalls = [0, 1, 2].map(k => ({ outer: rect(40, 40), holes: [], label: 's' + k }));
+  const nest = EX.pack([frame, ...smalls], 210, 210, 4, { mode: 'shape' }), bx = nest[0].items.map(at), fr = bx.find(b => b.x1 - b.x0 > 190);
+  ok(nest.length === 1 && bx.length === 4 && bx.filter(b => b !== fr).every(b => b.x0 > fr.x0 + 25 && b.x1 < fr.x1 - 25 && b.y0 > fr.y0 + 25 && b.y1 < fr.y1 - 25), 'true-shape nesting: three small pieces sit in the opening of a frame, all on one sheet');
+  const tall = EX.pack([{ outer: rect(100, 250), holes: [], label: 't' }], 300, 120, 4, { mode: 'shape' }), tall2 = EX.pack([{ outer: rect(100, 250), holes: [], label: 't' }], 300, 120, 4, { mode: 'rect' });
+  ok([tall, tall2].every(t => t.length === 1 && !t[0].over && (b => b.x1 <= 296 && b.y1 <= 116 && b.x0 >= 4 && b.y0 >= 4)(at(t[0].items[0]))), 'packing turns a long piece by 90° so it fits the sheet (shape and rectangle packing)');
+  const many = [...Array(14)].map((_, k) => ({ outer: rect(20 + (k * 7) % 31, 15 + (k * 11) % 37), holes: [], label: String(k) }));
+  ['shape', 'rect'].forEach(mode => {
+    const r = EX.pack(many, 160, 140, 4, { mode }), bs = r.flatMap(sheet => sheet.items.map(it => ({ sheet, ...at(it) })));
+    const clash = bs.some((a, i) => bs.some((b, j) => j > i && a.sheet === b.sheet && a.x0 < b.x1 + 3 && b.x0 < a.x1 + 3 && a.y0 < b.y1 + 3 && b.y0 < a.y1 + 3)), inside = bs.every(b => b.x0 >= 3.9 && b.y0 >= 3.9 && b.x1 <= 156.1 && b.y1 <= 136.1);
+    ok(bs.length === 14 && !clash && inside && r.length <= EX.pack(many, 160, 140).length, `${mode} packing: 14 rectangles, none closer than the gap, all inside the margins, on ${r.length} sheets (shelves: ${EX.pack(many, 160, 140).length})`);
+  });
+  const sh = EX.pack([...Array(9)].map((_, k) => ({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], holes: [], label: String(k) })), 400, 300);
+  ok(sh.length === 3 && sh.every(s => s.items.every(it => it.p.outer.every(([x, y]) => x + it.dx >= 0 && x + it.dx <= 400 && y + it.dy >= 0 && y + it.dy <= 300))), `laser pieces packed on ${sh.length} sheets inside the edges`);
+  const tilt = 0.52, tr = [[0, 0], [40, 0], [40, 10], [0, 10]].map(([x, y]) => [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)]), A = LZ.rectAngle(tr);
+  const rr = tr.map(([x, y]) => [x * Math.cos(-A) - y * Math.sin(-A), x * Math.sin(-A) + y * Math.cos(-A)]), bw = Math.max(...rr.map(q => q[0])) - Math.min(...rr.map(q => q[0])), bh = Math.max(...rr.map(q => q[1])) - Math.min(...rr.map(q => q[1]));
+  ok(Math.abs(bw * bh - 400) < 1e-6, 'a tilted block is turned onto its minimum-area rectangle (40 × 10 mm, area 400)');
+}
 
 // glTF, COLLADA, 3MF and IFC from one small scene: a 3 × 3 ground, a 10 × 8 × 12 m building, a contour, a label, a
 // tree; with a made-up UTM origin, so the centred writers take it off and record it.
@@ -552,3 +815,71 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   ok(D.length >= 7 && D.every(b => b.z1 >= 50.2 && b.z1 < 51) && D.every(b => b.z1 - b.z0 > 1), `bridges: a 40 m deck stays at the level of its banks (${Math.min(...D.map(b => b.z1)).toFixed(1)}–${Math.max(...D.map(b => b.z1)).toFixed(1)} m) over a 12 m deep valley`);
 }
 
+
+// Landmarks by rule: historic and religious areas with no building tag, minaret and monument nodes, underground
+// buildings left out, domes on plain mosques, and the metro as its own layer.
+{
+  const LA = ctx.window.ATLand, site = { lat: 41.6781, lng: 26.5592 }, J = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'selimiye.json'), 'utf8'));
+  const flat = () => 0, ms = F.masses(J, site, 400, { ground: flat });
+  const lay = LA.parse(J, site, 400);
+  ok(lay.spires.length === 4 && lay.spires.every(s => s.kind === 'minaret' && !s.h), `Selimiye: four minaret nodes are read (${lay.spires.length})`);
+  const sp = LA.spireSolids(lay, ms, [], flat);
+  ok(sp.length === 4 && sp.every(s => s.spire === 'minaret' && s.height >= 30 && s.height <= 71 && s.lod2.tris.length > 40 && s.est), `Selimiye: four minarets next to the dome, ${sp.map(s => Math.round(s.height)).join(', ')} m, estimated (${sp[0] && sp[0].est})`);
+  const wd = LA.spireSolids(lay, [{ outer: [[-20, -20], [20, -20], [20, 20], [-20, 20]], holes: [], tags: { building: 'mosque' }, est: 'wikidata', height: 71, z0: 0, z1: 71 }, ...ms.slice(0, 0)], [], flat);
+  ok(wd.every(s => s.height <= 71) && LA.spireSolids({ spires: [{ p: [0, 0], kind: 'minaret', h: 52, name: '' }] }, [], [], flat)[0].known, 'a minaret height in the data wins; a Wikidata mosque height lifts the rule');
+  ok(LA.spireSolids({ spires: [{ p: [3, 3], kind: 'minaret', h: null, name: '' }] }, [{ outer: [[0, 0], [10, 0], [10, 10], [0, 10]], holes: [], tags: { building: 'yes', 'building:part': 'yes', 'tower:type': 'minaret' }, part: true }], [], flat).length === 0, 'a node inside a minaret building part is not built twice');
+
+  // A caravanserai multipolygon with no building tag becomes a building with a landmark rule height; the metro
+  // station under the ground and a historic outline around real buildings do not.
+  const sq = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }));
+  const rel = (tags, g) => ({ type: 'relation', id: 1, tags: { type: 'multipolygon', ...tags }, members: [{ type: 'way', role: 'outer', geometry: g }] });
+  const way = (tags, g) => ({ type: 'way', id: 2, tags, geometry: g });
+  const j2 = { elements: [rel({ historic: 'caravanserai', name: 'Test Han' }, sq(0, 0, 60)), way({ building: 'train_station', layer: '-1', name: 'Deep Station' }, sq(100, 0, 50)), way({ building: 'yes', location: 'underground' }, sq(200, 0, 30)), way({ building: 'yes', tunnel: 'yes' }, sq(300, 0, 30)),
+    way({ historic: 'monastery', name: 'Big Yard' }, sq(-200, -200, 100)), way({ building: 'yes' }, sq(-180, -180, 30)), way({ building: 'yes' }, sq(-160, -150, 40)),
+    way({ building: 'mosque', religion: 'muslim', name: 'Plain Cami' }, sq(-300, 100, 24)), way({ building: 'mosque', religion: 'muslim', 'roof:shape': 'flat' }, sq(-300, 200, 24)), way({ building: 'mosque' }, sq(-300, 300, 24)), way({ building: 'yes' }, sq(100, 100, 20))] };
+  const m2 = F.masses(j2, site, 600, { ground: flat });
+  const han = m2.find(b => b.tags.historic === 'caravanserai');
+  ok(han && han.est === 'landmark rule' && han.height === 9 && han.landmark === 'Test Han' && !han.known, `a caravanserai relation without a building tag is a 9 m building by rule (${han && han.height} m, ${han && han.est})`);
+  ok(!m2.some(b => b.tags.name === 'Deep Station' || b.tags.location === 'underground' || b.tags.tunnel === 'yes'), 'underground buildings (layer -1, location=underground, tunnel=yes) are not extruded');
+  ok(!m2.some(b => b.tags.historic === 'monastery') && m2.filter(b => b.tags.building === 'yes').length === 3, 'a historic outline around real buildings adds no block');
+  ok(F.underground({ layer: '-2' }) && !F.underground({ layer: '1' }) && !F.underground({ building: 'yes' }) && !F.underground({ tunnel: 'building_passage' }), 'underground() reads layer, location and tunnel');
+  // Domes by rule: only a mosque with religion=muslim, no roof:shape and a nearly square hall.
+  const withRoofs = F.roofs(m2, { floorH: 3, guess: false });
+  const cami = m2.find(b => b.tags.name === 'Plain Cami'), flatM = m2.find(b => b.tags['roof:shape'] === 'flat'), noRel = m2.find(b => b.tags.building === 'mosque' && !b.tags.religion);
+  ok(cami && cami.roof && cami.roof.kind === 'dome' && cami.roof.guessed && cami.lod2 && !flatM.roof && !noRel.roof, `a plain square mosque gets a dome by rule (rise ${cami && cami.roof && cami.roof.h.toFixed(1)} m), flagged guessed; others stay as mapped`);
+  // Monuments: a height in the data makes an obelisk, none a small marker; nothing on a footprint.
+  const mon = LA.parse({ elements: [{ type: 'node', id: 5, lat: site.lat, lon: site.lng, tags: { historic: 'monument', height: '25', name: 'Test Anıtı' } }, { type: 'node', id: 6, lat: site.lat + 0.001, lon: site.lng, tags: { historic: 'memorial', memorial: 'plaque' } }, { type: 'node', id: 7, lat: site.lat + 0.002, lon: site.lng, tags: { historic: 'monument' } }] }, site, 400);
+  const ms3 = LA.spireSolids(mon, [], [], flat);
+  ok(mon.monuments.length === 2 && ms3.length === 2 && ms3.find(m => m.known).height === 25 && ms3.find(m => !m.known).height === 2.5 && ms3.find(m => !m.known).est === 'marker', 'monuments: tagged height gives a 25 m obelisk, no height only a 2.5 m marker, plaques are skipped');
+  ok(LA.spireSolids({ monuments: [{ p: [0, 0], h: 25, kind: 'monument', name: '' }] }, [{ outer: [[-5, -5], [5, -5], [5, 5], [-5, 5]], holes: [], tags: {} }], [], flat).length === 0, 'a monument that stands on a building footprint is not drawn');
+  const wdm = LA.spireSolids({ monuments: [{ p: [0, 0], h: null, kind: 'monument', name: '' }] }, [], [{ x: 4, y: 3, height: 40, name: 'Test Obelisk', kind: 'obelisk' }], flat);
+  ok(wdm.length === 1 && wdm[0].height === 40 && wdm[0].est === 'wikidata', 'a monument with no height takes the Wikidata height within 25 m');
+  // Metro: subway ways in a tunnel are their own layer, not rails.
+  const mt = LA.parse({ elements: [{ type: 'way', id: 9, tags: { railway: 'subway', tunnel: 'yes', layer: '-3', ref: 'M1', name: 'Kızılay' }, geometry: [{ lat: site.lat, lon: site.lng }, { lat: site.lat + 0.001, lon: site.lng }] }, { type: 'way', id: 10, tags: { railway: 'rail' }, geometry: [{ lat: site.lat, lon: site.lng }, { lat: site.lat + 0.001, lon: site.lng }] }] }, site, 400);
+  ok(mt.metro.length === 1 && mt.metro[0].line === 'M1' && mt.rails.length === 1, 'metro lines under the ground are a separate layer from rails');
+  const q = LA.query('1,2,3,4');
+  ok(/historic/.test(q) && /place_of_worship/.test(q) && /minaret/.test(q) && /monument/.test(q), 'the building query asks for historic areas, minaret and monument nodes');
+}
+
+// A mosque complex with a heightless dome part and a Wikidata height (the minaret height, 71 m): the height goes to the
+// minarets, the dome part stands at the hall height, the outline stays low (Selimiye).
+{
+  const LA = ctx.window.ATLand, site = { lat: 41.6781, lng: 26.5592 }, g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }));
+  const J2 = { elements: [{ type: 'way', id: 1, tags: { building: 'mosque', religion: 'muslim', name: 'Kompleks Camii' }, geometry: g(-40, -40, 80, 70) }, { type: 'way', id: 2, tags: { 'building:part': 'yes', 'roof:shape': 'dome' }, geometry: g(-17, -17, 34, 34) },
+    { type: 'node', id: 3, lat: site.lat + 45 / 111000, lon: site.lng + 45 / 83000, tags: { man_made: 'tower', 'tower:type': 'minaret' } }] };
+  const ms = F.masses(J2, site, 300, { ground: () => 0, heritage: [{ x: 0, y: 0, height: 71, name: 'Kompleks Camii', kind: 'mosque' }] }), out = ms.find(b => !b.part), dome = ms.find(b => b.part);
+  ok(out.height === 9 && out.towerH === 71 && dome.height > 35 && dome.height <= 45, `mosque complex: outline ${out.height} m, dome part ${Math.round(dome.height)} m (a 71 m Wikidata height goes to the minarets)`);
+  const sp = LA.spireSolids({ spires: [{ p: [45, 45], kind: 'minaret', h: null, name: '' }] }, ms, [], () => 0);
+  ok(sp.length === 1 && sp[0].height === 71, `the minaret takes the Wikidata height (${sp[0] && sp[0].height} m)`);
+}
+
+// A long mosque outline (hall + courtyard, Üç Şerefeli): a square hall at the end facing Mecca (south-east here) with a
+// rule dome, and an 8 m courtyard behind it. A squarish large outline (Eski Cami) is left as one block without a dome.
+{
+  const site = { lat: 41.6781, lng: 26.5592 }, g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }));
+  const J3 = { elements: [{ type: 'way', id: 1, tags: { building: 'mosque', religion: 'muslim', name: 'Uzun Cami' }, geometry: g(-35, -20, 70, 40) }, { type: 'way', id: 2, tags: { building: 'mosque', religion: 'muslim', name: 'Kare Cami' }, geometry: g(200, 0, 55, 55) }] };
+  const ms = F.masses(J3, site, 400, { ground: () => 0 }); F.roofs(ms, { floorH: 3 });
+  const hall = ms.find(b => b.domeRule), court = ms.find(b => b.court), sq = ms.find(b => b.tags.name === 'Kare Cami');
+  ok(hall && court && Math.min(...hall.outer.map(p => p[0])) > -5.5 && Math.max(...court.outer.map(p => p[0])) < -4.5 && court.height === 8 && hall.roof && hall.roof.kind === 'dome' && hall.height > 12, `long mosque: hall at the Mecca end (${hall && Math.round(hall.outer[0][0])} m), ${hall && Math.round(hall.height)} m with a rule dome, courtyard ${court && court.height} m`);
+  ok(sq && !sq.roof && !sq.court && ms.filter(b => b.tags.name === 'Kare Cami').length === 1, 'a large squarish mosque outline stays one block with no rule dome');
+}

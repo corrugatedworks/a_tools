@@ -16,10 +16,10 @@
 (function () {
 const S = [
   // ---------- Maps and buildings ----------
+  { id: 'overpass-fr', group: 'overpass', name: 'Overpass API (overpass.openstreetmap.fr)', licence: 'ODbL', tools: ['all'],
+    probe: { url: 'https://overpass.openstreetmap.fr/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
   { id: 'overpass-de', group: 'overpass', name: 'Overpass API (overpass-api.de)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://overpass-api.de/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
-  { id: 'overpass-coffee', group: 'overpass', name: 'Overpass API (private.coffee)', licence: 'ODbL', tools: ['all'],
-    probe: { url: 'https://overpass.private.coffee/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
   { id: 'overpass-vk', group: 'overpass', name: 'Overpass API (maps.mail.ru)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
   { id: 'openfreemap', name: 'OpenFreeMap', licence: 'ODbL', tools: ['all'],
@@ -48,10 +48,15 @@ const S = [
   { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study', 'zoning'],
     credit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
+  { id: 'ghsl-s', name: 'GHSL GHS-BUILT-S (10 m built-up surface, to check the building outlines)', licence: 'CC BY 4.0', tools: ['site-model'],
+    credit: 'GHS-BUILT-S R2023A (2018), European Commission JRC (CC BY 4.0)',
+    probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-s/r2023a/54009/10m/2018/GHS_BUILT_S_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
   { id: 'ghsl-pop', name: 'GHSL GHS-POP', licence: 'CC BY 4.0', tools: ['walkability'],
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
   { id: 'wikidata-sparql', name: 'Wikidata Query Service', licence: 'CC0', tools: ['site-model', 'precedents', 'all'],
     probe: { url: 'https://query.wikidata.org/sparql?format=json&query=ASK%7B%7D' } },
+  { id: 'wikidata-geosearch', name: 'Wikidata API (items near a point, and the entity API)', licence: 'CC0', tools: ['site-model'],
+    probe: { url: 'https://www.wikidata.org/w/api.php?action=query&list=geosearch&gscoord=42.0247%7C35.1508&gsradius=500&gslimit=5&format=json&origin=*' } },
   { id: 'wikidata-api', name: 'Wikidata API (search suggestions)', licence: 'CC0', tools: ['precedents'],
     probe: { url: 'https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Sinan&language=en&limit=1&format=json&origin=*' } },
   { id: 'commons-api', name: 'Wikimedia Commons API', licence: 'per file', tools: ['precedents'],

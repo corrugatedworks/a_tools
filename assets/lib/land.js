@@ -28,11 +28,17 @@ const num = v => { const n = parseFloat(String(v || '').replace(',', '.')); retu
 // more often, and one failing still leaves the other.
 // Walls, towers and bridges: also asked on their own when the main answer came from a stand-in without them.
 const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];
-     node["man_made"="tower"]["tower:type"="defensive"];node["historic"="tower"];)->.f; .f out geom;`;
+     node["man_made"="tower"]["tower:type"="defensive"];node["historic"="tower"];
+     node["tower:type"~"^(minaret|bell_tower|campanile)$"];node["historic"~"^(monument|memorial)$"];)->.f; .f out geom;`;
 const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} way["highway"]["bridge"~"^(yes|viaduct|aqueduct)$"]; out geom;`;
 function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
-  const B = '(way["building"];relation["building"]["type"="multipolygon"];way["building:part"];)->.b; .b out geom;';
+  // Historic and religious areas with no building tag (a caravanserai, a monastery, a church or museum outline) too.
+  const H = '^(caravanserai|monastery|church|mosque|building|manor|tomb|temple|palace|mansion|synagogue|chapel|cathedral|basilica|house|hammam|bath|madrasa|han|inn)$';
+  const B = `(way["building"];relation["building"]["type"="multipolygon"];way["building:part"];
+     way["historic"~"${H}"][!"building"];relation["historic"~"${H}"][!"building"]["type"="multipolygon"];
+     way["amenity"="place_of_worship"][!"building"];relation["amenity"="place_of_worship"][!"building"]["type"="multipolygon"];
+     way["tourism"="museum"][!"building"];relation["tourism"="museum"][!"building"]["type"="multipolygon"];)->.b; .b out geom;`;
   const rest = `way["highway"]["highway"!~"^(proposed|construction|platform|corridor|elevator|raceway|abandoned)$"]; out geom;
     way["railway"~"^(rail|light_rail|tram|subway|narrow_gauge|preserved)$"]; out geom;
     (way["natural"~"^(water|coastline|wetland|beach|sand|bare_rock|scree)$"];relation["natural"~"^(water|wetland)$"];
@@ -50,11 +56,25 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
   return head + (buildings ? B : '') + rest;
 }
 // → { elements, osm3s, failed: ['buildings' | 'rest'] }; throws only when every part failed.
+// opts.standInAfter (ms): use a stand-in for a part when OpenStreetMap has not answered by then and keep asking; the
+// answer then has `late(cb)`: cb({ elements, osm3s, failed, fallback, from }, answered) is called once when OpenStreetMap
+// has answered (or given up: then with null) for every part that used a stand-in; `late.parts` names them.
 async function load(o, half, opts = {}) {
   const L = ATUtm.local(o), sw = L.ll(-half, -half), ne = L.ll(half, half);
   const bb = [sw.lat, sw.lng, ne.lat, ne.lng].map(x => x.toFixed(6)).join(',');
   const parts = opts.buildings === false ? ['rest'] : ['buildings', 'rest'];
-  const res = await Promise.allSettled(parts.map(part => ATools.overpass(query(bb, { part }), 60000)));
+  const early = opts.standInAfter != null, answers = {}, standEls = {};
+  let waiter = null, pending = null, fortEls = [];
+  const settle = (part, j) => { answers[part] = j || false; fire(); };
+  const fire = () => {
+    if (!waiter || !pending || !pending.every(p => p in answers)) return;
+    const cb = waiter; waiter = null;
+    const got = pending.filter(p => answers[p]);
+    if (!got.length) return cb(null, []);
+    const els = parts.flatMap(p => answers[p] ? answers[p].elements || [] : standEls[p] || []).concat(got.includes('rest') ? [] : fortEls);
+    cb({ elements: els, osm3s: (answers[got[0]] || {}).osm3s, failed: [], fallback: got.length < pending.length ? out.fallback : undefined }, got);
+  };
+  const res = await Promise.allSettled(parts.map(part => ATools.overpass(query(bb, { part }), 60000, early ? { standInAfter: opts.standInAfter, onOsm: j => settle(part, j), onGiveUp: () => settle(part, false) } : {})));
   const ok = res.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!ok.length) throw res[0].reason;
   const out = { elements: ok.flatMap(j => j.elements || []), osm3s: ok[0].osm3s, failed: parts.filter((_, i) => res[i].status !== 'fulfilled') };
@@ -62,8 +82,14 @@ async function load(o, half, opts = {}) {
   const restJ = res[parts.indexOf('rest')], fb = restJ && restJ.status === 'fulfilled' && restJ.value.fallback;
   if (fb) {
     out.fallback = fb;
-    try { const f = await ATools.overpass(FORTS_Q(bb), 30000, { direct: true }); const seen = new Set(out.elements.map(e => e.type + e.id)); (f.elements || []).forEach(e => { if (!seen.has(e.type + e.id)) out.elements.push(e); }); out.forts = 'osm'; }
+    try { const f = await ATools.overpass(FORTS_Q(bb), 30000, { direct: true }); const seen = new Set(out.elements.map(e => e.type + e.id)); (f.elements || []).forEach(e => { if (!seen.has(e.type + e.id)) { out.elements.push(e); fortEls.push(e); } }); out.forts = 'osm'; }
     catch (e) { out.forts = 'missing'; }
+  }
+  if (early) {
+    parts.forEach((p, i) => { if (res[i].status === 'fulfilled') standEls[p] = res[i].value.elements || []; });
+    pending = parts.filter((p, i) => res[i].status === 'fulfilled' && res[i].value.fallback);
+    out.late = cb => { waiter = cb; fire(); };
+    out.late.parts = pending;
   }
   return out;
 }
@@ -128,7 +154,7 @@ function coverClass(t) {
 
 // Overpass JSON → layers. half: half-size of the square (to keep only what touches it).
 function parse(j, o, half) {
-  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], towers: [] };
+  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], towers: [], spires: [], monuments: [], metro: [] };
   const near = pts => pts.some(([x, y]) => Math.abs(x) <= half + 50 && Math.abs(y) <= half + 50);
   j.elements.forEach(el => {
     const t = el.tags || {};
@@ -136,6 +162,13 @@ function parse(j, o, half) {
     // Castle and city walls (a castle drawn as a closed wall stays a wall), and defensive towers.
     const wk = el.type === 'way' && el.geometry ? wallKind(t) : null;
     if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: num(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!num(t.height), name: t.name || '' }); return; }
+    // Minarets and bell towers (nodes, mostly without a height), and monuments.
+    if (el.type === 'node' && /^(minaret|bell_tower|campanile)$/.test(t['tower:type'] || '')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.spires.push({ p, kind: t['tower:type'] === 'minaret' ? 'minaret' : 'bell tower', h: num(t.height), name: t.name || '' }); return; }
+    if (el.type === 'node' && /^(monument|memorial)$/.test(t.historic || '') && !t.building) {
+      const p = L.xy(el.lat, el.lon), big = /^(obelisk|statue|monument|column|war_memorial|stele|sculpture)$/.test(t.memorial || t.monument || '') || t.historic === 'monument' || !!num(t.height);
+      if (big && Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.monuments.push({ p, h: num(t.height), kind: t.memorial || t.monument || t.historic, name: t.name || '' });
+      return;
+    }
     if (el.type === 'node' && (t['tower:type'] === 'defensive' || t.historic === 'tower')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.towers.push({ p, h: num(t.height) || 14, r: (num(t.diameter) || 9) / 2, name: t.name || '' }); return; }
     if (el.type === 'node') { if (t.natural === 'tree') { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.trees.push({ p, h: num(t.height), crown: num(t.diameter_crown), leaf: t.leaf_type, src: 'osm' }); } return; }
     if (t.highway && el.geometry) {
@@ -144,6 +177,8 @@ function parse(j, o, half) {
       out.roads.push({ pts, kind: k, width: Math.min(40, w), car: CAR.test(k), bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no', name: t.name || '', area: t.area === 'yes' });
       return;
     }
+    // Metro lines under the ground: their own layer (not drawn as rails, not part of any model solid).
+    if (t.railway === 'subway' && el.geometry && ((t.tunnel && t.tunnel !== 'no') || num(t.layer) < 0)) { const pts = el.geometry.map(P); if (near(pts)) out.metro.push({ pts, name: t.name || '', ref: t.ref || '', line: t.ref || t.name || '', layer: num(t.layer) }); return; }
     if (t.railway && el.geometry) { const pts = el.geometry.map(P); if (near(pts)) out.rails.push({ pts, kind: t.railway, bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no' }); return; }
     if (t.natural === 'coastline' && el.geometry) { out.coast.push(el.geometry.map(P)); return; }
     if (t.natural === 'tree_row' && el.geometry) { const pts = el.geometry.map(P); if (near(pts)) out.rows.push({ pts, h: num(t.height), leaf: t.leaf_type }); return; }
@@ -299,6 +334,54 @@ function wallSolids(walls, towers0, ground) {
   });
   return out;
 }
+// Minarets, bell towers and monuments as solids ({ outer, holes, z0, z1, lod2 } like the wall towers): a shaft and a
+// cone or pyramid on top, from ATModel.spire. buildings are the model's solids (to find the mosque or church a tower
+// belongs to), heritage the Wikidata items in local metres. Heights, in this order: the OpenStreetMap height; a minaret
+// or bell tower next to a mosque or church with a Wikidata height (never lower than the rule); a rule by the span of the
+// nearest mosque (minaret 30-45 m) or church (bell tower 20-30 m); a monument only by a height in the data (the tag, or
+// a Wikidata item within 25 m), else a 2.5 m marker. A tower inside a building:part minaret, and a monument on a footprint,
+// are left out.
+const MONUMENT = /monument|memorial|obelisk|column|statue|anıt|abide|sütun|heykel/i;
+function spireSolids({ spires = [], monuments = [] }, buildings, heritage, ground) {
+  const out = [], bs = (buildings || []).filter(b => !b.bridge && !b.wall), mid = r => [r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length];
+  const info = bs.map(b => ({ b, c: mid(b.outer), a: Math.abs(area(b.outer)), t: b.tags || {} }));
+  const isMosque = i => i.t.building === 'mosque' || i.t.religion === 'muslim' || /mosque|cami|mescit/i.test((i.t.name || '') + ' ' + (i.b.landmark || ''));
+  const isChurch = i => /^(church|cathedral|chapel|monastery)$/.test(i.t.building || '') || /christian/.test(i.t.religion || '') || /church|kilise|cathedral|chapel|monastery/i.test((i.t.name || '') + ' ' + (i.b.landmark || ''));
+  const nearest = (p, pred, max) => { let best = null, bd = max; info.forEach(i => { if (!pred(i)) return; const d = Math.min(...i.b.outer.map(q => Math.hypot(q[0] - p[0], q[1] - p[1]))); if (d < bd) { bd = d; best = i; } }); return best; };
+  const parts = info.filter(i => i.b.part && (i.t['tower:type'] === 'minaret' || i.t['building:part'] === 'minaret'));
+  const add = (p, h, r, cone, n, est, name, kind) => {
+    const ring = [...Array(n)].map((_, i) => [p[0] + r * Math.cos(i / n * 2 * Math.PI + (n === 4 ? Math.PI / 4 : 0)), p[1] + r * Math.sin(i / n * 2 * Math.PI + (n === 4 ? Math.PI / 4 : 0))]);
+    const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), zm = (Math.max(...gs) + z0) / 2, tris = window.ATModel.spire(p, r, 0, h - cone, cone, n);
+    out.push({ outer: ring, holes: [], z0, zm, z1: zm + h, height: h, known: est === 'osm', est: est === 'osm' ? null : est, wall: true, spire: kind, lod2: { tris, h }, tags: { name, historic: kind === 'monument' ? 'monument' : 'tower', 'tower:type': kind === 'minaret' || kind === 'bell tower' ? kind.replace(' ', '_') : undefined }, landmark: name || '' });
+  };
+  // The same node twice (two queries both returning it) is one tower.
+  const uniq = (arr, f) => arr.filter((m, i) => !arr.slice(0, i).some(o => Math.hypot(o.p[0] - m.p[0], o.p[1] - m.p[1]) < 0.5 && f(o, m)));
+  spires = uniq(spires, () => true); monuments = uniq(monuments, () => true);
+  spires.forEach(sp => {
+    if (parts.some(i => inside(sp.p, i.b.outer))) return;
+    const minaret = sp.kind === 'minaret', host = nearest(sp.p, minaret ? isMosque : isChurch, 150);
+    let h = sp.h, est = 'osm';
+    if (!h) {
+      const span = host ? Math.sqrt(host.a) : 0;
+      h = minaret ? Math.min(45, 30 + span * 0.15) : Math.min(30, 20 + span * 0.1); est = 'minaret rule';
+      const wh = host && (host.b.towerH || (host.b.est === 'wikidata' && host.b.height));
+      if (wh > h) { h = wh; est = 'wikidata'; }
+    }
+    if (est !== 'osm' && sp.kind === 'bell tower') est = est === 'wikidata' ? est : 'tower rule';
+    const cone = minaret ? Math.max(4, h * 0.17) : h * 0.22;
+    add(sp.p, h, minaret ? 1.6 : 2.6, cone, minaret ? 12 : 4, est, sp.name, sp.kind);
+  });
+  const items = monuments.map(m => ({ ...m, wd: null }));
+  (heritage || []).forEach(w => { if (w.height > 3 && MONUMENT.test((w.kind || '') + ' ' + (w.name || '')) && w.x != null && !items.some(m => Math.hypot(m.p[0] - w.x, m.p[1] - w.y) < 25)) items.push({ p: [w.x, w.y], h: null, wd: w, name: w.name || '', kind: 'monument' }); });
+  items.forEach(m => {
+    if (info.some(i => inside(m.p, i.b.outer))) return;
+    let h = m.h, est = 'osm';
+    if (!h) { const w = m.wd || (heritage || []).find(w => w.height > 3 && w.x != null && Math.hypot(w.x - m.p[0], w.y - m.p[1]) < 25); if (w) { h = w.height; est = 'wikidata'; } }
+    if (!h) { add(m.p, 2.5, 0.7, 0, 4, 'marker', m.name, 'monument'); return; }
+    add(m.p, h, Math.max(0.8, h * 0.05), h * 0.15, 4, est, m.name, 'monument');
+  });
+  return out;
+}
 // Bridge decks: a bridge spans straight from where it leaves the ground to where it lands, never dipping under the
 // banks; cut into pieces of at most 6 m, each a 1.2 m slab at the deck level of its middle.
 function bridgeSolids(roads, ground) {
@@ -322,5 +405,5 @@ function bridgeSolids(roads, ground) {
   return out;
 }
 
-window.ATLand = { wallSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { wallSolids, spireSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();
