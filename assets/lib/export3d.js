@@ -48,12 +48,13 @@ async function write3dm(X) {
   });
   const attr = (layer, name) => { const a = new rh.ObjectAttributes(); a.layerIndex = idx[layer] != null ? idx[layer] : 0; if (name) a.name = String(name).slice(0, 120); return a; };
   const mesh = (pos, ix, P) => {
-    // Ask the mesh for its vertex and face lists on every call: holding the list wrappers across calls
-    // corrupts rhino3dm 8.17's heap, and the next block definition then crashes the page.
-    const m = new rh.Mesh();
-    for (let i = 0; i < pos.length; i += 3) { const q = P(pos[i], pos[i + 1], pos[i + 2]); m.vertices().add(q[0], q[1], q[2]); }
-    for (let i = 0; i < ix.length; i += 3) m.faces().addTriFace(ix[i], ix[i + 1], ix[i + 2]);
-    m.normals().computeNormals(); m.compact(); return m;
+    // Ask the mesh for its vertex and face lists on every call, and delete the wrapper at once: holding the list
+    // wrappers across calls corrupts rhino3dm 8.17's heap (the next block definition then crashes the page), and
+    // leaving them undeleted, one per vertex and face, ends in "memory access out of bounds" (at any ground detail).
+    const m = new rh.Mesh(), use = (list, f) => { f(list); list.delete(); };
+    for (let i = 0; i < pos.length; i += 3) { const q = P(pos[i], pos[i + 1], pos[i + 2]); use(m.vertices(), v => v.add(q[0], q[1], q[2])); }
+    for (let i = 0; i < ix.length; i += 3) use(m.faces(), f => f.addTriFace(ix[i], ix[i + 1], ix[i + 2]));
+    use(m.normals(), n => n.computeNormals()); m.compact(); return m;
   };
   // The document keeps its own copies, so every temporary wasm object is freed once added: tens of thousands of
   // leaked attributes and transforms (one per tree) used to exhaust the wasm heap and crash the page on large sites.
@@ -103,6 +104,66 @@ async function write3dm(X) {
     ea.name = X.title || 'Site'; doc.settings().earthAnchorPoint = ea;
   } catch (err) {}
   return doc.toByteArray();
+}
+
+// ---------- Lighter meshes and lines for the files ----------
+// The ground grid z[j * n + i] as a mesh with large triangles where the ground is even, never more than tol (metres)
+// above or below any grid point: right triangles halved where needed, in blocks of up to 64 cells. An edge is split for
+// both of its triangles or for neither, so there are no cracks. → { pos, idx }, faces counter-clockwise from above.
+function gridMesh(z, n, step, half, tol = 0.05) {
+  let S = 1; while (S < 64 && (n - 1) % (2 * S) === 0) S *= 2;
+  const count = 2 * S * S - 2, parents = count - S * S, co = new Uint16Array(4 * Math.max(0, count));
+  for (let i = 0; i < count; i++) {   // the hypotenuse ends a, b of every triangle of one block, parents first
+    let id = i + 2, ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0;
+    if (id & 1) bx = by = cx = S; else ax = ay = cy = S;
+    while ((id >>= 1) > 1) { const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+      if (id & 1) { bx = ax; by = ay; ax = cx; ay = cy; } else { ax = bx; ay = by; bx = cx; by = cy; }
+      cx = mx; cy = my; }
+    co.set([ax, ay, bx, by], 4 * i);
+  }
+  // err[k]: how far the ground may lie from the triangles that have grid point k in the middle of their long edge, if
+  // they are not split there. Level by level across all blocks, smallest first, so shared edges are complete.
+  const err = new Float32Array(n * n), at = (x, y) => y * n + x;
+  for (let level = Math.floor(Math.log2(Math.max(2, count + 1))); level >= 1; level--) {
+    for (let y0 = 0; y0 + S < n; y0 += S) for (let x0 = 0; x0 + S < n; x0 += S) {
+      for (let i = (1 << level) - 2; i < Math.min(count, (2 << level) - 2); i++) {
+        const ax = x0 + co[4 * i], ay = y0 + co[4 * i + 1], bx = x0 + co[4 * i + 2], by = y0 + co[4 * i + 3];
+        const mx = (ax + bx) >> 1, my = (ay + by) >> 1, cx = mx + my - ay, cy = my + ax - mx, m = at(mx, my);
+        let e = Math.abs((z[at(ax, ay)] + z[at(bx, by)]) / 2 - z[m]);
+        if (i < parents) e += Math.max(err[at((ax + cx) >> 1, (ay + cy) >> 1)], err[at((bx + cx) >> 1, (by + cy) >> 1)]);
+        if (e > err[m]) err[m] = e;
+      }
+    }
+  }
+  const vert = new Int32Array(n * n).fill(-1), pos = [], idx = [];
+  const v = (x, y) => { const k = at(x, y); if (vert[k] < 0) { vert[k] = pos.length / 3; pos.push(-half + x * step, -half + y * step, z[k]); } return vert[k]; };
+  const tri = (ax, ay, bx, by, cx, cy) => {
+    const mx = (ax + bx) >> 1, my = (ay + by) >> 1;
+    if (Math.abs(ax - cx) + Math.abs(ay - cy) > 1 && err[at(mx, my)] > tol) { tri(cx, cy, ax, ay, mx, my); tri(bx, by, cx, cy, mx, my); return; }
+    const up = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay) > 0;
+    idx.push(v(ax, ay), up ? v(bx, by) : v(cx, cy), up ? v(cx, cy) : v(bx, by));
+  };
+  for (let y = 0; y + S < n; y += S) for (let x = 0; x + S < n; x += S) { tri(x, y, x + S, y + S, x + S, y); tri(x + S, y + S, x, y, x, y + S); }
+  return { pos: Float64Array.from(pos), idx: Uint32Array.from(idx) };
+}
+// A line [[x, y, z]] without the points that lie within tol (metres) of the line through their neighbours
+// (Douglas-Peucker in 3D). A closed line stays closed.
+function thinLine(pts, closed = false, tol = 0.05) {
+  if (pts.length < 3) return pts;
+  const P = closed ? [...pts, pts[0]] : pts, keep = new Uint8Array(P.length), st = [[0, P.length - 1]];
+  keep[0] = keep[P.length - 1] = 1;
+  while (st.length) {
+    const [a, b] = st.pop(), p = P[a], d = [P[b][0] - p[0], P[b][1] - p[1], (P[b][2] || 0) - (p[2] || 0)], l = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let far = tol * tol, at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const w = [P[i][0] - p[0], P[i][1] - p[1], (P[i][2] || 0) - (p[2] || 0)], t = l ? Math.max(0, Math.min(1, (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / l)) : 0;
+      const s = (w[0] - t * d[0]) ** 2 + (w[1] - t * d[1]) ** 2 + (w[2] - t * d[2]) ** 2;
+      if (s > far) { far = s; at = i; }
+    }
+    if (at >= 0) { keep[at] = 1; st.push([a, at], [at, b]); }
+  }
+  const out = P.filter((_, i) => keep[i]); if (closed) out.pop();
+  return closed && out.length < 3 ? pts : out;
 }
 
 // ---------- DXF (R12) ----------
@@ -593,5 +654,5 @@ function laserDxf(sheets, W, H) {
   return o.join('\n') + '\n';
 }
 
-window.ATExport = { rhino, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, packUse, turnPiece, laserSvg, laserDxf, aci };
+window.ATExport = { rhino, gridMesh, thinLine, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, packUse, turnPiece, laserSvg, laserDxf, aci };
 })();

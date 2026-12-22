@@ -1606,13 +1606,10 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     X.origin = [u0.e, u0.n]; X.crs = 'EPSG:' + ATUtm.epsg({ zone, south }); X.crsName = `WGS 84 / UTM zone ${zone}${south ? 'S' : 'N'}`; X.zone = zone + (south ? 'S' : 'N'); X.north = [(u1.e - u0.e) / d, (u1.n - u0.n) / d];
   }
   const layer = (p, c) => { if (!X.layers.some(l => l[0] === p)) X.layers.push([p, c]); return p; };
-  // Ground mesh.
-  const pos = new Float64Array(n * n * 3), idx = new Uint32Array((n - 1) * (n - 1) * 6);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; pos[3 * k] = -half + i * T.step; pos[3 * k + 1] = -half + j * T.step; pos[3 * k + 2] = T.z[k]; }
-  let q = 0; for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; idx[q++] = a; idx[q++] = a + 1; idx[q++] = a + n + 1; idx[q++] = a; idx[q++] = a + n + 1; idx[q++] = a + n; }
   // NURBS (Rhino only): the ground as one cubic surface through the grid, buildings as extrusions.
   if (nurbs) X.surfaces.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), n, half, step: T.step, z: T.z });
-  else X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), pos, idx });
+  // Ground mesh: larger triangles where the ground is even, within 5 cm of the grid, so the files stay light.
+  else X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), ...ATExport.gridMesh(T.z, n, T.step, half, 0.05) });
   // Contours.
   const ci = contourInterval() || M.interval, cl = ATTerrain.contours(T, ci);
   cl.forEach(l => { const ix = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; X.lines.push({ layer: layer(ix ? 'Terrain::Contours index' : 'Terrain::Contours', ix ? [90, 84, 74] : [150, 144, 132]), pts: l.pts.map(p => [p[0], p[1], flat ? 0 : l.z]), closed: l.closed, name: Math.round(l.z * 100) / 100 + ' m' }); });
@@ -1684,6 +1681,8 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
       treeList.forEach(t => X.inserts.push({ block: t.kind === 'conifer' ? 'CONIFER' : t.kind === 'shrub' ? 'SHRUB' : 'TREE', layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], s: [t.r, t.r, t.h] }));
     } else treeList.forEach(t => X.points.push({ layer: t.kind === 'shrub' ? ls : lt, p: [t.x, t.y, ground(t.x, t.y)], name: `${t.kind} ${t.h.toFixed(1)} m` }));
   }
+  // Draped lines carry a point every grid step: those that add less than 5 cm are left out.
+  X.lines.forEach(l => { l.pts = ATExport.thinLine(l.pts, l.closed, 0.05); });
   return X;
 }
 const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];

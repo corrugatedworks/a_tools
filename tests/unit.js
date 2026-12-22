@@ -127,6 +127,43 @@ ok(pl.length === 1 && near(Math.abs(TR.signedArea(pl[0].outer)), Math.PI * 240 *
 const T2 = cone(101, 10, (x, y) => 30 + x / 20 - 20 * Math.exp(-(x * x + y * y) / 2e4));   // a slope with a hollow: plate with a hole
 const pl2 = TR.plateRegions(T2, 25);
 ok(pl2.length >= 1 && pl2.some(p => p.holes.length === 1 || p.outer.some(([x]) => near(Math.abs(x), 500, 1e-6))), 'plate on a slope closes along the square edge');
+// Plates on rough ground: every grid point clearly above the level is on the plate and none clearly below it is. (A
+// big outline was once mistaken for a hole and the whole plate lost.)
+{
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const bumps = [...Array(60)].map(() => [rnd() * 200 - 100, rnd() * 200 - 100, 3 + rnd() * 9, rnd() * 8 - 4]);
+  const T = cone(161, 1.25, (x, y) => 12 + x / 12 + bumps.reduce((a, [u, v, r, h]) => a + h * Math.exp(-((x - u) ** 2 + (y - v) ** 2) / (r * r)), 0));
+  let wrong = 0, levels = 0;
+  for (let L = Math.ceil(T.min) + 1; L < T.max; L += 0.5, levels++) {
+    const rg = TR.plateRegions(T, L);
+    for (let j = 2; j < T.n; j += 5) for (let i = 2; i < T.n; i += 5) {
+      const z = T.z[j * T.n + i], q = [-T.half + i * T.step, -T.half + j * T.step];
+      if (Math.abs(z - L) > 0.4 && rg.some(g => TR.inside(q, g.outer) && !g.holes.some(h => TR.inside(q, h))) !== z > L) wrong++;
+    }
+  }
+  ok(!wrong && levels > 20, `plates on rough ground: ${levels} levels, no grid point on the wrong side (${wrong})`);
+}
+// The ground mesh for the files: within the tolerance of every grid point, no cracks, far fewer triangles; thinned lines.
+{
+  const n = 129, T = cone(n, 2, (x, y) => (x < 0 ? 0 : x * x / 400 + 3 * Math.sin(y / 17) * Math.min(1, x / 30)));
+  const g = EX.gridMesh(T.z, n, 2, T.half, 0.05), edges = new Map(), nv = g.pos.length / 3; let area = 0, worst = 0, down = 0;
+  for (let t = 0; t < g.idx.length; t += 3) {
+    const v = [0, 1, 2].map(c => { const k = g.idx[t + c]; return [(g.pos[3 * k] + T.half) / 2, (g.pos[3 * k + 1] + T.half) / 2, g.pos[3 * k + 2]]; }), [a, b, c] = v;
+    const d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (d <= 0) down++; area += d / 2;
+    for (let y = Math.min(a[1], b[1], c[1]); y <= Math.max(a[1], b[1], c[1]); y++) for (let x = Math.min(a[0], b[0], c[0]); x <= Math.max(a[0], b[0], c[0]); x++) {
+      const u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / d, w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / d;
+      if (u >= 0 && w >= 0 && u + w <= 1) worst = Math.max(worst, Math.abs(a[2] + u * (b[2] - a[2]) + w * (c[2] - a[2]) - T.z[y * n + x]));
+    }
+    for (let e = 0; e < 3; e++) { const p = g.idx[t + e], q = g.idx[t + (e + 1) % 3]; edges.set(p * nv + q, (edges.get(p * nv + q) || 0) + 1); }
+  }
+  const border = (p, q) => [0, 1].some(c => Math.abs(g.pos[3 * p + c]) === T.half && g.pos[3 * p + c] === g.pos[3 * q + c]);
+  const cracks = [...edges].filter(([k, c]) => c > 1 || (!edges.has(k % nv * nv + Math.floor(k / nv)) && !border(Math.floor(k / nv), k % nv))).length;
+  const full = 2 * (n - 1) ** 2;
+  ok(area === (n - 1) ** 2 && !down && !cracks && worst <= 0.05 && g.idx.length / 3 < full / 3, `ground mesh for the files: ${g.idx.length / 3} of ${full} triangles, at most ${(worst * 100).toFixed(1)} cm off, no cracks`);
+  const line = [...Array(101)].map((_, i) => [i, 0, i === 50 ? 2 : 0.001 * (i % 2)]), thin = EX.thinLine(line, false, 0.05);
+  const ring = EX.thinLine([[0, 0], [5, 0], [10, 0], [10, 10], [0, 10]], true, 0.05);
+  ok(thin.length === 5 && thin.some(p => p[2] === 2) && ring.length === 4, `lines thinned within 5 cm (${line.length} → ${thin.length} points), a ring stays a ring`);
+}
 // Shaping: a pad levels the ground under a building, a bench levels a road across a slope, a bed never rises downstream.
 const T3 = cone(101, 4, (x, y) => 100 + 0.1 * x);
 const bld = { outer: [[-20, -10], [20, -10], [20, 10], [-20, 10]], holes: [] };
