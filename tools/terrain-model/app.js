@@ -1699,6 +1699,22 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   // Water.
   const clipR = r => r.map(p => [Math.max(-half, Math.min(half, p[0])), Math.max(-half, Math.min(half, p[1]))]);
   [...M.lay.sea, ...M.lay.water].forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Water', [86, 132, 170]), pts: drape(clipR(r), 0.05), closed: true, name: pg.name || 'water' })));
+  // Water bodies as surfaces: each sea area, lake and river area one named flat mesh on the Water layer, cut to the
+  // square: the sea at sea level, other water level at the height three quarters of the ground inside it stay under (so
+  // it shows over a bumpy surface model; a long river that falls across a large square lies at that height too).
+  const waterMesh = (pg, sea) => clipToSquare({ outer: pg.outer, holes: pg.holes || [] }, half).forEach(pc => {
+    const rings = [pc.outer, ...pc.holes]; let tris; try { tris = ATModel.cap(rings, 0, true); } catch (e) { return; } if (!tris.length) return;
+    let level = 0;
+    if (!sea) { const xs = pc.outer.map(p => p[0]), ys = pc.outer.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), st = Math.max(T.step, Math.sqrt((x1 - x0) * (y1 - y0) / 4000)), hs = [];
+      for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) if (ATTerrain.inside([x, y], pc.outer) && !pc.holes.some(h => ATTerrain.inside([x, y], h))) hs.push(ground(x, y));
+      if (!hs.length) pc.outer.forEach(p => hs.push(ground(p[0], p[1])));
+      hs.sort((a, b) => a - b); level = hs[Math.floor(hs.length * 0.75)]; }
+    const z = flat ? 0 : level + 0.05, pos = new Float64Array(tris.length * 9), idx = new Uint32Array(tris.length * 3);
+    tris.forEach((t, m) => t.forEach((v, c) => { pos.set([v[0], v[1], z], m * 9 + c * 3); idx[m * 3 + c] = m * 3 + c; }));
+    const kind = sea ? 'sea' : pg.kind && pg.kind !== 'water' ? pg.kind : 'lake';
+    X.meshes.push({ name: pg.name || kind, layer: layer('Water', [86, 132, 170]), pos, idx, props: { kind, base: +level.toFixed(2) } });
+  });
+  M.lay.sea.forEach(pg => waterMesh(pg, true)); M.lay.water.forEach(pg => waterMesh(pg, false));
   M.lay.waterways.filter(w => !w.tunnel).forEach(w => clipLine(w.pts, half).forEach(pts => X.lines.push({ layer: layer('Water::Streams', [86, 132, 170]), pts: drape(pts, 0.05), name: [w.kind, w.name].filter(Boolean).join(' ') })));
   if ($('sMetro').checked) (M.lay.metro || []).forEach(r => clipLine(r.pts, half).forEach(pts => X.lines.push({ layer: layer('Metro (underground)', [180, 85, 45]), pts: drape(pts, -3), name: r.line || 'metro' })));
   if ($('sFlow').checked) M.A.streams.forEach(s => X.lines.push({ layer: layer('Water::Flow lines', [130, 170, 200]), pts: drape(s.pts, 0.05), name: Math.round(s.area / 1e4) + ' ha' }));
