@@ -506,7 +506,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       set('lBThick', '3');
       set('lNest', false); const N0 = TM.laser(), B0 = TM.blockSheets(); set('lNest', true); const N1 = TM.laser(), B1 = TM.blockSheets(), items = S_ => S_.reduce((a, sh) => a + sh.items.length, 0);
       out.nest = [N0.sheets.length, N1.sheets.length, B0.sheets.length, B1.sheets.length]; out.nestSame = items(N0.sheets) === items(N1.sheets) && items(B0.sheets) === items(B1.sheets);
-      const F = await TM.laserFiles('dxf'), B = TM.blockSheets();
+      const prog = [], F = await TM.laserFiles('dxf', f => prog.push(f)), B = TM.blockSheets();
+      out.prog = prog.length > 0 && prog[prog.length - 1] === 1 && prog.every((f, i) => !i || f >= prog[i - 1]);
+      // Building numbers inside their pieces (none beside them); as editable text in the .dxf when asked.
+      out.inside = B.sheets.flatMap(s => s.items).every(it => (it.p.nums || []).every(n => ATTerrain.inside(n.at, it.p.outer))) && B.sheets.flatMap(s => s.items).some(it => it.p.nums.length);
+      set('lNumText', 'text'); const Ft = await TM.laserFiles('dxf'); set('lNumText', 'lines'); out.text = /\nTEXT\n/.test(Ft[1].data) && !/\nTEXT\n/.test(F[1].data);
+      out.sea = document.getElementById('lSeaBox').hidden === !(TM.M.sea && TM.M.sea.some(v => v));
       set('lBase', true); set('lHollow', true); const H = TM.laser(), F3 = await TM.laserFiles('lbrn2');
       set('lSheet', 'custom'); out.wh = !document.getElementById('lSheetWH').hidden; set('lSheetW', '900'); set('lSheetH', '500'); const C = TM.laser();
       set('lMake', 'wood'); const W = TM.blockSheets(); out.matHidden = document.getElementById('lBThickBox').hidden;
@@ -516,8 +521,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         f3: F3.map(f => f.name.replace(/^.*-(plates|base|buildings)-/, '$1-')), custom: [C.W, C.H], wood: count(W.sheets), nb: W.blocks.length });
     });
     ok(lz.gap === '0' && lz.road === 'lower' && !lz.note && lz.lower < lz.score && lz.files.length === 2 && /-plates-2mm-1to\d+\.dxf$/.test(lz.files[0]) && /-buildings-3mm-1to/.test(lz.files[1]) && lz.prev
-      && lz.pieces === lz.want && lz.multi > 0 && lz.groups === 'plates,base' && lz.hollow && lz.f3.length === 3 && /^base-3mm-1to/.test(lz.f3[1]) && lz.wh && lz.custom.join() === '900,500' && lz.wood === lz.nb && lz.matHidden && lz.merged === '1:true' && lz.nestSame && lz.nest[1] <= lz.nest[0] && lz.nest[3] <= lz.nest[2] && !p.errs.length,
-      `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks, sheets with and without tight fitting (plates ${lz.nest[0]} → ${lz.nest[1]}, buildings ${lz.nest[2]} → ${lz.nest[3]}) ${p.errs.join(' ')}`);
+      && lz.pieces === lz.want && lz.multi > 0 && lz.groups === 'plates,base' && lz.hollow && lz.f3.length === 3 && /^base-3mm-1to/.test(lz.f3[1]) && lz.wh && lz.custom.join() === '900,500' && lz.wood === lz.nb && lz.matHidden && lz.merged === '1:true' && lz.nestSame && lz.nest[1] <= lz.nest[0] && lz.nest[3] <= lz.nest[2] && lz.prog && lz.inside && lz.text && lz.sea && !p.errs.length,
+      `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks, sheets with and without tight fitting (plates ${lz.nest[0]} → ${lz.nest[1]}, buildings ${lz.nest[2]} → ${lz.nest[3]}), progress ${lz.prog}, numbers inside the pieces ${lz.inside}, as text ${lz.text}, sea choice shown with the sea ${lz.sea} ${p.errs.join(' ')}`);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });

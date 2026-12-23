@@ -61,12 +61,29 @@ const G = {
 };
 // A letter the font has: itself, its small letter, or the letter without its accent (ö → o, ı → i; ş is drawn).
 const fold = c => (G[c] ? c : G[c.toLowerCase()] ? c.toLowerCase() : c === 'ı' || c === 'İ' ? 'i' : c.toLowerCase().normalize('NFD')[0]);
-// Polylines of a text of cap height h (digit height), anchored at x, y: align 'middle' centres it on (x, y).
-function strokeText(text, x, y, h, align = 'middle') {
+// Polylines of a text of cap height h (digit height), anchored at x, y: align 'middle' centres it on (x, y). a: turned
+// by a radians about x, y.
+function strokeText(text, x, y, h, align = 'middle', a = 0) {
   const s = h / 6, adv = 5.2 * s, chars = [...String(text)].map(fold).filter(c => G[c]);
-  const w = chars.length * adv - 1.2 * s, x0 = align === 'middle' ? x - w / 2 : x, y0 = align === 'middle' ? y - h / 2 : y, out = [];
-  chars.forEach((c, k) => G[c].forEach(st => out.push(st.map(([u, v]) => [x0 + k * adv + u * s, y0 + v * s]))));
+  const w = chars.length * adv - 1.2 * s, x0 = align === 'middle' ? -w / 2 : 0, y0 = align === 'middle' ? -h / 2 : 0, out = [], c = Math.cos(a), sn = Math.sin(a);
+  chars.forEach((ch, k) => G[ch].forEach(st => out.push(st.map(([u, v]) => { const px = x0 + k * adv + u * s, py = y0 + v * s; return [x + px * c - py * sn, y + px * sn + py * c]; }))));
   return out;
+}
+// The cap height at which a text fits a round room of radius d (its box's corners inside), at most max.
+function fitH(text, d, max = 1.6) { const n = [...String(text)].length, k = 0.8667 * n - 0.2; return Math.min(max, 0.85 * d / Math.sqrt(k * k / 4 + 0.25)); }
+// The point of a piece with the most room around it: { at, d } (d: distance to the nearest edge), by a grid search
+// refined twice around the best point. Holes count as edges.
+function roomPoint(outer, holes = []) {
+  const rings = [outer, ...holes], xs = outer.map(q => q[0]), ys = outer.map(q => q[1]);
+  const dist = (x, y) => { let m = Infinity; rings.forEach(r => { for (let i = 0, n = r.length; i < n; i++) { const a = r[i], b = r[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0; m = Math.min(m, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)); } }); return m; };
+  const ok = (x, y) => inside([x, y], outer) && !holes.some(h => inside([x, y], h));
+  let best = null, cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, sx = (Math.max(...xs) - Math.min(...xs)) / 2, sy = (Math.max(...ys) - Math.min(...ys)) / 2;
+  for (let round = 0; round < 3; round++) {
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const x = cx + sx * i / 4, y = cy + sy * j / 4; if (!ok(x, y)) continue; const d = dist(x, y); if (!best || d > best.d) best = { at: [x, y], d }; }
+    if (!best) break;
+    [cx, cy] = best.at; sx /= 3; sy /= 3;
+  }
+  return best || { at: labelPoint(outer, holes, 0.5), d: 0 };
 }
 
 // ---------- Plate geometry (Clipper) ----------
@@ -117,6 +134,17 @@ function lowerRoads(regions, roads) {
     const next = regions[k + 1] || [], cut = next.length ? clipOp('diff', roads, regPaths(next), { subjFill: 'nonzero', asPaths: true }) : roads;
     return cut.length ? clipOp('diff', regPaths(rg), cut) : rg;
   });
+}
+// The parts of regions a that lie inside regions b (both [{ outer, holes }]).
+const intersect = (a, b) => (a.length && b.length ? clipOp('inter', regPaths(a), regPaths(b)) : []);
+// Open polylines (mm) cut to the inside of regions [{ outer, holes }] (mm) → open polylines.
+function clipLines(lines, regions) {
+  if (!lines.length || !regions.length) return [];
+  const C = CL(), c = new C.Clipper();
+  lines.forEach(l => c.AddPath(l.map(([x, y]) => ({ X: Math.round(x * SC), Y: Math.round(y * SC) })), C.PolyType.ptSubject, false));
+  c.AddPaths(regPaths(regions), C.PolyType.ptClip, true);
+  const tree = new C.PolyTree(); c.Execute(C.ClipType.ctIntersection, tree, C.PolyFillType.pftNonZero, C.PolyFillType.pftEvenOdd);
+  return C.Clipper.OpenPathsFromPolyTree(tree).map(fromPath).filter(l => l.length > 1);
 }
 // Hollow plates: the part of a plate more than rim inside the next plate's outline (and its holes) is cut away; the
 // rim carries the plate above. keep[k]: rings on plate k (building holes) whose blocks stand on the plate below, which
@@ -208,18 +236,20 @@ function guides(p, eps = 0.12, step = 0.6) {
 }
 
 // ---------- Sheet layers ----------
-// → { cut: [{ pts, closed }], score: [...], num: [...] } in sheet millimetres (y up).
-function layers(sheet) {
-  const cut = [], score = [], num = [];
+// → { cut: [{ pts, closed }], score: [...], num: [...], txt: [{ text, x, y, h, a }] } in sheet millimetres (y up).
+// text: the numbers and labels as real text (txt, centred on x, y, turned by a radians) instead of single-stroke lines.
+function layers(sheet, { text = false } = {}) {
+  const cut = [], score = [], num = [], txt = [];
+  const put = (t, x, y, h, a = 0) => { if (text) txt.push({ text: String(t), x, y, h, a }); else strokeText(t, x, y, h, 'middle', a).forEach(l => num.push({ pts: l, closed: false })); };
   sheet.items.forEach(it => {
     const p = it.p, mv = r => r.map(([x, y]) => [x + it.dx, y + it.dy]);
     [p.outer, ...(p.holes || []), ...(p.cut || [])].forEach(r => cut.push({ pts: mv(r), closed: true }));
     (p.score || []).forEach(r => score.push({ pts: mv(r), closed: true }));
     (p.lines || []).forEach(l => score.push({ pts: mv(l), closed: false }));
-    if (p.labelAt) strokeText(p.label, p.labelAt[0] + it.dx, p.labelAt[1] + it.dy, p.labelH || 4).forEach(l => num.push({ pts: l, closed: false }));
-    (p.nums || []).forEach(t => strokeText(t.text, t.at[0] + it.dx, t.at[1] + it.dy, t.h || 2).forEach(l => num.push({ pts: l, closed: false })));
+    if (p.labelAt) put(p.label, p.labelAt[0] + it.dx, p.labelAt[1] + it.dy, p.labelH || 4);
+    (p.nums || []).forEach(t => put(t.text, t.at[0] + it.dx, t.at[1] + it.dy, t.h || 2, t.a || 0));
   });
-  return { cut, score, num };
+  return { cut, score, num, txt };
 }
 const LAYERS = [['cut', 'Cut', '#ff0000', [255, 0, 0]], ['score', 'Score', '#0000ff', [0, 0, 255]], ['num', 'Numbers', '#000000', [0, 0, 0]]];
 const CREDIT = '© 2026 Utku Coşkuner';
@@ -234,18 +264,20 @@ function previewLines(pv) {
 const PGAP = 60;   // between the preview and the first sheet
 
 // ---------- SVG ----------
-function svg(sheets, W, H, title, { preview } = {}) {
+const deg = a => Math.round((a || 0) * 1800 / Math.PI) / 10;
+function svg(sheets, W, H, title, { preview, text = false } = {}) {
   const P = previewLines(preview), x0 = P ? P.w + PGAP : 0, gap = 30, tw = x0 + sheets.length * (W + gap) - gap, y0 = Math.min(0, H - (P ? P.h : 0)), th = H + 24 - y0, f = v => v.toFixed(2);
   const d = l => 'M' + l.pts.map(([x, y]) => f(x) + ',' + f(H - y)).join('L') + (l.closed ? 'Z' : '');
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${tw}mm" height="${th}mm" viewBox="0 ${f(y0)} ${tw} ${f(th)}">\n<title>${esc(title)} · ${CREDIT}</title>\n`;
   if (P) s += `<g id="preview" fill="none" stroke="#888888" stroke-width="0.2"><desc>All plates stacked: a preview, not for cutting.</desc>` + P.lines.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n';
   sheets.forEach((sh, k) => {
-    const L = layers(sh);
+    const L = layers(sh, { text });
     s += `<g id="sheet-${k + 1}" transform="translate(${x0 + k * (W + gap)} 0)">\n<rect id="sheet-${k + 1}-frame" width="${W}" height="${H}" fill="none" stroke="#999999" stroke-width="0.1" stroke-dasharray="2 2"/>\n`;
     s += `<text x="0" y="${H + 8}" font-family="Arial" font-size="5" fill="#999999">Sheet ${k + 1} of ${sheets.length}${sh.over ? ' (piece larger than the sheet)' : ''}</text>\n`;
     // Engrave and score first, cut last, so pieces stay in place until they are cut free.
-    s += `<g id="sheet-${k + 1}-numbers" fill="none" stroke="#000000" stroke-width="0.1">` + L.num.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n';
+    s += `<g id="sheet-${k + 1}-numbers" fill="none" stroke="#000000" stroke-width="0.1">` + L.num.map(l => `<path d="${d(l)}"/>`).join('') +
+      L.txt.map(t => `<text x="${f(t.x)}" y="${f(H - t.y + t.h / 2)}" font-family="Arial" font-size="${f(t.h / 0.716)}" text-anchor="middle" fill="#000000" stroke="none"${t.a ? ` transform="rotate(${-deg(t.a)} ${f(t.x)} ${f(H - t.y)})"` : ''}>${esc(t.text)}</text>`).join('') + '</g>\n';
     s += `<g id="sheet-${k + 1}-score" fill="none" stroke="#0000ff" stroke-width="0.1">` + L.score.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n';
     s += `<g id="sheet-${k + 1}-cut" fill="none" stroke="#ff0000" stroke-width="0.1">` + L.cut.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n</g>\n';
   });
@@ -254,9 +286,9 @@ function svg(sheets, W, H, title, { preview } = {}) {
 
 // ---------- DXF (R12, millimetres; layers CUT, SCORE, NUMBERS, SHEET, PREVIEW) ----------
 const f3 = v => (Math.round(v * 1000) / 1000).toString();
-function dxf(sheets, W, H, { preview } = {}) {
+function dxf(sheets, W, H, { preview, text = false } = {}) {
   const P = previewLines(preview), x0 = P ? P.w + PGAP : 0;
-  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave as lines), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '5',
     '0', 'LAYER', '2', 'CUT', '70', '0', '62', '1', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SCORE', '70', '0', '62', '5', '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'NUMBERS', '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SHEET', '70', '0', '62', '8', '6', 'CONTINUOUS',
@@ -265,9 +297,11 @@ function dxf(sheets, W, H, { preview } = {}) {
   const poly = (L, l, ox) => { o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '1' : '0'); l.pts.forEach(([x, y]) => o.push('0', 'VERTEX', '8', L, '10', f3(x + ox), '20', f3(y), '30', '0')); o.push('0', 'SEQEND', '8', L); };
   if (P) P.lines.forEach(l => poly('PREVIEW', l, 0));
   sheets.forEach((sh, k) => {
-    const ox = x0 + k * (W + gap), L = layers(sh);
+    const ox = x0 + k * (W + gap), L = layers(sh, { text });
     poly('SHEET', { pts: [[0, 0], [W, 0], [W, H], [0, H]], closed: true }, ox);
-    L.num.forEach(l => poly('NUMBERS', l, ox)); L.score.forEach(l => poly('SCORE', l, ox)); L.cut.forEach(l => poly('CUT', l, ox));
+    L.num.forEach(l => poly('NUMBERS', l, ox));
+    L.txt.forEach(t => o.push('0', 'TEXT', '8', 'NUMBERS', '10', f3(t.x + ox), '20', f3(t.y), '30', '0', '40', f3(t.h), '1', t.text.replace(/×/g, 'x').replace(/[^\x20-\x7e]/g, '?'), '50', String(deg(t.a)), '72', '1', '73', '2', '11', f3(t.x + ox), '21', f3(t.y), '31', '0'));
+    L.score.forEach(l => poly('SCORE', l, ox)); L.cut.forEach(l => poly('CUT', l, ox));
   });
   o.push('0', 'ENDSEC', '0', 'EOF');
   return o.join('\n') + '\n';
@@ -298,15 +332,23 @@ function lbrn2(sheets, W, H, { title = '', preview } = {}) {
 
 // ---------- Vector PDF: one page per sheet, hairlines in pure RGB (red cut, blue score, black numbers) ----------
 // With a preview, page 1 shows it in grey (all plates stacked, not for the laser) and the sheets follow.
-async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview } = {}) {
+async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text = false } = {}) {
   const pt = 72 / 25.4, enc = new TextEncoder(), objs = [];
   const add = body => { objs.push(body); return objs.length; };
   const deflate = async str => { const cs = new Blob([enc.encode(str)]).stream().pipeThrough(new CompressionStream('deflate')); return new Uint8Array(await new Response(cs).arrayBuffer()); };
   const catalog = add(null), pages = add(null), kids = [], f = v => v.toFixed(3);
+  const font = text ? add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>') : 0;
   const page = async (c, w, h) => {
     const data = await deflate(c);
     const content = add({ dict: `<< /Length ${data.length} /Filter /FlateDecode >>`, data });
-    kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${(w * pt).toFixed(2)} ${(h * pt).toFixed(2)}] /Contents ${content} 0 R /Resources << >> >>`));
+    kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${(w * pt).toFixed(2)} ${(h * pt).toFixed(2)}] /Contents ${content} 0 R /Resources << ${font ? `/Font << /F1 ${font} 0 R >> ` : ''}>> >>`));
+  };
+  // Real text in Helvetica (cap height 0.718 of the size), centred on its point and turned with it.
+  const HW = { ' ': 0.278, '.': 0.278, ':': 0.278, '×': 0.584 };
+  const pdfText = t => {
+    const fs = t.h / 0.718, w = [...t.text].reduce((a, ch) => a + (HW[ch] || 0.556), 0) * fs, c = Math.cos(t.a), s = Math.sin(t.a), ux = -w / 2, uy = -t.h / 2;
+    const str = [...t.text].map(ch => (ch === '×' ? '\\327' : /[()\\]/.test(ch) ? '\\' + ch : /[\x20-\x7e]/.test(ch) ? ch : '?')).join('');
+    return `BT /F1 ${f(fs)} Tf ${f(c)} ${f(s)} ${f(-s)} ${f(c)} ${f(t.x + ux * c - uy * s)} ${f(t.y + ux * s + uy * c)} Tm (${str}) Tj ET\n`;
   };
   const P = previewLines(preview);
   if (P) {
@@ -315,8 +357,9 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview } = {})
     await page(c, P.w + 20, P.h + 20);
   }
   for (const sh of sheets) {
-    const L = layers(sh);
+    const L = layers(sh, { text });
     let c = `${f(pt)} 0 0 ${f(pt)} 0 0 cm ${hairline} w 1 J 1 j\n`;
+    if (L.txt.length) c += '0 0 0 rg\n' + L.txt.map(pdfText).join('');
     LAYERS.forEach(([k, , , [r, g, b]]) => {
       if (!L[k].length) return;
       c += `${r / 255} ${g / 255} ${b / 255} RG\n`;
@@ -339,5 +382,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview } = {})
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
+window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
 })();
