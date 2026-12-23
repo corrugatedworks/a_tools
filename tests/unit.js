@@ -929,3 +929,29 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   ok(hall && court && Math.min(...hall.outer.map(p => p[0])) > -5.5 && Math.max(...court.outer.map(p => p[0])) < -4.5 && court.height === 8 && hall.roof && hall.roof.kind === 'dome' && hall.height > 12, `long mosque: hall at the Mecca end (${hall && Math.round(hall.outer[0][0])} m), ${hall && Math.round(hall.height)} m with a rule dome, courtyard ${court && court.height} m`);
   ok(sq && !sq.roof && !sq.court && ms.filter(b => b.tags.name === 'Kare Cami').length === 1, 'a large squarish mosque outline stays one block with no rule dome');
 }
+
+// Imperial mosques (Süleymaniye, Şehzade, Fatih, Mihrimah): the outline holds the courtyard as a hole. It is cut along
+// the courtyard's edge: the hall away from it gets the central dome (or, when its volumes are mapped as parts, the
+// tallest squarish part gets the dome), the courtyard stays 8 m around its open middle, and a Wikidata height never
+// raises the outline over its parts. A church outline with parts keeps below them too.
+{
+  const site = { lat: 41.0150, lng: 28.9580 }, P = ([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }), g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(P);
+  const mp = (id, tags, outer, inner) => ({ type: 'relation', id, tags: { type: 'multipolygon', ...tags }, members: [{ type: 'way', role: 'outer', geometry: outer }, { type: 'way', role: 'inner', geometry: inner }] });
+  // Hall 50 × 48 at the east end, courtyard 46 × 48 with a 30 × 30 hole at the west end.
+  const J = { elements: [mp(1, { building: 'mosque', religion: 'muslim', name: 'Avlulu Cami' }, g(-46, -24, 96, 48), g(-38, -15, 30, 30)),
+    mp(2, { building: 'mosque', religion: 'muslim', name: 'Parçalı Cami' }, g(254, -24, 96, 48), g(262, -15, 30, 30)),
+    { type: 'way', id: 3, tags: { 'building:part': 'yes', height: '53' }, geometry: g(312, -13, 26, 26) },
+    { type: 'way', id: 4, tags: { 'building:part': 'yes', height: '55', 'tower:type': 'minaret' }, geometry: g(256, 20, 3, 3) },
+    { type: 'way', id: 5, tags: { building: 'church', name: 'Parçalı Kilise' }, geometry: g(500, 0, 40, 25) },
+    { type: 'way', id: 6, tags: { 'building:part': 'yes', height: '30', 'roof:shape': 'dome' }, geometry: g(505, 5, 10, 10) }] };
+  const ms = F.masses(J, site, 700, { ground: () => 0, heritage: [{ x: 0, y: 0, height: 37, name: 'Avlulu Cami', kind: 'mosque' }, { x: 300, y: 0, height: 53, name: 'Parçalı Cami', kind: 'mosque' }, { x: 520, y: 12, height: 60, name: 'Parçalı Kilise', kind: 'church' }] });
+  F.roofs(ms, { floorH: 3 });
+  const by = n => ms.filter(b => b.tags.name === n), [h1, c1] = [by('Avlulu Cami').find(b => !b.court), by('Avlulu Cami').find(b => b.court)];
+  ok(h1 && c1 && Math.min(...h1.outer.map(p => p[0])) > -9 && h1.roof && h1.roof.kind === 'dome' && !h1.holes.length && Math.abs(h1.height - 37) < 0.01 && c1.height === 8 && c1.holes.length === 1,
+    `courtyard as a hole: hall ${h1 && Math.round(Math.min(...h1.outer.map(p => p[0])))}…50 m with a dome to the Wikidata top (${h1 && h1.height} m, rise ${h1 && h1.roof && h1.roof.h.toFixed(1)} m), courtyard ${c1 && c1.height} m around its hole`);
+  const h2 = by('Parçalı Cami').find(b => !b.court), dome = ms.find(b => b.part && b.tags.height === '53');
+  ok(h2 && !h2.roof && h2.height < 53 * 0.6 + 0.01 && !h2.known && dome.roof && dome.roof.kind === 'dome' && dome.roof.guessed && Math.abs(dome.height - 53) < 0.01,
+    `mosque with parts: the hall stays ${h2 && Math.round(h2.height)} m under its parts (not the 53 m Wikidata height), the tallest squarish part gets the dome (rise ${dome.roof && dome.roof.h.toFixed(1)} m, top ${dome.height} m)`);
+  const ch = by('Parçalı Kilise')[0];
+  ok(ch && ch.height <= 18 && ch.towerH === 60, `a church outline with a dome part keeps below it (${ch && Math.round(ch.height)} m), its 60 m Wikidata height goes to the towers`);
+}
