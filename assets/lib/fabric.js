@@ -299,19 +299,22 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     pg.holds = true;
     pg.partTop = Math.max(...inn.map(q => { const o = osmHeight(q.t, defH, floorH); return o.known ? o.h : q.domeH || 0; }));
   });
-  // Each landmark item goes to the building it stands in, else the nearest within 15 m, among those with no height.
-  const claim = new Map();
+  // Each landmark item belongs to one building: the one that names it (its wikidata tag), else the one it stands in, else
+  // the nearest within 15 m. That building takes the item's height only when it has none of its own; otherwise the item
+  // adds nothing, so a landmark never lands on the building next door (a tower mapped with its height and a hotel
+  // beside it raised to the tower's height). A point in a courtyard belongs to its hall, one in a part to its outline.
+  const claim = new Map(), base = pg => (pg.court && pg.hall ? pg.hall : pg);
+  const free = pg => !pg.part && !pg.court && !osmHeight(pg.t, defH, floorH).known && !claim.has(pg);
   (heritage || []).forEach(w => {
     const [wx, wy] = w.lat != null ? xy(w.lat, w.lng, site) : [w.x, w.y];
-    let best = null, bd = 15;
-    polys.forEach(pg => {
-      if (pg.court && pg.hall && !claim.has(pg.hall) && !osmHeight(pg.t, defH, floorH).known && inside([wx, wy], pg.outer)) { best = pg.hall; bd = -1; return; }   // a point in the courtyard belongs to its hall
-      if (pg.part || pg.court || osmHeight(pg.t, defH, floorH).known || claim.has(pg)) return;
-      if (inside([wx, wy], pg.outer)) { best = pg; bd = -1; return; }
-      if (bd < 0) return;
-      const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; }
-    });
-    if (best && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
+    const pick = list => list.find(pg => !pg.part && !pg.court) || list.find(pg => !pg.part) || list[0];
+    let best = null;
+    const named = w.id ? polys.filter(pg => pg.t.wikidata === w.id) : [], at = polys.filter(pg => inside([wx, wy], pg.outer));
+    if (named.length) best = pick(named);
+    else if (at.length) best = pick(at);
+    else { let bd = 15; polys.forEach(pg => { if (pg.part) return; const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; } }); }
+    if (best) best = base(best);
+    if (best && free(best) && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
   });
   return polys.map(pg => {
     const { outer, holes, t, a, gid } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;

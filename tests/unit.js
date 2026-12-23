@@ -953,5 +953,15 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   ok(h2 && !h2.roof && h2.height < 53 * 0.6 + 0.01 && !h2.known && dome.roof && dome.roof.kind === 'dome' && dome.roof.guessed && Math.abs(dome.height - 53) < 0.01,
     `mosque with parts: the hall stays ${h2 && Math.round(h2.height)} m under its parts (not the 53 m Wikidata height), the tallest squarish part gets the dome (rise ${dome.roof && dome.roof.h.toFixed(1)} m, top ${dome.height} m)`);
   const ch = by('Parçalı Kilise')[0];
+  // Landmark twins (Galata Tower): a Wikidata item standing in a tower that has its own height adds nothing; it is not
+  // given to the building beside it. An item named by a building's wikidata tag goes to that building wherever its point is.
+  const T2 = { elements: [{ type: 'way', id: 7, tags: { building: 'yes', 'man_made': 'tower', height: '62.6', name: 'Kule' }, geometry: [[0, 0], [16, 0], [16, 16], [0, 16], [0, 0]].map(P) },
+    { type: 'way', id: 8, tags: { building: 'yes', name: 'Otel' }, geometry: [[-18, 0], [-1, 0], [-1, 16], [-18, 16], [-18, 0]].map(P) },
+    { type: 'way', id: 9, tags: { building: 'yes', name: 'Han', wikidata: 'Q9' }, geometry: [[40, 0], [60, 0], [60, 20], [40, 20], [40, 0]].map(P) },
+    { type: 'way', id: 10, tags: { building: 'yes' }, geometry: [[62, 0], [70, 0], [70, 8], [62, 8], [62, 0]].map(P) }] };
+  const mt = F.masses(T2, site, 300, { ground: () => 0, heritage: [{ id: 'Q1', x: 8, y: 8, height: 62.6, name: 'Kule', kind: 'tower' }, { id: 'Q9', x: 66, y: 4, height: 15, name: 'Han', kind: 'han' }] });
+  const kule = mt.find(b => b.tags.name === 'Kule'), otel = mt.find(b => b.tags.name === 'Otel'), han = mt.find(b => b.tags.name === 'Han'), next = mt.find(b => b.tags.building === 'yes' && !b.tags.name);
+  ok(kule.height === 62.6 && otel.est !== 'wikidata' && otel.height < 30 && han.est === 'wikidata' && han.height === 15 && next.est !== 'wikidata',
+    `landmark twins: the tower keeps its own ${kule.height} m and the hotel beside it stays ${otel.height} m (${otel.est}); an item named by a wikidata tag goes to that building (${han.height} m), not to the one its point falls in`);
   ok(ch && ch.height <= 18 && ch.towerH === 60, `a church outline with a dome part keeps below it (${ch && Math.round(ch.height)} m), its 60 m Wikidata height goes to the towers`);
 }
