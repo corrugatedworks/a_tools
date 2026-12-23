@@ -284,6 +284,7 @@ async function build(opts = {}) {
   if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
   ED.site = { lat: o.lat, lng: o.lng };
   M = { site: o, half, T, Tx, eased: ease.n, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, outlineCover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo) };
+  M.groups = groupBuildings(M.buildings);   // the pieces of one building as one object, from here on
   M.interval = autoInterval(rep.relief);
   applyEdits();
   buildScene();
@@ -1280,7 +1281,7 @@ stage.addEventListener('pointerup', e => {
     }
     requestRender(); return;
   }
-  clickT = setTimeout(() => { const b = M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer)); select(editable(b) ? b : null, p); popup(infoAt(p), e); }, 260);
+  clickT = setTimeout(() => { const b = pieceOf(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); select(editable(b) ? b : null, p); popup(infoAt(p), e); }, 260);
 });
 renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); select(null); }, { capture: true });
 addEventListener('keydown', e => {
@@ -1323,6 +1324,8 @@ function editUi() {
   const h = SEL.height || SEL.z1 - SEL.z0, m = $('beM'), f = $('beF'); if (!m) return;
   if (document.activeElement !== m) m.value = fmtH(h);
   if (document.activeElement !== f) f.value = Math.max(1, Math.round(h / floorH()));
+  const nt = $('vInfo').querySelector('.be-note'), np = SEL.grp ? SEL.grp.pieces.length : 1;
+  if (nt) nt.textContent = `Drag the arrow on the roof, or type metres or floors (${fmtH(floorH())} m a floor).` + (np > 1 ? ` This building is made of ${np} pieces; the height changes its main body, and the other pieces, such as minarets, keep their own.` : '');
   $('beUndo').disabled = !ED.undo.length; $('beReset').disabled = !SEL.edited;
   const n = editedCount(); $('beAll').disabled = !n; $('beAll').textContent = n ? `Reset all (${n})` : 'Reset all';
 }
@@ -1340,7 +1343,8 @@ function selOutline() {
   pickOutline();
   disposeGroup(selLayer);
   if (!SEL || !M) return;
-  const P = []; try { buildingTris(SEL, VX()).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) { return; }
+  const P = []; (SEL.grp ? SEL.grp.pieces : [SEL]).forEach(b => { try { buildingTris(b, VX()).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} });
+  if (!P.length) return;
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   const col = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c8553d';
   const ln = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true })); g.dispose();
@@ -1657,6 +1661,16 @@ function buildingGroups(bs) {
   const g = new Map(); bs.forEach((_, i) => { const r = root(i); (g.get(r) || g.set(r, []).get(r)).push(i); });
   return [...g.values()].sort((a, b) => a[0] - b[0]);
 }
+// The groups of the model: each piece knows its group (b.grp: its pieces and its main body, the largest piece that is
+// not a wall, tower, minaret or merlon; for a wall alone its largest piece). A click selects the whole group, a height
+// typed or dragged changes the main body only (a minaret keeps its own), the laser numbers its pieces 12a, 12b, 12c.
+function groupBuildings(bs) {
+  const area = b => Math.abs(ATTerrain.signedArea(b.outer)), gs = buildingGroups(bs);
+  gs.forEach(g => { const pcs = g.map(k => bs[k]), body = pcs.filter(b => !b.wall && !b.spire && !b.merlon && !b.bridge), main = (body.length ? body : pcs).reduce((a, b) => (area(b) > area(a) ? b : a));
+    const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; }); });
+  return gs;
+}
+const pieceOf = b => (b && b.grp ? b.grp.main : b);   // what a click on a piece selects
 function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
@@ -1735,7 +1749,7 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
       props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: b.known ? 'osm' : b.est || 'default', edited: !!b.edited, ...(b.use ? { use: b.use } : {}) } });
   };
   if (nurbs || many) M.buildings.forEach(single);
-  else buildingGroups(M.buildings).forEach(g => {
+  else (M.groups || buildingGroups(M.buildings)).forEach(g => {
     if (g.length === 1) return single(M.buildings[g[0]], g[0]);
     // Several pieces: named after the largest named one (a building before a wall piece), its height from the lowest base to the highest top.
     const bs = g.map(k => M.buildings[k]), tris = [];
@@ -2789,8 +2803,12 @@ function laserBlocks() {
     .filter(x => x.areaMm > 1.5);
   const row = Math.max(20, 6 / p.mm);   // rows about 6 mm apart on the model
   list.sort((a, b) => Math.floor((half - a.c[1]) / row) - Math.floor((half - b.c[1]) / row) || a.c[0] - b.c[0]);
-  list.forEach((x, i) => {
-    x.no = i + 1; x.hMm = x.h * p.mm; x.layers = Math.max(1, Math.round(x.hMm / p.bt)); x.name = (x.b.tags && x.b.tags.name) || '';
+  // The pieces of one building share its number, with a letter each (12a for the main body, then 12b, 12c).
+  const nos = new Map(); let next = 0;
+  list.forEach(x => { const g = x.b.grp || x, k = nos.get(g); if (k) k.push(x); else nos.set(g, [x]); });
+  nos.forEach(xs => { next++; xs.sort((a, b) => (b.b.grp && b.b.grp.main === b.b) - (a.b.grp && a.b.grp.main === a.b)); xs.forEach((x, j) => { x.no = xs.length > 1 ? next + (j < 26 ? '' : String.fromCharCode(96 + Math.floor(j / 26))) + String.fromCharCode(97 + j % 26) : next; }); });
+  list.forEach(x => {
+    x.hMm = x.h * p.mm; x.layers = Math.max(1, Math.round(x.hMm / p.bt)); x.name = (x.b.tags && x.b.tags.name) || '';
     x.print = p.make === 'print' || (p.make === 'mixed' && PRINT.has(x.b.gid));
   });
   return list;
@@ -2886,9 +2904,10 @@ function pickMode(on) {
   $('viewHint').textContent = picking ? 'Click the buildings to 3D print; click one again to take it out. Esc ends.' : HINT;
   if (picking) { select(null); if ($('lExplode').checked) { $('lExplode').checked = false; explode(); } }
 }
-function togglePrint(b) {
-  if (!editable(b)) return;
-  if (PRINT.has(b.gid)) PRINT.delete(b.gid); else PRINT.add(b.gid);
+function togglePrint(b) {   // the whole group of the piece clicked
+  b = pieceOf(b); if (!editable(b)) return;
+  const ids = (b.grp ? b.grp.pieces : [b]).filter(editable).map(x => x.gid), on = !PRINT.has(b.gid);
+  ids.forEach(id => { if (on) PRINT.add(id); else PRINT.delete(id); });
   pickOutline(); pickCount(); laserInfo(); requestRender();
 }
 $('lPick').addEventListener('click', () => pickMode(!picking));
@@ -3337,6 +3356,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { printParts, printPreview, printFont, printBodies, buildingGroups, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);

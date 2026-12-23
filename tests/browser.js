@@ -644,6 +644,12 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         { outer: sq(200, 0, 30), holes: [], tags: { building: 'mosque' } }, { outer: sq(204, 30, 3), holes: [], wall: true, spire: 'minaret', tags: {} }, { outer: sq(210, 10, 8), holes: [], tags: { 'building:part': 'yes' } },
         { outer: sq(300, 0, 3), holes: [], wall: true, spire: 'minaret', tags: {} }];
       out.groups = TM.buildingGroups(B).map(g => g.join('+'));
+      // In the model: a click on the minaret or the part selects the mosque (the main body), on a merlon its wall; the
+      // laser numbers the mosque and its part with one number, a and b.
+      B.forEach(b => { b.z0 = 0; b.z1 = 10; b.gid = 'g' + b.outer[0].join('_'); });
+      TM.groupBuildings(B);
+      out.main = [TM.pieceOf(B[6]) === B[5], TM.pieceOf(B[7]) === B[5], TM.pieceOf(B[4]) === B[2], TM.pieceOf(B[0]) === B[0]];
+      const keepB = M.buildings; M.buildings = B; out.nos = TM.laserBlocks().map(x => String(x.no)); M.buildings = keepB;
       // Sudden jumps eased in the model (the shore of the flat sea here): some nodes differ from the measured ground kept
       // for the drawings and GIS files, and the 3D file note says so.
       let dz = 0; for (let k = 0; k < M.T.z.length; k++) dz = Math.max(dz, Math.abs(M.T.z[k] - M.Tx.z[k]));
@@ -652,8 +658,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     });
     ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && !pt.bodies.includes('Roads') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && pt.stlTris === pt.need
       && /too small to print/.test(pt.note) && pt.prev.shown && !pt.prev.model && /as it will be written/.test(pt.prev.note) && pt.prev.gone
-      && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
-      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
+      && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.main.every(Boolean) && pt.nos.some(n => /^\d+a$/.test(n) && pt.nos.includes(n.slice(0, -1) + 'b')) && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
+      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}, a click selects the main body ${pt.main.join()}, laser numbers ${pt.nos.join(' ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
