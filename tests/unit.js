@@ -665,7 +665,7 @@ const wikidataChecks = (async () => {
   urls = []; await D.heritage(site, 500, { ids: [...Array(120)].map((_, i) => 'Q' + (1000 + i)), box: false });
   ok(urls.filter(u => /props=claims/.test(u)).length === 3, '120 Wikidata ids are read in three requests of at most 50');
 })();
-  Promise.all([sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
+  Promise.all([sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks, packChecks]).then(() => { console.log(fails ? `\n${fails} failed` : '\nall unit checks passed'); process.exit(fails ? 1 : 0); });
 });
 // Multipolygon rings assembled from split member ways.
 // Cover classes: pitches, stadiums, tracks, sports centres and golf greens are sports grounds; polygons paint largest first.
@@ -716,7 +716,27 @@ ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation
   const tilt = 0.52, tr = [[0, 0], [40, 0], [40, 10], [0, 10]].map(([x, y]) => [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)]), A = LZ.rectAngle(tr);
   const rr = tr.map(([x, y]) => [x * Math.cos(-A) - y * Math.sin(-A), x * Math.sin(-A) + y * Math.cos(-A)]), bw = Math.max(...rr.map(q => q[0])) - Math.min(...rr.map(q => q[0])), bh = Math.max(...rr.map(q => q[1])) - Math.min(...rr.map(q => q[1]));
   ok(Math.abs(bw * bh - 400) < 1e-6, 'a tilted block is turned onto its minimum-area rectangle (40 × 10 mm, area 400)');
+  // A number fits inside its piece at the roomiest point; a turned piece turns its numbers.
+  const L8 = [[0, 0], [30, 0], [30, 8], [8, 8], [8, 30], [0, 30]], rp = LZ.roomPoint(L8), h8 = LZ.fitH('123', rp.d), strokes = LZ.strokeText('123', rp.at[0], rp.at[1], h8);
+  const turned = EX.turnPiece({ outer: L8, holes: [], nums: [{ text: '7', at: [4, 4], h: 1 }] }, Math.PI / 2);
+  ok(h8 > 1 && h8 <= 1.6 && strokes.every(l => l.every(q => TR.inside(q, L8))) && Math.abs(turned.nums[0].a - Math.PI / 2) < 1e-9, `numbers: "123" fits inside an L-shaped piece at ${h8.toFixed(2)} mm (room ${rp.d.toFixed(1)} mm), and turns with its piece`);
+  // The sea hatch: straight lines cut to a region, its hole left out.
+  const hatch = LZ.clipLines([[[-10, 15], [60, 15]], [[-10, 45], [60, 45]]], [{ outer: rect(50, 50), holes: [rect(10, 10, 20, 10).reverse()] }]);
+  ok(hatch.length === 3 && hatch.every(l => l.every(([x]) => x >= -1e-6 && x <= 50 + 1e-6)), `sea hatch: two lines over a square with a hole give ${hatch.length} pieces, none outside`);
+  // Real text in the DXF: a TEXT entity centred on its point (72 = 1, 73 = 2), turned with the piece.
+  const sheetT = [{ items: [{ p: { outer: rect(20, 20), holes: [], nums: [{ text: '42 ×3', at: [10, 10], h: 1.5, a: Math.PI / 2 }] }, dx: 5, dy: 5 }] }];
+  const dT = LZ.dxf(sheetT, 100, 100, { text: true }).split('\n'), ti = dT.indexOf('TEXT');
+  ok(ti > 0 && dT[dT.indexOf('1', ti) + 1] === '42 x3' && dT[dT.indexOf('50', ti) + 1] === '90' && dT[dT.indexOf('72', ti) + 1] === '1' && dT[dT.indexOf('73', ti) + 1] === '2' && !LZ.dxf(sheetT, 100, 100).includes('\nTEXT\n'), 'laser DXF: numbers as editable TEXT when asked (centred, turned 90°), single-stroke lines otherwise');
 }
+// Packing a building's layers (copies of one outline) and reporting progress without freezing the page.
+const packChecks = (async () => {
+  const rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]], pcs = [];
+  for (let k = 0; k < 40; k++) { const r = rect(6 + (k % 7) * 3, 5 + (k % 5) * 2); for (let i = 0; i < 1 + (k % 4); i++) pcs.push({ outer: r, holes: [], nums: [] }); }
+  const prog = [], S = await EX.packAsync(pcs, 120, 90, 2, { mode: 'shape' }, f => prog.push(f)), S2 = EX.pack(pcs, 120, 90, 2, { mode: 'shape' });
+  const boxes = S.flatMap((s, si) => s.items.map(it => { const xs = it.p.outer.map(q => q[0] + it.dx), ys = it.p.outer.map(q => q[1] + it.dy); return { si, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; }));
+  const clash = boxes.some((a, i) => boxes.some((b, j) => j > i && a.si === b.si && a.x0 < b.x1 + 1 && b.x0 < a.x1 + 1 && a.y0 < b.y1 + 1 && b.y0 < a.y1 + 1));
+  ok(boxes.length === pcs.length && !clash && S.length === S2.length && prog[prog.length - 1] === 1, `packing copies of one outline: ${pcs.length} pieces on ${S.length} sheets, none touching, the same as without pauses, progress up to 1`);
+})();
 
 // glTF, COLLADA, 3MF and IFC from one small scene: a 3 × 3 ground, a 10 × 8 × 12 m building, a contour, a label, a
 // tree; with a made-up UTM origin, so the centred writers take it off and record it.

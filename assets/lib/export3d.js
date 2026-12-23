@@ -493,13 +493,13 @@ function geotiff(data, w, h, west, north, dLng, dLat, nodata = -9999) {
 // (MaxRects) with the 90° turn, for pieces that already lie on their minimum-area rectangle (piece.variants lists the
 // ways a piece may lie, each a complete piece with its labels beside it).
 const bbox = r => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; r.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 }; };
-// A piece turned by a radians about the origin. Its text stays upright: the label is put on the turned piece again
-// (p.relabel) where there is one, else it keeps its place relative to the piece.
+// A piece turned by a radians about the origin. Its label stays upright: it is put on the turned piece again
+// (p.relabel) where there is one, else it keeps its place relative to the piece. Its numbers (p.nums) turn with it.
 function turnPiece(p, a) {
   const c = Math.cos(a), s = Math.sin(a), pt = ([x, y]) => [x * c - y * s, x * s + y * c], rg = r => r.map(pt);
   const q = { ...p, outer: rg(p.outer), holes: (p.holes || []).map(rg), score: (p.score || []).map(rg), lines: (p.lines || []).map(rg), cut: (p.cut || []).map(rg) };
   if (p.labelAt) q.labelAt = p.relabel ? p.relabel(q) : pt(p.labelAt);
-  if (p.nums) q.nums = p.nums.map(n => ({ ...n, at: pt(n.at) }));
+  if (p.nums) q.nums = p.nums.map(n => ({ ...n, at: pt(n.at), a: (n.a || 0) + a }));   // numbers turn with the piece, so they read upright once it is in place
   if (p.packBox) { const b = bbox([p.packBox[0], p.packBox[1], [p.packBox[0][0], p.packBox[1][1]], [p.packBox[1][0], p.packBox[0][1]]].map(pt)); q.packBox = [[b.x0, b.y0], [b.x1, b.y1]]; }
   return q;
 }
@@ -521,8 +521,13 @@ function packShelf(pieces, W, H, gap) {
   });
   return sheets.map(s => ({ items: s.items, over: !!s.over }));
 }
+// A sheet that could not take a piece of w × h will not take a larger one either: the sizes that failed are kept (the
+// smallest ones only), so a full sheet is passed over at once. For true shapes this is a good guess, not a proof.
+const failed = (fails, w, h) => fails.some(f => f[0] <= w && f[1] <= h);
+const addFail = (fails, w, h) => { if (failed(fails, w, h)) return; for (let i = fails.length - 1; i >= 0; i--) if (fails[i][0] >= w && fails[i][1] >= h) fails.splice(i, 1); fails.push([w, h]); };
 // Rectangle packing, MaxRects with the best short side fit; the sheet's free rectangles are cut as pieces land.
-function packRects(pieces, W, H, gap) {
+// A generator: it yields the share of the pieces done and returns the sheets (see pack and packAsync).
+function* packRects(pieces, W, H, gap) {
   const items = pieces.map(p => { const v = ways(p, true).map(q => ({ p: q, b: bbox(q.packBox || q.outer) })); return { v, area: Math.max(...v.map(x => x.b.w * x.b.h)), side: Math.max(...v.map(x => Math.max(x.b.w, x.b.h))) }; })
     .sort((a, b) => b.side - a.side || b.area - a.area);
   const sheets = [], BW = W - gap, BH = H - gap;
@@ -535,84 +540,173 @@ function packRects(pieces, W, H, gap) {
     return best;
   };
   const place = (s, b) => {
-    const next = [];
+    const kept = [], cut = [];
     s.free.forEach(f => {
-      if (b.x >= f.x + f.w || b.x + b.w <= f.x || b.y >= f.y + f.h || b.y + b.h <= f.y) { next.push(f); return; }
-      if (b.x > f.x) next.push({ x: f.x, y: f.y, w: b.x - f.x, h: f.h });
-      if (b.x + b.w < f.x + f.w) next.push({ x: b.x + b.w, y: f.y, w: f.x + f.w - b.x - b.w, h: f.h });
-      if (b.y > f.y) next.push({ x: f.x, y: f.y, w: f.w, h: b.y - f.y });
-      if (b.y + b.h < f.y + f.h) next.push({ x: f.x, y: b.y + b.h, w: f.w, h: f.y + f.h - b.y - b.h });
+      if (b.x >= f.x + f.w || b.x + b.w <= f.x || b.y >= f.y + f.h || b.y + b.h <= f.y) { kept.push(f); return; }
+      if (b.x > f.x) cut.push({ x: f.x, y: f.y, w: b.x - f.x, h: f.h });
+      if (b.x + b.w < f.x + f.w) cut.push({ x: b.x + b.w, y: f.y, w: f.x + f.w - b.x - b.w, h: f.h });
+      if (b.y > f.y) cut.push({ x: f.x, y: f.y, w: f.w, h: b.y - f.y });
+      if (b.y + b.h < f.y + f.h) cut.push({ x: f.x, y: b.y + b.h, w: f.w, h: f.y + f.h - b.y - b.h });
     });
-    s.free = next.filter((f, i) => !next.some((g, j) => j !== i && g.x <= f.x && g.y <= f.y && g.x + g.w >= f.x + f.w && g.y + g.h >= f.y + f.h && (g.x < f.x || g.y < f.y || g.w > f.w || g.h > f.h || j < i)));
+    // Only the new rectangles can lie inside another one: the kept ones were not inside each other before, and a new
+    // one lies within a rectangle that none of them was inside.
+    const within = (f, g) => g.x <= f.x && g.y <= f.y && g.x + g.w >= f.x + f.w && g.y + g.h >= f.y + f.h;
+    s.free = kept.concat(cut.filter((f, i) => !kept.some(g => within(f, g)) && !cut.some((g, j) => j !== i && within(f, g) && (!within(g, f) || j < i))));
     s.items.push({ p: b.q.p, dx: gap + b.x - b.q.b.x0, dy: gap + b.y - b.q.b.y0 });
   };
-  items.forEach(it => {
-    if (!it.v.some(q => q.b.w <= BW - gap && q.b.h <= BH - gap)) { const q = it.v[0]; sheets.push({ items: [{ p: q.p, dx: gap - q.b.x0, dy: gap - q.b.y0 }], over: true, free: [] }); return; }
-    for (const s of sheets) { if (s.over) continue; const b = fit(s, it.v); if (b) { place(s, b); return; } }
-    const s = { items: [], free: [{ x: 0, y: 0, w: BW, h: BH }] }; sheets.push(s); place(s, fit(s, it.v));
-  });
+  const minW = it => Math.min(...it.v.map(q => q.b.w)), minH = it => Math.min(...it.v.map(q => q.b.h));
+  for (let n = 0; n < items.length; n++) {
+    const it = items[n];
+    if (n % 20 === 0) yield n / items.length;
+    if (!it.v.some(q => q.b.w <= BW - gap && q.b.h <= BH - gap)) { const q = it.v[0]; sheets.push({ items: [{ p: q.p, dx: gap - q.b.x0, dy: gap - q.b.y0 }], over: true, free: [] }); continue; }
+    let done = false;
+    for (const s of sheets) {
+      if (s.over || failed(s.fails, minW(it), minH(it))) continue;
+      const b = fit(s, it.v); if (b) { place(s, b); done = true; break; }
+      addFail(s.fails, minW(it), minH(it));
+    }
+    if (!done) { const s = { items: [], free: [{ x: 0, y: 0, w: BW, h: BH }], fails: [] }; sheets.push(s); place(s, fit(s, it.v)); }
+  }
   return sheets.map(s => ({ items: s.items, over: !!s.over }));
 }
 // True-shape nesting on a raster of 2 mm cells. A piece covers its inside and its outline; holes stay free, so small
 // pieces can sit in the openings. The pieces already placed are grown by the gap before the next one is tried.
-function packShapes(pieces, W, H, gap) {
+// Fast enough for thousands of pieces: a summed-area table of the sheet rejects most places by the largest rectangle
+// inside the piece (one look-up), and a sheet is passed over when it has too few free cells or failed a smaller piece.
+// A generator, like packRects.
+function* packShapes(pieces, W, H, gap) {
   const C = 2, GW = Math.ceil(W / C), GH = Math.ceil(H / C), R = Math.max(1, Math.round(gap / C)), M = R;
-  const mask = q => {   // rows of [x0, x1) spans, cells counted from the lower-left of the piece's box
-    const b = bbox(q.packBox || q.outer), w = Math.ceil(b.w / C) + 1, h = Math.ceil(b.h / C) + 1, rings = [q.outer, ...(q.holes || [])];
-    const rows = Array.from({ length: h }, () => new Uint8Array(w)), mark = (x, y) => { const i = Math.floor((x - b.x0) / C), j = Math.floor((y - b.y0) / C); if (i >= 0 && i < w && j >= 0 && j < h) rows[j][i] = 1; };
-    for (let j = 0; j < h; j++) {   // inside, by the even-odd rule, at the cell centres
-      const y = b.y0 + (j + 0.5) * C, xs = [];
-      rings.forEach(r => { for (let k = 0, n = r.length; k < n; k++) { const p = r[k], o = r[(k + 1) % n]; if ((p[1] > y) !== (o[1] > y)) xs.push(p[0] + (y - p[1]) / (o[1] - p[1]) * (o[0] - p[0])); } });
-      xs.sort((a, c) => a - c);
-      for (let k = 0; k + 1 < xs.length; k += 2) for (let i = Math.max(0, Math.ceil((xs[k] - b.x0) / C - 0.5)); i <= Math.min(w - 1, Math.floor((xs[k + 1] - b.x0) / C - 0.5)); i++) rows[j][i] = 1;
-    }
+  // The cells a piece covers: { b: the grid's lower-left corner, w, h, g: w × h cells, row by row }.
+  const raster = q => {
+    const b = bbox(q.packBox || q.outer), w = Math.ceil(b.w / C) + 1, h = Math.ceil(b.h / C) + 1, rings = [q.outer, ...(q.holes || [])], g = new Uint8Array(w * h);
+    const xs = Array.from({ length: h }, () => []);   // inside, by the even-odd rule at the cell centres: each edge gives its crossings
+    rings.forEach(r => { for (let k = 0, n = r.length; k < n; k++) {
+      const p = r[k], o = r[(k + 1) % n]; if (p[1] === o[1]) continue;
+      const lo = Math.min(p[1], o[1]), hi = Math.max(p[1], o[1]), j0 = Math.max(0, Math.ceil((lo - b.y0) / C - 0.5)), j1 = Math.min(h - 1, Math.ceil((hi - b.y0) / C - 0.5) - 1);
+      for (let j = j0; j <= j1; j++) { const y = b.y0 + (j + 0.5) * C; xs[j].push(p[0] + (y - p[1]) / (o[1] - p[1]) * (o[0] - p[0])); }
+    } });
+    xs.forEach((row, j) => { row.sort((a, c) => a - c); for (let k = 0; k + 1 < row.length; k += 2) for (let i = Math.max(0, Math.ceil((row[k] - b.x0) / C - 0.5)); i <= Math.min(w - 1, Math.floor((row[k + 1] - b.x0) / C - 0.5)); i++) g[j * w + i] = 1; });
+    const mark = (x, y) => { const i = Math.floor((x - b.x0) / C), j = Math.floor((y - b.y0) / C); if (i >= 0 && i < w && j >= 0 && j < h) g[j * w + i] = 1; };
     rings.forEach(r => { for (let k = 0, n = r.length; k < n; k++) { const p = r[k], o = r[(k + 1) % n], l = Math.hypot(o[0] - p[0], o[1] - p[1]), m = Math.max(1, Math.ceil(l / (C / 2))); for (let t = 0; t <= m; t++) mark(p[0] + (o[0] - p[0]) * t / m, p[1] + (o[1] - p[1]) * t / m); } });   // the outline
+    return { b, w, h, g };
+  };
+  // The same cells turned by 90° anticlockwise, as turnPiece turns the piece: exact, so a piece is rastered once.
+  const turn = ({ b, w, h, g }) => { const t = new Uint8Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (g[j * w + i]) t[i * h + (h - 1 - j)] = 1; return { b: { x0: -(b.y0 + h * C), y0: b.x0 }, w: h, h: w, g: t }; };
+  const mask = (q, ras) => {   // rows of [x0, x1) spans, cells counted from the lower-left of the piece's grid
+    const { b, w, h, g } = ras || raster(q), rows = Array.from({ length: h }, (_, j) => g.subarray(j * w, j * w + w));
+    let core = null;   // the largest rectangle of cells inside the piece (histogram of each row, with a stack)
+    const hs = new Int32Array(w);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) hs[i] = rows[j][i] ? hs[i] + 1 : 0;
+      const st = [];
+      for (let i = 0; i <= w; i++) {
+        const hh = i < w ? hs[i] : 0; let s0 = i;
+        while (st.length && st[st.length - 1][1] >= hh) { const [si, sh] = st.pop(), a = sh * (i - si); if (a > 0 && (!core || a > core.a)) core = { a, x: si, y: j - sh + 1, w: i - si, h: sh }; s0 = si; }
+        st.push([s0, hh]);
+      }
+    }
     const spans = rows.map(row => { const out = []; for (let i = 0; i < w; i++) if (row[i]) { let e = i; while (e < w && row[e]) e++; out.push([i, e]); i = e; } return out; });
     let cells = 0; spans.forEach(sp => sp.forEach(([a, e]) => { cells += e - a; }));
     // grown by the gap (a disc of R cells): spans widened row by row
     const grown = Array.from({ length: h + 2 * R }, () => []);
     spans.forEach((sp, j) => { for (let dy = -R; dy <= R; dy++) { const ext = Math.floor(Math.sqrt(R * R - dy * dy + 1e-9)); sp.forEach(([a, e]) => grown[j + dy + R].push([a - ext, e + ext])); } });
-    return { q, b, w, h, rows: spans, cells, grown: grown.map(sp => { sp.sort((a, c) => a[0] - c[0]); const m = []; sp.forEach(s => { if (m.length && s[0] <= m[m.length - 1][1]) m[m.length - 1][1] = Math.max(m[m.length - 1][1], s[1]); else m.push(s.slice()); }); return m; }) };
+    return { q, b, w, h, rows: spans, cells, core, grown: grown.map(sp => { sp.sort((a, c) => a[0] - c[0]); const m = []; sp.forEach(s => { if (m.length && s[0] <= m[m.length - 1][1]) m[m.length - 1][1] = Math.max(m[m.length - 1][1], s[1]); else m.push(s.slice()); }); return m; }) };
   };
-  const items = pieces.map(p => { const v = ways(p, false).map(mask); return { v, cells: v[0].cells }; }).sort((a, b) => b.cells - a.cells);
-  const sheets = [], newSheet = () => ({ items: [], pref: Array.from({ length: GH }, () => new Int32Array(GW + 1)), occ: Array.from({ length: GH }, () => new Uint8Array(GW)) });
+  // Copies of one outline (the layers of a building share it) are rastered once and placed one after the other.
+  const items = [], same = new Map();
+  for (let n = 0; n < pieces.length; n++) {
+    if (n % 50 === 0) yield 0.1 * n / pieces.length;
+    const p = pieces[n], key = !p.variants && !p.packBox && !(p.holes || []).length ? p.outer : null, turned = () => [p, ...[1, 2, 3].map(k => turnPiece(p, k * Math.PI / 2))];
+    let v;
+    if (p.variants) v = p.variants.map(q => mask(q));
+    else if (key && same.has(key)) { const qs = turned(); v = same.get(key).map((m, k) => ({ ...m, q: qs[k] })); }
+    else { const r0 = raster(p), r1 = turn(r0), r2 = turn(r1), r3 = turn(r2); v = turned().map((q, k) => mask(q, [r0, r1, r2, r3][k])); if (key) same.set(key, v); }
+    items.push({ v, cells: v[0].cells, key });
+  }
+  items.sort((a, b) => b.cells - a.cells);
+  const SW = GW + 1, sheets = [], newSheet = () => ({ items: [], pref: Array.from({ length: GH }, () => new Int32Array(GW + 1)), occ: Array.from({ length: GH }, () => new Uint8Array(GW)), sat: new Int32Array(SW * (GH + 1)), run: new Int32Array(GH).fill(GW - 2 * M), freeCells: (GW - 2 * M) * (GH - 2 * M), fails: [] });
   const free = (s, m, x, y) => {   // does the piece, lower-left at cell x, y, touch nothing placed? Coarse rows first.
     const test = j => { const pr = s.pref[y + j]; for (const [a, e] of m.rows[j]) if (pr[x + e] - pr[x + a]) return false; return true; };
     for (let j = 0; j < m.h; j += 5) if (!test(j)) return false;
     for (let j = 0; j < m.h; j++) if (j % 5 && !test(j)) return false;
     return true;
   };
-  const find = (s, v) => {
+  // Is the piece's inner rectangle clear at x, y? One look-up in the summed-area table.
+  const coreFree = (s, c, x, y) => { const S = s.sat, x0 = x + c.x, y0 = y + c.y, x1 = x0 + c.w, y1 = y0 + c.h; return S[y1 * SW + x1] - S[y0 * SW + x1] - S[y1 * SW + x0] + S[y0 * SW + x0] === 0; };
+  // The lowest place of the piece's ways on sheet s. from[k]: the row the scan of way k starts at (below it nothing fitted
+  // a copy of the same outline, and the sheet only fills up). ys[k] comes back as that row for the next copy.
+  const find = (s, v, from = null, ys = []) => {
     let best = null;
-    for (const m of v) {
-      if (m.w + 2 * M > GW || m.h + 2 * M > GH) continue;
-      for (let y = M; y + m.h <= GH - M && (!best || y + m.h <= best.top); y += 2) {
+    for (let k = 0; k < v.length; k++) {
+      const m = v[k]; ys[k] = GH;
+      if (m.w + 2 * M > GW || m.h + 2 * M > GH || m.cells > s.freeCells || failed(s.fails, m.w, m.h)) continue;
+      const c = m.core;
+      let found = false, y = from ? Math.max(M, from[k]) : M;
+      for (; y + m.h <= GH - M && (!best || y + m.h <= best.top); y += 2) {
         let hit = -1;
-        for (let x = M; x + m.w <= GW - M; x += 2) if (free(s, m, x, y)) { hit = x; break; }
+        if (c) { let wide = true; for (let j = y + c.y, e = j + c.h; j < e; j++) if (s.run[j] < c.w) { wide = false; break; } if (!wide) continue; }   // a row under the inner rectangle has no free run that long
+        for (let x = M; x + m.w <= GW - M;) {
+          if (c && !coreFree(s, c, x, y)) {   // jump past the last taken column under the inner rectangle
+            const S = s.sat, y0 = y + c.y, y1 = y0 + c.h, x1 = x + c.x + c.w, taken = a => S[y1 * SW + x1] - S[y0 * SW + x1] - S[y1 * SW + a] + S[y0 * SW + a] > 0;
+            let lo = x + c.x, hi = x1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (taken(mid)) lo = mid; else hi = mid; }
+            x = Math.max(x + 2, lo - c.x + 1); continue;
+          }
+          if (free(s, m, x, y)) { hit = x; break; }
+          x += 2;
+        }
         if (hit >= 0) {
           let x = hit, yy = y, moved = true;   // let it settle down and left
           while (moved) { moved = false; if (yy > M && free(s, m, x, yy - 1)) { yy--; moved = true; } if (x > M && free(s, m, x - 1, yy)) { x--; moved = true; } }
           const top = yy + m.h; if (!best || top < best.top || (top === best.top && x < best.x)) best = { m, x, y: yy, top };
-          break;
+          found = true; break;
         }
       }
+      ys[k] = found || best ? y : GH;
+      if (!found && !best && !from) addFail(s.fails, m.w, m.h);
     }
     return best;
   };
   const put = (s, b) => {
-    const { m, x, y } = b;
-    m.grown.forEach((sp, j) => { const yy = y + j - R; if (yy < 0 || yy >= GH) return; sp.forEach(([a, e]) => { for (let i = Math.max(0, x + a); i < Math.min(GW, x + e); i++) s.occ[yy][i] = 1; }); const pr = s.pref[yy]; for (let i = 0; i < GW; i++) pr[i + 1] = pr[i] + s.occ[yy][i]; });
+    const { m, x, y } = b; let lo = GH;
+    m.grown.forEach((sp, j) => {
+      const yy = y + j - R; if (yy < 0 || yy >= GH) return; lo = Math.min(lo, yy);
+      const row = s.occ[yy]; sp.forEach(([a, e]) => { for (let i = Math.max(0, x + a); i < Math.min(GW, x + e); i++) if (!row[i]) { row[i] = 1; if (i >= M && i < GW - M && yy >= M && yy < GH - M) s.freeCells--; } });
+      const pr = s.pref[yy]; for (let i = 0; i < GW; i++) pr[i + 1] = pr[i] + row[i];
+      let best = 0, len = 0; for (let i = M; i < GW - M; i++) { len = row[i] ? 0 : len + 1; if (len > best) best = len; } s.run[yy] = best;
+    });
+    for (let yy = lo; yy < GH; yy++) { const pr = s.pref[yy], a = yy * SW, b2 = a + SW; for (let i = 1; i <= GW; i++) s.sat[b2 + i] = s.sat[a + i] + pr[i]; }
     s.items.push({ p: m.q, dx: x * C - m.b.x0, dy: y * C - m.b.y0 });
   };
-  items.forEach(it => {
-    if (!it.v.some(m => m.w + 2 * M <= GW && m.h + 2 * M <= GH)) { const m = it.v[0]; sheets.push({ items: [{ p: m.q, dx: gap - m.b.x0, dy: gap - m.b.y0 }], over: true }); return; }
-    for (const s of sheets) { if (s.over) continue; const b = find(s, it.v); if (b) { put(s, b); return; } }
-    const s = newSheet(); sheets.push(s); const b = find(s, it.v); put(s, b);
-  });
+  let last = null;   // { key, si, ys }: where the previous piece went, for its copies
+  for (let n = 0; n < items.length; n++) {
+    const it = items[n];
+    if (n % 5 === 0) yield 0.1 + 0.9 * n / items.length;
+    if (!it.v.some(m => m.w + 2 * M <= GW && m.h + 2 * M <= GH)) { const m = it.v[0]; sheets.push({ items: [{ p: m.q, dx: gap - m.b.x0, dy: gap - m.b.y0 }], over: true }); last = null; continue; }
+    const copy = last && it.key && last.key === it.key;
+    let done = false;
+    for (let si = copy ? last.si : 0; si < sheets.length; si++) {
+      const s = sheets[si]; if (s.over) continue;
+      const ys = [], b = find(s, it.v, copy && si === last.si ? last.ys : null, ys);
+      if (b) { put(s, b); last = { key: it.key, si, ys }; done = true; break; }
+    }
+    if (!done) { const s = newSheet(), ys = []; sheets.push(s); put(s, find(s, it.v, null, ys)); last = { key: it.key, si: sheets.length - 1, ys }; }
+  }
   return sheets.map(s => ({ items: s.items, over: !!s.over }));
 }
+const packer = (pieces, W, H, gap, opts) => (opts.mode === 'shape' ? packShapes(pieces, W, H, gap) : opts.mode === 'rect' ? packRects(pieces, W, H, gap) : (function* () { return packShelf(pieces, W, H, gap); })());
 function pack(pieces, W, H, gap = 4, opts = {}) {
-  return opts.mode === 'shape' ? packShapes(pieces, W, H, gap) : opts.mode === 'rect' ? packRects(pieces, W, H, gap) : packShelf(pieces, W, H, gap);
+  const g = packer(pieces, W, H, gap, opts); let r;
+  while (!(r = g.next()).done);
+  return r.value;
+}
+// The same, without freezing the page: it gives the browser a moment about every 50 ms and reports the share done
+// (0 to 1) to onProgress.
+async function packAsync(pieces, W, H, gap = 4, opts = {}, onProgress = null) {
+  const g = packer(pieces, W, H, gap, opts), now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let r, t = now();
+  while (!(r = g.next()).done) if (now() - t > 50) { if (onProgress) onProgress(r.value); await new Promise(res => setTimeout(res, 0)); t = now(); }
+  if (onProgress) onProgress(1);
+  return r.value;
 }
 // The share of the sheets' area that the pieces' material covers (holes not counted), for comparing ways of packing.
 function packUse(sheets, W, H) {
@@ -654,5 +748,5 @@ function laserDxf(sheets, W, H) {
   return o.join('\n') + '\n';
 }
 
-window.ATExport = { rhino, gridMesh, thinLine, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, packUse, turnPiece, laserSvg, laserDxf, aci };
+window.ATExport = { rhino, gridMesh, thinLine, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, packAsync, packUse, turnPiece, laserSvg, laserDxf, aci };
 })();
