@@ -70,6 +70,8 @@
           <label class="switch" title="Roads cut and filled to a smooth bench"><input type="checkbox" id="rBench" checked>Road benches</label>
           <label class="switch" title="Stream and river beds carved into the ground"><input type="checkbox" id="rChan" checked>Stream beds</label>
         </div>
+        <div class="field" style="margin-top:10px"><label for="gSmooth">Smooth the ground</label><select id="gSmooth"><option value="off">Off, as measured</option><option value="light" selected>Light</option><option value="medium">Medium</option></select></div>
+        <p class="hint">Smoothing softens the steps that a coarse elevation source leaves on ridges and shores, so the model looks clean. Cliffs, the sea, building pads, road benches and stream beds keep their shape. The analysis always uses the measured heights.</p>
       </div>
 
       <div class="group" id="gFiles">
@@ -257,6 +259,7 @@
         <div class="grid-2" style="margin-top:8px">
           <div class="field"><label for="xCrs">Coordinates</label><select id="xCrs"><option value="local">Local (site at 0, 0)</option><option value="utm">UTM</option></select></div>
           <div class="field"><label for="xVec">Lines</label><select id="xVec"><option value="drape">Draped on the ground</option><option value="flat">Flat (z = 0)</option></select></div>
+          <div class="field"><label for="xGround">Ground</label><select id="xGround"><option value="measured" selected>As measured</option><option value="smooth">Smoothed, as in the model</option></select></div>
           <div class="field"><label for="xTree">Trees</label><select id="xTree"><option value="mesh">3D</option><option value="point">Points</option><option value="off">Leave out</option></select></div>
         </div>
         <p class="hint">Metres, heights above sea level, north is +Y (+Z up; in .glb Y is up and north is −Z). With UTM, .3dm, .dxf and .obj hold full eastings and northings; .glb, .dae and .ifc stay near 0, 0 and write the UTM point of the site in the file (IfcMapConversion in .ifc). Layers: Terrain, Contours, Water, Roads, Buildings, Vegetation, Land cover, Labels, Sun paths, Site, Analysis.</p>

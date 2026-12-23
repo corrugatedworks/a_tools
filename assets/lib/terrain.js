@@ -246,6 +246,24 @@ function benches(T, roads, { shoulder = 3 } = {}) {
   });
   return stats(T);
 }
+// Edge-aware smoothing of the heights, for the look of the model: binomial 3 × 3 passes whose weights fall off with
+// the height difference (sigma metres), so cliffs and terraces stay while the steps of a coarse elevation source soften.
+// Nodes in fixed (the sea) neither change nor pull on their neighbours. Returns new heights; T is not changed.
+function smoothHeights(T, { passes = 1, sigma = 3, fixed = null } = {}) {
+  const n = T.n, W = [1, 2, 1]; let a = Float32Array.from(T.z), b = new Float32Array(a.length);
+  for (let p = 0; p < passes; p++) {
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i; if (fixed && fixed[k]) { b[k] = a[k]; continue; }
+      const z = a[k]; let s = 0, w = 0;
+      for (let dj = -1; dj <= 1; dj++) { const jj = j + dj; if (jj < 0 || jj >= n) continue;
+        for (let di = -1; di <= 1; di++) { const ii = i + di; if (ii < 0 || ii >= n) continue; const q = jj * n + ii; if (fixed && fixed[q]) continue;
+          const d = (a[q] - z) / sigma, ww = W[di + 1] * W[dj + 1] * Math.exp(-d * d); s += ww * a[q]; w += ww; } }
+      b[k] = s / w;
+    }
+    [a, b] = [b, a];
+  }
+  return a;
+}
 // Stream and river beds: the profile never rises downstream (OSM draws waterways downstream), cut `depth` metres.
 function channels(T, ways) {
   ways.forEach(wy => {
@@ -527,5 +545,5 @@ function report(T, A) {
   return { min: T.min, max: T.max, mean: sum / N, relief: T.max - T.min, meanSlope: sl / N, classes: cls.map(c => c / N), aspects: asp.map(c => c / N) };
 }
 
-window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, benches, channels, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
+window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, benches, channels, smoothHeights, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
 })();

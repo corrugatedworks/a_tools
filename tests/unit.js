@@ -176,6 +176,15 @@ const T5 = cone(101, 4, (x, y) => 100 - 0.05 * x + 3 * Math.sin(x / 15));
 TR.channels(T5, [{ pts: [[-180, 0], [180, 0]], width: 4, depth: 1 }]);
 const bed = [...Array(36)].map((_, i) => TR.at(T5, -175 + i * 10, 0));
 ok(bed.every((z, i) => !i || z <= bed[i - 1] + 0.05), 'stream bed never rises downstream');
+// Smooth ground: on a slope with 1 m steps (a coarse source) and a 20 m cliff, the steps soften, the cliff stays, the
+// sea (fixed) keeps its height and does not pull the shore down; T itself is not changed.
+{
+  const T7 = cone(61, 5, (x, y) => (x < 0 ? 0 : 20 + Math.floor(y / 10))), sea = Uint8Array.from(T7.z, (_, k) => (k % 61 < 20 ? 1 : 0)), before = Float32Array.from(T7.z);
+  const S7 = TR.smoothHeights(T7, { passes: 8, sigma: 3, fixed: sea }), n = 61, rough = z => { let s = 0, c = 0; for (let j = 5; j < 55; j++) for (let i = 35; i < 55; i++) { const k = j * n + i; s += Math.abs(z[k + n] - 2 * z[k] + z[k - n]); c++; } return s / c; };
+  const shore = [...Array(n)].every((_, j) => S7[j * n + 30] > before[j * n + 30] - 1.5 && S7[j * n + 28] < 1), seaKept = [...sea].every((v, k) => !v || S7[k] === before[k]);
+  ok(rough(S7) < rough(before) * 0.6 && shore && seaKept && T7.z.every((v, k) => v === before[k]),
+    `smooth ground: steps softened (curvature ${rough(before).toFixed(2)} → ${rough(S7).toFixed(2)}), the 20 m cliff stays within 1.5 m at its top and the low land at its foot, the sea untouched`);
+}
 // Flow: on a tilted valley the main flow line runs down the valley floor.
 const T6 = cone(81, 10, (x, y) => 200 - 0.05 * y + 0.002 * x * x);
 const A6 = TR.analyse(T6, { streamArea: 5e4 });
