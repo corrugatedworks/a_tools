@@ -1,0 +1,102 @@
+// Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
+import { printPreview } from './print3d.js';
+import { scaleOptions } from './drawing.js';
+import { explode, laserInfo } from './laser.js';
+import { queueHash } from './files.js';
+import { buildState } from './layout.js';
+
+export const $ = id => document.getElementById(id);
+export const rad = Math.PI / 180;
+export let site = ATools.getSite() || { lat: 40.1467, lng: 26.4086, name: 'Çanakkale' };
+export let SIZE = 1000, DETAIL = 801;
+export let M = null;   // the built model
+export const PRINT = new Set();   // buildings to 3D print (ids), picked for the laser files
+export let picking = false;
+
+// ---------- Site picker ----------
+export const pick = ATools.baseMap('pick', [site.lat, site.lng], 14, { start: true });
+// The map and the search say "Loading…" until the first tiles are drawn (and the search box until this script runs).
+{ const wait = $('mapWait'), ready = () => { if (wait) wait.hidden = true; };
+  pick.eachLayer(l => { if (l instanceof L.TileLayer) { l.once('load', ready); l.once('tileerror', () => setTimeout(ready, 2000)); } });
+  setTimeout(ready, 12000);
+  $('q').disabled = false; $('go').disabled = false; $('q').placeholder = 'Search a place or paste lat, lng'; }
+const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
+// The site square: dark ink on the light map, light ink on the dark one.
+const squareInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#ecebe6' : '#1b1b19';
+export const square = L.rectangle([[0, 0], [0, 0]], { color: squareInk(), weight: 1.4, fill: true, fillOpacity: 0.06, dashArray: '5 4' }).addTo(pick);
+window.addEventListener('atools:theme', () => square.setStyle({ color: squareInk() }));
+function drawSquare() {
+  const h = SIZE / 2, Lc = ATUtm.local(site), a = Lc.ll(-h, -h), b = Lc.ll(h, h);
+  square.setBounds([[a.lat, a.lng], [b.lat, b.lng]]);
+}
+export function setSite(s, save = true) {
+  site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
+  $('where').textContent = (s.name ? s.name + ' · ' : '') + s.lat.toFixed(5) + ', ' + s.lng.toFixed(5);
+  if (save) { ATools.setSite(s); queueHash(); buildState(); }
+  nationalUi();
+}
+// Data one country publishes (assets/lib/opendata.js): its switches and buttons show only where the site lies in it.
+function nationalUi() {
+  const nat = ATOpen.national(site), lb = $('lod2Label'), tk = $('tkgmBtn');
+  if (lb) lb.hidden = !nat.some(a => a.buildings3d);
+  if (tk) tk.hidden = !nat.some(a => a.parcel);
+}
+setSite(site, false);
+pick.fitBounds(square.getBounds(), { padding: [12, 12] });
+pick.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
+$('go').onclick = async () => {
+  const q = $('q').value.trim(); if (!q) return;
+  const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (m) { setSite({ lat: +m[1], lng: +m[2] }); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); return; }
+  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); setSite(s); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); }
+  catch { alert('Search failed. Tap the map instead.'); }
+};
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+
+export function seg(id, fn) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v);
+  }));
+}
+export const segVal = id => (document.querySelector(`#${id} button.on`) || {}).dataset?.v;
+// The side of the square, at most 5 km (ATools.MAX_HALF is half of it); the one place where the area is set.
+const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2); };
+seg('size', v => { setSize(v); drawSquare(); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); scaleOptions(); isoLink(); });
+// The isometric drawing (tools/iso-map) of the same site and about the same size.
+function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/index.html?size=${[300, 500, 700, 1000].find(v => v >= Math.min(SIZE, 1000)) || 1000}`; }
+isoLink();
+seg('detail', v => { DETAIL = +v; });
+seg('ground', () => {});
+// Each preview belongs to its tab: the print preview goes when the 3D tab is left, the laser plates when the Laser tab is.
+seg('dlTab', v => { document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v);
+  if (v !== 'model' && $('xPreview').checked) { $('xPreview').checked = false; printPreview(); }
+  if (v !== 'laser' && $('lExplode').checked) { $('lExplode').checked = false; explode(); }
+  if (v === 'laser') laserInfo(); });
+
+// ---------- Progress card ----------
+const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHS-BUILT-H, 90 m)'], ['ghslc', 'Building height bands and use (GHS-BUILT-C, 10 m)'], ['ghsls', 'Built-up land, to check the buildings (GHS-BUILT-S, 10 m)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
+  ['hist', 'Water history 1984–2021 (JRC)'], ['bathy', 'Sea floor (EMODnet or ETOPO1)'], ['chm', 'Tree heights (Meta / WRI canopy, 1 m)'], ['lod2', 'Roof shapes (3DBAG LoD 2.2)'], ['wind', 'Wind, last year hour by hour (ERA5)'], ['wd', 'Listed buildings (Wikidata)'], ['shape', 'Shaping the ground'], ['analyse', 'Slope, aspect and flow'], ['assemble', 'Assembling the 3D model']];
+export let prog = {}, stepNote = {}, stepT0 = {}, stepEl = {}, tickTimer = 0;
+export function progress(title) {
+  prog = {}; stepNote = {}; stepT0 = {}; stepEl = {}; const el = $('progress'); el.hidden = false; $('empty').hidden = true;
+  el.innerHTML = `<h3>${title}<span id="pPct">0%</span></h3><div class="bar"><i id="pBar"></i></div><ol>${STEPS.map(([k, t]) => `<li id="p-${k}"><span>${t}</span><em></em><small class="el"></small></li>`).join('')}</ol>`;
+  clearInterval(tickTimer); tickTimer = setInterval(showElapsed, 1000);
+}
+// The time each step has taken, ticking while it runs (from 3 s on) and kept when it is done.
+function showElapsed() {
+  STEPS.forEach(([k]) => { const li = $('p-' + k); if (!li) return; const t = stepEl[k] != null ? stepEl[k] : stepT0[k] ? (Date.now() - stepT0[k]) / 1000 : 0;
+    li.querySelector('.el').textContent = t >= 3 ? Math.round(t) + ' s' : ''; });
+  if (!Object.keys(stepT0).some(k => stepEl[k] == null)) clearInterval(tickTimer);
+}
+export function step(k, state, note = '') {
+  prog[k] = state; if (note !== null) stepNote[k] = note;
+  if (state === 'run') { if (!stepT0[k]) { stepT0[k] = Date.now(); delete stepEl[k]; } } else if (stepT0[k] && stepEl[k] == null) stepEl[k] = (Date.now() - stepT0[k]) / 1000;
+  const li = $('p-' + k); if (!li) return;
+  li.className = state; if (note !== null) li.querySelector('em').textContent = note;
+  const done = STEPS.filter(([s]) => /ok|skip|fail/.test(prog[s] || '')).length;
+  $('pBar').style.width = Math.round(100 * done / STEPS.length) + '%'; $('pPct').textContent = Math.round(100 * done / STEPS.length) + '%';
+}
+
+// For the other parts: an imported name can be read there but not assigned.
+export function setM(v) { M = v; }
+export function setPicking(v) { picking = v; }
