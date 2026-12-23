@@ -205,30 +205,50 @@ function polyface(o, layer, pos, ix, P) {
     start = k;
   }
 }
+// The drawing extents and the opening view of an R12 file, so it opens in plan with everything in sight (without them
+// AutoCAD opens on its own default view). The size is known only when the drawing is written: put header (in HEADER) and
+// table (first in TABLES) into the list, call grow for every point, then fill sets the values. One view height has to suit
+// windows of different shapes: it shows the whole width in a window at least 1.7 times as wide as it is tall.
+function dxfView() {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], v = k => ({ view: k });
+  const header = ['9', '$EXTMIN', '10', v('x0'), '20', v('y0'), '30', v('z0'), '9', '$EXTMAX', '10', v('x1'), '20', v('y1'), '30', v('z1'), '9', '$LIMMIN', '10', v('x0'), '20', v('y0'), '9', '$LIMMAX', '10', v('x1'), '20', v('y1')];
+  const table = ['0', 'TABLE', '2', 'VPORT', '70', '1', '0', 'VPORT', '2', '*ACTIVE', '70', '0', '10', '0', '20', '0', '11', '1', '21', '1', '12', v('cx'), '22', v('cy'), '13', '0', '23', '0', '14', '10', '24', '10', '15', '10', '25', '10',
+    '16', '0', '26', '0', '36', '1', '17', '0', '27', '0', '37', '0', '40', v('h'), '41', '1.7', '42', '50', '43', '0', '44', '0', '50', '0', '51', '0', '71', '0', '72', '100', '73', '1', '74', '3', '75', '0', '76', '0', '77', '0', '78', '0', '0', 'ENDTAB'];
+  return { header, table,
+    grow: (x, y, z) => { if (x < lo[0]) lo[0] = x; if (x > hi[0]) hi[0] = x; if (y < lo[1]) lo[1] = y; if (y > hi[1]) hi[1] = y; if (z < lo[2]) lo[2] = z; if (z > hi[2]) hi[2] = z; },
+    fill: o => {
+      if (!(hi[0] >= lo[0])) { lo.fill(0); hi.fill(1); }
+      const s = { x0: lo[0], y0: lo[1], z0: lo[2], x1: hi[0], y1: hi[1], z1: hi[2], cx: (lo[0] + hi[0]) / 2, cy: (lo[1] + hi[1]) / 2, h: 1.05 * Math.max(hi[1] - lo[1], (hi[0] - lo[0]) / 1.7, 1e-3) };
+      for (let i = 0, left = header.length + table.length; i < o.length && left; i++) if (o[i].view) { o[i] = f3(s[o[i].view]); left--; }
+    } };
+}
 function writeDxf(X) {
-  const dxfName = layerNamer();
-  const o = ['999', X.note, '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC'];
-  o.push('0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', String(X.layers.length + 1));
+  const dxfName = layerNamer(), view = dxfView(), P = (x, y, z) => { const q = X.P(x, y, z); view.grow(q[0], q[1], q[2]); return q; };
+  const o = ['999', X.note, '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '6', ...view.header, '0', 'ENDSEC'];
+  o.push('0', 'SECTION', '2', 'TABLES', ...view.table, '0', 'TABLE', '2', 'LAYER', '70', String(X.layers.length + 1));
   o.push('0', 'LAYER', '2', '0', '70', '0', '62', '7', '6', 'CONTINUOUS');
   X.layers.forEach(([p, c]) => o.push('0', 'LAYER', '2', dxfName(p), '70', '0', '62', String(aci(c)), '6', 'CONTINUOUS'));
   o.push('0', 'ENDTAB', '0', 'ENDSEC');
   o.push('0', 'SECTION', '2', 'BLOCKS');
+  const size = {};   // of each block, for the extents of its copies
   Object.entries(X.blocks || {}).forEach(([name, b]) => {
+    const s = size[name] = [0, 1, 2].map(() => [Infinity, -Infinity]); for (let i = 0; i < b.pos.length; i++) { const r = s[i % 3], v = b.pos[i]; if (v < r[0]) r[0] = v; if (v > r[1]) r[1] = v; }
     o.push('0', 'BLOCK', '8', '0', '2', name, '70', '0', '10', '0', '20', '0', '30', '0', '3', name);
     polyface(o, '0', b.pos, b.idx, (x, y, z) => [x, y, z]);   // layer 0 inside a block takes the insert's layer
     o.push('0', 'ENDBLK', '8', '0');
   });
   o.push('0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES');
-  X.meshes.forEach(m => polyface(o, dxfName(m.layer), m.pos, m.idx, X.P));
+  X.meshes.forEach(m => polyface(o, dxfName(m.layer), m.pos, m.idx, P));
   X.lines.forEach(l => {
     if (l.pts.length < 2) return; const L = dxfName(l.layer);
     o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '9' : '8');
-    l.pts.forEach(p => { const q = X.P(p[0], p[1], p[2]); o.push('0', 'VERTEX', '8', L, '10', f3(q[0]), '20', f3(q[1]), '30', f3(q[2]), '70', '32'); });
+    l.pts.forEach(p => { const q = P(p[0], p[1], p[2]); o.push('0', 'VERTEX', '8', L, '10', f3(q[0]), '20', f3(q[1]), '30', f3(q[2]), '70', '32'); });
     o.push('0', 'SEQEND', '8', L);
   });
-  X.points.forEach(pt => { const q = X.P(...pt.p); o.push('0', 'POINT', '8', dxfName(pt.layer), '10', f3(q[0]), '20', f3(q[1]), '30', f3(q[2])); });
-  (X.inserts || []).forEach(t => { const q = X.P(...t.p); o.push('0', 'INSERT', '8', dxfName(t.layer), '2', t.block, '10', f3(q[0]), '20', f3(q[1]), '30', f3(q[2]), '41', f3(t.s[0]), '42', f3(t.s[1]), '43', f3(t.s[2])); });
+  X.points.forEach(pt => { const q = P(...pt.p); o.push('0', 'POINT', '8', dxfName(pt.layer), '10', f3(q[0]), '20', f3(q[1]), '30', f3(q[2])); });
+  (X.inserts || []).forEach(t => { const q = P(...t.p), s = size[t.block]; if (s) [0, 1].forEach(e => view.grow(...q.map((v, a) => v + s[a][e] * t.s[a]))); o.push('0', 'INSERT', '8', dxfName(t.layer), '2', t.block, '10', f3(q[0]), '20', f3(q[1]), '30', f3(q[2]), '41', f3(t.s[0]), '42', f3(t.s[1]), '43', f3(t.s[2])); });
   o.push('0', 'ENDSEC', '0', 'EOF');
+  view.fill(o);
   return o.join('\n') + '\n';
 }
 
@@ -749,5 +769,5 @@ function laserDxf(sheets, W, H) {
   return o.join('\n') + '\n';
 }
 
-window.ATExport = { rhino, gridMesh, thinLine, write3dm, writeDxf, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, packAsync, packUse, turnPiece, laserSvg, laserDxf, aci };
+window.ATExport = { rhino, gridMesh, thinLine, write3dm, writeDxf, dxfView, writeObj, writeGlb, writeDae, write3mf, writeIfc, weld, insertMeshes, geotiff, pack, packAsync, packUse, turnPiece, laserSvg, laserDxf, aci };
 })();

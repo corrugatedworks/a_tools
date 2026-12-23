@@ -530,6 +530,25 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     // Leaving the Laser tab takes the plate preview away.
     const tabOff = await p.evaluate(() => { const b = q => document.querySelector(`#dlTab [data-v="${q}"]`); b('laser').click(); const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); const on = !!TM.parts.plates; b('model').click(); return on && !TM.parts.plates && !e.checked && TM.parts.ground.visible; });
     ok(exploded && tabOff && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides, and goes when the Laser tab is left');
+    // The hatch on a made-up lake and river: only on them, on the plate in sight there, gone with its switch. The block of
+    // a building cut as a hole rises as high in the preview as one on a scored outline.
+    const hw = await p.evaluate(() => {
+      const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
+      const M = TM.M, h = M.half, keep = [M.lay.water, M.lay.waterways], mm = 1000 / +document.getElementById('lScale').value, out = {}, rw = 6 / mm;
+      const lake = [[-0.6 * h, -0.5 * h], [-0.1 * h, -0.5 * h], [-0.1 * h, 0], [-0.6 * h, 0]], fresh = () => { M.plates = null; return TM.laser(); };
+      M.lay.water = [{ outer: lake, holes: [] }]; M.lay.waterways = [{ pts: [[0.5 * h, -h - 20], [0.5 * h, h + 20]], width: rw, kind: 'river', tunnel: false }];
+      set('lNest', false); set('lHatch', true); out.box = !document.getElementById('lHatchBox').hidden;
+      const rows = L => L.groups[0].sheets.flatMap(s => s.items).flatMap(i => (i.p.plate === undefined ? [] : i.p.lines.filter(l => l.every(q => Math.abs(q[1] - l[0][1]) < 1e-6) && Math.abs((l[0][1] - 1.5) / 3 - Math.round((l[0][1] - 1.5) / 3)) < 1e-4).map(l => [(l[0][0] + l[l.length - 1][0]) / 2 / mm - h, l[0][1] / mm - h, i.p.plate])));
+      const R = rows(fresh()), top = q => { let k = M.plates.stacked.length - 1; while (k > 0 && !M.plates.stacked[k].some(g => ATTerrain.inside(q, g.outer) && !g.holes.some(o => ATTerrain.inside(q, o)))) k--; return k; };
+      const inLake = q => ATTerrain.inside(q, lake), inRiver = q => Math.abs(q[0] - 0.5 * h) < rw / 2;
+      out.lake = R.filter(inLake).length; out.river = R.filter(inRiver).length; out.dry = R.filter(q => !inLake(q) && !inRiver(q)).length; out.top = R.every(q => top(q) === q[2]);
+      set('lHatch', false); out.off = rows(fresh()).filter(q => inLake(q) || inRiver(q)).length; set('lHatch', true);
+      M.lay.water = keep[0]; M.lay.waterways = keep[1]; set('lNest', true); M.plates = null;
+      const high = () => { set('lExplode', true); const c = TM.parts.plates.children, a = c[c.length - 1].geometry.attributes.position; let m = -Infinity; for (let i = 0; i < a.count; i++) m = Math.max(m, a.getZ(i)); set('lExplode', false); return +m.toFixed(2); };
+      out.score = high(); set('lBld', 'hole'); out.hole = high(); set('lBld', 'score'); return out;
+    });
+    ok(hw.box && hw.lake > 5 && hw.river > 10 && hw.dry === 0 && hw.top && hw.off === 0 && hw.hole === hw.score,
+      `Site Model laser: water hatch of ${hw.lake} lines on a lake and ${hw.river} on a river (${hw.dry} elsewhere), on the plate in sight, none with the switch off; a building cut as a hole reaches ${hw.hole} m in the preview, on a scored outline ${hw.score} m`);
     // Your own building outlines (a GeoJSON file of ten footprints, one lying on a map building), the note's OpenStreetMap link
     // and the quiet Retry for the sources that did not answer (satellite scenes are offline here).
     {
