@@ -527,8 +527,9 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks, sheets with and without tight fitting (plates ${lz.nest[0]} → ${lz.nest[1]}, buildings ${lz.nest[2]} → ${lz.nest[3]}), progress ${lz.prog}, numbers inside the pieces ${lz.inside}, as text ${lz.text}, sea choice shown with the sea ${lz.sea} ${p.errs.join(' ')}`);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
-    await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
-    ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides');
+    // Leaving the Laser tab takes the plate preview away.
+    const tabOff = await p.evaluate(() => { const b = q => document.querySelector(`#dlTab [data-v="${q}"]`); b('laser').click(); const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); const on = !!TM.parts.plates; b('model').click(); return on && !TM.parts.plates && !e.checked && TM.parts.ground.visible; });
+    ok(exploded && tabOff && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides, and goes when the Laser tab is left');
     // Your own building outlines (a GeoJSON file of ten footprints, one lying on a map building), the note's OpenStreetMap link
     // and the quiet Retry for the sources that did not answer (satellite scenes are offline here).
     {

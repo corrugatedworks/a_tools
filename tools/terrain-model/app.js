@@ -64,7 +64,10 @@ function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/inde
 isoLink();
 seg('detail', v => { DETAIL = +v; });
 seg('ground', () => {});
-seg('dlTab', v => { document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v); if (v !== 'model' && $('xPreview').checked) { $('xPreview').checked = false; printPreview(); } });
+// Each preview belongs to its tab: the print preview goes when the 3D tab is left, the laser plates when the Laser tab is.
+seg('dlTab', v => { document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v);
+  if (v !== 'model' && $('xPreview').checked) { $('xPreview').checked = false; printPreview(); }
+  if (v !== 'laser' && $('lExplode').checked) { $('lExplode').checked = false; explode(); } });
 
 // ---------- Progress card ----------
 const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHS-BUILT-H, 90 m)'], ['ghslc', 'Building height bands and use (GHS-BUILT-C, 10 m)'], ['ghsls', 'Built-up land, to check the buildings (GHS-BUILT-S, 10 m)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
@@ -1997,18 +2000,21 @@ const coordText = s => `${Math.abs(s.lat).toFixed(4)}° ${s.lat >= 0 ? 'N' : 'S'
 const scaleText = sc => `1:${Math.round(sc).toLocaleString('en-US').replace(/,/g, ' ')}`;
 // The frame of the print: a rim fw wide around the block, ez high. Along the bottom the site name, your text (one or
 // two lines; the band grows with it), the scale and a north arrow; along the top the coordinates in smaller letters
-// and the a_tools mark with the credit. Letters raised 0.8 mm (their own shells) or cut 0.6 mm into the frame (then
+// and the a_tools mark. Letters raised 0.8 mm (their own shells) or cut 0.6 mm into the frame (then
 // filled by the lettering body of the .3mf, empty in the .stl). Capitals at least 2.5 mm tall.
 const FRAME = { fw: 5, ft: 7, capName: 4, capText: 3, capSmall: 2.5, raise: 0.8, cut: 0.6 };
 function frameLayout(S, o) {
   const { fw, capName, capText, capSmall } = FRAME, inner = 2 * S + 2 * fw - 6;
   if (!PFONT) return { fw, ft: FRAME.ft, fs: 9, lines: [], cut: false, capT: capText, fits: 0 };
+  // With no site name your text takes the name's row, beside the scale and north arrow (so its lines are shorter).
+  const named = !!(M && M.site.name), nw = textLine('N', 0, 0, capSmall, false).width;
+  const rightW = (o.frameScale ? textLine(scaleText(o.scale), 0, 0, 3, false).width + 4 : 0) + (o.frameNorth ? (capName + 1.6) * 0.55 + 0.8 + nw + 3 : 0), width = named ? inner : inner - rightW;
   let w = null, capT = capText;
-  if (o.frameText) for (capT = capText; capT >= capSmall - 1e-9; capT -= 0.25) { w = wrapText(o.frameText, capT, inner); if (!w.cut) break; }
-  if (w && w.cut) { capT = capSmall; w = wrapText(o.frameText, capT, inner); }
-  const lines = w ? w.lines : [], pitch = capT * 1.55, fs = 2 + capName + (lines.length ? capName * 0.35 + 0.6 + lines.length * pitch : 0) + 2.4;
+  if (o.frameText) for (capT = capText; capT >= capSmall - 1e-9; capT -= 0.25) { w = wrapText(o.frameText, capT, width); if (!w.cut) break; }
+  if (w && w.cut) { capT = capSmall; w = wrapText(o.frameText, capT, width); }
+  const lines = w ? w.lines : [], pitch = capT * 1.55, fs = named || !lines.length ? 2 + capName + (lines.length ? capName * 0.35 + 0.6 + lines.length * pitch : 0) + 2.4 : 2 + capName + (lines.length - 1) * pitch + 2.4;
   const per = textLine('abcdefghijklmnopqrstuvwxyz ', 0, 0, capSmall, false).width / 27;
-  return { fw, ft: FRAME.ft, fs: Math.max(9, fs), lines, cut: !!(w && w.cut), capT, pitch, fits: Math.floor(2 * inner / per) };
+  return { fw, ft: FRAME.ft, fs: Math.max(9, fs), lines, cut: !!(w && w.cut), capT, pitch, named, fits: Math.floor(2 * width / per) };
 }
 function printFrame(S, ez, zb, o, L) {
   const { fw, ft, fs } = L, { capName, capSmall } = FRAME, x0 = -S - fw + 3, x1 = S + fw - 3, items = [];
@@ -2023,13 +2029,13 @@ function printFrame(S, ez, zb, o, L) {
       const n = textLine('N', 0, 0, capSmall, false).width; add(textLine('N', cx - w / 2 - 0.8 - n, row, capSmall)); right = cx - w / 2 - 0.8 - n - 3; }
     if (o.frameScale) { const t = scaleText(o.scale), wd = textLine(t, 0, 0, 3, false).width; add(textLine(t, right - wd, row, 3)); right -= wd + 4; }
     // Bottom band, left: the name (smaller or shortened when the band is narrow), then your text.
-    let name = M.site.name || coordText(M.site), cap = capName;
+    let name = M.site.name || '', cap = capName;   // no name: the coordinates are already along the top
     while (cap > capSmall && textLine(name, 0, 0, cap, false).width > right - x0) cap = Math.max(capSmall, cap - 0.25);
     while (name.length > 1 && textLine(name, 0, 0, cap, false).width > right - x0) { name = name.slice(0, -2) + '…'; cut = true; }
-    add(textLine(name, x0, row, cap));
-    L.lines.forEach((ln, i) => add(textLine(ln, x0, row - capName * 0.35 - 0.6 - (i + 1) * L.pitch + L.capT * 0.3, L.capT)));
+    if (name) add(textLine(name, x0, row, cap));
+    L.lines.forEach((ln, i) => add(textLine(ln, x0, L.named ? row - capName * 0.35 - 0.6 - (i + 1) * L.pitch + L.capT * 0.3 : row - i * L.pitch, L.capT)));
     // Top band: the coordinates left, the mark with a_tools and the credit right.
-    const tb = S + (ft - capSmall) / 2, credit = 'a_tools  © 2026 Utku Coşkuner', cw = textLine(credit, 0, 0, capSmall, false).width, m = capSmall * 1.5, lw = 0.6;
+    const tb = S + (ft - capSmall) / 2, credit = 'a_tools', cw = textLine(credit, 0, 0, capSmall, false).width, m = capSmall * 1.5, lw = 0.6;
     const mx = x1 - cw - 1.2 - m, my = S + (ft - m) / 2, sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]];
     items.push(sq(mx, my, mx + m, my + lw), sq(mx + m - lw, my, mx + m, my + m), sq(mx, my + m - lw, mx + m, my + m), sq(mx, my, mx + lw, my + m));
     const r = m * 0.16, dx = mx + m - lw - 0.35 - r, dy = my + m - lw - 0.35 - r; items.push(Array.from({ length: 16 }, (_, k) => [dx + r * Math.cos(k * Math.PI / 8), dy + r * Math.sin(k * Math.PI / 8)]));
@@ -2307,7 +2313,8 @@ async function printPreview() {
   if (on && $('lExplode').checked) { $('lExplode').checked = false; explode(); }
   Object.entries(modelShow()).forEach(([k, v]) => { if (parts[k]) parts[k].visible = on ? false : v; });
   if (on) {
-    const o = printOpts(), pp = printParts(o.scale, o), gr = new THREE.Group(), bodies = printBodies(pp).filter(b => b.shells.length);
+    // Letters cut into the frame are shown open, so the cut can be seen; the .3mf fills them with the lettering body.
+    const o = printOpts(), pp = printParts(o.scale, o), gr = new THREE.Group(), cutIn = o.frame && o.letters === 'engraved', bodies = printBodies(pp).filter(b => b.shells.length && !(cutIn && b.name === 'Lettering'));
     bodies.forEach(b => {
       let n = 0; b.shells.forEach(s => { n += s.length; });
       const a = new Float32Array(n * 9); let q = 0;
@@ -2320,7 +2327,7 @@ async function printPreview() {
     parts.print = gr; world.add(gr);
     const f = v => Math.round(v).toLocaleString('en-US'), names = bodies.map(b => b.name.toLowerCase());
     $('printPrevNote').textContent = `This is the .3mf as it will be written: ${f(pp.size[0])} × ${f(pp.size[1])} × ${f(pp.size[2])} mm at 1:${f(pp.scale)}, in ${bodies.length} bodies (${names.join(', ')}), with ${f(pp.buildings.length)} buildings`
-      + `${pp.trees.length ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''} The .stl has the same shape in one colour.`;
+      + `${pp.trees.length ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''} The .stl has the same shape in one colour.${cutIn && pp.text.length ? ' The letters cut into the frame are shown open here; in the .3mf a dark lettering body fills them.' : ''}`;
   }
   requestRender();
 }
