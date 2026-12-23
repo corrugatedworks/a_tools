@@ -1623,7 +1623,7 @@ function dataQuality() {
     (M.failed || []).map(k => `<div class="dq-row">${dqPill('none')}<b>${escH(SHORT[k] || k)}</b><small>${escH(failText(k))} <button type="button" class="quiet" data-retry="${k}">Retry</button></small></div>`).join('');
 }
 function report() {
-  dataQuality(); gapSwitch();
+  dataQuality(); gapSwitch(); ATContext.show($('context'), M);
   const r = M.rep, b = M.buildings.filter(x => !x.wall && !x.bridge), known = b.filter(x => x.known).length, osmT = M.trees.filter(t => t.src === 'osm').length;
   const roadKm = M.lay.roads.filter(x => x.car).reduce((s, x) => s + x.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - x.pts[i - 1][0], p[1] - x.pts[i - 1][1]) : 0, 0), 0) / 1000;
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], dom = r.aspects.slice(0, 8).indexOf(Math.max(...r.aspects.slice(0, 8)));
