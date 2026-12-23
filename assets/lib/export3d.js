@@ -597,6 +597,9 @@ function* packRects(pieces, W, H, gap) {
 // A generator, like packRects.
 function* packShapes(pieces, W, H, gap) {
   const C = 2, GW = Math.ceil(W / C), GH = Math.ceil(H / C), R = Math.max(1, Math.round(gap / C)), M = R;
+  // How far a piece is grown in a row dy cells away. Outlines in cells dx, dy apart may be as near as (dx - 1, dy - 1)
+  // cells, so a disc of R cells would let two corners come half as close as gap; at least three quarters of it is kept.
+  const reach = Array.from({ length: R + 1 }, (_, dy) => { let e = -1; for (let dx = 0; dx <= R; dx++) if (Math.hypot(Math.max(0, dx - 1), Math.max(0, dy - 1)) * C < 0.75 * gap - 1e-9) e = dx; return e; });
   // The cells a piece covers: { b: the grid's lower-left corner, w, h, g: w × h cells, row by row }.
   const raster = q => {
     const b = bbox(q.packBox || q.outer), w = Math.ceil(b.w / C) + 1, h = Math.ceil(b.h / C) + 1, rings = [q.outer, ...(q.holes || [])], g = new Uint8Array(w * h);
@@ -630,7 +633,7 @@ function* packShapes(pieces, W, H, gap) {
     let cells = 0; spans.forEach(sp => sp.forEach(([a, e]) => { cells += e - a; }));
     // grown by the gap (a disc of R cells): spans widened row by row
     const grown = Array.from({ length: h + 2 * R }, () => []);
-    spans.forEach((sp, j) => { for (let dy = -R; dy <= R; dy++) { const ext = Math.floor(Math.sqrt(R * R - dy * dy + 1e-9)); sp.forEach(([a, e]) => grown[j + dy + R].push([a - ext, e + ext])); } });
+    spans.forEach((sp, j) => { for (let dy = -R; dy <= R; dy++) { const ext = reach[Math.abs(dy)]; if (ext >= 0) sp.forEach(([a, e]) => grown[j + dy + R].push([a - ext, e + ext])); } });
     return { q, b, w, h, rows: spans, cells, core, grown: grown.map(sp => { sp.sort((a, c) => a[0] - c[0]); const m = []; sp.forEach(s => { if (m.length && s[0] <= m[m.length - 1][1]) m[m.length - 1][1] = Math.max(m[m.length - 1][1], s[1]); else m.push(s.slice()); }); return m; }) };
   };
   // Copies of one outline (the layers of a building share it) are rastered once and placed one after the other.

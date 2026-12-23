@@ -799,14 +799,34 @@ ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation
   const L8 = [[0, 0], [30, 0], [30, 8], [8, 8], [8, 30], [0, 30]], rp = LZ.roomPoint(L8), h8 = LZ.fitH('123', rp.d), strokes = LZ.strokeText('123', rp.at[0], rp.at[1], h8);
   const turned = EX.turnPiece({ outer: L8, holes: [], nums: [{ text: '7', at: [4, 4], h: 1 }] }, Math.PI / 2);
   ok(h8 > 1 && h8 <= 1.6 && strokes.every(l => l.every(q => TR.inside(q, L8))) && Math.abs(turned.nums[0].a - Math.PI / 2) < 1e-9, `numbers: "123" fits inside an L-shaped piece at ${h8.toFixed(2)} mm (room ${rp.d.toFixed(1)} mm), and turns with its piece`);
-  // The sea hatch: straight lines cut to a region, its hole left out.
-  // Buildings cut out of a plate: one inside, two that overlap, one over the edge, one beside the plate.
+  // Contours and buildings: behind a building where the plate allows it, in front where it would break; 3 between cut lines.
   {
-    const sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], ar = g => g.reduce((s, q) => s + Math.abs(TR.signedArea(q.outer)) - q.holes.reduce((t, h) => t + Math.abs(TR.signedArea(h)), 0), 0);
-    const pu = LZ.punch([{ outer: sq(0, 0, 100, 100), holes: [] }], [sq(10, 10, 10, 10), sq(40, 40, 10, 10), sq(45, 45, 10, 10), sq(95, 20, 10, 10), sq(200, 0, 5, 5)], 0.5);
-    ok(pu.plugs.length === 2 && pu.plugs.some(g => g.of.join() === '1,2') && pu.loose.length === 1 && pu.loose[0].of.join() === '3' && near(ar(pu.body), 9950, 0.1) && near(ar(pu.open), 9950 - 100 - 175, 0.1) && pu.open[0].holes.length === 2,
-      'laser: buildings cut out of a plate: overlapping ones share an opening, one over the edge leaves a notch and is a piece of its own, one beside the plate cuts nothing');
+    const sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], base = [{ outer: sq(-100, -100, 200, 200), holes: [] }];
+    const ar = g => g.reduce((s, q) => s + Math.abs(TR.signedArea(q.outer)) - q.holes.reduce((t, h) => t + Math.abs(TR.signedArea(h)), 0), 0);
+    const part = (g, ring) => ar(LZ.intersect(g, [{ outer: ring, holes: [] }])) / Math.abs(TR.signedArea(ring));
+    const seg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const apart = rings => { let m = Infinity; rings.forEach((A, i) => rings.forEach((B, j) => { if (i !== j) A.forEach(q => B.forEach((b, n) => { m = Math.min(m, seg(q, b, B[(n + 1) % B.length])); })); })); return m; };
+    // The upper plate covers the left half; one building across its edge, one well inside, one on the lower ground.
+    const half = [{ outer: sq(-100, -100, 100, 200), holes: [] }], three = [sq(-4, 20, 14, 12), sq(-60, 20, 14, 12), sq(40, 20, 14, 12)];
+    const be = LZ.seatPlates({ plates: [base, half], blocks: three.map((ring, i) => ({ ring, k: i === 2 ? 0 : 1 })), gap: 3, half: 100 });
+    ok(be.seat.join() === '0,1,0' && be.front === 0 && part(be.plates[1], three[0]) < 1e-3 && part(be.plates[1], three[1]) > 0.999 && near(ar(be.plates[1]), 20000 - 48, 5),
+      `laser: the contour passes behind a building across it, so the plate has a notch of ${(20000 - ar(be.plates[1])).toFixed(0)} and the building stands on the plate below`);
+    // A tongue of board as wide as the building: a notch would cut it in two.
+    const neck = [{ outer: sq(-60, -6, 120, 12), holes: [] }], mid = sq(-6, -7, 12, 14), fr = LZ.seatPlates({ plates: [base, neck], blocks: [{ ring: mid, k: 1 }], gap: 3, half: 100 });
+    ok(fr.seat[0] === 1 && fr.front === 1 && fr.plates[1].length === 1 && part(fr.plates[1], mid) > 0.999, 'laser: where a notch would break the plate apart the contour passes in front and the building stands on the plate');
+    // Openings: two buildings 2 apart share one, a third is 2 from the plate's edge (a notch), a fourth stands free.
+    const four = [sq(-60, -60, 12, 12), sq(-46, -60, 12, 12), sq(-14, 40, 12, 12), sq(-60, 40, 12, 12)];
+    const op = LZ.seatPlates({ plates: [base, half], blocks: four.map(ring => ({ ring, k: 1 })), gap: 3, half: 100, holes: true });
+    const cuts = [...op.board[1].flatMap(g => [g.outer, ...g.holes]), ...op.open[1].map(g => g.outer)];
+    ok(op.open[1].map(g => g.of.join('+')).sort().join() === '0+1,3' && op.seat.join() === '1,1,0,1' && !op.scored.length && apart(cuts) >= 2.98,
+      `laser: openings less than 3 apart become one, one too near the edge becomes a notch, and no two cut lines are nearer than ${apart(cuts).toFixed(1)}`);
+    // A street 6 wide through the plate, a building 1 beside it: the strip between them is not left standing.
+    const st = LZ.seatPlates({ plates: [base, half], blocks: [{ ring: sq(-60, 4, 14, 12), k: 1 }], roads: LZ.strips([{ pts: [[-120, 0], [120, 0]], hw: 3 }]), gap: 3, half: 100, holes: true });
+    ok(st.board[1].length === 2 && apart([...st.board[1].flatMap(g => [g.outer, ...g.holes]), ...st.open[1].map(g => g.outer)]) >= 2.98 && part(st.board[1], sq(-60, 3.1, 14, 0.8)) < 0.01,
+      'laser: no thin strip of board is left between a street that is cut and a building beside it');
+    ok(LZ.slim(sq(0, 0, 20, 2.8), 3) && !LZ.slim(sq(0, 0, 20, 3.4), 3), 'laser: a building narrower than 3 is told from a wider one');
   }
+  // The sea hatch: straight lines cut to a region, its hole left out.
   const hatch = LZ.clipLines([[[-10, 15], [60, 15]], [[-10, 45], [60, 45]]], [{ outer: rect(50, 50), holes: [rect(10, 10, 20, 10).reverse()] }]);
   ok(hatch.length === 3 && hatch.every(l => l.every(([x]) => x >= -1e-6 && x <= 50 + 1e-6)), `sea hatch: two lines over a square with a hole give ${hatch.length} pieces, none outside`);
   // Real text in the DXF: a TEXT entity centred on its point (72 = 1, 73 = 2), turned with the piece.
