@@ -411,6 +411,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
       if ((m = q.match(/npm\/rhino3dm@8\.17\.0\/(.*)$/))) return file(r, path.join(NM, 'rhino3dm', m[1]));
       if ((m = q.match(/npm\/pdfjs-dist@6\.5\.438\/(.*)$/))) return file(r, path.join(NM, 'pdfjs-dist', m[1]));
+      if ((m = q.match(/npm\/opentype\.js@1\.3\.4\/(.*)$/))) return file(r, path.join(NM, 'opentype.js', m[1]));
+      if ((m = q.match(/npm\/@fontsource\/barlow-semi-condensed@5\.3\.1\/(.*)$/))) return file(r, path.join(NM, '@fontsource', 'barlow-semi-condensed', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -525,8 +527,9 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks, sheets with and without tight fitting (plates ${lz.nest[0]} → ${lz.nest[1]}, buildings ${lz.nest[2]} → ${lz.nest[3]}), progress ${lz.prog}, numbers inside the pieces ${lz.inside}, as text ${lz.text}, sea choice shown with the sea ${lz.sea} ${p.errs.join(' ')}`);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
-    await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); });
-    ok(exploded && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides');
+    // Leaving the Laser tab takes the plate preview away.
+    const tabOff = await p.evaluate(() => { const b = q => document.querySelector(`#dlTab [data-v="${q}"]`); b('laser').click(); const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); const on = !!TM.parts.plates; b('model').click(); return on && !TM.parts.plates && !e.checked && TM.parts.ground.visible; });
+    ok(exploded && tabOff && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides, and goes when the Laser tab is left');
     // Your own building outlines (a GeoJSON file of ten footprints, one lying on a map building), the note's OpenStreetMap link
     // and the quiet Retry for the sources that did not answer (satellite scenes are offline here).
     {
@@ -583,7 +586,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const defs = new Set([...ifc.matchAll(/^#(\d+)=/gm)].map(m => m[1])), refs = [...ifc.replace(/'[^']*'/g, '').matchAll(/#(\d+)/g)].map(m => m[1]);
       const rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(await ATExport.write3dm(X)), ea = doc.settings().earthAnchorPoint;
       crs.value = 'local';
-      return { b: TM.M.buildings.length, half: TM.M.half, gl: box(gl.scene), glExtras: gl.scene.children[0] && gl.scene.children[0].userData.crs, mats: gl.parser.json.materials.length, co: box(co.scene), coUp: co.scene.rotation.x, tm: box(tm), tmObjs: tm.children.length,
+      return { b: TM.buildingGroups(TM.M.buildings).length, half: TM.M.half, gl: box(gl.scene), glExtras: gl.scene.children[0] && gl.scene.children[0].userData.crs, mats: gl.parser.json.materials.length, co: box(co.scene), coUp: co.scene.rotation.x, tm: box(tm), tmObjs: tm.children.length,
         ifc: { proxies: (ifc.match(/=IFCBUILDINGELEMENTPROXY\(/g) || []).length, map: /IFCMAPCONVERSION/.test(ifc), refsOk: refs.every(r => defs.has(r)), n: defs.size }, ea: [ea.earthBasepointLatitude, ea.earthBasepointLongitude].map(v => +v.toFixed(4)), site: [TM.M.site.lat, TM.M.site.lng].map(v => +v.toFixed(4)) };
     });
     ok(rr.gl.n > rr.b && rr.gl.mx < rr.half * 1.6 + 200 && /^EPSG:326/.test(rr.glExtras) && rr.mats >= 5 && rr.co.n > rr.b && rr.co.mx < rr.half * 1.6 + 200 && rr.tmObjs >= 1 && rr.tm.n >= 2
@@ -595,17 +598,74 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const open = t => { const E = new Map(), k = q => q.map(v => (Math.round(v * 1000) / 1000 + 0).toFixed(3)).join(','); t.forEach(tr => { for (let i = 0; i < 3; i++) { const e = k(tr[i]) + '|' + k(tr[(i + 1) % 3]); E.set(e, (E.get(e) || 0) + 1); } });
         let bad = 0; E.forEach((v, e) => { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== v) bad++; }); return bad; };
       const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
-      set('xStl', 'fit:150'); set('xFrame', true); set('xWaterIn', true);
+      set('xStl', 'fit:150'); set('xFrame', true); set('xWaterIn', true); set('xFrameText', 'Çeşme kıyısı, Aralık 2026');
+      await TM.printFont();
       const o = TM.printOpts(), pp = TM.printParts(o.scale, o), mf = await TM.print3mf(o.scale, o);
+      set('xLetters', 'engraved'); const oe = TM.printOpts(), pe = TM.printParts(oe.scale, oe), se = TM.printParts(oe.scale, { ...oe, stl: true }); set('xLetters', 'raised'); set('xFrameText', '');
+      const cutOpen = [pe.frame, ...pe.text, se.frame].reduce((s, t) => s + open(t), 0), frameNote = document.getElementById('frameNote').textContent;
       const { ThreeMFLoader } = await import('three/addons/loaders/3MFLoader.js'), tm = new ThreeMFLoader().parse(mf.buffer.slice(mf.byteOffset, mf.byteOffset + mf.byteLength));
       let objs = 0; tm.traverse(c => { if (c.isMesh) objs++; });
       const note = document.getElementById('printNote').textContent;
       set('xStl', '5000'); set('xFrame', false);
-      return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.roads, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note,
+      return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.woods, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note, cutOpen, cutText: pe.text.length, stlCut: se.text.length, letters: pp.letters, frameNote,
         dq: document.querySelectorAll('#dq .dq-row').length, pills: document.querySelectorAll('#glList .dq-pill').length };
     });
-    ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.text > 5 && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
-      `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm), ${pr.text} letter boxes, every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
+    ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.letters && pr.text > 20 && pr.cutOpen === 0 && pr.cutText === pr.text && pr.stlCut === 0 && /characters fit/.test(pr.frameNote) && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
+      `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm) lettered in the frame's font (${pr.text} letter shells raised; cut in: frame closed, ${pr.cutText} fillings in the .3mf, none in the .stl), "${pr.frameNote}", every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
+    // 3D print, trees, recesses and grooves: trees (four made up here) are closed solids in their own body and in the .stl,
+    // left out when too small at 1:25000 or with Trees off; roads are empty recesses cut along their outlines (no road
+    // body), green is flush; a water hollow with grooves on a made-up sea, cut along its outline; the preview shows the bodies in place of the model and goes away again. The pieces of a
+    // building are one object in the 3D files: a merlon with its wall, a part with its building, a minaret with its mosque.
+    const pt = await p.evaluate(async () => {
+      const open = t => { const E = new Map(), k = q => q.map(v => (Math.round(v * 1000) / 1000 + 0).toFixed(3)).join(','); t.forEach(tr => { for (let i = 0; i < 3; i++) { const e = k(tr[i]) + '|' + k(tr[(i + 1) % 3]); E.set(e, (E.get(e) || 0) + 1); } });
+        let bad = 0; E.forEach((v, e) => { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== v) bad++; }); return bad; };
+      const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
+      const M = TM.M, keepTrees = M.trees, keepSea = M.sea, keepLaySea = M.lay.sea, h = M.half, out = {};
+      M.trees = [[0.3, 0.2, 'broad', 6], [-0.3, 0.25, 'conifer', 5], [0.2, -0.3, 'shrub', 3], [-0.2, -0.2, 'broad', 1.5]].map(([x, y, kind, r]) => ({ x: x * h, y: y * h, r, h: 4 * r, kind, src: 'osm' }));
+      M.sea = new Uint8Array(M.T.n * M.T.n); for (let j = 0; j < M.T.n; j++) for (let i = 0; i < M.T.n * 0.15; i++) M.sea[j * M.T.n + i] = 1;   // a sea along the west side
+      M.lay.sea = [{ outer: [[-h, -h], [-0.7 * h, -h], [-0.7 * h, h], [-h, h]], holes: [] }];
+      set('xStl', 'fit:150'); set('xTree', 'mesh'); set('xHatch', true); set('xWaterIn', true);
+      let o = TM.printOpts(), pp = TM.printParts(o.scale, o), ps = TM.printParts(o.scale, { ...o, stl: true });
+      out.trees = pp.trees.length; out.left = pp.treesLeft; out.grooved = pp.grooved; out.water = pp.water.length; out.stlWater = ps.water.length;
+      out.open = [pp.ground, pp.water, pp.green, pp.woods, ...pp.trees, ps.ground, ps.woods].reduce((s, t) => s + open(t), 0);
+      out.grooves = ps.grooveNodes;
+      out.bodies = TM.printBodies(pp).filter(b => b.shells.length).map(b => b.name);
+      const stl = TM.printStl(o.scale, o); out.stlTris = new DataView(stl.buffer || stl, stl.byteOffset || 0).getUint32(80, true);
+      out.recessed = pp.recessed; out.need = [ps.ground, ps.woods, ps.frame, ...ps.buildings, ...ps.trees, ...ps.text].reduce((s, t) => s + t.length, 0); out.expLeft = M.trees.filter(t => 2 * t.r * pp.mm < 0.8).length;
+      set('xStl', '25000'); o = TM.printOpts(); out.small = TM.printParts(o.scale, o).trees.length; out.note = document.getElementById('printNote').textContent;
+      set('xStl', 'fit:150'); set('xTree', 'off'); o = TM.printOpts(); out.off = TM.printParts(o.scale, o).trees.length; set('xTree', 'mesh');
+      // The preview.
+      set('xPreview', true); out.prev = { shown: !!(TM.parts.print && TM.parts.print.visible), model: TM.parts.ground.visible, note: document.getElementById('printPrevNote').textContent };
+      set('xPreview', false); out.prev.gone = !TM.parts.print && TM.parts.ground.visible;
+      // The sea as one named flat surface on the Water layer of the 3D files.
+      const xw = TM.exportScene({ trees: 'off' }).meshes.filter(m => m.layer === 'Water'); out.waterMeshes = xw.map(m => `${m.name} ${m.idx.length / 3} triangles at ${m.pos[2].toFixed(2)} m`);
+      M.trees = keepTrees; M.sea = keepSea; M.lay.sea = keepLaySea;
+      // Pieces of one building.
+      const sq = (x, y, w, d = w) => [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
+      const B = [{ outer: sq(0, 0, 20), holes: [], tags: { building: 'yes' } }, { outer: sq(20, 0, 20), holes: [], tags: { building: 'yes' } },
+        { outer: sq(100, 0, 30, 2), holes: [], wall: true, tags: {} }, { outer: sq(130, 0, 30, 2), holes: [], wall: true, tags: {} }, { outer: sq(110, 0.5, 1), holes: [], wall: true, merlon: true, tags: {} },
+        { outer: sq(200, 0, 30), holes: [], tags: { building: 'mosque' } }, { outer: sq(204, 30, 3), holes: [], wall: true, spire: 'minaret', tags: {} }, { outer: sq(210, 10, 8), holes: [], tags: { 'building:part': 'yes' } },
+        { outer: sq(300, 0, 3), holes: [], wall: true, spire: 'minaret', tags: {} }];
+      out.groups = TM.buildingGroups(B).map(g => g.join('+'));
+      // In the model: a click on the minaret or the part selects the mosque (the main body), on a merlon its wall; the
+      // laser numbers the mosque and its part with one number, a and b. A building of several pieces keeps the heights of
+      // the data (no arrow, no fields, setHeight does nothing); a building of one piece can still be edited.
+      B.forEach(b => { b.z0 = 0; b.z1 = 10; b.gid = 'g' + b.outer[0].join('_'); });
+      TM.groupBuildings(B);
+      out.main = [TM.pieceOf(B[6]) === B[5], TM.pieceOf(B[7]) === B[5], TM.pieceOf(B[4]) === B[2], TM.pieceOf(B[0]) === B[0]];
+      out.fixed = [!TM.editable(B[5]), !TM.editable(TM.pieceOf(B[7])), TM.editable(B[0]), TM.editable(B[8]) === false];
+      { const keep = M.buildings; M.buildings = B; const z = B[5].z1; TM.setHeight(B[5], 40); out.fixed.push(B[5].z1 === z && !Object.keys(TM.edits).includes(B[5].gid)); M.buildings = keep; }
+      const keepB = M.buildings; M.buildings = B; out.nos = TM.laserBlocks().map(x => String(x.no)); M.buildings = keepB;
+      // Sudden jumps eased in the model (the shore of the flat sea here): some nodes differ from the measured ground kept
+      // for the drawings and GIS files, and the 3D file note says so.
+      let dz = 0; for (let k = 0; k < M.T.z.length; k++) dz = Math.max(dz, Math.abs(M.T.z[k] - M.Tx.z[k]));
+      out.smooth = { eased: M.eased, dz: +dz.toFixed(2), note: /sudden jumps in the ground eased/.test(TM.exportScene().note) };
+      return out;
+    });
+    ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && !pt.bodies.includes('Roads') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && pt.stlTris === pt.need
+      && /too small to print/.test(pt.note) && pt.prev.shown && !pt.prev.model && /as it will be written/.test(pt.prev.note) && pt.prev.gone
+      && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.main.every(Boolean) && pt.fixed.length === 5 && pt.fixed.every(Boolean) && pt.waterMeshes.some(t => /^sea \d+ triangles at 0\.05 m$/.test(t)) && pt.nos.some(n => /^\d+a$/.test(n) && pt.nos.includes(n.slice(0, -1) + 'b')) && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
+      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}, a click selects the main body ${pt.main.join()}, heights of several pieces fixed ${pt.fixed.join()}, laser numbers ${pt.nos.join(' ')}; water surfaces ${pt.waterMeshes.join(', ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
@@ -828,7 +888,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     // A building whose roof is clear on the screen (left of the card), and the click lands on it.
     const pick = skip => p.evaluate(skip => {
       const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = document.getElementById('results').getBoundingClientRect(), vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
-      const list = M.buildings.filter(b => b.gid && !b.wall && !b.bridge && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
+      const list = M.buildings.filter(b => TM.editable(b) && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
       for (const b of list) {
         const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], s = new V(c[0], c[1], (b.z0 - M.zRef) * vx + (b.z1 - b.z0)).project(TM.camera);
         const x = cv.left + (s.x + 1) / 2 * cv.width, y = cv.top + (1 - s.y) / 2 * cv.height;

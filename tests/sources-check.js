@@ -46,7 +46,7 @@ async function check(s) {
 }
 
 (async () => {
-  const only = arg('--only'), list = only ? SOURCES.filter(s => only.split(',').includes(s.id)) : SOURCES;
+  const only = arg('--only'), list = only ? SOURCES.filter(s => only.split(',').includes(s.id)) : SOURCES.filter(s => s.nightly !== false);
   const results = await Promise.all(list.map(async s => ({ s, r: await check(s) })));
   // A group (mirrors) fails only when all its members fail.
   const groupOk = {};

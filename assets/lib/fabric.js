@@ -239,45 +239,82 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     for (let k = polys.length - 1; k >= 0; k--) if (drop.has(polys[k])) polys.splice(k, 1);
   }
   // A mosque with no roof shape and no volumes of its own in the data gets a central dome by rule (see roofPlan).
-  const bigParts = parts.filter(q => q.t['tower:type'] !== 'minaret' && q.t['building:part'] !== 'minaret');
-  polys.forEach(pg => { if (!pg.part && pg.t.building === 'mosque' && pg.t.religion === 'muslim' && !pg.t['roof:shape'] && !bigParts.some(q => inside(mid0(q.outer), pg.outer))) pg.domeRule = true; });
+  const isMinaret = q => q.t['tower:type'] === 'minaret' || q.t['building:part'] === 'minaret';
+  const bigParts = parts.filter(q => !isMinaret(q)), mosque = t => t.building === 'mosque' && t.religion === 'muslim';
+  const partsIn = r => bigParts.filter(q => inside(mid0(q.outer), r));
+  polys.forEach(pg => { if (!pg.part && mosque(pg.t) && !pg.t['roof:shape'] && !partsIn(pg.outer).length) pg.domeRule = true; });
+  // A mosque whose volumes are mapped as parts but none of them as a dome: the tallest part, when it is nearly square or
+  // round and has no roof shape of its own, is the domed hall and gets its dome by rule (its height stays the top).
+  polys.forEach(pg => {
+    if (pg.part || !mosque(pg.t)) return;
+    const inn = partsIn(pg.outer); if (!inn.length || inn.some(q => q.t['roof:shape'] === 'dome')) return;
+    const top = q => osmHeight(q.t, defH, floorH).known ? osmHeight(q.t, defH, floorH).h : 0;
+    const hi = inn.reduce((b, q) => !b || top(q) > top(b) || (top(q) === top(b) && q.a > b.a) ? q : b, null), B = obb(hi.outer);
+    if (!hi.t['roof:shape'] && B && B.hw >= 4 && B.hw <= 20 && B.hw / B.hl >= 0.75 && B.fill >= 0.75) hi.domeRule = true;
+  });
   // A long mosque outline (hall and courtyard drawn as one, 1200 m² and up, about twice as long as wide) is cut into a
   // square hall at the end that faces Mecca and the courtyard behind it (8 m); the hall gets the central dome. Which end
-  // faces Mecca comes from the bearing to the Kaaba. Halls that fill a squarish outline, and outlines with parts, are left alone.
+  // faces Mecca comes from the bearing to the Kaaba. Halls that fill a squarish outline are left alone. An outline whose
+  // courtyard is mapped as a hole (an inner ring) is cut along the courtyard's edge, and the hall is the end away from
+  // the courtyard; such an outline may hold parts (the dome, the minarets), which then stand on the hall.
   const halfPlane = (r, f) => { const o = []; r.forEach((p, i) => { const q = r[(i + 1) % r.length], fp = f(p), fq = f(q); if (fp >= 0) o.push(p); if ((fp >= 0) !== (fq >= 0)) { const t = fp / (fp - fq); o.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } }); return o; };
   const qibla = (() => { const d = Math.PI / 180, f1 = site.lat * d, f2 = 21.4225 * d, dl = (39.8262 - site.lng) * d; return Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)); })();
   for (let k = polys.length - 1; k >= 0; k--) {
     const pg = polys[k], t = pg.t;
-    if (pg.part || pg.lm || t.building !== 'mosque' || t.religion !== 'muslim' || t['roof:shape'] || pg.holes.length || pg.a < 1200 || bigParts.some(q => inside(mid0(q.outer), pg.outer))) continue;
-    const B = obb(pg.outer); if (!B || B.hl / B.hw < 1.4 || B.fill < 0.8 || B.hw < 12 || B.hw > 30) continue;
-    const sg = (B.u[0] * Math.sin(qibla) + B.u[1] * Math.cos(qibla)) >= 0 ? 1 : -1, cut = hl => p => sg * ((p[0] - B.c[0]) * B.u[0] + (p[1] - B.c[1]) * B.u[1]) - hl;
-    const hall = halfPlane(pg.outer, cut(B.hl - 2 * B.hw)), court = halfPlane(pg.outer, p => -cut(B.hl - 2 * B.hw)(p));
+    if (pg.part || pg.lm || !mosque(t) || t['roof:shape'] || pg.a < 1200) continue;
+    const B = obb(pg.outer); if (!B) continue;
+    const pr = p => (p[0] - B.c[0]) * B.u[0] + (p[1] - B.c[1]) * B.u[1];
+    let sg, edge;
+    if (pg.holes.length) {
+      const yard = pg.holes.reduce((b, h) => Math.abs(signedArea(h)) > Math.abs(signedArea(b)) ? h : b), ys = yard.map(pr), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      sg = y0 + y1 < 0 ? 1 : -1; edge = sg > 0 ? y1 : -y0;
+      const len = B.hl - edge;   // the hall's length along the outline, against its width 2·hw
+      if (B.hl / B.hw < 1.25 || B.hw < 12 || B.hw > 45 || len < 1.2 * B.hw || len > 2.8 * B.hw || pg.holes.some(h => h.some(p => sg * pr(p) > edge + 0.01))) continue;
+    } else {
+      if (partsIn(pg.outer).length || B.hl / B.hw < 1.4 || B.fill < 0.8 || B.hw < 12 || B.hw > 30) continue;
+      sg = (B.u[0] * Math.sin(qibla) + B.u[1] * Math.cos(qibla)) >= 0 ? 1 : -1; edge = B.hl - 2 * B.hw;
+    }
+    const hall = halfPlane(pg.outer, p => sg * pr(p) - edge), court = halfPlane(pg.outer, p => edge - sg * pr(p));
     if (hall.length < 3 || court.length < 3 || Math.abs(signedArea(court)) < 20) continue;
-    polys.splice(k, 1, { ...pg, outer: hall, a: Math.abs(signedArea(hall)), gid: pg.gid + 'h', domeRule: true, domeWide: true }, { ...pg, outer: court, a: Math.abs(signedArea(court)), gid: pg.gid + 'c', court: true });
+    const H = { ...pg, outer: hall, holes: [], a: Math.abs(signedArea(hall)), gid: pg.gid + 'h', domeRule: !partsIn(hall).length, domeWide: true, split: pg.gid };
+    polys.splice(k, 1, H, { ...pg, outer: court, a: Math.abs(signedArea(court)), gid: pg.gid + 'c', court: true, domeRule: false, hall: H, split: pg.gid });
   }
   // A mosque outline that holds a dome part with no height of its own is the whole complex (hall, courtyard, arcades):
   // the dome part gets the hall's height (about 1.25 × the dome's diameter, at most 45 m), the outline stays low (9 m).
   // A Wikidata height on a mosque with minarets or such a dome belongs to the tallest part (the minarets), not to the footprint.
-  const minaretPts = j.elements.filter(e => e.type === 'node' && (e.tags || {})['tower:type'] === 'minaret').map(e => xy(e.lat, e.lon, site));
+  // Any outline (a mosque, a church, a castle) that holds parts of its own keeps below its tallest part (at most 0.6 of
+  // its top), so the outline never buries the dome, the towers or the apse that stand on it.
+  const minaretPts = j.elements.filter(e => e.type === 'node' && (e.tags || {})['tower:type'] === 'minaret').map(e => xy(e.lat, e.lon, site))
+    .concat(parts.filter(isMinaret).map(q => mid0(q.outer)));
   polys.forEach(pg => {
     if (pg.part || pg.t.building !== 'mosque') return;
-    const doms = parts.filter(q => q.t['roof:shape'] === 'dome' && !osmHeight(q.t, defH, floorH).known && inside(mid0(q.outer), pg.outer));
+    const doms = parts.filter(q => (q.t['roof:shape'] === 'dome' || q.domeRule) && !osmHeight(q.t, defH, floorH).known && inside(mid0(q.outer), pg.outer));
     doms.forEach(q => { q.domeH = Math.min(45, 1.25 * 2 * Math.sqrt(q.a / Math.PI)); });
     pg.complex = doms.length > 0;
     pg.towers = pg.complex || minaretPts.some(m => pg.outer.some(q => Math.hypot(q[0] - m[0], q[1] - m[1]) < 80));
   });
-  // Each landmark item goes to the building it stands in, else the nearest within 15 m, among those with no height.
-  const claim = new Map();
+  polys.forEach(pg => {
+    if (pg.part) return;
+    const inn = parts.filter(q => inside(mid0(q.outer), pg.outer)); if (!inn.length) return;
+    pg.holds = true;
+    pg.partTop = Math.max(...inn.map(q => { const o = osmHeight(q.t, defH, floorH); return o.known ? o.h : q.domeH || 0; }));
+  });
+  // Each landmark item belongs to one building: the one that names it (its wikidata tag), else the one it stands in, else
+  // the nearest within 15 m. That building takes the item's height only when it has none of its own; otherwise the item
+  // adds nothing, so a landmark never lands on the building next door (a tower mapped with its height and a hotel
+  // beside it raised to the tower's height). A point in a courtyard belongs to its hall, one in a part to its outline.
+  const claim = new Map(), base = pg => (pg.court && pg.hall ? pg.hall : pg);
+  const free = pg => !pg.part && !pg.court && !osmHeight(pg.t, defH, floorH).known && !claim.has(pg);
   (heritage || []).forEach(w => {
     const [wx, wy] = w.lat != null ? xy(w.lat, w.lng, site) : [w.x, w.y];
-    let best = null, bd = 15;
-    polys.forEach(pg => {
-      if (pg.part || pg.court || osmHeight(pg.t, defH, floorH).known || claim.has(pg)) return;
-      if (inside([wx, wy], pg.outer)) { best = pg; bd = -1; return; }
-      if (bd < 0) return;
-      const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; }
-    });
-    if (best && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
+    const pick = list => list.find(pg => !pg.part && !pg.court) || list.find(pg => !pg.part) || list[0];
+    let best = null;
+    const named = w.id ? polys.filter(pg => pg.t.wikidata === w.id) : [], at = polys.filter(pg => inside([wx, wy], pg.outer));
+    if (named.length) best = pick(named);
+    else if (at.length) best = pick(at);
+    else { let bd = 15; polys.forEach(pg => { if (pg.part) return; const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; } }); }
+    if (best) best = base(best);
+    if (best && free(best) && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
   });
   return polys.map(pg => {
     const { outer, holes, t, a, gid } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;
@@ -291,16 +328,17 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       const cx = outer.reduce((s, q) => s + q[0], 0) / outer.length, cy = outer.reduce((s, q) => s + q[1], 0) / outer.length;
       const w = claim.get(pg), ah = pg.lm ? areaHeight(pg.lm + ' ' + (t.historic || ''), a) : null;
       if (!w && pg.lm) { h = ah || defH; est = ah ? 'landmark rule' : 'default'; landmark = t.name || null; }
-      else if (w && pg.towers && w.height) { h = pg.complex ? 9 : (areaHeight('mosque', a) || defH); est = 'landmark rule'; landmark = w.name; towerH = w.height; }
+      else if (w && (pg.towers || pg.holds) && w.height) { h = pg.complex && !pg.domeWide ? 9 : (areaHeight(t.building || '', a) || defH); est = 'landmark rule'; landmark = w.name; towerH = w.height; }
       else if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name; }
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
         if (pg.domeWide) { h = areaHeight('mosque', a); est = 'landmark rule'; landmark = t.name || null; }
       }
+      if (pg.partTop && !pg.court) h = Math.min(h, Math.max(3, 0.6 * pg.partTop));
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
   });
 }
 
@@ -448,6 +486,14 @@ function obb(r) {
   return { c, u, v, hl: Math.max(best.ha, best.hb), hw: Math.min(best.ha, best.hb), fill: Math.abs(signedArea(r)) / Math.max(best.A, 1e-9) };
 }
 
+// The area centre of a ring, when every edge of the (anticlockwise) ring faces it, so a fan from it stays inside; else null.
+function starCentre(r) {
+  let a = 0, cx = 0, cy = 0;
+  r.forEach((p, i) => { const q = r[(i + 1) % r.length], k = p[0] * q[1] - q[0] * p[1]; a += k; cx += (p[0] + q[0]) * k; cy += (p[1] + q[1]) * k; });
+  if (Math.abs(a) < 1e-9) return null;
+  const c = [cx / (3 * a), cy / (3 * a)], s = a > 0 ? 1 : -1;
+  return r.every((p, i) => { const q = r[(i + 1) % r.length]; return s * ((q[0] - p[0]) * (c[1] - p[1]) - (q[1] - p[1]) * (c[0] - p[0])) > 1e-9; }) ? c : null;
+}
 // The roof plan of a mass: { kind, roofH, wallH, guessed } or null (flat). total is its height from the middle
 // ground (z1 − zm). A height that comes from building:levels alone counts the walls, so the roof goes on top (OSM:
 // height runs to the top of the roof); a mapped or estimated height keeps its top and the walls get shorter.
@@ -460,22 +506,40 @@ function roofPlan(m, floorH = 3, guess = false) {
     if (area >= 30 && area <= 300 && total >= 4 && total <= 10) { kind = 'hipped'; guessed = true; }
   }
   let ruleDome = false;
-  if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && (Bd.hw <= 14 || m.domeWide) && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
+  if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && (Bd.hw <= 14 || m.domeWide || (m.part && Bd.hw <= 20)) && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
   if (!kind) return null;
-  const B = obb(r); if (!B || B.hw < 1) return null;
-  if (kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return null;   // pitched roofs only on outlines close to a rectangle
+  const B = obb(r); if (!B) return null;
+  // A pyramid or cone rises from every edge to one apex over the outline's centre (an eight-sided spire stays eight-sided,
+  // a thin rib or pinnacle gets its point), when every edge can see that centre. A mapped roof that cannot be drawn
+  // leaves a flat top at the height that keeps its volume (a pyramid a third of its height above the eaves, other
+  // roofs half), not a block up to the ridge or the tip.
+  const fan = kind === 'pyramidal' && starCentre(r);
+  const flatTop = () => { const k = kind === 'pyramidal' ? 1 / 3 : 0.5, tot = m.z1 - m.zm, rh = num(t['roof:height']); return !guessed && rh && rh < tot ? { flat: tot - rh * (1 - k) } : null; };
+  if (!fan && (B.hw < 1 || kind === 'pyramidal')) return flatTop();   // (planes over a notched outline fold into each other)
+  if (!fan && kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return flatTop();   // pitched roofs only on outlines close to a rectangle
   const across = String(t['roof:orientation'] || '') === 'across';
   const pitch = Math.min(60, Math.max(5, num(t['roof:angle']) || (kind === 'skillion' ? 15 : guessed ? 25 : 30))) * rad;
   const span = kind === 'gabled' && across ? B.hl : B.hw;
   let roofH = num(t['roof:height']) || (num(t['roof:levels']) ? num(t['roof:levels']) * floorH : null), given = roofH != null;
   if (!given) roofH = kind === 'dome' ? Math.min(B.hw, B.hl) : kind === 'skillion' ? 2 * B.hw * Math.tan(pitch) : kind === 'pyramidal' ? Math.min(B.hw, B.hl) * Math.tan(pitch) : span * Math.tan(pitch);
-  if (ruleDome) roofH = Math.min(B.hw * 0.55, 14);   // the dome's rise: about half its radius, at most 14 m
-  roofH = Math.min(roofH, kind === 'dome' ? 30 : 14);
+  // A rule dome's rise is about half its radius, at most 14 m. On a large hall (a mosque cut from its courtyard) the
+  // dome is the central one, about 0.45 of the hall's width across and nearly a half sphere, set on top of the walls
+  // unless the hall's height is the dome's top (a Wikidata height). A part that is the domed hall of a mosque carries a
+  // dome over its whole footprint, nearly a half sphere too.
+  let domeR = Math.min(B.hw, B.hl), wide = false;
+  if (ruleDome && m.domeWide && B.hw > 10) { domeR = Math.max(0.45 * B.hw, 10); roofH = Math.min(0.8 * domeR, 20); wide = true; }
+  else if (ruleDome && m.part) roofH = Math.min(0.8 * domeR, 20);
+  else if (ruleDome) roofH = Math.min(B.hw * 0.55, 14);
+  // A roof height from the data is kept (a spire's 60 m); only a height worked out here is held to 14 m (domes 30 m).
+  if (!given || ruleDome) roofH = Math.min(roofH, kind === 'dome' ? 30 : 14);
   let total = m.z1 - m.zm, wallH;
-  const onTop = !num(t.height) && num(t['building:levels']) && !num(t['roof:levels']) && !num(t['roof:height']) && !guessed;
-  if (onTop) wallH = total; else { wallH = total - roofH; if (wallH < 2.5) { roofH = total - 2.5; wallH = 2.5; } }
+  const onTop = (!num(t.height) && num(t['building:levels']) && !num(t['roof:levels']) && !num(t['roof:height']) && !guessed) || (wide && m.est !== 'wikidata' && !m.known);
+  // The walls keep at least 2.5 m, and on a part that starts high (min_height) they reach above its floor, so the roof
+  // never turns the solid inside out.
+  const low = Math.max(2.5, (num(t.min_height) || 0) + 0.5);
+  if (onTop) wallH = total; else { wallH = total - roofH; if (wallH < low) { roofH = total - low; wallH = low; } }
   if (roofH < 0.5) return null;
-  return { kind, roofH, wallH, guessed, B, across };
+  return { kind, roofH, wallH, guessed, B, across, domeR, fan: fan || null };
 }
 
 // The building as triangles of [x, y, dz] (dz above its middle ground; dz 0 is the floor), the way a LoD2 roof is
@@ -483,7 +547,7 @@ function roofPlan(m, floorH = 3, guess = false) {
 // hipped and pyramidal 4, skillion 1): every plane's piece of the footprint is a planar roof face, and the walls follow
 // the roof line along the outline. Domes stand on a flat top. Needs earcut.
 function roofSolid(m, plan) {
-  const { kind, roofH, wallH, B, across } = plan, t = m.tags || {}, { c, hl, hw } = B, ATModel = window.ATModel;
+  const { kind, roofH, wallH, B, across, domeR } = plan, t = m.tags || {}, { c, hl, hw } = B, ATModel = window.ATModel;
   let u = B.u, v = B.v, a = hl, b = hw;
   if (kind === 'gabled' && across) { u = B.v; v = [-B.u[0], -B.u[1]]; a = hw; b = hl; }
   const A = p => (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1], Bv = p => (p[0] - c[0]) * v[0] + (p[1] - c[1]) * v[1];
@@ -500,9 +564,16 @@ function roofSolid(m, plan) {
   }
   const out = [], z = p => wallH + Math.max(0, Math.min(...F.map(f => f[0] + f[1] * A(p) + f[2] * Bv(p))));
   const ring = m.outer;
+  if (plan.fan) {   // walls up to the eaves, then a face from every edge to the apex
+    const [ax, ay] = plan.fan, top = wallH + roofH;
+    ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; out.push([[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], wallH]], [[p[0], p[1], 0], [q[0], q[1], wallH], [p[0], p[1], wallH]], [[p[0], p[1], wallH], [q[0], q[1], wallH], [ax, ay, top]]); });
+    out.push(...ATModel.cap([ring], 0, false));
+    return out;
+  }
   if (kind === 'dome') {
     ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; out.push([[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], wallH]], [[p[0], p[1], 0], [q[0], q[1], wallH], [p[0], p[1], wallH]]); });
-    out.push(...ATModel.cap([ring], 0, false), ...ATModel.cap([ring], wallH, true), ...ATModel.dome(c[0], c[1], wallH, Math.min(hw, hl), roofH, 24, 8).filter(tr => tr.some(q => q[2] > wallH + 1e-6)));
+    // The dome is its own closed shell (with its base disc) standing on the closed walls.
+    out.push(...ATModel.cap([ring], 0, false), ...ATModel.cap([ring], wallH, true), ...ATModel.dome(c[0], c[1], wallH, domeR || Math.min(hw, hl), roofH, 24, 8));
     return out;
   }
   // Where the roof line bends along the outline (two pieces meet as the lowest): those points go into the outline, so
@@ -542,6 +613,13 @@ function roofSolid(m, plan) {
   });
   return out;
 }
+// Every edge of the triangles used once each way (a closed, consistently turned shell); points matched to 0.1 mm.
+function closedSolid(tris) {
+  const E = new Map(), k = p => Math.round(p[0] * 1e4) + ',' + Math.round(p[1] * 1e4) + ',' + Math.round(p[2] * 1e4);
+  tris.forEach(t => { const K = t.map(k); for (let i = 0; i < 3; i++) { const e = K[i] + '>' + K[(i + 1) % 3]; E.set(e, (E.get(e) || 0) + 1); } });
+  for (const [e, n] of E) { const [a, b] = e.split('>'); if (a !== b && (E.get(b + '>' + a) || 0) !== n) return false; }
+  return true;
+}
 // Gives masses their roof shape: m.roof = { kind, guessed, h }, m.lod2 = { tris, h } (drawn like a LoD2 building) and
 // the top m.z1 when the roof goes on top of the walls. keep(m) says which may take one (e.g. those not cut by the edge).
 function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
@@ -549,10 +627,14 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
   ms.forEach(m => {
     if (m.zm == null || !keep(m)) return;
     const plan = roofPlan(m, floorH, guess); if (!plan) return;
+    if (plan.flat) { m.z1 = m.zm + plan.flat; m.height = plan.flat; return; }
     let tris; try { tris = roofSolid(m, plan); } catch (e) { return; }
     if (!tris.length) return;
+    // Only a closed solid is kept: on an outline whose notches fold the roof planes into each other, a guessed roof is
+    // left out and a mapped one gives a flat top at the height that keeps its volume.
+    if (!closedSolid(tris)) { if (!plan.guessed) { const f = plan.wallH + plan.roofH * (plan.kind === 'pyramidal' ? 1 / 3 : 0.5); m.z1 = m.zm + f; m.height = f; } return; }
     const h = plan.wallH + plan.roofH;
-    m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || 'hipped', h: plan.roofH };
+    m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || (plan.kind === 'dome' ? 'dome' : 'hipped'), h: plan.roofH };
     n++; if (plan.guessed) g++;
   });
   return { n, guessed: g };

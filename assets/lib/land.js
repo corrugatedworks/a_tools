@@ -193,7 +193,7 @@ function parse(j, o, half) {
     if (cls === 'sport' && el.type === 'way' && el.geometry && (el.geometry.length < 4 || Math.hypot(el.geometry[0].lat - el.geometry[el.geometry.length - 1].lat, el.geometry[0].lon - el.geometry[el.geometry.length - 1].lon) > 1e-7)) return;
     polygons(el, P).forEach(pg => {
       if (!near(pg.outer)) return;
-      if (cls === 'water') out.water.push({ ...pg, name: t.name || '' });
+      if (cls === 'water') out.water.push({ ...pg, name: t.name || '', kind: t.water || (t.waterway === 'riverbank' ? 'river' : t.waterway) || t.landuse || 'water' });
       else out.cover.push({ ...pg, cls, leaf: t.leaf_type });
     });
   });

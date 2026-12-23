@@ -11,6 +11,7 @@
 // - probe.cors: false for files a page loads as <script> or <link> (no CORS needed); otherwise the answer must carry
 //   Access-Control-Allow-Origin for the site.
 // - group: mirrors of one service; the group fails only when every member fails.
+// - nightly: false leaves the entry out of the nightly check (--only still asks it).
 // - known: a problem already known and written down; the check lists it but does not fail on it. Remove it once fixed
 //   (the check says so when the source answers properly again).
 (function () {
@@ -39,7 +40,8 @@ const S = [
     probe: { url: 'https://api.3dbag.nl/collections/pand/items?bbox=84600,447000,84650,447050&limit=1' } },
   { id: 'tkgm', name: 'TKGM parcel query (Türkiye)', licence: 'public query, no open licence stated; one parcel on request', tools: ['site-model'],
     credit: 'Parcel: TKGM parcel query (Tapu ve Kadastro Genel Müdürlüğü)',
-    probe: { url: 'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/parsel/{lat}/{lng}/' } },
+    probe: { url: 'https://cbsapi.tkgm.gov.tr/megsiswebapi.v3/api/parsel/{lat}/{lng}/' },
+    nightly: false },   // a few queries a day per connection: the shared check server is refused (403)
 
   // ---------- Building heights and people ----------
   { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study'],
@@ -124,6 +126,10 @@ const S = [
     probe: { url: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs', range: true } },
   { id: 'lib-clipper', name: 'Clipper (jsDelivr)', licence: 'BSL-1.0', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js', range: true } },
+  { id: 'lib-opentype', name: 'opentype.js (jsDelivr)', licence: 'MIT', tools: ['site-model'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js', range: true } },
+  { id: 'font-barlow', name: 'Barlow Semi Condensed font (Fontsource, jsDelivr)', licence: 'SIL Open Font License 1.1', tools: ['site-model'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/@fontsource/barlow-semi-condensed@5.3.1/files/barlow-semi-condensed-latin-500-normal.woff', range: true } },
   { id: 'fonts', name: 'Google Fonts (Inter, JetBrains Mono)', licence: 'OFL', tools: ['all'],
     probe: { url: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap', cors: false } },
   { id: 'goatcounter', name: 'GoatCounter (visit counter)', licence: 'service', tools: ['all'],

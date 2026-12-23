@@ -443,6 +443,7 @@ function writeIfc(X, { file = 'site.ifc' } = {}) {
   e(`IFCRELAGGREGATES(${guid()},$,$,$,${proj},(${site}))`);
   const els = [];
   X.meshes.filter(m => !/^Terrain/.test(m.layer)).forEach(m => {
+    if (/^Water/.test(m.layer)) { els.push(e(`IFCGEOGRAPHICELEMENT(${guid()},$,${str(m.name)},$,${str('Water')},${elPl()},${shape([m], m.layer)},$,.USERDEFINED.)`)); return; }   // a sea, lake or river surface
     const kind = /^Bridges/.test(m.layer) ? 'Bridge' : /Walls and towers/.test(m.layer) ? 'Wall or tower' : 'Context building';
     const pr = e(`IFCBUILDINGELEMENTPROXY(${guid()},$,${str(m.name)},$,${str(kind)},${elPl()},${shape([m], m.layer)},$,.NOTDEFINED.)`); els.push(pr);
     const p = m.props; if (!p) return;

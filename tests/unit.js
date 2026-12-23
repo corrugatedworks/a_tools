@@ -75,6 +75,20 @@ ok(near(vol(t), 800 * 6, 0.01) && !open(t), 'courtyard building is closed, hole 
   ok(rh.lod2 && !open(solid(rh)) && near(vol(solid(rh)), 1463.2, 1), `hipped roof on a turned outline with an extra corner: closed, ${vol(solid(rh)).toFixed(1)} m³`);
   const ell = mk({ building: 'yes', height: '9', 'roof:shape': 'gabled' }, 9, [[0, 0], [20, 0], [20, 5], [5, 5], [5, 20], [0, 20]]); F.roofs([ell]);
   ok(!ell.lod2, 'an L-shaped outline keeps a flat roof');
+  // Landmark parts (Cologne Cathedral): a spire's mapped roof height is kept (not held to 14 m); an eight-sided spire
+  // stays eight-sided; a thin triangular rib gets its point; a part that starts high keeps its walls above its floor;
+  // a mapped pyramid on a notched outline gives a flat top at a third of its height above the eaves.
+  const oct = [...Array(8)].map((_, i) => [6 * Math.cos(i * Math.PI / 4), 6 * Math.sin(i * Math.PI / 4)]);
+  const sp = mk({ 'building:part': 'yes', height: '157', min_height: '71', 'roof:height': '61.6', 'roof:shape': 'pyramidal' }, 157, oct); F.roofs([sp]);
+  const spLow = Math.min(...solid(sp).flat().filter(p => p[2] > 0.05).map(p => p[2]));
+  ok(sp.lod2 && !open(solid(sp)) && near(sp.roof.h, 61.6, 1e-6) && near(top(sp), 157, 1e-6) && spLow > 71 && solid(sp).flat().filter(p => near(p[2], 157 - 61.6, 1e-6)).length >= 8,
+    `a spire keeps its mapped 61.6 m roof over eight sides, closed, eaves at ${(157 - 61.6).toFixed(1)} m above its 71 m floor`);
+  const rib = mk({ 'building:part': 'yes', height: '155', min_height: '71', 'roof:height': '61.6', 'roof:shape': 'pyramidal' }, 155, [[0, 0], [4, 0], [0, 3]]); F.roofs([rib]);
+  ok(rib.lod2 && !open(solid(rib)) && near(top(rib), 155, 1e-6) && solid(rib).flat().filter(p => near(p[2], 155, 1e-6)).every(p => near(p[0], 4 / 3, 1e-6) && near(p[1], 1, 1e-6)), 'a thin triangular rib rises to one point over its centre, closed');
+  const hi = mk({ 'building:part': 'yes', height: '30', min_height: '25', 'roof:height': '20', 'roof:shape': 'gabled' }, 30); F.roofs([hi]);
+  ok(hi.lod2 && !open(solid(hi)) && Math.min(...solid(hi).flat().filter(p => p[2] > 0.05).map(p => p[2])) > 25, 'a roof taller than a high part leaves its walls above the part\'s floor (no solid turned inside out)');
+  const notch = mk({ building: 'yes', height: '30', 'roof:height': '12', 'roof:shape': 'pyramidal' }, 30, [[0, 0], [10, 0], [10, 4], [6, 4], [6, 2], [4, 2], [4, 6], [10, 6], [10, 10], [0, 10]]); F.roofs([notch]);
+  ok(!notch.lod2 && near(notch.z1, 18 + 4, 1e-6), `a mapped pyramid on a notched outline: a flat top at ${notch.z1} m (eaves 18 m + a third of 12 m)`);
   const hs = mk({ building: 'house' }, 6.5), ap = mk({ building: 'apartments' }, 6.5), big = mk({ building: 'house' }, 24);
   const rg = F.roofs([hs, ap, big], { guess: true });
   ok(rg.guessed === 1 && hs.roof && hs.roof.guessed && hs.roof.kind === 'hipped' && near(hs.z1, 6.5, 1e-6) && !ap.lod2 && !big.lod2, 'guessed hipped roofs only on small low houses, keeping their height');
@@ -176,6 +190,32 @@ const T5 = cone(101, 4, (x, y) => 100 - 0.05 * x + 3 * Math.sin(x / 15));
 TR.channels(T5, [{ pts: [[-180, 0], [180, 0]], width: 4, depth: 1 }]);
 const bed = [...Array(36)].map((_, i) => TR.at(T5, -175 + i * 10, 0));
 ok(bed.every((z, i) => !i || z <= bed[i - 1] + 0.05), 'stream bed never rises downstream');
+// Sudden jumps: land at 8 m beside a flat sea whose mask steps node by node along a diagonal coast becomes a bank that
+// follows the real coastline (no node of the wall left at full height next to the sea), the sea stays at 0 m, ground
+// away from the coast keeps its height; a 3 m step on a plain slope is eased, the slope itself is not changed.
+{
+  const n = 61, st = 2.5, h = (n - 1) * st / 2, T8 = cone(n, st, () => 8), sea = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = -h + i * st, y = -h + j * st; if (x + 0.5 * y < -10) { sea[j * n + i] = 1; T8.z[j * n + i] = 0; } }
+  const coast = [{ outer: [[-h - 50, -h - 50], [-10 + 0.5 * (h + 50), -h - 50], [-10 - 0.5 * (h + 50), h + 50], [-h - 50, h + 50]], holes: [] }];
+  const B = TR.shoreBank(T8, sea, coast, 5), E = TR.easeJumps({ ...T8, z: B }, { thr: 0.5, fixed: sea }).z;
+  let wall = 0, far = true, seaOk = true;
+  for (let j = 2; j < n - 2; j++) for (let i = 2; i < n - 2; i++) { const k = j * n + i, x = -h + i * st, y = -h + j * st, d = (x + 0.5 * y + 10) / Math.hypot(1, 0.5);
+    if (sea[k]) { if (E[k] !== 0) seaOk = false; continue; }
+    if (d < 1.5 && E[k] > 6) wall++;
+    if (d > 15 && Math.abs(E[k] - 8) > 1e-6) far = false; }
+  const T9 = cone(n, st, (x, y) => 0.3 * x + (y > 0 ? 3 : 0)), E9 = TR.easeJumps(T9, { thr: 0.5 }), row = j => T9.z[j * n + 40] - T9.z[j * n + 20];
+  let step = 0; for (let j = 1; j < n; j++) step = Math.max(step, Math.abs(E9.z[j * n + 30] - E9.z[(j - 1) * n + 30])); const slope = Math.abs((E9.z[10 * n + 40] - E9.z[10 * n + 20]) - row(10));
+  ok(wall === 0 && seaOk && far && step < 1.5 && slope < 1e-4 && E9.eased > 0,
+    `sudden jumps: the coast wall becomes a bank (${wall} nodes left at the top next to the sea), the sea at 0 m, ground 15 m inland unchanged; a 3 m step eased to at most ${step.toFixed(2)} m between neighbours, the plain slope unchanged`);
+}
+// Capped easing on a coarse grid: a 100 m cliff above the sea on a 6.25 m grid moves no node more than half a step.
+{
+  const n = 41, st = 6.25, T = cone(n, st, x => x > 0 ? 100 : 0), sea = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) if (!T.z[k]) sea[k] = 1;
+  const E = TR.easeJumps(T, { thr: Math.max(0.5, 0.02 * st * st), fixed: sea, cap: st / 2 });
+  let most = 0; for (let k = 0; k < n * n; k++) most = Math.max(most, Math.abs(E.z[k] - T.z[k]));
+  ok(E.eased > 0 && most <= st / 2 + 1e-4 && most > 1, `capped easing: a 100 m cliff on a 6.25 m grid changes at most ${most.toFixed(2)} m at a node (cap ${st / 2} m)`);
+}
 // Flow: on a tilted valley the main flow line runs down the valley floor.
 const T6 = cone(81, 10, (x, y) => 200 - 0.05 * y + 0.002 * x * x);
 const A6 = TR.analyse(T6, { streamArea: 5e4 });
@@ -902,4 +942,40 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   const hall = ms.find(b => b.domeRule), court = ms.find(b => b.court), sq = ms.find(b => b.tags.name === 'Kare Cami');
   ok(hall && court && Math.min(...hall.outer.map(p => p[0])) > -5.5 && Math.max(...court.outer.map(p => p[0])) < -4.5 && court.height === 8 && hall.roof && hall.roof.kind === 'dome' && hall.height > 12, `long mosque: hall at the Mecca end (${hall && Math.round(hall.outer[0][0])} m), ${hall && Math.round(hall.height)} m with a rule dome, courtyard ${court && court.height} m`);
   ok(sq && !sq.roof && !sq.court && ms.filter(b => b.tags.name === 'Kare Cami').length === 1, 'a large squarish mosque outline stays one block with no rule dome');
+}
+
+// Imperial mosques (Süleymaniye, Şehzade, Fatih, Mihrimah): the outline holds the courtyard as a hole. It is cut along
+// the courtyard's edge: the hall away from it gets the central dome (or, when its volumes are mapped as parts, the
+// tallest squarish part gets the dome), the courtyard stays 8 m around its open middle, and a Wikidata height never
+// raises the outline over its parts. A church outline with parts keeps below them too.
+{
+  const site = { lat: 41.0150, lng: 28.9580 }, P = ([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }), g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(P);
+  const mp = (id, tags, outer, inner) => ({ type: 'relation', id, tags: { type: 'multipolygon', ...tags }, members: [{ type: 'way', role: 'outer', geometry: outer }, { type: 'way', role: 'inner', geometry: inner }] });
+  // Hall 50 × 48 at the east end, courtyard 46 × 48 with a 30 × 30 hole at the west end.
+  const J = { elements: [mp(1, { building: 'mosque', religion: 'muslim', name: 'Avlulu Cami' }, g(-46, -24, 96, 48), g(-38, -15, 30, 30)),
+    mp(2, { building: 'mosque', religion: 'muslim', name: 'Parçalı Cami' }, g(254, -24, 96, 48), g(262, -15, 30, 30)),
+    { type: 'way', id: 3, tags: { 'building:part': 'yes', height: '53' }, geometry: g(312, -13, 26, 26) },
+    { type: 'way', id: 4, tags: { 'building:part': 'yes', height: '55', 'tower:type': 'minaret' }, geometry: g(256, 20, 3, 3) },
+    { type: 'way', id: 5, tags: { building: 'church', name: 'Parçalı Kilise' }, geometry: g(500, 0, 40, 25) },
+    { type: 'way', id: 6, tags: { 'building:part': 'yes', height: '30', 'roof:shape': 'dome' }, geometry: g(505, 5, 10, 10) }] };
+  const ms = F.masses(J, site, 700, { ground: () => 0, heritage: [{ x: 0, y: 0, height: 37, name: 'Avlulu Cami', kind: 'mosque' }, { x: 300, y: 0, height: 53, name: 'Parçalı Cami', kind: 'mosque' }, { x: 520, y: 12, height: 60, name: 'Parçalı Kilise', kind: 'church' }] });
+  F.roofs(ms, { floorH: 3 });
+  const by = n => ms.filter(b => b.tags.name === n), [h1, c1] = [by('Avlulu Cami').find(b => !b.court), by('Avlulu Cami').find(b => b.court)];
+  ok(h1 && c1 && Math.min(...h1.outer.map(p => p[0])) > -9 && h1.roof && h1.roof.kind === 'dome' && !h1.holes.length && Math.abs(h1.height - 37) < 0.01 && c1.height === 8 && c1.holes.length === 1,
+    `courtyard as a hole: hall ${h1 && Math.round(Math.min(...h1.outer.map(p => p[0])))}…50 m with a dome to the Wikidata top (${h1 && h1.height} m, rise ${h1 && h1.roof && h1.roof.h.toFixed(1)} m), courtyard ${c1 && c1.height} m around its hole`);
+  const h2 = by('Parçalı Cami').find(b => !b.court), dome = ms.find(b => b.part && b.tags.height === '53');
+  ok(h2 && !h2.roof && h2.height < 53 * 0.6 + 0.01 && !h2.known && dome.roof && dome.roof.kind === 'dome' && dome.roof.guessed && Math.abs(dome.height - 53) < 0.01,
+    `mosque with parts: the hall stays ${h2 && Math.round(h2.height)} m under its parts (not the 53 m Wikidata height), the tallest squarish part gets the dome (rise ${dome.roof && dome.roof.h.toFixed(1)} m, top ${dome.height} m)`);
+  const ch = by('Parçalı Kilise')[0];
+  // Landmark twins (Galata Tower): a Wikidata item standing in a tower that has its own height adds nothing; it is not
+  // given to the building beside it. An item named by a building's wikidata tag goes to that building wherever its point is.
+  const T2 = { elements: [{ type: 'way', id: 7, tags: { building: 'yes', 'man_made': 'tower', height: '62.6', name: 'Kule' }, geometry: [[0, 0], [16, 0], [16, 16], [0, 16], [0, 0]].map(P) },
+    { type: 'way', id: 8, tags: { building: 'yes', name: 'Otel' }, geometry: [[-18, 0], [-1, 0], [-1, 16], [-18, 16], [-18, 0]].map(P) },
+    { type: 'way', id: 9, tags: { building: 'yes', name: 'Han', wikidata: 'Q9' }, geometry: [[40, 0], [60, 0], [60, 20], [40, 20], [40, 0]].map(P) },
+    { type: 'way', id: 10, tags: { building: 'yes' }, geometry: [[62, 0], [70, 0], [70, 8], [62, 8], [62, 0]].map(P) }] };
+  const mt = F.masses(T2, site, 300, { ground: () => 0, heritage: [{ id: 'Q1', x: 8, y: 8, height: 62.6, name: 'Kule', kind: 'tower' }, { id: 'Q9', x: 66, y: 4, height: 15, name: 'Han', kind: 'han' }] });
+  const kule = mt.find(b => b.tags.name === 'Kule'), otel = mt.find(b => b.tags.name === 'Otel'), han = mt.find(b => b.tags.name === 'Han'), next = mt.find(b => b.tags.building === 'yes' && !b.tags.name);
+  ok(kule.height === 62.6 && otel.est !== 'wikidata' && otel.height < 30 && han.est === 'wikidata' && han.height === 15 && next.est !== 'wikidata',
+    `landmark twins: the tower keeps its own ${kule.height} m and the hotel beside it stays ${otel.height} m (${otel.est}); an item named by a wikidata tag goes to that building (${han.height} m), not to the one its point falls in`);
+  ok(ch && ch.height <= 18 && ch.towerH === 60, `a church outline with a dome part keeps below it (${ch && Math.round(ch.height)} m), its 60 m Wikidata height goes to the towers`);
 }

@@ -240,13 +240,29 @@
           <div class="exports"><button class="btn" data-x="dae" disabled>COLLADA .dae</button></div></div>
         <div class="xgroup"><div class="xg-head"><b>BIM</b><span>ArchiCAD, Revit: IFC4, the ground on the site, buildings as proxies with their height; UTM places it on the map.</span></div>
           <div class="exports"><button class="btn" data-x="ifc" disabled>IFC4 .ifc</button></div></div>
-        <div class="xgroup"><div class="xg-head"><b>3D print</b><span>A closed block in millimetres. The .3mf keeps ground, buildings, water, green, roads, frame and lettering as separate coloured bodies (one filament each); the .stl is one colour.</span></div>
+        <div class="xgroup"><div class="xg-head"><b>3D print</b><span>A closed block in millimetres. The .3mf keeps the ground, buildings, water, green areas, trees, frame and lettering as separate coloured bodies, one filament each. Roads are cut into the ground as shallow recesses, and the edges of roads, green areas and water follow their real outlines. The .stl has the same shape in one colour. The trees follow the Trees setting below; when no tree is printed, woods stand as a low mass instead.</span></div>
           <div class="exports"><button class="btn" data-x="stl" disabled>.stl print</button><button class="btn" data-x="3mf" disabled>.3mf print</button></div>
+          <label class="switch" style="margin-top:8px"><input type="checkbox" id="xPreview" disabled>Show the print in the 3D view, each body in its colour</label>
+          <p class="hint" id="printPrevNote" hidden></p>
           <div class="grid-2" style="margin-top:8px">
             <div class="field"><label for="xStl">Print size</label><select id="xStl"><option value="fit:100">100 mm wide</option><option value="fit:150">150 mm wide</option><option value="fit:200">200 mm wide</option><option value="fit:250">250 mm wide</option><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></div>
             <div class="field"><label for="xBase">Base</label><select id="xBase"><option value="2">2 mm</option><option value="3" selected>3 mm</option><option value="5">5 mm</option><option value="8">8 mm</option></select></div>
-            <label class="switch" title="A rim around the model; its south side carries the site name, the scale and a north arrow in raised letters"><input type="checkbox" id="xFrame">Frame with name</label>
-            <label class="switch" title="Sea, lakes and rivers 1 mm below the ground; in the .3mf a blue body fills the hollow"><input type="checkbox" id="xWaterIn" checked>Water sunk 1 mm</label>
+          </div>
+          <div class="xp-switches">
+            <label class="switch" title="A rim around the model: the site name, your text, the scale and a north arrow along the bottom, the coordinates and the a_tools mark along the top"><input type="checkbox" id="xFrame">Add a frame with the site name, the coordinates, the scale and a north arrow</label>
+            <label class="switch" title="The sea, lakes and rivers sit 1 mm lower than the shore, so the water shows even in one colour; in the .3mf a blue body fills the hollow"><input type="checkbox" id="xWaterIn" checked>Lower the water 1 mm below the ground</label>
+            <label class="switch" title="Shallow grooves on the water surface, 0.6 mm wide and 0.4 mm deep, so the water reads differently from the land"><input type="checkbox" id="xHatch" checked>Cut grooves into the water: straight lines 2.5 mm apart, parallel to the frame</label>
+          </div>
+          <div id="xFrameOpts" hidden>
+            <div class="field" style="margin-top:8px"><label for="xFrameText">Your text on the frame, bottom left (up to 100 characters; leave it empty for none)</label><input type="text" id="xFrameText" maxlength="100" placeholder="Your text here"></div>
+            <div class="grid-2" style="margin-top:8px">
+              <div class="field"><label for="xLetters">Letters</label><select id="xLetters"><option value="raised" selected>Raised 0.8 mm above the frame</option><option value="engraved">Cut 0.6 mm into the frame</option></select></div>
+            </div>
+            <div class="xp-switches">
+              <label class="switch"><input type="checkbox" id="xFrameScale" checked>Show the scale on the frame</label>
+              <label class="switch"><input type="checkbox" id="xFrameNorth" checked>Show a north arrow on the frame</label>
+            </div>
+            <p class="hint" id="frameNote"></p>
           </div>
           <p class="hint" id="printNote"></p></div>
         <div class="grid-2" style="margin-top:8px">
