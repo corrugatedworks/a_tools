@@ -869,8 +869,27 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   const LA = ctx.window.ATLand, sq = [[0, 0], [60, 0], [60, 40], [0, 40], [0, 0]];
   const W = LA.wallSolids([{ pts: sq, closed: true, kind: LA.wallKind({ barrier: 'wall', historic: 'castle' }), h: 8, w: 2.5, known: false, name: 'Test Kalesi' }], [], (x, y) => 100 + x * 0.1);
   const pieces = W.filter(b => !b.merlon && b.tags.historic === 'wall'), mer = W.filter(b => b.merlon), tw = W.filter(b => b.tags.historic === 'tower');
-  ok(pieces.length >= 26 && mer.length > 50 && tw.length === 4 && pieces.every(b => b.z1 - b.z0 >= 8 && b.z1 - b.z0 < 9.5) && Math.max(...pieces.map(b => b.z0)) - Math.min(...pieces.map(b => b.z0)) > 5,
+  ok(pieces.length >= 26 && mer.length > 40 && tw.length === 4 && pieces.every(b => b.z1 - b.z0 >= 8 && b.z1 - b.z0 < 9.5) && Math.max(...pieces.map(b => b.z0)) - Math.min(...pieces.map(b => b.z0)) > 5,
     `castle walls: ${pieces.length} pieces 8 m high following a 6 m slope, ${mer.length} merlons, ${tw.length} corner towers`);
+  // Real walls as they are mapped: nothing overlaps in plan, no tower where the map already draws one, one closed surface.
+  const CL = ctx.ClipperLib, toP = r => r.map(p => ({ X: Math.round(p[0] * 1000), Y: Math.round(p[1] * 1000) })), ar = b => Math.abs(LA.area(b.outer)) - b.holes.reduce((s, h) => s + Math.abs(LA.area(h)), 0);
+  const union = bs => { const c = new CL.Clipper(), r = new CL.Paths(); bs.forEach(b => c.AddPaths([b.outer, ...b.holes].map(toP), 0, true)); c.Execute(1, r, 1, 1); return r.reduce((s, p) => s + CL.Clipper.Area(p), 0) / 1e6; };
+  const isT = b => b.tags.historic === 'tower', body = bs => bs.filter(b => !b.merlon), over = bs => body(bs).reduce((s, b) => s + ar(b), 0) - union(body(bs));
+  const wall = (pts, o = {}) => ({ pts, closed: pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1], kind: 'city', h: 10, w: 3, known: false, name: '', ...o });
+  const closedUp = (bs, foot = 0.3) => { const t = M.shell(bs, b => b.z0 - foot, b => b.z1), v = bs.reduce((s, b) => s + ar(b) * (b.merlon ? b.z1 - b.z0 - b.lift : b.z1 - b.z0 + foot), 0); return !!t && !open(t) && near(vol(t), v, v * 0.003); };
+  const hill = (x, y) => 20 + x * 0.12 + 3 * Math.sin(y / 15);
+  ok(over(W) < 0.1 && closedUp(W), 'castle walls: walls and towers do not overlap and join into one closed surface with the volume of the pieces');
+  // The wall's own outline, 4 m thick with a 10 m bastion, mapped twice (the second a little off).
+  const own = [[0, 0], [60, 0], [60, -3], [70, -3], [70, 7], [60, 7], [60, 4], [0, 4], [0, 0]], O1 = LA.wallSolids([wall(own)], [], hill), O2 = LA.wallSolids([wall(own), wall(own.map(p => [p[0] + 0.3, p[1] + 0.2]))], [], hill);
+  ok(!O1.some(isT) && near(body(O1).reduce((s, b) => s + ar(b), 0), 340, 0.5) && near(body(O2).reduce((s, b) => s + ar(b), 0), 340, 0.5) && !O2.some(isT) && over(O1) < 0.1 && over(O2) < 0.1 && closedUp(O1), `a wall mapped by its outline is raised as drawn (${body(O1).length} pieces, no added tower), and only once when it is mapped twice`);
+  // A line that draws its bastions corner by corner; one whose two corners are closer than a tower; a sheet-thin outline.
+  const zig = LA.wallSolids([wall([[0, 0], [40, 0], [40, 6], [50, 6], [50, 0], [90, 0]])], [], hill), step = LA.wallSolids([wall([[0, 0], [40, 0], [40, 3], [90, 3]])], [], hill);
+  const sheet = LA.wallSolids([wall([[0, 0], [10, 0], [10, 8], [40, 8], [40, 8.2], [10, 8.2], [10, 10], [0, 10], [0, 0]])], [], () => 0);
+  ok(zig.filter(isT).length === 2 && step.filter(isT).length === 3 && over(zig) < 0.1 && over(step) < 0.1 && closedUp(zig) && closedUp(step), 'a bastion drawn by the line gets no towers of its own (only the two ends), two corners closer than a tower share one');
+  ok(body(sheet).reduce((s, b) => s + ar(b), 0) > 100 + 28 * 0.9 && closedUp(sheet), 'a stretch of an outline drawn 20 cm thick gets about a metre');
+  // Mapped things first: a building on the line, a tower node at a corner.
+  const house = { outer: [[30, -5], [45, -5], [45, 5], [30, 5]], holes: [], z0: 0, z1: 8, tags: { building: 'yes' } }, withH = LA.wallSolids([wall([[0, 0], [80, 0], [80, 50]])], [{ p: [80, 1], h: 14, r: 5, name: 'Kule' }], () => 0, [house]);
+  ok(near(union([...body(withH), house]), body(withH).reduce((s, b) => s + ar(b), 0) + 150, 0.1) && withH.filter(isT).length === 3 && withH.some(b => isT(b) && b.tags.name === 'Kule' && near(ar(b), 70.7, 0.1)), 'walls stop at a mapped building, and a mapped tower takes the place of the one by rule');
   const D = LA.bridgeSolids([{ pts: [[0, 0], [40, 0]], width: 7, bridge: true }], (x, y) => x < 5 || x > 35 ? 50 : 38);
   ok(D.length >= 7 && D.every(b => b.z1 >= 50.2 && b.z1 < 51) && D.every(b => b.z1 - b.z0 > 1), `bridges: a 40 m deck stays at the level of its banks (${Math.min(...D.map(b => b.z1)).toFixed(1)}–${Math.max(...D.map(b => b.z1)).toFixed(1)} m) over a 12 m deep valley`);
 }

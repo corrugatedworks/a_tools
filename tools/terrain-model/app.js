@@ -230,7 +230,7 @@ async function build(opts = {}) {
   const massOpts = () => ({ defH: +$('bDefH').value || 9, floorH: +$('bFloorH').value || 3, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
   // Buildings cut to the square, so the model has a clean edge.
   const cut = bs => bs.flatMap(b => clipToSquare(b, half)).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
-    .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > 2);
+    .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > (b.wall ? 0.3 : 2));
   // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
   // wholly inside the square (those cut by its edge stay blocks).
   let roofN = null;
@@ -240,8 +240,9 @@ async function build(opts = {}) {
   if ($('rPads').checked && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); flatSea(); buildings = cut(roofed(ATFabric.masses(j, o, half, massOpts()))); shaped.push('building pads'); }
   let lod2 = null;
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = r.buildings; lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
-  // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings.
-  const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt));
+  // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
+  // overlaps another or a mapped building.
+  const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, buildings)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt));
   // Minarets, bell towers and monuments (OpenStreetMap nodes) by rule, next to the mosque or church they belong to.
   const spires = want.b ? cut(ATLand.spireSolids({ spires: lay.spires || [], monuments: lay.monuments || [] }, buildings, WD, gAt)) : [];
   buildings = buildings.concat(walls, spires, decks);
@@ -359,11 +360,15 @@ function failedSteps(store, jo) {
   if (!jo && !out.includes('osm') && ($('dBuild').checked || $('dRoads').checked || $('dWater').checked || $('dTrees').checked)) out.push('osm');
   return out;
 }
+// The OpenStreetMap answer that came after a stand-in build and was not taken: { j, key }. It stays on offer, in the note
+// on the model and in the Report tab, until it is used or another model is built.
+let LATE = null, lateHidden = false;
 let noteTimer = 0, noteState = { osmT0: 0, msg: '', failed: [], cover: '' };
 function hideNote() { clearInterval(noteTimer); noteState = { osmT0: 0, msg: '', failed: [], cover: '' }; $('dataNote').hidden = true; }
 function renderNote() {
   const el = $('dataNote'), n = noteState, rows = [];
   if (n.osmT0) { const t = Math.round((Date.now() - n.osmT0) / 1000); rows.push(`<div class="row"><i class="spin"></i><span>Waiting for OpenStreetMap… ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span></div>`); }
+  if (LATE && !lateHidden) rows.push(`<div class="row late"><span>The data from OpenStreetMap has arrived, but the model still uses the stand-in data.</span><button type="button" class="btn" data-late="use">Use the OpenStreetMap data</button><button type="button" class="quiet" data-late="hide" title="You can still take the data from the Report tab">Hide</button></div>`);
   if (n.msg) rows.push(`<div class="row"><span>${escH(n.msg)}</span></div>`);
   if (n.cover) rows.push(`<div class="row"><span>${escH(n.cover)}</span>${M && M.outlineCover && M.outlineCover.gap.length && !$('sGap').checked ? '<button type="button" class="btn" data-gap="show">Show where</button>' : ''}<button type="button" class="btn" data-gap="dismiss">Dismiss</button></div>` +
     (M ? `<div class="row"><span>You can add the missing buildings to <a href="https://www.openstreetmap.org/edit#map=18/${M.site.lat.toFixed(5)}/${M.site.lng.toFixed(5)}" target="_blank" rel="noopener">OpenStreetMap</a>. Buildings you add there appear in the model the next time it is built.</span></div>` : ''));
@@ -375,14 +380,22 @@ function retrySteps(keys) {
   if (!M || $('build').disabled) return;
   build({ redo: new Set(keys) });
 }
-document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-gap]');
+function useLate() {
+  if (!LATE || $('build').disabled) return;
+  if (dataKey() !== LATE.key) { ATools.toast('You changed the site or the data settings after this model was built. Press Rebuild, and OpenStreetMap is asked again.', 9000); return; }
+  const j = LATE.j; LATE = null; build({ late: j });
+}
+document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-gap]'), l = e.target.closest && e.target.closest('[data-late]');
+  if (l) { if (l.dataset.late === 'use') useLate(); else { lateHidden = true; renderNote(); } return; }
   if (g) { if (g.dataset.gap === 'show') { $('sGap').checked = true; repaint(); } else noteState.cover = ''; renderNote(); return; }
   const b = e.target.closest && e.target.closest('[data-retry]'); if (b) retrySteps(b.dataset.retry.split(',')); });
 // After a build: show what did not answer, and follow the stand-in's OpenStreetMap request until it answers or gives up.
 function watchOsm(id, jo, key0) {
   noteState = { osmT0: 0, msg: '', failed: (M && M.failed) || [], cover: coverNote() };
   const late = jo && jo.late && jo.late.parts.length ? jo.late : null;
-  if (late) {
+  if (LATE && !(late && LATE.key === key0)) { LATE = null; dataQuality(); }   // a retry of another step keeps the answer on offer
+  if (LATE) osmArrived();
+  else if (late) {
     noteState.osmT0 = Date.now(); noteState.failed = noteState.failed.filter(k => k !== 'osm');
     clearInterval(noteTimer); noteTimer = setInterval(renderNote, 1000);
     late((j, got) => {
@@ -394,15 +407,18 @@ function watchOsm(id, jo, key0) {
   }
   renderNote();
 }
+// It is no longer a source that did not answer.
+function osmArrived() { noteState.failed = noteState.failed.filter(k => k !== 'osm'); M.failed = (M.failed || []).filter(k => k !== 'osm'); dataQuality(); }
 // OpenStreetMap answered after the model was built from the stand-in: never replace the model without asking.
 function askRebuild(id, j, key0) {
   if (dataKey() !== key0) { ATools.toast('OpenStreetMap answered for the earlier site or settings. Build again to use it.', 8000); hideNote(); return; }
   const changed = builtSig != null && buildSig() !== builtSig;
   const d = document.createElement('dialog'); d.className = 'tm-ask'; d.id = 'osmAsk';
-  d.innerHTML = `<p><b>OpenStreetMap answered.</b> Rebuild the model with it?</p><p class="hint">${changed ? 'You changed settings since this model was built, so the rebuild uses the new settings. ' : ''}The ground and the other data already loaded are kept, so this is quick. The model stays as it is until you say yes.</p><div class="row"><button type="button" class="btn" data-a="no">Keep this model</button><button type="button" class="btn primary" data-a="yes">Rebuild with OpenStreetMap</button></div>`;
-  const close = yes => { d.close(); d.remove(); hideNote(); if (yes && id === BUILD_ID && !$('build').disabled) build({ late: j }); };
+  d.innerHTML = `<p><b>OpenStreetMap answered.</b> Rebuild the model with it?</p><p class="hint">${changed ? 'You changed settings since this model was built, so the rebuild uses the new settings. ' : ''}The ground and the other data already loaded are kept, so this is quick. The model stays as it is until you say yes. If you keep it, you can still take the new data later, from the note on the model or from the Report tab.</p><div class="row"><button type="button" class="btn" data-a="no">Keep this model</button><button type="button" class="btn primary" data-a="yes">Rebuild with OpenStreetMap</button></div>`;
+  LATE = { j, key: key0 }; lateHidden = false; osmArrived();
+  const close = yes => { d.close(); d.remove(); if (id !== BUILD_ID) return; if (yes) useLate(); renderNote(); dataQuality(); };
   d.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-a]'); if (a) close(a.dataset.a === 'yes'); });
-  d.addEventListener('cancel', () => { d.remove(); hideNote(); });
+  d.addEventListener('cancel', e => { e.preventDefault(); close(false); });
   document.body.appendChild(d); d.showModal();
 }
 let PIN = null;   // scenes and releases of an opened project, used by the next build
@@ -891,9 +907,11 @@ function plinthGeometry() {
   P.push(-half, -half, zb, half, half, zb, half, -half, zb, -half, -half, zb, -half, half, zb, half, half, zb);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
 }
+// Where a solid starts, from its base: a little under the ground, or a merlon on top of its wall piece (lift).
+const footOf = (b, sink) => (b.lift != null ? b.lift : -sink);
 function buildingTris(b, vx) {
   if (b.lod2) return lodTris(b, (b.z0 - M.zRef) * vx - 0.3, (b.zm - M.zRef) * vx);
-  const z0 = (b.z0 - M.zRef) * vx - 0.3, z1 = (b.z0 - M.zRef) * vx + (b.z1 - b.z0), rings = [b.outer, ...b.holes];
+  const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0), rings = [b.outer, ...b.holes];
   return [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true)];
 }
 function buildingGeometry() {
@@ -1600,7 +1618,7 @@ function dataQuality() {
     rows.push(['Trees', k, `${fmt(nt)} trees and shrubs: ${pct(osm, nt)} mapped in OpenStreetMap, ${pct(nt - osm, nt)} placed from land cover or the canopy map; ${pct(me, nt)} with a canopy height from satellite (Meta / WRI model)${me < nt ? ', the rest a typical height' : ''}`]); }
   rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Sentinel-2 ${M.s2 ? M.s2.date : ''}, nine classes by rule` : 'No Sentinel-2 scene (the switch is off or none was clear)']);
   rows.splice(1, 0, ['Map data', M.mapSrc === 'OpenStreetMap' ? 'measured' : M.mapSrc === 'none' ? 'none' : 'partial', `Roads, water, land cover and buildings from: ${M.mapSrc || 'OpenStreetMap'}`]);
-  $('dq').innerHTML = `<div class="dq-head">Data quality</div>` + rows.map(([t, k, s]) => `<div class="dq-row">${dqPill(k)}<b>${t}</b><small>${escH(s)}</small></div>`).join('') +
+  $('dq').innerHTML = `<div class="dq-head">Data quality</div>` + rows.map(([t, k, s]) => `<div class="dq-row">${dqPill(k)}<b>${t}</b><small>${escH(s)}${t === 'Map data' && LATE ? '. The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-late="use">Use the OpenStreetMap data</button>' : ''}</small></div>`).join('') +
     (M.failed || []).map(k => `<div class="dq-row">${dqPill('none')}<b>${escH(SHORT[k] || k)}</b><small>${escH(failText(k))} <button type="button" class="quiet" data-retry="${k}">Retry</button></small></div>`).join('');
 }
 function report() {
@@ -1682,6 +1700,11 @@ function groupBuildings(bs) {
   gs.forEach(g => { const pcs = g.map(k => bs[k]), body = pcs.filter(b => !b.wall && !b.spire && !b.merlon && !b.bridge), main = (body.length ? body : pcs).reduce((a, b) => (area(b) > area(a) ? b : a));
     const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; }); });
   return gs;
+}
+// The walls and towers of one group as one closed surface (ATModel.shell); null for other groups, or when they do not fit.
+function wallShell(bs, lo, hi) {
+  if (bs.length < 2 || !bs.every(b => b.wall && !b.lod2)) return null;
+  try { return ATModel.shell(bs, lo, hi); } catch (e) { console.warn(e); return null; }
 }
 const pieceOf = b => (b && b.grp ? b.grp.main : b);   // what a click on a piece selects
 function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
@@ -1765,10 +1788,10 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   // Buildings: one mesh each (merged when there are very many). The pieces of one building are one mesh: its parts
   // (building:part), the minarets beside it, and a castle's wall pieces, towers and merlons (see buildingGroups).
   const bl = layer('Buildings', [235, 232, 225]), many = M.buildings.length > 4000, wl = () => layer('Buildings::Walls and towers', [205, 190, 165]), brl = () => layer('Bridges', [150, 150, 150]);
-  const mergeP = [], mergeI = [], btris = b => { try { return b.lod2 && !nurbs ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 - 0.3, b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 - 0.3, false)]; } catch (e) { return null; } };
+  const mergeP = [], mergeI = [], btris = b => { try { return b.lod2 && !nurbs ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 + footOf(b, 0.3), b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 + footOf(b, 0.3), false)]; } catch (e) { return null; } };
   const flatMesh = tris => { const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3); tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; })); return { pos: p, idx: ix }; };
   const single = (b, k) => {
-    if (nurbs) { X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 - 0.3, z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
+    if (nurbs) { X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 + footOf(b, 0.3), z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
     const tris = btris(b); if (!tris) return;
     if (many && !b.wall && !b.bridge) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
     const { pos: p, idx: ix } = flatMesh(tris), nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
@@ -1782,7 +1805,8 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     if (g.length === 1) return single(M.buildings[g[0]], g[0]);
     // Several pieces: named after the largest named one (a building before a wall piece), its height from the lowest base to the highest top.
     const bs = g.map(k => M.buildings[k]), tris = [];
-    bs.forEach(b => { const t = btris(b); if (t) for (const tr of t) tris.push(tr); });
+    const one = wallShell(bs, b => b.z0 - 0.3, b => b.z1);   // walls and towers: one closed surface, no faces inside
+    if (one) one.forEach(t => tris.push(t)); else bs.forEach(b => { const t = btris(b); if (t) for (const tr of t) tris.push(tr); });
     if (!tris.length) return;
     const area = b => Math.abs(ATTerrain.signedArea(b.outer)), named = bs.filter(b => (b.tags && b.tags.name) || b.landmark).sort((a, b) => !a.wall - !b.wall || area(b) - area(a));
     const main = named.find(b => !b.wall) || named[0], z0 = Math.min(...bs.map(b => b.z0)), z1 = Math.max(...bs.map(b => b.z1)), walls = bs.every(b => b.wall);
@@ -2128,7 +2152,7 @@ function edgeDist(polys, E, B) {
 // never deeper than half the width; roads narrower than 0.4 mm (one nozzle) are not cut.
 const recessDepth = w => (w < 0.4 ? 0 : Math.round(10 * Math.min(1, Math.max(0.4, w / 4), w / 2)) / 10);
 // Closed print block in millimetres at 1:scale (ground with walls and a base, buildings sunk into it): the ground as one
-// shell, each building and each tree as its own closed shell. Roads are empty recesses in the ground (recessDepth).
+// shell, each building and each tree as its own closed shell (a wall with its towers and merlons is one). Roads are empty recesses in the ground (recessDepth).
 // Water is sunk 1 mm into the ground when asked and filled by a water body in the .3mf; green areas are flush with the
 // ground, a coloured body 0.6 mm thick in the .3mf and no step in the one-colour .stl (o.stl). Woods stand as a mass
 // as tall as their trees (0.6 to 3 mm) when the trees themselves are not printed. The water carries shallow grooves
@@ -2257,7 +2281,10 @@ function printParts(scale, o = printOpts()) {
   };
   for (let k = 0; k + 1 < ny; k++) for (let i = 0; i + 1 < nx; i++) { const a = k * nx + i, b = a + 1, c = a + nx + 1, d = a + nx; tri(a, b, c); tri(a, c, d); }
   let top = -Infinity;
-  M.buildings.forEach(b => { try { const z0 = Z(b.z0) - 0.4, z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); top = Math.max(top, z1); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
+  const joined = new Set(), flatten = t => t.map(p => [p[0] * mm, p[1] * mm, p[2]]);
+  (M.groups || []).forEach(g => { const bs = g.map(k => M.buildings[k]), s = wallShell(bs, b => Z(b.z0) - 0.4, b => Z(b.z0) + (b.z1 - b.z0) * mm); if (!s) return;
+    shells.push(s.map(flatten)); bs.forEach(b => { joined.add(b); top = Math.max(top, Z(b.z0) + (b.z1 - b.z0) * mm); }); });
+  M.buildings.forEach(b => { if (joined.has(b)) return; try { const z0 = Z(b.z0) + (b.lift != null ? b.lift * mm : -0.4), z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); top = Math.max(top, z1); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
   const body = k => (bodyOf.has(k) ? bodyOf.get(k).tris : []), kindAt = kd => fields.findIndex(f => f.kind === kd);
   const water = W >= 0 ? body(W) : [], green = body(kindAt('green')), woods = body(kindAt('wood'));
   for (const t of tris) for (const p of t) top = Math.max(top, p[2]);
@@ -3389,6 +3416,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);
