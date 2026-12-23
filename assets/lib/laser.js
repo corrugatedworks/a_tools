@@ -155,24 +155,38 @@ const wide = (p, r) => I(p, grow(grow(p, -r), r * 1.002));
 const filled = (p, r) => U(p, grow(grow(p, r), -r * 1.002));
 const pieces = (p, min) => p.filter(q => CL().Clipper.Area(q) / SC / SC > min).length;
 // Hairline slits and spikes left where two shapes share an edge.
-const clean = (p, e) => grow(grow(grow(grow(p, -e), 2 * e), -2 * e), e);
+const clean = (p, e) => grow(grow(grow(p, -e), 2 * e), -e);
+// Does the outline turn back on itself somewhere (a spike without width)?
+const spiky = ps => ps.some(p => p.some((b, i) => { const a = p[(i || p.length) - 1], c = p[(i + 1) % p.length], ux = b.X - a.X, uy = b.Y - a.Y, vx = c.X - b.X, vy = c.Y - b.Y; return ux * vx + uy * vy < -0.99 * Math.sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy)); }));
 // The places where the outline of a shape comes nearer than gap to itself or to another of its outlines, but for the two
-// sides of one corner: [{ X, Y, d }], the middle between the two lines and their distance (whole numbers).
-function narrows(paths, gap) {
-  const G = gap * SC * 0.98, CS = G * 1.4, grid = new Map(), seg = [], out = [], key = (i, j) => i * 1000003 + j;
-  paths.forEach((p, n) => { let s = 0; const first = seg.length; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], l = Math.hypot(b.X - a.X, b.Y - a.Y); if (l) { seg.push({ a, b, l, n, s, len: 0 }); s += l; } } for (let i = first; i < seg.length; i++) seg[i].len = s; });
-  seg.forEach(g => { for (let i = Math.floor((Math.min(g.a.X, g.b.X) - G) / CS); i <= Math.floor((Math.max(g.a.X, g.b.X) + G) / CS); i++) for (let j = Math.floor((Math.min(g.a.Y, g.b.Y) - G) / CS); j <= Math.floor((Math.max(g.a.Y, g.b.Y) + G) / CS); j++) { const c = grid.get(key(i, j)); if (c) c.push(g); else grid.set(key(i, j), [g]); } });
-  seg.forEach(g => { const m = Math.max(1, Math.ceil(g.l / (G / 5))); for (let q = 0; q <= m; q++) {
-    const t = q / m, x = g.a.X + (g.b.X - g.a.X) * t, y = g.a.Y + (g.b.Y - g.a.Y) * t, s = g.s + t * g.l; let best = null;
-    for (const o of grid.get(key(Math.floor(x / CS), Math.floor(y / CS))) || []) {
-      if (o === g) continue;
-      const dx = o.b.X - o.a.X, dy = o.b.Y - o.a.Y, u = Math.max(0, Math.min(1, ((x - o.a.X) * dx + (y - o.a.Y) * dy) / (o.l * o.l))), px = o.a.X + u * dx, py = o.a.Y + u * dy, d = Math.hypot(x - px, y - py);
-      if (d >= G || (best && d >= best.d)) continue;
-      if (o.n === g.n) { const w = Math.abs(s - o.s - u * o.l), way = Math.min(w, g.len - w); if (way < Math.max(4 * d, G)) continue; }
-      best = { X: (x + px) / 2, Y: (y + py) / 2, d };
+// sides of one corner: [{ X, Y, d }], the middle between the two lines and their distance (whole numbers). at: boxes; only
+// the outline in or beside them is looked at.
+function narrows(paths, gap, at = null) {
+  const G = gap * SC * 0.98, CS = G * 1.4, grid = new Map(), out = [], key = (i, j) => i * 1000003 + j, near = at && at.map(b => [b[0] - G, b[1] - G, b[2] + G, b[3] + G]);
+  const N = paths.reduce((s, p) => s + p.length, 0), ax = new Float64Array(N), ay = new Float64Array(N), vx = new Float64Array(N), vy = new Float64Array(N), len = new Float64Array(N), pos = new Float64Array(N), ring = new Int32Array(N), per = [], look = [];
+  let n = 0;
+  paths.forEach((p, r) => { let s = 0; for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], dx = b.X - a.X, dy = b.Y - a.Y, l = Math.sqrt(dx * dx + dy * dy); if (!l) continue;
+    const x0 = Math.min(a.X, b.X), x1 = Math.max(a.X, b.X), y0 = Math.min(a.Y, b.Y), y1 = Math.max(a.Y, b.Y);
+    ax[n] = a.X; ay[n] = a.Y; vx[n] = dx; vy[n] = dy; len[n] = l; pos[n] = s; ring[n] = r; s += l;
+    const on = !near || near.some(q => x0 <= q[2] && x1 >= q[0] && y0 <= q[3] && y1 >= q[1]); if (on) look.push(n);
+    if (!near || near.some(q => x0 - G <= q[2] && x1 + G >= q[0] && y0 - G <= q[3] && y1 + G >= q[1])) for (let i = Math.floor((x0 - G) / CS); i <= Math.floor((x1 + G) / CS); i++) for (let j = Math.floor((y0 - G) / CS); j <= Math.floor((y1 + G) / CS); j++) { const c = grid.get(key(i, j)); if (c) c.push(n); else grid.set(key(i, j), [n]); }
+    n++;
+  } per[r] = s; });
+  const G2 = G * G;
+  for (const g of look) { const m = Math.max(1, Math.ceil(len[g] / (G / 5))); for (let q = 0; q < m; q++) {
+    const t = q / m, x = ax[g] + vx[g] * t, y = ay[g] + vy[g] * t; if (near && !near.some(b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])) continue;
+    const c = grid.get(key(Math.floor(x / CS), Math.floor(y / CS))); if (!c) continue;
+    const s = pos[g] + t * len[g]; let best = G2, bx = 0, by = 0;
+    for (let i = 0; i < c.length; i++) {
+      const o = c[i]; if (o === g) continue;
+      const rx = x - ax[o], ry = y - ay[o], l = len[o]; let u = (rx * vx[o] + ry * vy[o]) / (l * l); u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const ex = rx - u * vx[o], ey = ry - u * vy[o], d2 = ex * ex + ey * ey; if (d2 >= best) continue;
+      if (ring[o] === ring[g]) { const w = Math.abs(s - pos[o] - u * l), way = Math.min(w, per[ring[g]] - w); if (way < G || way * way < 16 * d2) continue; }
+      best = d2; bx = x - ex / 2; by = y - ey / 2;
     }
-    if (best) out.push(best);
-  } });
+    if (best < G2) out.push({ X: bx, Y: by, d: Math.sqrt(best) });
+  } }
   return out;
 }
 // Those places put right: a strip of board at least half of gap wide is widened to gap, a thinner one is cut away, and a
@@ -181,25 +195,35 @@ function narrows(paths, gap) {
 // so the next plate juts out by a corner), then altogether. Islands and openings too small to handle go.
 function widen(X, gap, keep, free, within, soft = []) {
   const disc = q => { const R = gap * SC * 0.505, p = []; for (let i = 0; i < 16; i++) p.push({ X: Math.round(q.X + R / Math.cos(Math.PI / 16) * Math.cos(i * Math.PI / 8)), Y: Math.round(q.Y + R / Math.cos(Math.PI / 16) * Math.sin(i * Math.PI / 8)) }); return p; };
-  X = clean(X, gap * 0.01);
+  const big = l => l.filter(p => Math.abs(CL().Clipper.Area(p)) / SC / SC > gap * gap * 0.6);
+  if (spiky(X)) X = clean(X, gap * 0.01);
+  let at = null;
   for (let round = 0; round < 7; round++) {
     if (round === 3) keep = soft; else if (round === 5) keep = [];
-    const bad = narrows(X, gap); if (!bad.length) break;
+    const bad = narrows(X, gap, at); if (!bad.length) break;
     // Places near each other are put right together.
-    const spots = U(bad.map(disc)).filter(p => CL().Clipper.Area(p) > 0), add = [], cut = [], boxes = spots.map(p => boxP([p])), sum = spots.map(() => ({ d: 0, n: 0, board: 0 }));
-    const inX = q => X.reduce((c, p) => (CL().Clipper.PointInPolygon({ X: Math.round(q.X), Y: Math.round(q.Y) }, p) ? !c : c), false);
+    const spots = U(bad.filter((q, i) => !i || Math.hypot(q.X - bad[i - 1].X, q.Y - bad[i - 1].Y) > gap * SC * 0.05).map(disc)).filter(p => CL().Clipper.Area(p) > 0), add = [], cut = [], boxes = spots.map(p => boxP([p])), sum = spots.map(() => ({ d: 0, n: 0, board: 0 }));
+    const Xb = X.map(p => boxP([p])), inX = q => X.reduce((c, p, i) => (q.X >= Xb[i][0] && q.X <= Xb[i][2] && q.Y >= Xb[i][1] && q.Y <= Xb[i][3] && CL().Clipper.PointInPolygon({ X: Math.round(q.X), Y: Math.round(q.Y) }, p) ? !c : c), false);
     bad.forEach(q => { const i = boxes.findIndex((b, k) => q.X >= b[0] && q.X <= b[2] && q.Y >= b[1] && q.Y <= b[3] && CL().Clipper.PointInPolygon({ X: Math.round(q.X), Y: Math.round(q.Y) }, spots[k])); if (i < 0) return; const s = sum[i]; s.n++; s.d += q.d; if (s.n <= 9 && inX(q)) s.board++; });
+    at = boxes;
+    const share = K => { const a = spots.map(() => 0); K.forEach(p => { const b = boxP([p]), i = boxes.findIndex((q, k) => meet(q, b) && CL().Clipper.PointInPolygon(p[0], spots[k])); if (i >= 0) a[i] += CL().Clipper.Area(p) / SC / SC; }); return a; };
+    const near = (l, e = 0) => l.filter(p => { const b = boxP([p]); return boxes.some(q => meet([q[0] - e, q[1] - e, q[2] + e, q[3] + e], b)); }), kept = share(I(I(spots, near(keep)), X)), taken = share(I(spots, near(free)));
     spots.forEach((p, i) => {
-      const s = sum[i], strip = s.board > Math.min(9, s.n) / 2, ok = !keep.length || areaP(I(I([p], X), keep)) < gap * gap * 0.002, room = !free.length || areaP(I([p], free)) < gap * gap * 0.002;
+      const s = sum[i], strip = s.board > Math.min(9, s.n) / 2, ok = kept[i] < gap * gap * 0.002, room = taken[i] < gap * gap * 0.002;
       const fill = strip ? s.d / Math.max(1, s.n) > gap * SC * 0.5 && room : !ok && room;
       (round < 2 ? fill || !ok : !ok && room) ? add.push(p) : cut.push(p);
     });
     if (add.length) X = U(X, within ? D(I(add, within), free) : D(add, free));
-    if (cut.length) { X = D(X, D(cut, keep)); X = U(wide(X, gap * 0.49), I(X, keep));
-      const tips = I(D(X, offset(grow(X, -gap * 0.49), gap * 0.495, 'polygon')), grow(U(cut), gap)); if (tips.length) X = D(X, D(tips, keep)); }   // no thorn is left at the end of a tapering strip
-    X = clean(X, gap * 0.01);
+    if (cut.length) {
+      // What the cut leaves too thin goes with it, and so does the thorn at the end of a tapering strip.
+      const by = d => U(cut.flatMap(p => { const b = boxP([p]), e = d * gap * SC; return rectP(b[0] - e, b[1] - e, b[2] + e, b[3] + e); })), hold = near(keep, 4 * gap * SC);
+      X = D(X, D(cut, hold));
+      const part = I(X, by(3)), core = grow(part, -gap * 0.49), thin = [...I(D(part, grow(core, gap * 0.491)), by(1.5)), ...I(D(part, offset(core, gap * 0.495, 'polygon')), grow(U(cut), gap))];
+      if (thin.length) X = D(X, D(U(thin), hold));
+    }
+    if (spiky(X)) X = clean(X, gap * 0.01);
   }
-  return X.filter(p => Math.abs(CL().Clipper.Area(p)) / SC / SC > gap * gap * 0.6);
+  return big(X);
 }
 // Where every contour runs around the buildings, and the plate every building stands on, decided as one draws it by hand:
 // from the top plate down, a contour that meets a building passes behind it, so the plate has a notch and the building
@@ -224,13 +248,14 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false }) {
   // May shape p be cut out of the board Y0 (in the window W)? → null, or the crumbs of board to take away with it.
   // split: the board may fall into more pieces, if none is a crumb (a street has cut the plate into blocks already).
   const mayNotch = (Y0, p, W, area, split = false) => {
-    const Y = D(Y0, p), was = wide(Y0, r); let firm = wide(Y, r), crumbs = [];
-    if (pieces(firm, g2 * 0.6) > pieces(was, g2 * 0.6)) {   // it would break the plate apart
+    const Y = D(Y0, p); let firm = wide(Y, r), crumbs = [], was0 = null; const was = () => was0 || (was0 = wide(Y0, r));
+    if (pieces(firm, g2 * 0.6) > 1 && pieces(firm, g2 * 0.6) > pieces(was(), g2 * 0.6)) {   // it would break the plate apart
       if (!split) return null;
       const big = clipOp('union', firm, [], { subjFill: 'nonzero' }).filter(g => areaP([toPath(g.outer)]) > g2 * 5);
       crumbs = D(firm, regPaths(big)); firm = regPaths(big);
     }
-    if (areaP(Y) - areaP(firm) - Math.max(0, areaP(Y0) - areaP(was)) > Math.max(g2, area / 2)) return null;   // too much board left thinner than gap
+    const lost = areaP(Y) - areaP(firm), most = Math.max(g2, area / 2);
+    if (lost > most && lost - Math.max(0, areaP(Y0) - areaP(was())) > most) return null;   // too much board left thinner than gap
     const air = D(W, Y); return areaP(I(D(air, wide(air, r)), p)) < g2 * 0.12 ? crumbs : null;   // the notch itself is wide enough
   };
   const windowOf = b => { const x0 = Math.floor((b[0] - M) / T) * T, y0 = Math.floor((b[1] - M) / T) * T, x1 = Math.ceil((b[2] + M) / T) * T, y1 = Math.ceil((b[3] + M) / T) * T; return { key: [x0, y0, x1, y1].join(), box: [x0, y0, x1, y1], p: rectP(x0, y0, x1, y1) }; };
@@ -238,8 +263,11 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false }) {
     let X = U(regPaths(plates[k]), up);
     if (k > 0) X = U(I(filled(wide(X, r), r), S), up);
     const stand = new Set(), away = new Set();
-    let list = touching(todo, X), fronts = [];
-    const put = (P, within) => widen(P, gap, U(paths([...stand]), up), paths(todo.filter(b => !stand.has(b))), within, paths([...stand]));
+    // Only the buildings within a few gaps of this plate, or of a building that touches it (a long one takes the contour
+    // to its far end), matter here.
+    const here = k > 0 ? touching(todo, grow(U(X, paths(touching(todo, X))), gap * 8)) : todo;
+    let list = touching(here, X), fronts = [];
+    const put = (P, within) => widen(P, gap, U(paths([...stand]), up), paths(here.filter(b => !stand.has(b))), within, paths([...stand]));
     if (k > 0 && !list.length) X = put(X, S);
     for (let round = 0; list.length && round < 4; round++) {
       const cache = new Map(), added = [];
@@ -252,11 +280,11 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false }) {
         if (cov > 0.995) { stand.add(b); if (cov < 0.99999) added.push({ p: b.p, box: b.box }); return; }
         if (k > 0 && round < 3 && mayNotch(Y0, b.p, W.p, b.area)) { away.add(b); stand.delete(b); return; }
         stand.add(b); away.delete(b); front++;
-        const p = D(I(grow(b.p, holes && k >= b.k ? gap * 1.01 : r), S), paths(near(todo.filter(o => !stand.has(o)))));
+        const p = D(I(grow(b.p, holes && k >= b.k ? gap * 1.01 : r), S), paths(near(here.filter(o => !stand.has(o)))));
         added.push({ p: U(p, b.p), box: boxP(p) });
       });
       fronts = added.flatMap(o => o.p);
-      const free = paths(todo.filter(b => !stand.has(b)));
+      const free = paths(here.filter(b => !stand.has(b)));
       X = D(U(X, fronts), free);
       if (k > 0) X = put(D(I(filled(U(wide(X, r), up), r), S), free), S);
       list = stand.size ? touching([...stand], D(paths([...stand]), X), g2 * 0.002) : [];
@@ -292,9 +320,9 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false }) {
           const crumbs = k > 0 ? mayNotch(bd, p, W.p, g.area, pass > 0 || street) : null;
           if (crumbs) { const q = D(U([...p, ...mine], crumbs), up); X = D(X, q); board = D(board, q); g.of.forEach(b => stand.delete(b)); moved = true; return; }
           if (pass || k === 0 || street) return;
-          front++; moved = true; X = U(X, D(I(grow(g.p, gap * 1.01), S), paths(todo.filter(b => !stand.has(b) && meet(b.box, W.box)))));
+          front++; moved = true; X = U(X, D(I(grow(g.p, gap * 1.01), S), paths(here.filter(b => !stand.has(b) && meet(b.box, W.box)))));
         });
-        if (moved) { if (k > 0) { X = put(D(U(wide(X, r), up), paths(todo.filter(b => !stand.has(b)))), S); settle(); } board = streets(X); }
+        if (moved) { if (k > 0) { X = put(D(U(wide(X, r), up), paths(here.filter(b => !stand.has(b)))), S); settle(); } board = streets(X); }
       }
       // What still has no room keeps its outline scored.
       for (let i = 0; i < 2; i++) groups(cuts()).forEach(g => { const { bd } = near(g); if (tight(g.p, bd)) { const bad = i ? g.of : g.of.filter(b => tight(b.p, bd)); (bad.length ? bad : g.of).forEach(b => { b.flat = true; }); } });
@@ -402,35 +430,48 @@ function inside(p, r) {
 }
 
 // Guide (score) lines of a piece, made safe for the laser: every guide becomes an open polyline (a ring starts and ends
-// at its first point, so no closing segment is burnt twice), and no guide runs along a cut line (a cut line would burn
-// through it anyway) or over the empty parts of the piece, such as the area a hollow plate has lost. Rings in
-// piece.score and polylines in piece.lines end up in piece.lines; piece.score is left empty. Millimetres.
-function guides(p, eps = 0.12, step = 0.6) {
-  const cutR = [p.outer, ...(p.holes || []), ...(p.cut || [])].map(unclose), CS = 5, grid = new Map(), key = (i, j) => i * 100003 + j;
-  cutR.forEach(r => r.forEach((a, k) => {
-    const b = r[(k + 1) % r.length], x0 = Math.min(a[0], b[0]) - eps, x1 = Math.max(a[0], b[0]) + eps, y0 = Math.min(a[1], b[1]) - eps, y1 = Math.max(a[1], b[1]) + eps;
+// at its first point, so no closing segment is burnt twice), and no two lines ever lie on each other. A cut line wins
+// over a guide, also over one that runs beside it nearer than 0.5 mm, and of two guides the first stays: the buildings (rings in piece.score), the outline of the next plate
+// (rings in piece.next), then piece.lines in their order. Guides that cross each other stay whole. Nothing is drawn
+// outside the piece or over its openings. All of them end up in piece.lines. Millimetres.
+function guides(p, eps = 0.12, step = 0.6, beside = 0.5) {
+  const CS = 5, key = (i, j) => i * 100003 + j;
+  const put = (grid, a, b) => {
+    const x0 = Math.min(a[0], b[0]) - beside, x1 = Math.max(a[0], b[0]) + beside, y0 = Math.min(a[1], b[1]) - beside, y1 = Math.max(a[1], b[1]) + beside;
     for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(y0 / CS); j <= Math.floor(y1 / CS); j++) { const g = grid.get(key(i, j)); if (g) g.push([a, b]); else grid.set(key(i, j), [[a, b]]); }
-  }));
-  const onCut = (x, y) => (grid.get(key(Math.floor(x / CS), Math.floor(y / CS))) || []).some(([a, b]) => {
+  };
+  // Is the point on a line of the grid? With a direction (ux, uy): on one that runs the same way, within some 15°.
+  const on = (grid, x, y, eps, ux, uy) => (grid.get(key(Math.floor(x / CS), Math.floor(y / CS))) || []).some(([a, b]) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
-    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < eps;
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < eps && (ux === undefined || Math.abs(ux * dy - uy * dx) < 0.26 * Math.sqrt(l2));
   });
+  const red = new Map(), blue = new Map();
+  [p.outer, ...(p.holes || []), ...(p.cut || [])].map(unclose).forEach(r => r.forEach((a, k) => put(red, a, r[(k + 1) % r.length])));
   const ox = p.outer.map(q => q[0]), oy = p.outer.map(q => q[1]), bx0 = Math.min(...ox), bx1 = Math.max(...ox), by0 = Math.min(...oy), by1 = Math.max(...oy);
   const solid = (x, y) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && inside([x, y], p.outer) && !(p.holes || []).some(h => inside([x, y], h));
-  const src = [...(p.lines || []), ...(p.score || []).map(r => { const u = unclose(r); return [...u, u[0]]; })], out = [];
-  src.forEach(line => {
-    let run = [];
-    const flush = () => { if (run.length > 1) { const keep = run.filter((q, i) => !q.mid || i === 0 || i === run.length - 1); out.push(keep.map(q => [q[0], q[1]])); } run = []; };
-    for (let i = 0; i < line.length; i++) {
-      const a = line[i], b = line[i + 1] || a, n = i + 1 < line.length ? Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)) : 1;
-      for (let j = 0; j < (i + 1 < line.length ? n : 1); j++) {
-        const t = j / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
-        if (onCut(x, y) || !solid(x, y)) { flush(); continue; }
-        const q = [x, y]; q.mid = j > 0; q.seg = i; run.push(q);
+  const ring = r => { const u = unclose(r); return [...u, u[0]]; }, out = [];
+  [...(p.score || []).map(ring), ...(p.next || []).map(ring), ...(p.lines || [])].forEach(line => {
+    const runs = []; let run = [];
+    const flush = () => { if (run.length > 1) runs.push(run); run = []; };
+    for (let i = 0; i + 1 < line.length; i++) {
+      const a = line[i], b = line[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (!l) continue;
+      const at = t => [a[0] + dx * t, a[1] + dy * t], free = t => { const [x, y] = at(t); return !on(red, x, y, eps) && !on(red, x, y, beside, dx / l, dy / l) && !on(blue, x, y, eps, dx / l, dy / l) && solid(x, y); };
+      // Where a guide meets a line it may not lie on, it ends within a hair of it.
+      const edge = (t0, t1) => { for (let q = 0; q < 6; q++) { const m = (t0 + t1) / 2; if (free(m)) t0 = m; else t1 = m; } return t0; };
+      const n = Math.max(1, Math.ceil(l / step)); let was = free(0);
+      if (!was) flush(); else if (!run.length) run.push(a);
+      for (let j = 1; j <= n; j++) {
+        const now = free(j / n);
+        if (now && !was) run = [at(edge(j / n, (j - 1) / n))];
+        if (!now && was) { run.push(at(edge((j - 1) / n, j / n))); flush(); }
+        was = now;
       }
+      if (was) run.push(b);
     }
     flush();
+    runs.filter(r => r.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - r[i - 1][0], q[1] - r[i - 1][1]) : 0), 0) > eps).forEach(r => { out.push(r); r.forEach((q, i) => { if (i) put(blue, r[i - 1], q); }); });
   });
+  p.next = [];
   p.lines = out; p.score = []; return p;
 }
 
