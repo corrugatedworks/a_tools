@@ -251,6 +251,15 @@ ok(fl[9 + 4] === 1 && fl[27 + 4] === 0 && fl[4] === 0, 'sea level rise: the shor
   ok(!lc.cls.some((c, q) => c === 8 && !(q % nC >= 30 && Math.floor(q / nC) >= 30)), 'land cover: buildings only where they are mapped');
   const vp = CV.vectorize(lc, { minArea: 100 }), tr = vp.find(c => c.key === 'tree'), trA = tr ? tr.polys.reduce((a, pg) => a + Math.abs(TR.signedArea(pg.outer)), 0) : 0;
   ok(tr && near(trA, 80000, 2500) && vp.find(c => c.key === 'water'), `land cover outlines: the woods cover 8 ha (${(trA / 1e4).toFixed(2)} ha)`);
+  // Neighbouring classes share one border after simplifying: on a patchwork of five classes no two outlines cross.
+  {
+    let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, n = 60, seeds = Array.from({ length: 90 }, () => [rnd() * n, rnd() * n, 1 + Math.floor(rnd() * 5)]), cls = new Uint8Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) cls[j * n + i] = seeds.reduce((b, s) => { const d = Math.hypot(s[0] - i, s[1] - j); return d < b[0] ? [d, s[2]] : b; }, [1e9, 0])[1];
+    const rs = CV.regions({ n, step: 10, half: 300, cls }, [1, 2, 3, 4, 5], { minArea: 1 }).flatMap(c => c.polys.flatMap(pg => [pg.outer, ...pg.holes])), sg = rs.flatMap((r, k) => r.map((q, i) => [q, r[(i + 1) % r.length], k]));
+    const sd3 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); let cross = 0;
+    for (let i = 0; i < sg.length; i++) for (let j = i + 1; j < sg.length; j++) { const [a, b, k] = sg[i], [c, d, l] = sg[j]; if (k !== l && sd3(a, b, c) * sd3(a, b, d) < -1e-6 && sd3(c, d, a) * sd3(c, d, b) < -1e-6) cross++; }
+    ok(rs.length > 20 && cross === 0, `land cover outlines: ${rs.length} outlines of a patchwork, ${cross} crossings between neighbours`);
+  }
   // A sports ground (code 13) is grass however green: a watered pitch reads as dense as woods.
   const lcS = CV.classify({ s2: sum, winter: win, T: Tn, A: An, cover: { at: (x, y) => (y > 0 ? LD.COVER.sport : 0) } });
   ok(CV.clsAt(lcS, -100, 100) === 3 && CV.clsAt(lcS, 100, 100) === 3 && !lcS.cls.some((c, q) => q < 20 * nC && c === 1), `land cover: a green sports ground stays grass, never trees (${[CV.clsAt(lcS, -100, 100), CV.clsAt(lcS, 100, 100)]})`);
@@ -791,6 +800,13 @@ ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation
   const turned = EX.turnPiece({ outer: L8, holes: [], nums: [{ text: '7', at: [4, 4], h: 1 }] }, Math.PI / 2);
   ok(h8 > 1 && h8 <= 1.6 && strokes.every(l => l.every(q => TR.inside(q, L8))) && Math.abs(turned.nums[0].a - Math.PI / 2) < 1e-9, `numbers: "123" fits inside an L-shaped piece at ${h8.toFixed(2)} mm (room ${rp.d.toFixed(1)} mm), and turns with its piece`);
   // The sea hatch: straight lines cut to a region, its hole left out.
+  // Buildings cut out of a plate: one inside, two that overlap, one over the edge, one beside the plate.
+  {
+    const sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], ar = g => g.reduce((s, q) => s + Math.abs(TR.signedArea(q.outer)) - q.holes.reduce((t, h) => t + Math.abs(TR.signedArea(h)), 0), 0);
+    const pu = LZ.punch([{ outer: sq(0, 0, 100, 100), holes: [] }], [sq(10, 10, 10, 10), sq(40, 40, 10, 10), sq(45, 45, 10, 10), sq(95, 20, 10, 10), sq(200, 0, 5, 5)], 0.5);
+    ok(pu.plugs.length === 2 && pu.plugs.some(g => g.of.join() === '1,2') && pu.loose.length === 1 && pu.loose[0].of.join() === '3' && near(ar(pu.body), 9950, 0.1) && near(ar(pu.open), 9950 - 100 - 175, 0.1) && pu.open[0].holes.length === 2,
+      'laser: buildings cut out of a plate: overlapping ones share an opening, one over the edge leaves a notch and is a piece of its own, one beside the plate cuts nothing');
+  }
   const hatch = LZ.clipLines([[[-10, 15], [60, 15]], [[-10, 45], [60, 45]]], [{ outer: rect(50, 50), holes: [rect(10, 10, 20, 10).reverse()] }]);
   ok(hatch.length === 3 && hatch.every(l => l.every(([x]) => x >= -1e-6 && x <= 50 + 1e-6)), `sea hatch: two lines over a square with a hole give ${hatch.length} pieces, none outside`);
   // Real text in the DXF: a TEXT entity centred on its point (72 = 1, 73 = 2), turned with the piece.

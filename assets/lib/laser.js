@@ -112,10 +112,10 @@ function clipOp(type, subj, clip, { subjFill = 'even', asPaths = false } = {}) {
   walk(tree); return res;
 }
 // Offset paths by d metres (rings closed: true grow or shrink as polygons; lines get a band on both sides, with round
-// ends: square ones left a wedge where two streets meet at an angle and where one leaves the square at a slant).
-function offset(paths, d, kind) {
+// ends: square ones left a wedge where two streets meet at an angle and where one leaves the square at a slant). sharp: corners stay corners.
+function offset(paths, d, kind, sharp = false) {
   const C = CL(), co = new C.ClipperOffset(2, 0.05 * SC), out = [];
-  co.AddPaths(paths, C.JoinType.jtRound, { line: C.EndType.etOpenRound, band: C.EndType.etClosedLine, polygon: C.EndType.etClosedPolygon }[kind]);
+  co.AddPaths(paths, sharp ? C.JoinType.jtMiter : C.JoinType.jtRound, { line: C.EndType.etOpenRound, band: C.EndType.etClosedLine, polygon: C.EndType.etClosedPolygon }[kind]);
   co.Execute(out, d * SC); return out;
 }
 // Strips along lines: [{ pts, hw, closed }] (hw: half width; closed: a band on both sides of a ring) → paths. A line that
@@ -140,6 +140,41 @@ function lowerRoads(regions, roads) {
 }
 // The parts of regions a that lie inside regions b (both [{ outer, holes }]).
 const intersect = (a, b) => (a.length && b.length ? clipOp('inter', regPaths(a), regPaths(b)) : []);
+// Buildings cut out of one plate. regions: the plate; rings: the footprints standing on it; web: the thinnest strip of
+// board worth keeping. Footprints that overlap, touch or stand closer than web become one opening. →
+//   plugs: openings wholly inside the plate ({ outer, holes, of: [indices of rings] }): what falls out goes back in;
+//   loose: the same for those that reach the plate's edge, a street or another opening: there is nothing whole to fall
+//   out, so the plate gets a notch and the footprint is a piece of its own;
+//   body: the plate with the notches (its plugs still in place), open: with every opening, as it looks when cut.
+function punch(regions, rings, web) {
+  const C = CL(), fp = rings.map(r => toPath(orient(r, 1))), none = { body: regions, open: regions, plugs: [], loose: [] };
+  if (!regions.length || !fp.length) return none;
+  const join = offset(offset(clipOp('union', fp, [], { subjFill: 'nonzero', asPaths: true }), web / 2, 'polygon', true), -web / 2, 'polygon', true);
+  const plugs = [], loose = [], plate = regPaths(regions), at = rings.map(r => window.ATTerrain.interiorPoint(r) || r[0]);
+  const box = p => p.reduce((b, q) => [Math.min(b[0], q.X), Math.min(b[1], q.Y), Math.max(b[2], q.X), Math.max(b[3], q.Y)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const meet = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+  // Openings far enough apart are compared with the plate in one go; one that is close to another waits for the next go.
+  const batches = [], groups = clipOp('union', join, [], { subjFill: 'nonzero' });
+  groups.forEach(g => {
+    g.path = toPath(g.outer); g.near = offset([g.path], web, 'polygon', true); g.box = box(g.near.flat()); g.on = g.out = 0;
+    const b = batches.find(l => !l.some(o => meet(o.box, g.box))); if (b) b.push(g); else batches.push([g]);
+  });
+  batches.forEach(l => [['on', 'inter', l.map(g => g.path)], ['out', 'diff', l.flatMap(g => g.near)]].forEach(([key, op, subj]) => clipOp(op, subj, plate, { asPaths: true }).forEach(p => {
+    const b = box(p), g = l.find(o => meet(o.box, b)); if (g) g[key] += C.Clipper.Area(p) / SC / SC; })));
+  groups.forEach(({ outer, holes, on, out, box: [x0, y0, x1, y1] }) => {
+    if (Math.abs(on) < web * web) return;   // not on this plate at all
+    const of = []; at.forEach((q, i) => { if (q[0] * SC >= x0 && q[0] * SC <= x1 && q[1] * SC >= y0 && q[1] * SC <= y1 && inside(q, outer) && !holes.some(h => inside(q, h))) of.push(i); });
+    (Math.abs(out) > web * web * 0.01 ? loose : plugs).push({ outer, holes, of });
+  });
+  let body = regions;
+  if (loose.length) {
+    const cut = clipOp('diff', plate, regPaths(loose), { asPaths: true });
+    // Strips thinner than web between a notch and the edge would only burn away: shrink and grow back.
+    const firm = offset(offset(cut, -web / 2, 'polygon', true), web / 2, 'polygon', true);
+    body = firm.length ? clipOp('inter', cut, firm) : [];
+  }
+  return { body, plugs, loose, open: plugs.length && body.length ? clipOp('diff', regPaths(body), regPaths(plugs)) : body };
+}
 // Water on the plates, for the hatch: for every plate the part of its top that is water and stays in sight, so not under
 // the next plate (next: the plates before the hollows), nor in an opening of its own, nor under keepOut (paths: the
 // buildings and the street beds). water: regions that may overlap (a lake drawn twice, a river over its lake).
@@ -407,5 +442,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, waterTops, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
+window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, waterTops, punch, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
 })();
