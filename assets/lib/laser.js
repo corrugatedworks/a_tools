@@ -111,16 +111,19 @@ function clipOp(type, subj, clip, { subjFill = 'even', asPaths = false } = {}) {
   });
   walk(tree); return res;
 }
-// Offset paths by d metres (rings closed: true grow or shrink as polygons; lines get a band on both sides).
+// Offset paths by d metres (rings closed: true grow or shrink as polygons; lines get a band on both sides, with round
+// ends: square ones left a wedge where two streets meet at an angle and where one leaves the square at a slant).
 function offset(paths, d, kind) {
   const C = CL(), co = new C.ClipperOffset(2, 0.05 * SC), out = [];
-  co.AddPaths(paths, C.JoinType.jtRound, { line: C.EndType.etOpenButt, band: C.EndType.etClosedLine, polygon: C.EndType.etClosedPolygon }[kind]);
+  co.AddPaths(paths, C.JoinType.jtRound, { line: C.EndType.etOpenRound, band: C.EndType.etClosedLine, polygon: C.EndType.etClosedPolygon }[kind]);
   co.Execute(out, d * SC); return out;
 }
-// Strips along lines: [{ pts, hw, closed }] (hw: half width; closed: a band on both sides of a ring) → paths.
+// Strips along lines: [{ pts, hw, closed }] (hw: half width; closed: a band on both sides of a ring) → paths. A line that
+// ends where it starts (a roundabout, a loop road) is a ring: toPath drops its last point, and as an open line it would
+// lose the segment that closes it.
 function strips(lines) {
   const by = new Map(), out = [];
-  lines.forEach(l => { const k = l.hw + (l.closed ? 'c' : 'o'); if (!by.has(k)) by.set(k, { hw: l.hw, closed: l.closed, paths: [] }); by.get(k).paths.push(toPath(l.pts)); });
+  lines.forEach(l => { const ring = l.closed || (l.pts.length > 3 && unclose(l.pts) !== l.pts), k = l.hw + (ring ? 'c' : 'o'); if (!by.has(k)) by.set(k, { hw: l.hw, closed: ring, paths: [] }); by.get(k).paths.push(toPath(l.pts)); });
   by.forEach(g => out.push(...offset(g.paths, g.hw, g.closed ? 'band' : 'line')));
   return out.length ? clipOp('union', out, [], { subjFill: 'nonzero', asPaths: true }) : [];
 }
@@ -137,6 +140,22 @@ function lowerRoads(regions, roads) {
 }
 // The parts of regions a that lie inside regions b (both [{ outer, holes }]).
 const intersect = (a, b) => (a.length && b.length ? clipOp('inter', regPaths(a), regPaths(b)) : []);
+// Water on the plates, for the hatch: for every plate the part of its top that is water and stays in sight, so not under
+// the next plate (next: the plates before the hollows), nor in an opening of its own, nor under keepOut (paths: the
+// buildings and the street beds). water: regions that may overlap (a lake drawn twice, a river over its lake).
+function waterTops(regions, next, water, keepOut = []) {
+  const all = water.length ? clipOp('union', regPaths(water), [], { subjFill: 'nonzero', asPaths: true }) : [];
+  const open = all.length && keepOut.length ? clipOp('diff', all, keepOut, { asPaths: true }) : all;
+  return regions.map((rg, k) => {
+    if (!open.length || !rg.length) return [];
+    const on = clipOp('inter', open, regPaths(rg)), up = next[k + 1] || [];
+    return on.length && up.length ? clipOp('diff', regPaths(on), regPaths(up)) : on;
+  });
+}
+// Rings and strip paths as one list of paths for keepOut.
+const outlines = (rings, paths = []) => [...rings.filter(r => r.length >= 3).map(r => toPath(orient(r, 1))), ...paths];
+// Strip paths as regions.
+const asRegions = paths => (paths.length ? clipOp('union', paths, [], { subjFill: 'nonzero' }) : []);
 // Open polylines (mm) cut to the inside of regions [{ outer, holes }] (mm) → open polylines.
 function clipLines(lines, regions) {
   if (!lines.length || !regions.length) return [];
@@ -149,24 +168,29 @@ function clipLines(lines, regions) {
 // Hollow plates: the part of a plate more than rim inside the next plate's outline (and its holes) is cut away; the
 // rim carries the plate above. keep[k]: rings on plate k (building holes) whose blocks stand on the plate below, which
 // stays whole under them and a rim around. ribs { pitch, width }: an opening wider than pitch keeps bars of that width
-// across it, spaced no more than pitch apart, so a wide hollow cannot sag or break. The base stays whole.
+// across it, so a wide hollow cannot sag or break. The bars lie on one grid for all the plates, pitch apart and through
+// the middle of the model, so the ribs of a plate stand on the ribs of the plate below: the opening below holds the one
+// above, so it has every bar that crosses it. The base stays whole.
 function hollow(regions, rim, keep = [], ribs = null) {
   return regions.map((rg, k) => {
     const next = regions[k + 1];
     if (k === 0 || !next || !next.length || !rg.length) return rg;
     let inner = offset(regPaths(next), -rim, 'polygon');
+    const spans = inner;   // the bars follow the openings before the blocks' supports split them, so they are the same on every plate
     const kp = (keep[k + 1] || []).filter(r => r.length >= 3);
     if (kp.length && inner.length) inner = clipOp('diff', inner, offset(kp.map(r => toPath(orient(r, 1))), rim, 'polygon'), { subjFill: 'nonzero', asPaths: true });
     const C = CL(); inner = inner.filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim * 4; });
     if (ribs && inner.length) {
-      const bars = [], w = ribs.width * SC / 2;
-      inner.filter(p => C.Clipper.Area(p) > 0).forEach(p => {
-        const xs = p.map(q => q.X), ys = p.map(q => q.Y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), P = ribs.pitch * SC;
-        const nx = Math.ceil((x1 - x0) / P), ny = Math.ceil((y1 - y0) / P);
-        for (let i = 1; i < nx; i++) { const x = Math.round(x0 + (x1 - x0) * i / nx); bars.push([{ X: x - w, Y: y0 - SC }, { X: x + w, Y: y0 - SC }, { X: x + w, Y: y1 + SC }, { X: x - w, Y: y1 + SC }]); }
-        for (let j = 1; j < ny; j++) { const y = Math.round(y0 + (y1 - y0) * j / ny); bars.push([{ X: x0 - SC, Y: y - w }, { X: x1 + SC, Y: y - w }, { X: x1 + SC, Y: y + w }, { X: x0 - SC, Y: y + w }]); }
+      const bars = [], w = Math.round(ribs.width * SC / 2), P = Math.round(ribs.pitch * SC);
+      const box = (x0, y0, x1, y1) => bars.push([{ X: x0, Y: y0 }, { X: x1, Y: y0 }, { X: x1, Y: y1 }, { X: x0, Y: y1 }]);
+      spans.filter(p => C.Clipper.Area(p) > 0).forEach(p => {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        p.forEach(q => { x0 = Math.min(x0, q.X); x1 = Math.max(x1, q.X); y0 = Math.min(y0, q.Y); y1 = Math.max(y1, q.Y); });
+        if (x1 - x0 > P) for (let i = Math.ceil((x0 - w) / P); i * P - w <= x1; i++) box(i * P - w, y0 - SC, i * P + w, y1 + SC);
+        if (y1 - y0 > P) for (let j = Math.ceil((y0 - w) / P); j * P - w <= y1; j++) box(x0 - SC, j * P - w, x1 + SC, j * P + w);
       });
-      if (bars.length) inner = clipOp('diff', inner, bars, { subjFill: 'nonzero', asPaths: true }).filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim; });
+      // Left over beside a bar: small openings, and slits narrower than half a rib, stay board.
+      if (bars.length) inner = clipOp('diff', inner, bars, { subjFill: 'nonzero', asPaths: true }).filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || (a > rim * rim && offset([p], -ribs.width / 4, 'polygon').length > 0); });
     }
     return inner.some(p => C.Clipper.Area(p) > 0) ? clipOp('diff', regPaths(rg), inner) : rg;
   });
@@ -287,14 +311,14 @@ function svg(sheets, W, H, title, { preview, text = false } = {}) {
 // ---------- DXF (R12, millimetres; layers CUT, SCORE, NUMBERS, SHEET, PREVIEW) ----------
 const f3 = v => (Math.round(v * 1000) / 1000).toString();
 function dxf(sheets, W, H, { preview, text = false } = {}) {
-  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0;
-  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
-    '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '5',
+  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0, view = window.ATExport.dxfView();
+  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '4', ...view.header, '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'TABLES', ...view.table, '0', 'TABLE', '2', 'LAYER', '70', '5',
     '0', 'LAYER', '2', 'CUT', '70', '0', '62', '1', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SCORE', '70', '0', '62', '5', '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'NUMBERS', '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SHEET', '70', '0', '62', '8', '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'PREVIEW', '70', '0', '62', '8', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES'];
-  const poly = (L, l, ox) => { o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '1' : '0'); l.pts.forEach(([x, y]) => o.push('0', 'VERTEX', '8', L, '10', f3(x + ox), '20', f3(y), '30', '0')); o.push('0', 'SEQEND', '8', L); };
+  const poly = (L, l, ox) => { o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '1' : '0'); l.pts.forEach(([x, y]) => { view.grow(x + ox, y, 0); o.push('0', 'VERTEX', '8', L, '10', f3(x + ox), '20', f3(y), '30', '0'); }); o.push('0', 'SEQEND', '8', L); };
   if (P) P.lines.forEach(l => poly('PREVIEW', l, 0));
   sheets.forEach((sh, k) => {
     const ox = x0 + k * (W + gap), L = layers(sh, { text });
@@ -304,6 +328,7 @@ function dxf(sheets, W, H, { preview, text = false } = {}) {
     L.score.forEach(l => poly('SCORE', l, ox)); L.cut.forEach(l => poly('CUT', l, ox));
   });
   o.push('0', 'ENDSEC', '0', 'EOF');
+  view.fill(o);
   return o.join('\n') + '\n';
 }
 
@@ -382,5 +407,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
+window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, waterTops, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
 })();

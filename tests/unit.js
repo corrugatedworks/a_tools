@@ -285,6 +285,18 @@ const sunChecks = (async () => {
   const E = SW.exposure(S, R, { reach: 200 });
   ok(E[at(0, 10)] < 0.6 && E[at(0, -10)] > 0.95, `wind from the south: ${Math.round(100 * E[at(0, 10)])}% just north of the wall, ${Math.round(100 * E[at(0, -10)])}% on its windward side`);
 })();
+// The opening view of a DXF: the header's extents hold every point in the entities (block copies aside) and touch them,
+// and the *ACTIVE viewport looks straight down on their middle, tall enough for a window 1.7 times as wide as tall.
+function dxfOpening(s) {
+  const L = s.split('\n'), prs = []; for (let i = 0; i + 1 < L.length; i += 2) prs.push([+L[i], L[i + 1]]);
+  const hv = n => { const i = prs.findIndex(p => p[0] === 9 && p[1] === n); return prs.slice(i + 1, i + 4).filter(p => [10, 20, 30].includes(p[0])).map(p => +p[1]); };
+  const lo = hv('$EXTMIN'), hi = hv('$EXTMAX'), at = prs.findIndex(p => p[0] === 2 && p[1] === '*ACTIVE'), v = {}; for (let i = at + 1; prs[i][0] !== 0; i++) v[prs[i][0]] = +prs[i][1];
+  const a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity]; let ent = '', c = {}, flag = 0, on = false;
+  const put = () => { if (on && (ent === 'VERTEX' && !(flag & 128 && !(flag & 64)) || ent === 'POINT' || ent === 'INSERT') && c[10] !== undefined) [10, 20, 30].forEach((g, k) => { a[k] = Math.min(a[k], c[g]); b[k] = Math.max(b[k], c[g]); }); };
+  prs.forEach(([g, t]) => { if (g === 0) { put(); ent = t; c = {}; flag = 0; } else if (g === 2 && ent === 'SECTION') on = t === 'ENTITIES'; else if (g === 70) flag = +t; else if (g === 10 || g === 20 || g === 30) c[g] = +t; });
+  const holds = [0, 1, 2].every(k => lo[k] <= a[k] + 0.002 && hi[k] >= b[k] - 0.002), w = hi[0] - lo[0], h = hi[1] - lo[1];
+  return { lo, hi, a, b, h: v[40], ok: at > 0 && holds && near(v[12], (lo[0] + hi[0]) / 2, 0.01) && near(v[22], (lo[1] + hi[1]) / 2, 0.01) && v[16] === 0 && v[26] === 0 && v[36] === 1 && v[51] === 0 && v[40] >= h && v[40] * 1.7 >= w && v[40] < 1.2 * Math.max(h, w / 1.7) && !s.includes('[object') };
+}
 // Laser files: single-stroke numbers, LightBurn layers and paths, a vector PDF with one page per sheet; boundary files.
 const laserChecks = (async () => {
   const sq = [[0, 0], [40, 0], [40, 30], [0, 30]], piece = { outer: sq, holes: [[[5, 5], [10, 5], [10, 10], [5, 10]]], score: [[[20, 5], [35, 5], [35, 25], [20, 25]]], lines: [[[2, 28], [38, 28]]], cut: [], label: '12a', labelAt: [20, 15], nums: [{ text: '7', at: [30, 10], h: 2 }] };
@@ -304,6 +316,8 @@ const laserChecks = (async () => {
   const credit = LZ.strokeText(LZ.CREDIT, 0, 0, 6, 'left'), sheetX = [...dx.matchAll(/\n8\nSHEET\n10\n([\d.]+)/g)].map(m => +m[1]);
   ok(/\n2\nPREVIEW\n/.test(dx) && /8\nPREVIEW/.test(dx) && sheetX[0] >= 110 && /CutIndex="30"/.test(lbp) && /id="preview"/.test(svp) && svp.includes('Utku Coşkuner') && (pdp.match(/\/Type \/Page /g) || []).length === 3 && pdp.includes('/Author (\\(c\\) 2026 Utku Coskuner)'),
     `laser preview: a PREVIEW layer left of the sheets (first sheet at x ${sheetX[0]}), T1 in LightBurn, page 1 of the PDF, the credit in the files`);
+  const vw = dxfOpening(dx);
+  ok(vw.ok && near(vw.hi[0], sheetX[0] + 100 + 30 + 100, 0.01), `laser DXF opens in plan on the whole drawing: extents ${vw.lo.map(v => v.toFixed(0))} to ${vw.hi.map(v => v.toFixed(0))}, view ${vw.h.toFixed(0)} mm high`);
   ok(credit.length >= 20 && LZ.strokeText('Kadıköy', 0, 0, 4).length === LZ.strokeText('kadikoy', 0, 0, 4).length && LZ.strokeText('ş', 0, 0, 4).length === 2, `single-stroke credit (${credit.length} strokes) and Turkish letters folded`);
   // Streets one plate down on the cone (plates at 10, 20, 30, 40 m: radii 320, 240, 160, 80) with a 20 m street
   // through the middle: on each plate the street is cut away where the next plate does not cover it; the top plate
@@ -319,8 +333,23 @@ const laserChecks = (async () => {
   ok(!inReg(hol[1], [0, 120]) && inReg(hol[1], [0, 230]) && inReg(hol[1], [0, 280]) && inReg(hol[1], [200, 0]) && hol[0].length === 1 && !hol[0][0].holes.length && areaOf(hol[4]) === areaOf(low[4]),
     'hollow plates: cut away under the next plate but for a 20 m rim (and under its street notch), the base and the top plate whole');
   const rib = LZ.hollow(low, 20, [], { pitch: 120, width: 10 });
-  ok(inReg(rib[1], [0, 60]) && inReg(rib[1], [110, 60]) && inReg(rib[1], [60, 110]) && !inReg(rib[1], [55, 55]) && !inReg(rib[1], [-55, 55]) && !inReg(rib[1], [55, 165]) && inReg(rib[1], [0, 230]) && areaOf(rib[1]) > areaOf(hol[1]) && areaOf(rib[4]) === areaOf(hol[4]),
-    'hollow plates with ribs: bars of 10 m cross the 440 m opening every 110 m, the openings between them stay cut away, the rim and the top plate are as before');
+  ok(inReg(rib[1], [0, 60]) && inReg(rib[1], [120, 60]) && inReg(rib[1], [-120, 60]) && inReg(rib[1], [60, 120]) && !inReg(rib[1], [60, 60]) && !inReg(rib[1], [-60, 60]) && !inReg(rib[1], [60, 165]) && inReg(rib[1], [0, 230]) && areaOf(rib[1]) > areaOf(hol[1]) && areaOf(rib[4]) === areaOf(hol[4]),
+    'hollow plates with ribs: bars of 10 m cross the 440 m opening every 120 m from the middle of the model, the openings between them stay cut away, the rim and the top plate are as before');
+  // Ribs of all the plates on one grid: on an egg-shaped hill off the middle, with a block standing in the hollow, every
+  // rib of a plate lies on board of the plate below.
+  const hill = [430, 330, 210, 120].map((r, k) => [{ outer: Array.from({ length: 72 }, (_, i) => { const a = i / 36 * Math.PI, e = r * (1 + 0.25 * Math.cos(2 * a + k)); return [37 + 13 * k + e * Math.cos(a), -21 + e * 0.8 * Math.sin(a)]; }), holes: [] }]);
+  const eggs = [[{ outer: [[-600, -600], [600, -600], [600, 600], [-600, 600]], holes: [] }], ...hill], blk = []; blk[2] = [[[90, 40], [130, 40], [130, 70], [90, 70]]];
+  const bare = LZ.hollow(eggs, 15, blk), grid = LZ.hollow(eggs, 15, blk, { pitch: 70, width: 8 }); let ribPts = 0, air = 0;
+  for (let k = 2; k < 5; k++) for (let x = -500; x <= 600; x += 3) for (let y = -500; y <= 500; y += 3) { const q = [x + 0.3, y + 0.7]; if (q.some(v => Math.abs(v - 70 * Math.round(v / 70)) < 4) && inReg(grid[k], q) && !inReg(bare[k], q)) { ribPts++; if (!inReg(grid[k - 1], q)) air++; } }
+  ok(ribPts > 300 && air === 0, `ribs on one grid: ${ribPts} points on the ribs of three plates, ${air} of them without board under them`);
+  // A loop street (first point = last point) is cut all the way round, and a street leaving the square at a slant or
+  // meeting another at an angle leaves no wedge of board.
+  const loop = [[0, 0], [60, 0], [60, 50], [0, 50], [0, 0]], st = LZ.lowerRoads([eggs[0], eggs[0]], LZ.strips([{ pts: loop, hw: 4 }, { pts: [[100, 0], [200, 0]], hw: 6 }, { pts: [[200, 0], [260, 80]], hw: 6 }, { pts: [[300, 300], [600, 520]], hw: 6 }]))[1];
+  ok(loop.slice(1).every((b, i) => !inReg(st, [(loop[i][0] + b[0]) / 2, (loop[i][1] + b[1]) / 2])) && inReg(st, [30, 25]) && !inReg(st, [201.5, -4]) && !inReg(st, [599.5, 524.5]), 'streets one plate down: a loop street loses all its sides, no wedge is left at a bend between two streets or at the edge of the square');
+  // Water on the plates: a lake on plate 1 drawn twice, partly under plate 2 and with a building in it.
+  const sqr = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], lakeR = { outer: sqr(-100, -100, 100, 100).reverse(), holes: [sqr(-20, -20, 20, 20)] }, up1 = [{ outer: sqr(0, -200, 200, 200), holes: [] }];
+  const wt = LZ.waterTops([eggs[0], [{ outer: sqr(-300, -300, 300, 300), holes: [] }], up1], [eggs[0], [{ outer: sqr(-300, -300, 300, 300), holes: [] }], up1], [lakeR, { ...lakeR }], LZ.outlines([sqr(-80, 60, -60, 80)]));
+  ok(wt[0].length === 0 && near(areaOf(wt[1]), 20000 - 800 - 400, 1) && near(areaOf(wt[2]), 20000 - 800, 1), `water on the plates: the part in sight on each (${wt.map(g => Math.round(areaOf(g))).join(', ')} m²), without the island and the building, a lake drawn twice counted once`);
   const lp = LZ.labelPoint(hol[1][0].outer, hol[1][0].holes, 3);
   ok(inReg(hol[1], lp), 'a plate label sits on the plate, not in its hollow');
   // Guide lines: open polylines, never on a cut line, never over a hole or outside the piece.
@@ -733,6 +762,7 @@ ok(faceCounts.length >= 2 && faceCounts.every(c => c <= 32767), `DXF: no polyfac
 ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation-Trees\n2\nTREE/.test(d7), `DXF: ${counts.length} polyface chunks under 32767 vertices, tree inserted as a block`);
 { // AutoCAD refuses an R12 layer name with a space ("Improper table entry name"): no layer name in the file may hold one.
   const Xs = { note: 't', P: (x, y, z) => [x, y, z], layers: [['Terrain::Contours index', [90, 84, 74]], ['Buildings::Walls and towers', [205, 190, 165]], ['Metro (underground)', [180, 80, 60]], ['Analysis::Flood (under 2 m above water)', [60, 100, 160]], ['Analysis::Flood (under 2 m above wave)', [60, 100, 160]], ['Land cover::Bare ground, sand, rock', [200, 190, 150]]], meshes: [], points: [], lines: [{ layer: 'Terrain::Contours index', pts: [[0, 0, 0], [1, 1, 0]] }] };
+  const v7 = dxfOpening(d7); ok(v7.ok && [0, 1].every(k => v7.hi[k] - v7.b[k] < 60), `3D DXF opens in plan on the whole drawing: extents ${v7.lo.map(v => v.toFixed(0))} to ${v7.hi.map(v => v.toFixed(0))}, trees with their crowns`);
   const dd = EX.writeDxf(Xs).split('\n'), names = dd.filter((v, i) => dd[i - 1] === '2' && dd[i - 2] === 'LAYER' || dd[i - 1] === '8');
   ok(names.length >= 4 && names.every(v => /^[A-Za-z0-9_-]{1,31}$/.test(v)) && new Set(dd.filter((v, i) => dd[i - 1] === '2' && dd[i - 2] === 'LAYER').map(v => v.toUpperCase())).size === 7, `DXF: layer names have only letters, digits, _ and -, at most 31 characters, and stay unique (${[...new Set(names)].join(', ')})`);
 }
