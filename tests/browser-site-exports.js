@@ -1,0 +1,151 @@
+// Browser checks: Site Model, the same page: NURBS, the 3D files read back, 3D print, maps, results card, imagery. The list of parts is in browser.js.
+const { ok } = require('./browser-shared.js');
+
+module.exports = async ({ p, satlasHits }) => {
+  {
+    // NURBS: the .3dm holds one ground surface and the buildings as extrusions instead of meshes.
+    const nb = await p.evaluate(async () => { const bytes = await ATExport.write3dm(TM.exportScene({ nurbs: true })), rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(bytes), out = { surf: 0, ext: 0, mesh: 0 };
+      for (let i = 0; i < doc.objects().count; i++) { const g = doc.objects().get(i).geometry(), t = g.constructor.name; if (/NurbsSurface/.test(t)) out.surf++; else if (/Extrusion/.test(t)) out.ext++; else if (/Mesh/.test(t)) out.mesh++; }
+      out.b = TM.M.buildings.length; return out; });
+    ok(nb.surf === 1 && nb.ext === nb.b && nb.b > 10, `Site Model: NURBS .3dm has the ground as one surface and ${nb.ext} buildings as extrusions (${JSON.stringify(nb)})`);
+    // The new 3D files read back with three.js's own loaders (glTF, COLLADA, 3MF), the IFC as a STEP file with every
+    // reference defined; with UTM chosen they stay near 0, 0 and carry the UTM point. The .3dm knows its location.
+    const rr = await p.evaluate(async () => {
+      const box = o => { const T = window.THREE_ || null; let n = 0, mx = 0; o.traverse(c => { if (c.isMesh) n++; const a = c.geometry && c.geometry.attributes.position; if (a) for (let i = 0; i < a.count; i++) mx = Math.max(mx, Math.abs(a.getX(i)), Math.abs(a.getY(i)), Math.abs(a.getZ(i))); }); return { n, mx: Math.round(mx) }; };
+      const [{ GLTFLoader }, { ColladaLoader }, { ThreeMFLoader }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/ColladaLoader.js'), import('three/addons/loaders/3MFLoader.js')]);
+      const crs = document.getElementById('xCrs'); crs.value = 'utm';
+      const X = TM.exportScene(), glb = ATExport.writeGlb(X), dae = ATExport.writeDae(X), ifc = ATExport.writeIfc(X), mf = await TM.print3mf(5000);
+      const gl = await new Promise((res, rej) => new GLTFLoader().parse(glb, '', res, rej)), co = new ColladaLoader().parse(dae, ''), tm = new ThreeMFLoader().parse(mf.buffer.slice(mf.byteOffset, mf.byteOffset + mf.byteLength));
+      const defs = new Set([...ifc.matchAll(/^#(\d+)=/gm)].map(m => m[1])), refs = [...ifc.replace(/'[^']*'/g, '').matchAll(/#(\d+)/g)].map(m => m[1]);
+      const rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(await ATExport.write3dm(X)), ea = doc.settings().earthAnchorPoint;
+      crs.value = 'local';
+      return { b: TM.buildingGroups(TM.M.buildings).length, half: TM.M.half, gl: box(gl.scene), glExtras: gl.scene.children[0] && gl.scene.children[0].userData.crs, mats: gl.parser.json.materials.length, co: box(co.scene), coUp: co.scene.rotation.x, tm: box(tm), tmObjs: tm.children.length,
+        ifc: { proxies: (ifc.match(/=IFCBUILDINGELEMENTPROXY\(/g) || []).length, map: /IFCMAPCONVERSION/.test(ifc), refsOk: refs.every(r => defs.has(r)), n: defs.size }, ea: [ea.earthBasepointLatitude, ea.earthBasepointLongitude].map(v => +v.toFixed(4)), site: [TM.M.site.lat, TM.M.site.lng].map(v => +v.toFixed(4)) };
+    });
+    ok(rr.gl.n > rr.b && rr.gl.mx < rr.half * 1.6 + 200 && /^EPSG:326/.test(rr.glExtras) && rr.mats >= 5 && rr.co.n > rr.b && rr.co.mx < rr.half * 1.6 + 200 && rr.tmObjs >= 1 && rr.tm.n >= 2
+      && rr.ifc.proxies >= rr.b && rr.ifc.map && rr.ifc.refsOk && rr.ea.join() === rr.site.join() && !p.errs.length,
+      `Site Model: .glb (${rr.gl.n} meshes, ${rr.mats} materials, ${rr.glExtras}), .dae (${rr.co.n} meshes) and .3mf (${rr.tm.n} objects) read back with the three.js loaders near 0, 0 in UTM (largest ${rr.gl.mx} / ${rr.co.mx} m); .ifc ${rr.ifc.n} entities, ${rr.ifc.proxies} proxies, map conversion ${rr.ifc.map}, references ${rr.ifc.refsOk}; .3dm location ${rr.ea} ${p.errs.join(' ')}`);
+    // 3D print: a width to fit, a frame with lettering, water sunk; every body closed; the .3mf reads back with its
+    // coloured bodies. Data quality: the report block and a pill on the layer rows.
+    const pr = await p.evaluate(async () => {
+      const open = t => { const E = new Map(), k = q => q.map(v => (Math.round(v * 1000) / 1000 + 0).toFixed(3)).join(','); t.forEach(tr => { for (let i = 0; i < 3; i++) { const e = k(tr[i]) + '|' + k(tr[(i + 1) % 3]); E.set(e, (E.get(e) || 0) + 1); } });
+        let bad = 0; E.forEach((v, e) => { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== v) bad++; }); return bad; };
+      const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
+      set('xStl', 'fit:150'); set('xFrame', true); set('xWaterIn', true); set('xFrameText', 'Çeşme kıyısı, Aralık 2026');
+      await TM.printFont();
+      const o = TM.printOpts(), pp = TM.printParts(o.scale, o), mf = await TM.print3mf(o.scale, o);
+      set('xLetters', 'engraved'); const oe = TM.printOpts(), pe = TM.printParts(oe.scale, oe), se = TM.printParts(oe.scale, { ...oe, stl: true }); set('xLetters', 'raised'); set('xFrameText', '');
+      const cutOpen = [pe.frame, ...pe.text, se.frame].reduce((s, t) => s + open(t), 0), frameNote = document.getElementById('frameNote').textContent;
+      const { ThreeMFLoader } = await import('three/addons/loaders/3MFLoader.js'), tm = new ThreeMFLoader().parse(mf.buffer.slice(mf.byteOffset, mf.byteOffset + mf.byteLength));
+      let objs = 0; tm.traverse(c => { if (c.isMesh) objs++; });
+      const note = document.getElementById('printNote').textContent;
+      set('xStl', '5000'); set('xFrame', false);
+      return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.woods, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note, cutOpen, cutText: pe.text.length, stlCut: se.text.length, letters: pp.letters, frameNote,
+        dq: document.querySelectorAll('#dq .dq-row').length, pills: document.querySelectorAll('#glList .dq-pill').length };
+    });
+    ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.letters && pr.text > 20 && pr.cutOpen === 0 && pr.cutText === pr.text && pr.stlCut === 0 && /characters fit/.test(pr.frameNote) && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
+      `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm) lettered in the frame's font (${pr.text} letter shells raised; cut in: frame closed, ${pr.cutText} fillings in the .3mf, none in the .stl), "${pr.frameNote}", every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
+    // 3D print, trees, recesses and grooves: trees (four made up here) are closed solids in their own body and in the .stl,
+    // left out when too small at 1:25000 or with Trees off; roads are empty recesses cut along their outlines (no road
+    // body), green is flush; a water hollow with grooves on a made-up sea, cut along its outline; the preview shows the bodies in place of the model and goes away again. The pieces of a
+    // building are one object in the 3D files: a merlon with its wall, a part with its building, a minaret with its mosque.
+    const pt = await p.evaluate(async () => {
+      const open = t => { const E = new Map(), k = q => q.map(v => (Math.round(v * 1000) / 1000 + 0).toFixed(3)).join(','); t.forEach(tr => { for (let i = 0; i < 3; i++) { const e = k(tr[i]) + '|' + k(tr[(i + 1) % 3]); E.set(e, (E.get(e) || 0) + 1); } });
+        let bad = 0; E.forEach((v, e) => { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== v) bad++; }); return bad; };
+      const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
+      const M = TM.M, keepTrees = M.trees, keepSea = M.sea, keepLaySea = M.lay.sea, h = M.half, out = {};
+      M.trees = [[0.3, 0.2, 'broad', 6], [-0.3, 0.25, 'conifer', 5], [0.2, -0.3, 'shrub', 3], [-0.2, -0.2, 'broad', 1.5]].map(([x, y, kind, r]) => ({ x: x * h, y: y * h, r, h: 4 * r, kind, src: 'osm' }));
+      M.sea = new Uint8Array(M.T.n * M.T.n); for (let j = 0; j < M.T.n; j++) for (let i = 0; i < M.T.n * 0.15; i++) M.sea[j * M.T.n + i] = 1;   // a sea along the west side
+      M.lay.sea = [{ outer: [[-h, -h], [-0.7 * h, -h], [-0.7 * h, h], [-h, h]], holes: [] }];
+      set('xStl', 'fit:150'); set('xTree', 'mesh'); set('xHatch', true); set('xWaterIn', true);
+      let o = TM.printOpts(), pp = TM.printParts(o.scale, o), ps = TM.printParts(o.scale, { ...o, stl: true });
+      out.trees = pp.trees.length; out.left = pp.treesLeft; out.grooved = pp.grooved; out.water = pp.water.length; out.stlWater = ps.water.length;
+      out.open = [pp.ground, pp.water, pp.green, pp.woods, ...pp.trees, ps.ground, ps.woods].reduce((s, t) => s + open(t), 0);
+      out.grooves = ps.grooveNodes;
+      out.bodies = TM.printBodies(pp).filter(b => b.shells.length).map(b => b.name);
+      const stl = TM.printStl(o.scale, o); out.stlTris = new DataView(stl.buffer || stl, stl.byteOffset || 0).getUint32(80, true);
+      out.recessed = pp.recessed; out.need = [ps.ground, ps.woods, ps.frame, ...ps.buildings, ...ps.trees, ...ps.text].reduce((s, t) => s + t.length, 0); out.expLeft = M.trees.filter(t => 2 * t.r * pp.mm < 0.8).length;
+      set('xStl', '25000'); o = TM.printOpts(); out.small = TM.printParts(o.scale, o).trees.length; out.note = document.getElementById('printNote').textContent;
+      set('xStl', 'fit:150'); set('xTree', 'off'); o = TM.printOpts(); out.off = TM.printParts(o.scale, o).trees.length; set('xTree', 'mesh');
+      // The preview.
+      set('xPreview', true); out.prev = { shown: !!(TM.parts.print && TM.parts.print.visible), model: TM.parts.ground.visible, note: document.getElementById('printPrevNote').textContent };
+      set('xPreview', false); out.prev.gone = !TM.parts.print && TM.parts.ground.visible;
+      // The sea as one named flat surface on the Water layer of the 3D files.
+      const xw = TM.exportScene({ trees: 'off' }).meshes.filter(m => m.layer === 'Water'); out.waterMeshes = xw.map(m => `${m.name} ${m.idx.length / 3} triangles at ${m.pos[2].toFixed(2)} m`);
+      M.trees = keepTrees; M.sea = keepSea; M.lay.sea = keepLaySea;
+      // Pieces of one building.
+      const sq = (x, y, w, d = w) => [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
+      const B = [{ outer: sq(0, 0, 20), holes: [], tags: { building: 'yes' } }, { outer: sq(20, 0, 20), holes: [], tags: { building: 'yes' } },
+        { outer: sq(100, 0, 30, 2), holes: [], wall: true, tags: {} }, { outer: sq(130, 0, 30, 2), holes: [], wall: true, tags: {} }, { outer: sq(110, 0.5, 1), holes: [], wall: true, merlon: true, tags: {} },
+        { outer: sq(200, 0, 30), holes: [], tags: { building: 'mosque' } }, { outer: sq(204, 30, 3), holes: [], wall: true, spire: 'minaret', tags: {} }, { outer: sq(210, 10, 8), holes: [], tags: { 'building:part': 'yes' } },
+        { outer: sq(300, 0, 3), holes: [], wall: true, spire: 'minaret', tags: {} }];
+      out.groups = TM.buildingGroups(B).map(g => g.join('+'));
+      // In the model: a click on the minaret or the part selects the mosque (the main body), on a merlon its wall; the
+      // laser numbers the mosque and its part with one number, a and b. A building of several pieces keeps the heights of
+      // the data (no arrow, no fields, setHeight does nothing); a building of one piece can still be edited.
+      B.forEach(b => { b.z0 = 0; b.z1 = 10; b.gid = 'g' + b.outer[0].join('_'); });
+      TM.groupBuildings(B);
+      out.main = [TM.pieceOf(B[6]) === B[5], TM.pieceOf(B[7]) === B[5], TM.pieceOf(B[4]) === B[2], TM.pieceOf(B[0]) === B[0]];
+      out.fixed = [!TM.editable(B[5]), !TM.editable(TM.pieceOf(B[7])), TM.editable(B[0]), TM.editable(B[8]) === false];
+      { const keep = M.buildings; M.buildings = B; const z = B[5].z1; TM.setHeight(B[5], 40); out.fixed.push(B[5].z1 === z && !Object.keys(TM.edits).includes(B[5].gid)); M.buildings = keep; }
+      const keepB = M.buildings; M.buildings = B; out.nos = TM.laserBlocks().map(x => String(x.no)); M.buildings = keepB;
+      // Sudden jumps eased in the model (the shore of the flat sea here): some nodes differ from the measured ground kept
+      // for the drawings and GIS files, and the 3D file note says so.
+      let dz = 0; for (let k = 0; k < M.T.z.length; k++) dz = Math.max(dz, Math.abs(M.T.z[k] - M.Tx.z[k]));
+      out.smooth = { eased: M.eased, dz: +dz.toFixed(2), note: /sudden jumps in the ground eased/.test(TM.exportScene().note) };
+      return out;
+    });
+    ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && !pt.bodies.includes('Roads') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && pt.stlTris === pt.need
+      && /too small to print/.test(pt.note) && pt.prev.shown && !pt.prev.model && /as it will be written/.test(pt.prev.note) && pt.prev.gone
+      && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.main.every(Boolean) && pt.fixed.length === 5 && pt.fixed.every(Boolean) && pt.waterMeshes.some(t => /^sea \d+ triangles at 0\.05 m$/.test(t)) && pt.nos.some(n => /^\d+a$/.test(n) && pt.nos.includes(n.slice(0, -1) + 'b')) && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
+      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}, a click selects the main body ${pt.main.join()}, heights of several pieces fixed ${pt.fixed.join()}, laser numbers ${pt.nos.join(' ')}; water surfaces ${pt.waterMeshes.join(', ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
+    // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
+    const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
+    ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
+    for (const v of ['axo', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
+    for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
+    ok(!p.errs.length, `Site Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
+    // New layout: the results card after the build, the ground layer picker, the viewer's mouse and the dark view.
+    const ui = await p.evaluate(async () => {
+      const out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+      out.card = !document.getElementById('results').hidden && /Kadıköy/.test(document.getElementById('rcTitle').textContent) && document.querySelectorAll('.rc-tabs button').length === 5;
+      out.tools = !document.getElementById('viewTools').hidden && document.querySelector('#view button.on').textContent === '3D';
+      out.ticks = ['gSite', 'gData', 'gShape', 'gFiles'].map(id => document.querySelector(`#${id} .step`).classList.contains('done')).join();
+      out.chips = [...document.querySelectorAll('#glCats .chip')].map(c => c.textContent).join('|');
+      document.querySelector('#glCats [data-cat="water"]').click(); document.querySelector('#glList [data-k="flood"]').click(); await wait(150);
+      out.flood = [document.getElementById('mapOn').value, document.querySelector('#fGround .fold-sum').textContent, !!document.querySelector('#glList .gl-row.on + .gl-legend #legend'), document.querySelector('#glList .gl-row.on svg') !== null];
+      document.querySelector('#glCats [data-cat="img"]').click(); document.querySelector('#glList [data-k="img:eox"]').click(); await wait(100);
+      out.img = [document.querySelector('#style button.on').dataset.v, document.getElementById('satSrc').value, document.querySelector('#fGround .fold-sum').textContent];
+      document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k=""]').click(); await wait(100);
+      out.plain = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
+      // Pressed again, a layer turns off; "Maps over the imagery" keeps both; the legend survives every redraw.
+      const row = k => document.querySelector(`#glList [data-k="${k}"]`), cat = c => document.querySelector(`#glCats [data-cat="${c}"]`).click();
+      cat('water'); row('flood').click(); row('flood').click(); await wait(100); out.toggle = document.getElementById('mapOn').value;
+      row('slr').click(); cat('veg'); cat('water'); row('basins').click(); cat('sun'); cat('water'); await wait(100);
+      document.getElementById('glOver').checked = true; cat('img'); row('img:s2').click(); await wait(100);
+      out.over = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
+      row('img:s2').click(); document.getElementById('glOver').checked = false; await wait(200);
+      out.after = [document.querySelector('#style button.on').dataset.v, !!document.getElementById('legend') && document.getElementById('legend').isConnected, !!document.getElementById('slrBox'), /null/.test(document.getElementById('fGround').textContent)];
+      cat('terrain'); row('').click(); await wait(100);
+      const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor]; out.shadowMap = TM.sun.shadow.map && TM.sun.shadow.map.width;
+      ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
+      ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
+      return out;
+    });
+    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery4/.test(ui.chips), `Site Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
+    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
+    // Satlas 2.5 m imagery: the first imagery row, read from its tiles (mocked), credited in the exports that use it.
+    const sl = await p.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), row = k => document.querySelector(`#glList [data-k="${k}"]`);
+      document.querySelector('#glCats [data-cat="img"]').click(); const rows = [...document.querySelectorAll('#glList .gl-row')].map(b => b.dataset.k).join();
+      row('img:satlas').click(); for (let i = 0; i < 100 && !(TM.M.satlas && (TM.M.satlas.rgb || TM.M.satlas.error)); i++) await wait(100);
+      const s = TM.M.satlas || {}, out = { rows, src: document.getElementById('satSrc').value, rgb: !!s.rgb, err: s.error || '', cover: s.cover, year: s.year, sum: document.querySelector('#fGround .fold-sum').textContent,
+        attr: JSON.parse(TM.geoJson()).attribution, desc: row('img:satlas').textContent || '' };
+      row('img:satlas').click(); await wait(100); out.after = document.getElementById('satSrc').value + ',' + document.querySelector('#style button.on').dataset.v;
+      return out;
+    });
+    ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits() > 0 && /Satlas 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
+      `Site Model: Satlas 2.5 m is the first imagery row (above Sentinel-2, said to be sharpened by AI), read from its tiles (${satlasHits()}), credited in the GeoJSON; pressed again it goes back ${JSON.stringify(sl)}`);
+    ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
+  }
+};

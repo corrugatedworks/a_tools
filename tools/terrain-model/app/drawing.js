@@ -1,0 +1,134 @@
+// Site Model: the plan drawn to scale. The list of parts is in ../app.js.
+import './geodata.js';   // first, so that the parts run in the order of ../app.js
+import { $, M, rad, segVal, SIZE } from './site.js';
+import { contourInterval, coverClause, ownCredit } from './build.js';
+import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
+import { sunTz } from './view.js';
+import { layoutNames, NAME } from './labels.js';
+import { fmtH } from './inspect.js';
+import { seasonText } from './report.js';
+import { analysisPolys, lcPolys, slrPolys } from './geodata.js';
+import { laserInfo, laserUi, sheetWH } from './laser.js';
+import { PARCEL, UNDER } from './files.js';
+
+// ---------- Plan drawing to scale ----------
+// The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
+const SCALES = [200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2, 5 in every decade
+const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
+export function scaleOptions(keepLaser = false) {
+  const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph, { legend: true }), room = Math.min(A.w, A.h);
+  const fit = SCALES.filter(s => SIZE * 1000 / s <= room), cur = +$('pScale').value;
+  $('pScale').innerHTML = fit.map(s => `<option value="${s}">1:${s}</option>`).join('');
+  $('pScale').value = fit.includes(cur) ? cur : fit[0];
+  // Laser: scales that give a 80–1000 mm model; by default the largest model that fits the sheet in one piece.
+  const lf = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000], lc = +$('lScale').value || 0, [W, H] = sheetWH('lSheet');
+  const ok = lf.filter(s => SIZE * 1000 / s <= 1000 && SIZE * 1000 / s >= 80);
+  $('lScale').innerHTML = ok.map(s => `<option value="${s}">1:${s} · ${Math.round(SIZE * 1000 / s)} mm</option>`).join('');
+  const fitSheet = ok.find(s => SIZE * 1000 / s <= Math.min(W, H) - 10) || ok[ok.length - 1];
+  $('lScale').value = keepLaser && ok.includes(lc) ? lc : fitSheet;
+  if (document.querySelector('.dl[data-tab="laser"]').hidden) laserUi(); else laserInfo();   // the plates take seconds on a dense site: they wait for their tab
+}
+$('pPaper').addEventListener('change', () => scaleOptions(true));
+$('pOrient').addEventListener('change', () => scaleOptions(true));
+scaleOptions();
+export function planSvg() {
+  const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = SIZE * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
+  const PA = ATSheet.area(pw, ph, { legend: true }), ox = +(PA.x + (PA.w - side) / 2).toFixed(2), oy = +(PA.y + (PA.h - side) / 2).toFixed(2), X = x => (ox + (x + half) * mm).toFixed(2), Y = y => (oy + (half - y) * mm).toFixed(2);
+  const d = r => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('');
+  const dp = pg => [pg.outer, ...(pg.holes || [])].map(r => d(r) + 'Z').join('');
+  const layerG = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
+  const L = M.lay, ci = contourInterval() || M.interval, lines = ATTerrain.contours(M.Tx, ci);
+  const isIdx = z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
+  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" data-area="${ox} ${oy} ${side.toFixed(2)} ${side.toFixed(2)}" font-family="Inter, Arial, sans-serif">\n`;
+  s += `<defs><clipPath id="sq"><rect x="${ox}" y="${oy}" width="${side}" height="${side}"/></clipPath></defs>\n`;
+  s += layerG('Sheet', titleBlock(pw, ph, scale, ci, st));
+  s += `<g clip-path="url(#sq)">\n`;
+  s += layerG('Ground', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="${st.ground}"/>`);
+  const kind = $('mapOn').value;
+  if (kind && kind !== 'hist' && kind !== 'lc') {
+    const img = mapImage(kind); if (img) s += layerG('Analysis map', `<image x="${ox}" y="${oy}" width="${side}" height="${side}" preserveAspectRatio="none" href="${img}"/>`);
+  }
+  if (M.lc) { const lr = lcRamp(); s += layerG('Land cover (Sentinel-2)', lcPolys().map(c => `<g id="lc-${c.key}" inkscape:label="${c.name}">${c.polys.map(pg => `<path d="${dp(pg)}" fill="${lr[c.id - 1]}" fill-rule="evenodd"/>`).join('')}</g>`).join(''), kind === 'lc' ? '' : 'style="display:none"'); }
+  if (UNDER) { const u = UNDER, w = +$('undW').value * mm, h = w * u.h / u.w, cx = +X(+$('undX').value), cy = +Y(+$('undY').value); s += layerG('Underlay', `<image x="${(cx - w / 2).toFixed(2)}" y="${(cy - h / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="none" transform="rotate(${-(+$('undR').value)} ${cx.toFixed(2)} ${cy.toFixed(2)})" opacity="${$('undOp').value}" href="${u.canvas.toDataURL('image/jpeg', 0.85)}"/>`); }
+  s += layerG('Land cover', ATLand.paintOrder(L.cover).map(p => `<path d="${dp(p)}" fill="${st.cover[p.cls]}" fill-rule="evenodd"/>`).join(''), kind ? 'opacity="0.55"' : '');
+  s += layerG('Water', [...L.sea, ...L.water].map(p => `<path d="${dp(p)}" fill="${st.water}" fill-rule="evenodd"/>`).join('') +
+    L.waterways.filter(w => !w.tunnel).map(w => `<path d="${d(w.pts)}" fill="none" stroke="${st.water}" stroke-width="${Math.max(0.25, w.width * mm).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`).join(''));
+  s += layerG('Contours', lines.map(l => `<path d="${d(l.pts)}${l.closed ? 'Z' : ''}" fill="none" stroke="#6b6355" stroke-opacity="${isIdx(l.z) ? 0.8 : 0.45}" stroke-width="${isIdx(l.z) ? 0.25 : 0.1}"/>`).join(''));
+  const rs = L.roads.filter(r => !r.tunnel && !r.area).sort((a, b) => a.width - b.width);
+  s += layerG('Roads', rs.filter(r => r.car).map(r => `<path d="${d(r.pts)}" fill="none" stroke="#8d877b" stroke-width="${(r.width * mm + 0.3).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`).join('') +
+    rs.filter(r => r.car).map(r => `<path d="${d(r.pts)}" fill="none" stroke="#ffffff" stroke-width="${Math.max(0.15, r.width * mm).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`).join('') +
+    rs.filter(r => !r.car).map(r => `<path d="${d(r.pts)}" fill="none" stroke="#8d877b" stroke-width="0.18" stroke-dasharray="0.8 0.5"/>`).join('') +
+    L.rails.filter(r => !r.tunnel).map(r => `<path d="${d(r.pts)}" fill="none" stroke="#1b1b19" stroke-width="0.3" stroke-dasharray="2 1"/>`).join(''));
+  if (['flood', 'basins', 'slr'].includes(kind)) {
+    const AP = analysisPolys(), pgs = kind === 'flood' ? AP.flood.filter(f => f.level === 2).flatMap(f => f.polys) : kind === 'basins' ? AP.basins.flatMap(b => b.polys) : slrPolys($('slrSel').value).flatMap(l => l.polys);
+    s += layerG('Analysis outlines', pgs.map(pg => `<path d="${dp(pg)}" fill="none" stroke="#2f6690" stroke-width="0.25"/>`).join(''));
+  }
+  if ($('sMetro').checked && L.metro) s += layerG('Metro (underground)', L.metro.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#b4552d" stroke-width="0.35" stroke-dasharray="3 1.5"/>`).join(''));
+  if ($('sFlow').checked) s += layerG('Flow lines', M.A.streams.map(f => `<path d="${d(f.pts)}" fill="none" stroke="#5f8fb5" stroke-width="${Math.max(0.15, Math.log10(f.area / 1e4 + 1) * 0.35).toFixed(2)}" stroke-linecap="round"/>`).join(''));
+  s += layerG('Trees', M.trees.filter(t => t.kind !== 'shrub' || t.r * mm > 0.3).map(t => `<circle cx="${X(t.x)}" cy="${Y(t.y)}" r="${Math.max(0.2, t.r * mm).toFixed(2)}"/>`).join(''), `fill="#7d9468" fill-opacity="0.35" stroke="#5d7350" stroke-width="0.06"`);
+  s += layerG('Buildings', M.buildings.map(b => `<path d="${dp(b)}" fill-rule="evenodd"/>`).join(''), `fill="#2b2a27"`);
+  const eb = M.buildings.filter(b => b.edited);   // heights set by hand, written on the roofs
+  if (eb.length) s += layerG('Heights edited by hand', eb.map(b => { const c = ATTerrain.interiorPoint(b.outer) || b.outer[0]; return `<text x="${X(c[0])}" y="${(+Y(c[1]) + 0.8).toFixed(2)}">${fmtH(b.z1 - b.z0)} m</text>`; }).join(''), `font-size="2.2" font-weight="600" fill="#c8553d" text-anchor="middle" stroke="#ffffff" stroke-width="0.5" paint-order="stroke"`);
+  // Contour labels on index contours, upright, with a white halo.
+  const labels = [];
+  lines.filter(l => isIdx(l.z) && l.pts.length > 8).forEach(l => {
+    let len = 0; for (let i = 1; i < l.pts.length; i++) len += Math.hypot(l.pts[i][0] - l.pts[i - 1][0], l.pts[i][1] - l.pts[i - 1][1]);
+    if (len * mm < 40) return;
+    const every = 140 / mm; let acc = 0, next = every / 2;
+    for (let i = 1; i < l.pts.length; i++) {
+      const a = l.pts[i - 1], b = l.pts[i], sl = Math.hypot(b[0] - a[0], b[1] - a[1]); acc += sl;
+      if (acc >= next) { next += every; let ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0]) / rad; if (ang > 90) ang -= 180; if (ang < -90) ang += 180; labels.push(`<text x="${X(b[0])}" y="${Y(b[1])}" transform="rotate(${ang.toFixed(1)} ${X(b[0])} ${Y(b[1])})" dy="0.7">${Math.round(l.z)}</text>`); }
+    }
+  });
+  if (M.parcel) s += layerG('Parcel', M.parcel.rings.map(r => `<path d="${d(r)}${r.closed ? 'Z' : ''}"/>`).join(''), `fill="none" stroke="#c8553d" stroke-width="0.5" stroke-dasharray="2.5 1.2"`);
+  s += layerG('Labels', planNames(X, Y, ox, oy, side), `font-family="Inter, Arial, sans-serif" stroke-linejoin="round" stroke-linecap="round"`);
+  s += layerG('Contour labels', labels.join(''), `font-size="2" fill="#6b6355" text-anchor="middle" stroke="#ffffff" stroke-width="0.6" paint-order="stroke"`);
+  s += '</g>\n';
+  // Frame, ticks every grid step with local metres.
+  const gs = [50, 100, 200, 250, 500, 1000].find(v => SIZE / v <= 10), tk = [];
+  for (let v = 0; v <= SIZE + 1e-6; v += gs) {
+    const p = ox + v * mm, q = oy + side - v * mm;
+    tk.push(`<path d="M${p.toFixed(2)},${oy + side} v2 M${p.toFixed(2)},${oy} v-2 M${ox},${q.toFixed(2)} h-2 M${ox + side},${q.toFixed(2)} h2"/>`);
+    tk.push(`<text x="${p.toFixed(2)}" y="${oy + side + 5}" text-anchor="middle" stroke="none">${v}</text>`);
+  }
+  s += layerG('Frame', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="none" stroke-width="0.35"/>` + tk.join(''), `stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"`);
+  return s + '</svg>\n';
+}
+// Names on the plan in vector: dots, leaders and text with a white halo (0.22 mm a screen pixel), the same layout.
+function planNames(X, Y, ox, oy, side) {
+  const s = 0.22, esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const items = (M.places || []).filter(p => Math.abs(p.x) <= M.half && Math.abs(p.y) <= M.half).map(p => ({ p: { ...p, _side: null }, sx: +X(p.x), sy: +Y(p.y) }));
+  return layoutNames(items, { W: side, H: side, x0: ox, y0: oy, s, most: 40 }).map(n => {
+    const st = NAME[n.t], f = v => v.toFixed(2), ux = Math.sign(n.ex - n.ax), uy = Math.sign(n.ey - n.ay), r = st.r * s, a = st.a, lead = `M${f(n.ax + ux * r * 0.7)},${f(n.ay + uy * r * 0.7)}L${f(n.ex)},${f(n.ey)}`;
+    return `<g inkscape:label="${esc(n.text)}"><path d="${lead}" fill="none" stroke="#ffffff" stroke-width="${f(3 * s)}"/><path d="${lead}" fill="none" stroke="#1b1b19" stroke-opacity="${(0.55 * a).toFixed(2)}" stroke-width="${f(s)}"/>` +
+      `<circle cx="${f(n.ax)}" cy="${f(n.ay)}" r="${f(r + 1.2 * s)}" fill="#ffffff"/><circle cx="${f(n.ax)}" cy="${f(n.ay)}" r="${f(r)}" fill="#1b1b19" fill-opacity="${a}"/>` +
+      `<text x="${f(n.tx)}" y="${f(n.ey + st.fs * s * 0.35)}" text-anchor="${n.anchor}" font-size="${f(st.fs * s)}" font-weight="${st.w}" fill="#1b1b19" fill-opacity="${a}" stroke="#ffffff" stroke-width="${f(3.2 * s)}" paint-order="stroke">${esc(n.text)}</text></g>`;
+  }).join('');
+}
+// The a_tools sheet around the plan: title, site, legend (with the sun paths and the wind rose), notes and sources.
+function titleBlock(pw, ph, scale, ci, st) {
+  const half = M.half, Lc = ATUtm.local(M.site), z = ATUtm.toUtm(M.site.lat, M.site.lng), sw = Lc.ll(-half, -half), ne = Lc.ll(half, half);
+  const rows = [['Buildings', '#2b2a27'], ['Trees (mapped or placed by rule)', '#b8c4ad'], ['Water', st.water], ['Woods', st.cover.wood], ['Parks and grass', st.cover.park], ['Fields', st.cover.farmland]];
+  let lg = rows.map(([t, c], i) => `<rect x="0" y="${i * 5.4}" width="6" height="3.8" fill="${c}" stroke="#8d877b" stroke-width="0.1"/><text x="9" y="${i * 5.4 + 3}" font-size="2.7">${t}</text>`).join('');
+  let lh = rows.length * 5.4 + 3;
+  lg += `<g transform="translate(0 ${lh})"><g transform="scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g><text y="40" font-size="2.3" fill="#4a4945">Sun paths: 21 Jun, equinox, 21 Dec</text>`;
+  const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 132})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
+  lg += '</g>'; lh += 43;
+  const src = [`Elevation: ${M.T.src}${demCredit() ? ', ' + demCredit() : ''}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : '', ownCredit(), coverClause()].filter(Boolean).join('; ');
+  const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · site plan', title: M.site.name || 'Site', subtitle: `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square. Contours every ${ci} m, every fifth labelled (m above sea level).`,
+    site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, legend: lg, legendW: 80, legendH: lh, paper: '#ffffff',
+    notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, 'Ticks on the frame: local metres from the south-west corner.'],
+    sources: src + '. Made with a_tools.' });
+  return f.svg.replace(/^<svg[^>]*>/, '');
+}
+
+// The analysis map alone as a PNG data URL (north-up, the square).
+function mapImage(kind) {
+  const c = document.createElement('canvas'), T = M.T, n = T.n; c.width = c.height = n;
+  const g = c.getContext('2d'), im = g.createImageData(n, n), hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  if (GRID_KINDS.includes(kind)) { const gm = gridMap(kind); if (!gm || !gm.cls) return null; c.width = c.height = gm.n; const im2 = g.createImageData(gm.n, gm.n); for (let q = 0; q < gm.n * gm.n; q++) { const k = gm.cls(q); if (k < 0 || !gm.ramp[k]) continue; const [r, gg, b] = hex(gm.ramp[k]); im2.data.set([r, gg, b, 255], 4 * q); } g.putImageData(im2, 0, 0); return c.toDataURL('image/png'); }
+  const mc = mapColor(kind); if (!mc) return null;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const col = mc((n - 1 - j) * n + i); if (!col) continue; const [r, gg, b] = hex(col); im.data.set([r, gg, b, 255], 4 * (j * n + i)); }
+  g.putImageData(im, 0, 0); return c.toDataURL('image/png');
+}
+export function printPlan() { ATSheet.print(planSvg().replace(/^<\?xml[^>]*>\s*/, ''), paperWH()); }
