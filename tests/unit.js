@@ -364,9 +364,18 @@ const laserChecks = (async () => {
   // Guide lines: open polylines, never on a cut line, never over a hole or outside the piece.
   const gp = LZ.guides({ outer: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [[[40, 40], [40, 60], [60, 60], [60, 40]]], cut: [], score: [[[10, 10], [30, 10], [30, 30], [10, 30]], [[0, 0], [100, 0], [100, 100], [0, 100]]], lines: [[[5, 50], [95, 50]], [[50, 0], [50, 100]]] });
   const gs = gp.lines, ringL = gs.find(l => l.length === 5);
-  ok(gp.score.length === 0 && ringL && ringL[0].join() === '10,10' && ringL[4].join() === '10,10' && gs.length === 5 && !gs.some(l => l.some(([x, y]) => (x < 0.5 || x > 99.5 || y < 0.5 || y > 99.5) && l.length !== 5)),
+  ok(gp.score.length === 0 && ringL && ringL[0].join() === '10,10' && ringL[4].join() === '10,10' && gs.length === 5 && !gs.some(l => l.some(([x, y]) => x < 0.1 || x > 99.9 || y < 0.1 || y > 99.9)),
     'guide lines: a building ring becomes an open line from its first point back to it; the plate edge, copied as a guide, is dropped');
   ok(gs.filter(l => l[0][1] === 50).length === 2 && !gs.some(l => l.some(([x, y]) => x > 40.2 && x < 59.8 && y > 40.2 && y < 59.8)) && gs.filter(l => l[0][0] === 50).length === 2, 'guide lines stop at a hole of the piece and start again on the far side');
+  // No two lines on each other: two buildings with a wall in common, the outline of the next plate along both and along
+  // the edge of this plate, a line 0.3 beside that edge, and a line that crosses the buildings.
+  {
+    const g = LZ.guides({ outer: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [], cut: [], score: [[[20, 20], [30, 20], [30, 30], [20, 30]], [[30, 20], [40, 20], [40, 30], [30, 30]]], next: [[[0, 0], [60, 0], [60, 30], [20, 30], [0, 30]]], lines: [[[10, 99.7], [90, 99.7]], [[10, 25], [50, 25]]] });
+    const len = g.lines.reduce((s, l) => s + l.reduce((t, q, i) => t + (i ? Math.hypot(q[0] - l[i - 1][0], q[1] - l[i - 1][1]) : 0), 0), 0);
+    // Buildings 40 + 30, the next plate 30 + 20 + 20 (not its 60 + 30 on the edge, nor 20 along the buildings), the crossing line 40.
+    ok(near(len, 180, 1.5) && !g.lines.some(l => l.some(q => q[1] > 99)) && g.lines.some(l => l[0].join() === '10,25' && l[l.length - 1].join() === '50,25'),
+      `guide lines: no line lies on another one (${len.toFixed(1)} of 180 drawn), a cut line wins, and lines that cross stay whole`);
+  }
   const kml = '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>26.40,40.14,0 26.41,40.14,0 26.41,40.15,0 26.40,40.14,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,2 3,3</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></kml>';
   const kr = IM.fromKml(kml), gj = IM.fromGeoJson({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[26.4, 40.1], [26.5, 40.1], [26.5, 40.2], [26.4, 40.1]]]] } }] });
   const site = { lat: 40.1467, lng: 26.4086 }, z = U.toUtm(site.lat, site.lng);
@@ -814,6 +823,9 @@ ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation
     // A tongue of board as wide as the building: a notch would cut it in two.
     const neck = [{ outer: sq(-60, -6, 120, 12), holes: [] }], mid = sq(-6, -7, 12, 14), fr = LZ.seatPlates({ plates: [base, neck], blocks: [{ ring: mid, k: 1 }], gap: 3, half: 100 });
     ok(fr.seat[0] === 1 && fr.front === 1 && fr.plates[1].length === 1 && part(fr.plates[1], mid) > 0.999, 'laser: where a notch would break the plate apart the contour passes in front and the building stands on the plate');
+    // A long building across a plate takes the contour to its far end, but not over the neighbour there.
+    const by = sq(60, 7.2, 10, 6), far = LZ.seatPlates({ plates: [base, [{ outer: sq(-60, -20, 20, 40), holes: [] }]], blocks: [{ ring: sq(-65, -7, 133, 14), k: 1 }, { ring: by, k: 0 }], gap: 3, half: 100 });
+    ok(far.seat.join() === '1,0' && part(far.plates[1], by) < 1e-3, 'laser: the contour in front of a long building leaves the neighbour at its far end alone');
     // Openings: two buildings 2 apart share one, a third is 2 from the plate's edge (a notch), a fourth stands free.
     const four = [sq(-60, -60, 12, 12), sq(-46, -60, 12, 12), sq(-14, 40, 12, 12), sq(-60, 40, 12, 12)];
     const op = LZ.seatPlates({ plates: [base, half], blocks: four.map(ring => ({ ring, k: 1 })), gap: 3, half: 100, holes: true });

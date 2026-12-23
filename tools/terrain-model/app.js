@@ -67,7 +67,8 @@ seg('ground', () => {});
 // Each preview belongs to its tab: the print preview goes when the 3D tab is left, the laser plates when the Laser tab is.
 seg('dlTab', v => { document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v);
   if (v !== 'model' && $('xPreview').checked) { $('xPreview').checked = false; printPreview(); }
-  if (v !== 'laser' && $('lExplode').checked) { $('lExplode').checked = false; explode(); } });
+  if (v !== 'laser' && $('lExplode').checked) { $('lExplode').checked = false; explode(); }
+  if (v === 'laser') laserInfo(); });
 
 // ---------- Progress card ----------
 const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHS-BUILT-H, 90 m)'], ['ghslc', 'Building height bands and use (GHS-BUILT-C, 10 m)'], ['ghsls', 'Built-up land, to check the buildings (GHS-BUILT-S, 10 m)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
@@ -2512,7 +2513,7 @@ function scaleOptions(keepLaser = false) {
   $('lScale').innerHTML = ok.map(s => `<option value="${s}">1:${s} · ${Math.round(SIZE * 1000 / s)} mm</option>`).join('');
   const fitSheet = ok.find(s => SIZE * 1000 / s <= Math.min(W, H) - 10) || ok[ok.length - 1];
   $('lScale').value = keepLaser && ok.includes(lc) ? lc : fitSheet;
-  laserInfo();
+  if (document.querySelector('.dl[data-tab="laser"]').hidden) laserUi(); else laserInfo();   // the plates take seconds on a dense site: they wait for their tab
 }
 $('pPaper').addEventListener('change', () => scaleOptions(true));
 $('pOrient').addEventListener('change', () => scaleOptions(true));
@@ -2792,7 +2793,7 @@ function laser() {
     const keep = rg.filter(pg => Math.abs(ATTerrain.signedArea(pg.outer)) * p.mm * p.mm > 6);
     keep.forEach((pg, m) => {
       const outer = toMm(pg.outer), holes = pg.holes.map(toMm);
-      const pc = { relabel: q => ATLaser.labelPoint(q.outer, q.holes, 3), plate: k, outer, holes, score: [], lines: [], cut: [], nums: [], label: keep.length > 1 ? `${k}${letters[m % 26]}${m >= 26 ? Math.floor(m / 26) : ''}` : String(k), labelAt: ATLaser.labelPoint(outer, holes, 3) };
+      const pc = { relabel: q => ATLaser.labelPoint(q.outer, q.holes, 3), plate: k, outer, holes, score: [], next: [], lines: [], cut: [], nums: [], label: keep.length > 1 ? `${k}${letters[m % 26]}${m >= 26 ? Math.floor(m / 26) : ''}` : String(k), labelAt: ATLaser.labelPoint(outer, holes, 3) };
       pieces.push(pc); byPlate[k].push(pc);
     });
   });
@@ -2813,6 +2814,11 @@ function laser() {
     const ring = b.ring.map(mmPt), c = mmPt(b.c), pc = pieceAt(b.plate, c) || pieceAt(Math.max(0, b.plate - 1), c);
     if (pc) { pc.score.push(ring); number(pc, b, ring); }
   });
+  // The outline of the next plate, scored on the part of this plate that stays in sight, so the next one is glued in place.
+  G.stacked.slice(1).forEach((rg, k) => rg.filter(g => Math.abs(ATTerrain.signedArea(g.outer)) * p.mm * p.mm > 6).flatMap(g => [g.outer, ...g.holes]).forEach(r => {
+    const ring = toMm(r), box = l => [0, 1].flatMap(i => l.reduce((m, q) => [Math.min(m[0], q[i]), Math.max(m[1], q[i])], [Infinity, -Infinity])), a = box(ring);
+    byPlate[k].forEach(pc => { const b = pc.box || (pc.box = box(pc.outer)); if (a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3]) pc.next.push(ring); });
+  }));
   // Streets: scored edges (or centre lines), split where they pass from one plate to the next. Cut down a plate, the
   // outline of the street beds is scored wherever it is not a cut line: on the base, on streets narrower than 3 mm, and
   // where a building leaves no room for the cut.
@@ -2857,7 +2863,7 @@ function laser() {
       });
     });
   }
-  // Guide lines: open polylines, never along a cut line or over a part the plate has lost.
+  // Guide lines: open polylines, never on a cut line, on each other or over a part the plate has lost.
   pieces.forEach(pc => ATLaser.guides(pc));
   // The preview: every plate's outline stacked, the buildings once each, the square.
   const S = 2 * half * p.mm, frame = { pts: [[0, 0], [S, 0], [S, S], [0, S]], closed: true };
