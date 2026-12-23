@@ -276,8 +276,8 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     }
     const hall = halfPlane(pg.outer, p => sg * pr(p) - edge), court = halfPlane(pg.outer, p => edge - sg * pr(p));
     if (hall.length < 3 || court.length < 3 || Math.abs(signedArea(court)) < 20) continue;
-    const H = { ...pg, outer: hall, holes: [], a: Math.abs(signedArea(hall)), gid: pg.gid + 'h', domeRule: !partsIn(hall).length, domeWide: true };
-    polys.splice(k, 1, H, { ...pg, outer: court, a: Math.abs(signedArea(court)), gid: pg.gid + 'c', court: true, domeRule: false, hall: H });
+    const H = { ...pg, outer: hall, holes: [], a: Math.abs(signedArea(hall)), gid: pg.gid + 'h', domeRule: !partsIn(hall).length, domeWide: true, split: pg.gid };
+    polys.splice(k, 1, H, { ...pg, outer: court, a: Math.abs(signedArea(court)), gid: pg.gid + 'c', court: true, domeRule: false, hall: H, split: pg.gid });
   }
   // A mosque outline that holds a dome part with no height of its own is the whole complex (hall, courtyard, arcades):
   // the dome part gets the hall's height (about 1.25 × the dome's diameter, at most 45 m), the outline stays low (9 m).
@@ -335,7 +335,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (pg.partTop && !pg.court) h = Math.min(h, Math.max(3, 0.6 * pg.partTop));
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
   });
 }
 
@@ -594,7 +594,7 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
     let tris; try { tris = roofSolid(m, plan); } catch (e) { return; }
     if (!tris.length) return;
     const h = plan.wallH + plan.roofH;
-    m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || 'hipped', h: plan.roofH };
+    m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || (plan.kind === 'dome' ? 'dome' : 'hipped'), h: plan.roofH };
     n++; if (plan.guessed) g++;
   });
   return { n, guessed: g };
