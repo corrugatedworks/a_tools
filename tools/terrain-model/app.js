@@ -64,7 +64,7 @@ function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/inde
 isoLink();
 seg('detail', v => { DETAIL = +v; });
 seg('ground', () => {});
-seg('dlTab', v => document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v));
+seg('dlTab', v => { document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v); if (v !== 'model' && $('xPreview').checked) { $('xPreview').checked = false; printPreview(); } });
 
 // ---------- Progress card ----------
 const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHS-BUILT-H, 90 m)'], ['ghslc', 'Building height bands and use (GHS-BUILT-C, 10 m)'], ['ghsls', 'Built-up land, to check the buildings (GHS-BUILT-S, 10 m)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
@@ -222,7 +222,7 @@ async function build(opts = {}) {
   flatSea();
   const massOpts = () => ({ defH: +$('bDefH').value || 9, floorH: +$('bFloorH').value || 3, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
   // Buildings cut to the square, so the model has a clean edge.
-  const cut = bs => bs.map(b => ({ ...b, outer: clipSquare(b.outer, half), holes: b.holes.map(h => clipSquare(h, half)).filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
+  const cut = bs => bs.flatMap(b => clipToSquare(b, half)).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > 2);
   // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
   // wholly inside the square (those cut by its edge stay blocks).
@@ -276,7 +276,7 @@ async function build(opts = {}) {
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
   report(); legend(); scaleOptions(true); updateSun(); drawRose(); printNote();
   try { layoutAfterBuild(); } catch (e) { console.error(e); }   // never leave the progress card up
-  document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true;
+  document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true; $('xPreview').disabled = false; $('xPreview').checked = false; $('printPrevNote').hidden = true;
   pickOutline(); if (picking) pickMode(false);
   $('build').disabled = false;
   const osmGone = needOsm && (!jo || jo.failed.length), miss = [j || !needOsm ? '' : 'OpenStreetMap and Overture', S2 || !want.s ? '' : 'Sentinel-2'].filter(Boolean);
@@ -1590,6 +1590,45 @@ function report() {
 }
 
 // ---------- Export scene ----------
+// Which entries of the building list make one object in the 3D files (lists of indices). A merlon belongs to the wall
+// piece it sits on, wall pieces and towers that touch are one wall, a building part (building:part) goes with what it
+// touches, a minaret or bell tower with the nearest place of worship (or part of one) within 6 m. Separate buildings never
+// join, even when they touch.
+function buildingGroups(bs) {
+  const kind = b => b.bridge ? 'bridge' : b.merlon ? 'merlon' : b.spire ? 'spire' : b.wall ? 'wall' : b.tags && b.tags['building:part'] && !b.tags.building ? 'part' : 'bld';
+  const tol = (a, b) => {
+    const k = [a, b].sort().join('+');
+    return { 'merlon+wall': 0.05, 'wall+wall': 0.3, 'bld+part': 0.3, 'part+part': 0.3 }[k] ?? -1;
+  };
+  const K = bs.map(kind), box = bs.map(b => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; b.outer.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return [x0, y0, x1, y1]; });
+  const up = bs.map((_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  const ringD = (r, s) => { let d = Infinity; for (const p of r) for (let i = 0; i < s.length; i++) d = Math.min(d, segD(p, s[i], s[(i + 1) % s.length])); return d; };
+  const dist = (a, b) => ATTerrain.inside(a.outer[0], b.outer) || ATTerrain.inside(b.outer[0], a.outer) ? 0 : Math.min(ringD(a.outer, b.outer), ringD(b.outer, a.outer));
+  // A grid of 25 m cells over the boxes (grown by 6 m), so only near pairs are measured.
+  const C = 25, cells = new Map(), key = (i, j) => i * 100003 + j;
+  bs.forEach((b, i) => { if (K[i] === 'bridge') return; const [x0, y0, x1, y1] = box[i]; for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) { const kk = key(cx, cy); (cells.get(kk) || cells.set(kk, []).get(kk)).push(i); } });
+  const seen = new Set();
+  cells.forEach(list => {
+    for (let p = 0; p < list.length; p++) for (let q = p + 1; q < list.length; q++) {
+      const i = list[p], j = list[q], t = tol(K[i], K[j]); if (t < 0) continue;
+      const pk = i < j ? i * 1e6 + j : j * 1e6 + i; if (seen.has(pk)) continue; seen.add(pk);
+      const A = box[i], B = box[j]; if (A[0] > B[2] + t || B[0] > A[2] + t || A[1] > B[3] + t || B[1] > A[3] + t) continue;
+      if (root(i) !== root(j) && dist(bs[i], bs[j]) <= t) up[root(i)] = root(j);
+    }
+  });
+  // A minaret or bell tower joins the nearest place of worship, or building part, whose outline is within 6 m.
+  const worship = b => b.tags && (/^(mosque|church|cathedral|chapel|temple|synagogue)$/.test(b.tags.building || '') || b.tags.amenity === 'place_of_worship' || !!b.tags.religion);
+  bs.forEach((s, i) => {
+    if (K[i] !== 'spire') return;
+    const [x0, y0, x1, y1] = box[i], near = new Set(); let best = -1, bd = 6;
+    for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) (cells.get(key(cx, cy)) || []).forEach(j => near.add(j));
+    near.forEach(j => { if (!(K[j] === 'part' || (K[j] === 'bld' && worship(bs[j])))) return; const d = dist(s, bs[j]); if (d <= bd) { bd = d; best = j; } });
+    if (best >= 0 && root(i) !== root(best)) up[root(i)] = root(best);
+  });
+  const g = new Map(); bs.forEach((_, i) => { const r = root(i); (g.get(r) || g.set(r, []).get(r)).push(i); });
+  return [...g.values()].sort((a, b) => a[0] - b[0]);
+}
 function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
@@ -1652,25 +1691,37 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     if (r.car && r.width >= 4) [-1, 1].forEach(sgn => { const e = offsetLine(pts, sgn * r.width / 2); if (e.length > 1) X.lines.push({ layer: layer('Roads::Edges', [170, 170, 170]), pts: drape(e, 0.2) }); });
   }));
   M.lay.rails.filter(r => !r.tunnel).forEach(r => clipLine(r.pts, half).forEach(pts => X.lines.push({ layer: layer('Rail', [90, 90, 90]), pts: drape(pts, 0.3), name: r.kind })));
-  // Buildings: one mesh each (merged when there are very many).
+  // Buildings: one mesh each (merged when there are very many). The pieces of one building are one mesh: its parts
+  // (building:part), the minarets beside it, and a castle's wall pieces, towers and merlons (see buildingGroups).
   const bl = layer('Buildings', [235, 232, 225]), many = M.buildings.length > 4000, wl = () => layer('Buildings::Walls and towers', [205, 190, 165]), brl = () => layer('Bridges', [150, 150, 150]);
-  const mergeP = [], mergeI = [];
-  M.buildings.forEach((b, k) => {
+  const mergeP = [], mergeI = [], btris = b => { try { return b.lod2 && !nurbs ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 - 0.3, b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 - 0.3, false)]; } catch (e) { return null; } };
+  const flatMesh = tris => { const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3); tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; })); return { pos: p, idx: ix }; };
+  const single = (b, k) => {
     if (nurbs) { X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 - 0.3, z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
-    let tris; try { tris = b.lod2 && !nurbs ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 - 0.3, b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 - 0.3, false)]; } catch (e) { return; }
+    const tris = btris(b); if (!tris) return;
     if (many && !b.wall && !b.bridge) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
-    const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3);
-    tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; }));
-    const nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
+    const { pos: p, idx: ix } = flatMesh(tris), nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
     if (b.bridge) { X.meshes.push({ name: `bridge${b.tags && b.tags.name ? ' ' + b.tags.name : ''}`, layer: brl(), pos: p, idx: ix }); return; }
     if (b.wall) { X.meshes.push({ name: `${b.landmark || (b.tags.historic === 'tower' ? 'tower' : 'wall')} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix, props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2) } }); return; }
     X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.bag && b.lod2 ? ' · roof 3DBAG' : b.roof ? ` · roof ${b.roof.shape}${b.roof.guessed ? ' (guessed)' : ''}` : ''}`, layer: bl, pos: p, idx: ix,
       props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: b.known ? 'osm' : b.est || 'default', edited: !!b.edited, ...(b.use ? { use: b.use } : {}) } });
+  };
+  if (nurbs || many) M.buildings.forEach(single);
+  else buildingGroups(M.buildings).forEach(g => {
+    if (g.length === 1) return single(M.buildings[g[0]], g[0]);
+    // Several pieces: named after the largest named one (a building before a wall piece), its height from the lowest base to the highest top.
+    const bs = g.map(k => M.buildings[k]), tris = [];
+    bs.forEach(b => { const t = btris(b); if (t) for (const tr of t) tris.push(tr); });
+    if (!tris.length) return;
+    const area = b => Math.abs(ATTerrain.signedArea(b.outer)), named = bs.filter(b => (b.tags && b.tags.name) || b.landmark).sort((a, b) => !a.wall - !b.wall || area(b) - area(a));
+    const main = named.find(b => !b.wall) || named[0], z0 = Math.min(...bs.map(b => b.z0)), z1 = Math.max(...bs.map(b => b.z1)), walls = bs.every(b => b.wall);
+    const nm = main ? (main.tags && main.tags.name) || main.landmark : walls ? 'wall' : 'building ' + (g[0] + 1);
+    X.meshes.push({ name: `${nm} · ${fmtH(z1 - z0)} m · ${bs.length} pieces${bs.some(b => b.edited) ? ' (edited)' : ''}`, layer: walls ? wl() : bl, ...flatMesh(tris),
+      props: { height: +(z1 - z0).toFixed(2), base: +z0.toFixed(2), pieces: bs.length, edited: bs.some(b => b.edited) } });
   });
   if (many && mergeP.length) X.meshes.push({ name: 'buildings', layer: bl, pos: Float64Array.from(mergeP), idx: Uint32Array.from(mergeI) });
   // Trees: above 30 000 (large sites), the ones placed by rule are thinned evenly for the files; mapped ones stay.
-  const keepT = M.trees.length > 30000 ? Math.max(0, (30000 - M.trees.filter(t => t.src === 'osm').length) / M.trees.filter(t => t.src !== 'osm').length) : 1;
-  const treeList = keepT >= 1 ? M.trees : M.trees.filter(t => t.src === 'osm' || ATLand.hash(t.x, t.y, 11) < keepT);
+  const treeList = thinTrees(M.trees, 30000);
   if (trees !== 'off' && treeList.length) {
     const geo = (...gs) => { const P = [], I = []; gs.forEach(g0 => { const g = g0.index ? g0.toNonIndexed() : g0, a = g.attributes.position.array; for (let i = 0; i < a.length; i += 3) { I.push(P.length / 3); P.push(a[i], a[i + 1], a[i + 2]); } }); return { pos: Float64Array.from(P), idx: Uint32Array.from(I) }; };
     const lt = layer('Vegetation::Trees', [110, 140, 90]), ls = layer('Vegetation::Shrubs', [140, 160, 110]);
@@ -1686,6 +1737,22 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   return X;
 }
 const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+// A building cut by the square |x|, |y| <= half, as the pieces inside it: a concave outline can fall into several, and a
+// courtyard that reaches the edge opens the outline there. A cut ring by ring would leave a bridge of no width along the
+// edge, or a courtyard lying on the outline's edge, and the solid would not be closed. Outlines anticlockwise,
+// courtyards clockwise; a building wholly inside comes back as it is.
+function clipToSquare(b, half) {
+  const out = r => r.some(([x, y]) => Math.abs(x) > half || Math.abs(y) > half);
+  if (!out(b.outer) && !b.holes.some(out)) return [b];
+  const S = 1000, P = r => r.map(([x, y]) => ({ X: Math.round(x * S), Y: Math.round(y * S) })), c = new ClipperLib.Clipper(), tree = new ClipperLib.PolyTree();
+  c.AddPaths([b.outer, ...b.holes].map(P), ClipperLib.PolyType.ptSubject, true);
+  c.AddPath(P([[-half, -half], [half, -half], [half, half], [-half, half]]), ClipperLib.PolyType.ptClip, true);
+  c.Execute(ClipperLib.ClipType.ctIntersection, tree, ClipperLib.PolyFillType.pftEvenOdd, ClipperLib.PolyFillType.pftNonZero);
+  const R = p => p.map(q => [q.X / S, q.Y / S]), turn = (r, ccw) => (ATTerrain.signedArea(r) > 0) === ccw ? r : r.slice().reverse(), res = [];
+  const walk = nodes => nodes.forEach(n => { if (n.IsHole()) return; res.push({ ...b, outer: turn(R(n.Contour()), true), holes: n.Childs().map(h => turn(R(h.Contour()), false)) }); n.Childs().forEach(h => walk(h.Childs())); });
+  walk(tree.Childs());
+  return res;
+}
 // Polygon cut to the square |x|, |y| <= h (Sutherland–Hodgman); keeps the ring's orientation.
 function clipSquare(ring, h) {
   let out = ring;
@@ -1796,10 +1863,10 @@ async function viewPng() {
 
 // ---------- 3D print ----------
 // Print settings from the Export card: the scale (or a width to fit, "fit:200"), the base, a frame with the site name
-// and scale, water sunk 1 mm.
+// and scale, the water lowered 1 mm, grooves in the water, and the trees (the Trees setting of the 3D files).
 function printOpts() {
   const v = $('xStl').value, fit = /^fit:/.test(v) ? +v.slice(4) : 0;
-  return { scale: fit ? 2 * M.half * 1000 / fit : +v, fit, base: +$('xBase').value || 3, frame: $('xFrame').checked, water: $('xWaterIn').checked };
+  return { scale: fit ? 2 * M.half * 1000 / fit : +v, fit, base: +$('xBase').value || 3, frame: $('xFrame').checked, water: $('xWaterIn').checked, hatch: $('xHatch').checked, trees: $('xTree').value !== 'off' };
 }
 const printName = o => o.fit ? `${o.fit}mm` : `1to${Math.round(o.scale)}`;
 // A 5 × 7 letter font for the frame (columns, bit 0 at the top); Turkish letters are written without their marks.
@@ -1823,10 +1890,10 @@ function textBoxes(text, x0, y0, p, z0, h) {
   return out;
 }
 // A closed slab over a set of grid cells: top and bottom given per grid point, walls where the set ends.
-function cellSlab(n, inSet, P, zTop, zBot) {
+function cellSlab(nx, ny, inSet, P, zTop, zBot) {
   const tris = [], T = (i, j) => { const p = P(i, j); return [p[0], p[1], zTop(i, j)]; }, B = (i, j) => { const p = P(i, j); return [p[0], p[1], zBot(i, j)]; };
-  const has = (i, j) => i >= 0 && j >= 0 && i < n - 1 && j < n - 1 && inSet(i, j);
-  for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) {
+  const has = (i, j) => i >= 0 && j >= 0 && i < nx - 1 && j < ny - 1 && inSet(i, j);
+  for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) {
     if (!inSet(i, j)) continue;
     const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
     tris.push([T(...c[0]), T(...c[1]), T(...c[2])], [T(...c[0]), T(...c[2]), T(...c[3])], [B(...c[0]), B(...c[2]), B(...c[1])], [B(...c[0]), B(...c[3]), B(...c[2])]);
@@ -1835,28 +1902,84 @@ function cellSlab(n, inSet, P, zTop, zBot) {
   }
   return tris;
 }
+// The grooves in the water of the print: straight lines parallel to the frame, sized for a 0.4 mm nozzle (millimetres).
+const GROOVE = { w: 0.6, d: 0.4, sp: 2.5 };
+// Trees in the print: none whose crown would be under this width (mm), and at most so many.
+const TREE_MIN = 0.8, TREE_MAX = 20000;
+// Trees for the files: above max, the ones placed by rule are thinned evenly; mapped ones stay.
+function thinTrees(list, max) {
+  if (list.length <= max) return list;
+  const mapped = list.filter(t => t.src === 'osm').length, keep = Math.max(0, (max - mapped) / (list.length - mapped));
+  return list.filter(t => t.src === 'osm' || ATLand.hash(t.x, t.y, 11) < keep);
+}
+// One tree as closed low-poly solids in millimetres: a six-sided crown (a cone for conifers) on a square trunk at least
+// TREE_MIN wide; a small tree or a shrub is the crown alone. z0 is the surface under it; everything starts 0.3 mm below.
+function treeSolids(t, x, y, z0, mm) {
+  const D = 2 * t.r * mm, R = D / 2, H = Math.max(t.h * mm, D * 0.8), zb = z0 - 0.3, out = [];
+  const ring = z => Array.from({ length: 6 }, (_, k) => [x + R * Math.cos(k * Math.PI / 3), y + R * Math.sin(k * Math.PI / 3), z]);
+  const spindle = (lo, mid, hi) => { const r = ring(mid), tr = []; for (let k = 0; k < 6; k++) { const a = r[k], b = r[(k + 1) % 6]; tr.push([a, b, [x, y, hi]], [b, a, [x, y, lo]]); } return tr; };
+  const cone = (zr, hi) => { const r = ring(zr), tr = []; for (let k = 0; k < 6; k++) { const a = r[k], b = r[(k + 1) % 6]; tr.push([a, b, [x, y, hi]], [b, a, [x, y, zr]]); } return tr; };
+  const trunk = top => { const w = Math.max(TREE_MIN, D * 0.2) / 2, sq = [[x - w, y - w], [x + w, y - w], [x + w, y + w], [x - w, y + w]]; return [...ATModel.walls([sq], zb, top), ...ATModel.cap([sq], top, true), ...ATModel.cap([sq], zb, false)]; };
+  const small = D < 2 * TREE_MIN;
+  if (t.kind === 'shrub') out.push(spindle(zb, z0 + 0.4 * H, z0 + H));
+  else if (t.kind === 'conifer') { if (small) out.push(cone(zb, z0 + H)); else out.push(cone(z0 + 0.15 * H, z0 + H), trunk(z0 + 0.3 * H)); }
+  else if (small) out.push(spindle(zb, z0 + 0.5 * H, z0 + H));
+  else out.push(spindle(z0 + 0.25 * H, z0 + 0.6 * H, z0 + H), trunk(z0 + 0.5 * H));
+  return out;
+}
 // Closed print block in millimetres at 1:scale (ground with walls and a base, buildings sunk into it): the ground as one
-// shell, each building as its own closed shell. Water is sunk 1 mm into the ground when asked; the .3mf adds the water
-// filling the hollow, green areas and roads as thin coloured bodies on the ground, and the frame with its lettering.
+// shell, each building and each tree as its own closed shell. Green areas stand 0.6 mm and roads 0.4 mm above the
+// ground and water is sunk 1 mm into it when asked; all of them are separate coloured bodies in the .3mf and part of
+// the one-colour .stl (o.stl) too. The water carries shallow grooves (GROOVE) when asked: in the ground of the .stl, on
+// the water body of the .3mf. The frame with its lettering closes it.
 function printParts(scale, o = printOpts()) {
-  const T = M.T, half = M.half, vx = VX(), mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), n = Math.floor((n0 - 1) / stepN) + 1;
-  const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, tris = [], shells = [], S = half * mm, dw = 1;
-  const idx = (i, j) => Math.min(n0 - 1, j * stepN) * n0 + Math.min(n0 - 1, i * stepN), X = i => (-half + Math.min(n0 - 1, i * stepN) * T.step) * mm, Y = j => (-half + Math.min(n0 - 1, j * stepN) * T.step) * mm;
-  const cov = (x, y) => (M.cover ? M.cover.at(x / mm, y / mm) : 0), wet = new Uint8Array(n * n);
-  if (o.water) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) wet[j * n + i] = (M.sea && M.sea[idx(i, j)]) || cov(X(i), Y(j)) === ATLand.COVER.water ? 1 : 0;
-  const Zg = (i, j) => Z(T.z[idx(i, j)]) - (wet[j * n + i] ? dw : 0), P = (i, j) => [X(i), Y(j), Zg(i, j)];
-  for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1); tris.push([a, b, c], [a, c, d]); }
-  const edge = []; for (let i = 0; i < n - 1; i++) edge.push(P(i, 0)); for (let j = 0; j < n - 1; j++) edge.push(P(n - 1, j)); for (let i = n - 1; i > 0; i--) edge.push(P(i, n - 1)); for (let j = n - 1; j > 0; j--) edge.push(P(0, j));
+  const T = M.T, half = M.half, vx = VX(), mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), nx = Math.ceil((n0 - 1) / stepN) + 1;
+  const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, S = half * mm, dw = 1, C = ATLand.COVER, shells = [];
+  const src = i => Math.min(n0 - 1, i * stepN), mmAt = s => (-half + s * T.step) * mm, srcAt = y => (y / mm + half) / T.step;
+  const cov = (x, y) => (M.cover ? M.cover.at(x / mm, y / mm) : 0), xs = Float64Array.from({ length: nx }, (_, i) => mmAt(src(i)));
+  const wetAt = (i, sy, y) => (M.sea && M.sea[Math.round(sy) * n0 + src(i)]) || cov(xs[i], y) === C.water;
+  // Grid rows; with grooves also two rows close together at each edge of every groove, so its walls stand almost upright.
+  let sys = Array.from({ length: nx }, (_, j) => src(j)), grooved = false;
+  if (o.hatch) {
+    find: for (const sy of sys) for (let i = 0; i < nx; i++) if (wetAt(i, sy, mmAt(sy))) { grooved = true; break find; }
+    if (grooved) {
+      const add = [], { w, sp } = GROOVE;
+      for (let g = -S + sp / 2; g < S; g += sp) [g - w / 2, g - w / 2 + 0.02, g + w / 2 - 0.02, g + w / 2].forEach(y => { if (y > -S && y < S) add.push(srcAt(y)); });
+      sys = [...sys, ...add].sort((a, b) => a - b).filter((s, k, a) => !k || s - a[k - 1] > 1e-7);
+    }
+  }
+  // Per node: the ground (water sunk), wet (2 on a loaded sea floor, which carries no grooves) and in a groove.
+  const ny = sys.length, ys = sys.map(mmAt), N = nx * ny, wet = new Uint8Array(N), zg = new Float32Array(N), deep = new Uint8Array(N);
+  for (let k = 0; k < ny; k++) { const j0 = Math.min(n0 - 1, Math.floor(sys[k])), j1 = Math.min(n0 - 1, j0 + 1), f = sys[k] - j0;
+    for (let i = 0; i < nx; i++) { const c = src(i), z = T.z[j0 * n0 + c] * (1 - f) + T.z[j1 * n0 + c] * f, q = k * nx + i;
+      wet[q] = wetAt(i, sys[k], ys[k]) ? (M.bathy && M.sea && M.sea[Math.round(sys[k]) * n0 + c] && z < -0.01 ? 2 : 1) : 0; zg[q] = Z(z) - (o.water && wet[q] ? dw : 0); } }
+  const inGroove = y => { const g = -S + GROOVE.sp / 2 + Math.round((y + S - GROOVE.sp / 2) / GROOVE.sp) * GROOVE.sp; return Math.abs(y - g) < GROOVE.w / 2 - 1e-6; };
+  if (grooved) for (let k = 1; k < ny - 1; k++) if (inGroove(ys[k])) for (let i = 1; i < nx - 1; i++) { const q = k * nx + i; deep[q] = wet[q] === 1 && wet[q - 1] === 1 && wet[q + 1] === 1 && wet[q - nx] === 1 && wet[q + nx] === 1 ? 1 : 0; }
+  const gIn = o.stl || !o.water, gd = GROOVE.d, tris = [];
+  const Zg = (i, k) => zg[k * nx + i] - (gIn && deep[k * nx + i] ? gd : 0), P = (i, k) => [xs[i], ys[k], Zg(i, k)];
+  for (let k = 0; k + 1 < ny; k++) for (let i = 0; i + 1 < nx; i++) { const a = P(i, k), b = P(i + 1, k), c = P(i + 1, k + 1), d = P(i, k + 1); tris.push([a, b, c], [a, c, d]); }
+  const edge = []; for (let i = 0; i < nx - 1; i++) edge.push(P(i, 0)); for (let k = 0; k < ny - 1; k++) edge.push(P(nx - 1, k)); for (let i = nx - 1; i > 0; i--) edge.push(P(i, ny - 1)); for (let k = ny - 1; k > 0; k--) edge.push(P(0, k));
   edge.forEach((p, k) => { const qq = edge[(k + 1) % edge.length], a = [p[0], p[1], zb], b = [qq[0], qq[1], zb]; tris.push([a, b, qq], [a, qq, p]); tris.push([[0, 0, zb], [qq[0], qq[1], zb], [p[0], p[1], zb]]); });
   let top = -Infinity;
   M.buildings.forEach(b => { try { const z0 = Z(b.z0) - 0.4, z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); top = Math.max(top, z1); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
   // Coloured bodies on the ground, cell by cell (a cell takes the cover at its middle).
-  const cellCls = (i, j) => cov((X(i) + X(i + 1)) / 2, (Y(j) + Y(j + 1)) / 2), C = ATLand.COVER, GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
-  const allWet = (i, j) => wet[j * n + i] && wet[j * n + i + 1] && wet[(j + 1) * n + i] && wet[(j + 1) * n + i + 1];
-  const water = o.water ? cellSlab(n, allWet, (i, j) => [X(i), Y(j)], (i, j) => Zg(i, j) + dw - 0.2, Zg) : [];
-  const green = cellSlab(n, (i, j) => !allWet(i, j) && GREEN.has(cellCls(i, j)), (i, j) => [X(i), Y(j)], (i, j) => Zg(i, j) + 0.6, Zg);
-  const roads = cellSlab(n, (i, j) => !allWet(i, j) && cellCls(i, j) === C.road, (i, j) => [X(i), Y(j)], (i, j) => Zg(i, j) + 0.4, Zg);
+  const cellCls = (i, k) => cov((xs[i] + xs[i + 1]) / 2, (ys[k] + ys[k + 1]) / 2), GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
+  const allWet = (i, k) => wet[k * nx + i] && wet[k * nx + i + 1] && wet[(k + 1) * nx + i] && wet[(k + 1) * nx + i + 1], XY = (i, k) => [xs[i], ys[k]];
+  const water = o.water && !o.stl ? cellSlab(nx, ny, allWet, XY, (i, k) => zg[k * nx + i] + dw - 0.2 - (deep[k * nx + i] ? gd : 0), Zg) : [];
+  const green = cellSlab(nx, ny, (i, k) => !allWet(i, k) && GREEN.has(cellCls(i, k)), XY, (i, k) => Zg(i, k) + 0.6, Zg);
+  const roads = cellSlab(nx, ny, (i, k) => !allWet(i, k) && cellCls(i, k) === C.road, XY, (i, k) => Zg(i, k) + 0.4, Zg);
   for (const t of tris) for (const p of t) top = Math.max(top, p[2]);
+  // Trees on what is under them (ground, a green area or a road), none in the water; too small ones left out.
+  const trees = []; let treesLeft = 0;
+  if (o.trees && M.trees.length) {
+    const seek = (a, v) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= v) lo = m; else hi = m - 1; } return lo; };
+    const surf = (x, y) => { const i = seek(xs, x), k = seek(ys, y), u = Math.min(1, Math.max(0, (x - xs[i]) / (xs[i + 1] - xs[i]))), v = Math.min(1, Math.max(0, (y - ys[k]) / (ys[k + 1] - ys[k]))), q = k * nx + i;
+      if (wet[q] || wet[q + 1] || wet[q + nx] || wet[q + nx + 1]) return null;
+      const c = cov(x, y); return zg[q] * (1 - u) * (1 - v) + zg[q + 1] * u * (1 - v) + zg[q + nx] * (1 - u) * v + zg[q + nx + 1] * u * v + (GREEN.has(c) ? 0.6 : c === C.road ? 0.4 : 0); };
+    const big = M.trees.filter(t => Math.abs(t.x) < half && Math.abs(t.y) < half && 2 * t.r * mm >= TREE_MIN), list = thinTrees(big, TREE_MAX);
+    treesLeft = M.trees.length - list.length;
+    list.forEach(t => { const x = t.x * mm, y = t.y * mm, z0 = surf(x, y); if (z0 == null) { treesLeft++; return; } treeSolids(t, x, y, z0, mm).forEach(s => { trees.push(s); for (const tr of s) top = Math.max(top, tr[2][2]); }); });
+  }
   // The frame: a rim around the block, 1 mm over its highest edge; the south side is wider and carries the name and scale.
   let frame = [], text = [], fw = 0, fs = 0;
   if (o.frame) {
@@ -1870,27 +1993,63 @@ function printParts(scale, o = printOpts()) {
     if (p >= 0.5) text = textBoxes(label, -S - fw + 4, -S - fs + (fs - 7 * p) / 2, p, ez - 0.01, 0.8);
     top = Math.max(top, ez + (text.length ? 0.8 : 0));
   }
-  return { ground: tris, buildings: shells, water, green, roads, frame, text, size: [2 * S + 2 * fw, 2 * S + fw + fs, top - zb], scale: o.scale };
+  return { ground: tris, buildings: shells, water, green, roads, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), frame, text, size: [2 * S + 2 * fw, 2 * S + fw + fs, top - zb], scale: o.scale, mm };
 }
 function printStl(scale, o = printOpts()) {
-  const pp = printParts(scale || o.scale, o);
-  return ATModel.stl({ parts: [{ tris: pp.ground }, ...pp.buildings.map(tris => ({ tris })), ...(pp.frame.length ? [{ tris: pp.frame }] : []), ...pp.text.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${Math.round(pp.scale)}, Z up` });
+  const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);
+  return ATModel.stl({ parts: [{ tris: pp.ground }, ...one(pp.green), ...one(pp.roads), ...pp.buildings.map(tris => ({ tris })), ...pp.trees.map(tris => ({ tris })), ...one(pp.frame), ...pp.text.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${Math.round(pp.scale)}, Z up` });
+}
+// The bodies of the .3mf, each one filament colour (also the colours of the print preview).
+function printBodies(pp) {
+  return [{ name: 'Ground', color: [205, 200, 188], shells: [pp.ground] }, { name: 'Buildings', color: [235, 232, 225], shells: pp.buildings },
+    { name: 'Water', color: [110, 160, 190], shells: pp.water.length ? [pp.water] : [] }, { name: 'Green', color: [150, 172, 120], shells: pp.green.length ? [pp.green] : [] },
+    { name: 'Roads', color: [120, 118, 112], shells: pp.roads.length ? [pp.roads] : [] }, { name: 'Trees', color: [92, 128, 78], shells: pp.trees },
+    { name: 'Frame', color: [196, 170, 120], shells: pp.frame.length ? [pp.frame] : [] }, { name: 'Lettering', color: [40, 38, 34], shells: pp.text }];
 }
 function print3mf(scale, o = printOpts()) {
   const pp = printParts(scale || o.scale, o);
-  return ATExport.write3mf([{ name: 'Ground', color: [205, 200, 188], shells: [pp.ground] }, { name: 'Buildings', color: [235, 232, 225], shells: pp.buildings },
-    { name: 'Water', color: [110, 160, 190], shells: pp.water.length ? [pp.water] : [] }, { name: 'Green', color: [150, 172, 120], shells: pp.green.length ? [pp.green] : [] },
-    { name: 'Roads', color: [120, 118, 112], shells: pp.roads.length ? [pp.roads] : [] }, { name: 'Frame', color: [196, 170, 120], shells: pp.frame.length ? [pp.frame] : [] },
-    { name: 'Lettering', color: [40, 38, 34], shells: pp.text }], { title: `${M.site.name || 'Site'} 1:${Math.round(pp.scale)}` });
+  return ATExport.write3mf(printBodies(pp), { title: `${M.site.name || 'Site'} 1:${Math.round(pp.scale)}` });
 }
 // The size of the print, under the settings (without building the meshes).
 function printNote() {
   const el = $('printNote'); if (!el) return;
   if (!M) { el.textContent = ''; return; }
   const o = printOpts(), mm = 1000 / o.scale, S = 2 * M.half * mm, top = Math.max(M.T.max - M.T.min, ...M.buildings.map(b => b.z1 - M.T.min)) * VX() * mm + 0.6 + o.base;
-  el.textContent = `${Math.round(S + (o.frame ? 10 : 0))} × ${Math.round(S + (o.frame ? 17 : 0))} × ${Math.round(top)} mm · 1:${Math.round(o.scale).toLocaleString('en-US')} · heights × ${VX()} · base ${o.base} mm` + (S > 256 ? ' · larger than most print beds' : '');
+  const small = o.trees ? M.trees.filter(t => 2 * t.r * mm < TREE_MIN).length : 0;
+  el.textContent = `${Math.round(S + (o.frame ? 10 : 0))} × ${Math.round(S + (o.frame ? 17 : 0))} × ${Math.round(top)} mm · 1:${Math.round(o.scale).toLocaleString('en-US')} · heights × ${VX()} · base ${o.base} mm` + (S > 256 ? ' · larger than most print beds' : '')
+    + (!small ? '' : small === M.trees.length ? ' · the trees are too small to print at this scale and are left out' : ` · ${small.toLocaleString('en-US')} trees too small to print at this scale are left out`);
 }
-['xStl', 'xBase', 'xFrame', 'xWaterIn'].forEach(id => $(id).addEventListener('change', printNote));
+// Print preview: the bodies of the .3mf in the 3D view in their filament colours, in place of the model.
+function modelShow() { return { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked }; }
+function dropPrintPreview() { if (parts.print) { world.remove(parts.print); disposeGroup(parts.print); parts.print = null; } }
+function printPreview() {
+  if (!M) return;
+  const on = $('xPreview').checked;
+  dropPrintPreview(); $('printPrevNote').hidden = !on;
+  if (on && $('lExplode').checked) { $('lExplode').checked = false; explode(); }
+  Object.entries(modelShow()).forEach(([k, v]) => { if (parts[k]) parts[k].visible = on ? false : v; });
+  if (on) {
+    const o = printOpts(), pp = printParts(o.scale, o), gr = new THREE.Group(), bodies = printBodies(pp).filter(b => b.shells.length);
+    bodies.forEach(b => {
+      let n = 0; b.shells.forEach(s => { n += s.length; });
+      const a = new Float32Array(n * 9); let q = 0;
+      b.shells.forEach(s => s.forEach(t => t.forEach(p => { a[q++] = p[0]; a[q++] = p[1]; a[q++] = p[2]; })));
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(`rgb(${b.color.join(',')})`), roughness: 1 })); m.castShadow = m.receiveShadow = true; gr.add(m);
+    });
+    // Millimetres back to the metres of the view: the print's ground meets the model's ground.
+    gr.scale.setScalar(1 / pp.mm); gr.position.z = (M.T.min - M.zRef) * VX() - 0.6 / pp.mm;
+    parts.print = gr; world.add(gr);
+    const f = v => Math.round(v).toLocaleString('en-US'), names = bodies.map(b => b.name.toLowerCase());
+    $('printPrevNote').textContent = `This is the .3mf as it will be written: ${f(pp.size[0])} × ${f(pp.size[1])} × ${f(pp.size[2])} mm at 1:${f(pp.scale)}, in ${bodies.length} bodies (${names.join(', ')}), with ${f(pp.buildings.length)} buildings`
+      + `${pp.trees.length ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''} The .stl has the same shape in one colour.`;
+  }
+  requestRender();
+}
+let prevT = null; const prevLater = () => { if (!$('xPreview').checked) return; clearTimeout(prevT); prevT = setTimeout(printPreview, 150); };
+$('xPreview').addEventListener('change', printPreview);
+['xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xTree'].forEach(id => $(id).addEventListener('change', prevLater));
+['xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xTree'].forEach(id => $(id).addEventListener('change', printNote));
 
 function geoTiff(arr) {
   const T = M.T, n = T.n, Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half - T.step / 2, M.half + T.step / 2);
@@ -2342,7 +2501,8 @@ function explode() {
   if (!M) return;
   const on = $('lExplode').checked; $('lExpBox').hidden = !on;
   if (parts.plates) { world.remove(parts.plates); disposeGroup(parts.plates); parts.plates = null; }
-  const show = { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked };
+  if (on && $('xPreview').checked) { $('xPreview').checked = false; $('printPrevNote').hidden = true; dropPrintPreview(); }
+  const show = modelShow();
   Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = on ? false : v; });
   if (on) {
     let L; try { L = laser(); } catch (e) { $('lExplode').checked = false; $('lExpBox').hidden = true; Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); alert(e.why || e.message); return; }
@@ -2662,7 +2822,7 @@ $('filesClear').addEventListener('click', () => {
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xGeom', 'pPaper', 'pOrient', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
@@ -2925,6 +3085,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { printParts, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { printParts, printPreview, printBodies, buildingGroups, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);
