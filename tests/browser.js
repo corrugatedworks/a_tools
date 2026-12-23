@@ -638,15 +638,16 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         { outer: sq(200, 0, 30), holes: [], tags: { building: 'mosque' } }, { outer: sq(204, 30, 3), holes: [], wall: true, spire: 'minaret', tags: {} }, { outer: sq(210, 10, 8), holes: [], tags: { 'building:part': 'yes' } },
         { outer: sq(300, 0, 3), holes: [], wall: true, spire: 'minaret', tags: {} }];
       out.groups = TM.buildingGroups(B).map(g => g.join('+'));
-      // Smooth ground (light by default): the model's ground differs from the measured one kept for the files, which say so.
+      // Sudden jumps eased in the model (the shore of the flat sea here): some nodes differ from the measured ground kept
+      // for the drawings and GIS files, and the 3D file note says so.
       let dz = 0; for (let k = 0; k < M.T.z.length; k++) dz = Math.max(dz, Math.abs(M.T.z[k] - M.Tx.z[k]));
-      out.smooth = { level: M.smoothed, dz: +dz.toFixed(2), note: /ground as measured/.test(TM.exportScene().note) };
+      out.smooth = { eased: M.eased, dz: +dz.toFixed(2), note: /sudden jumps in the ground eased/.test(TM.exportScene().note) };
       return out;
     });
     ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && pt.stlTris === pt.need
       && /too small to print/.test(pt.note) && pt.prev.shown && !pt.prev.model && /as it will be written/.test(pt.prev.note) && pt.prev.gone
-      && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.smooth.level === 'light' && pt.smooth.dz > 0 && pt.smooth.note,
-      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with green, roads and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}; smooth ground ${JSON.stringify(pt.smooth)}`);
+      && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
+      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with green, roads and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
@@ -1077,7 +1078,6 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.evaluate(() => { document.querySelector('#size button[data-v="250"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
     const bag = await p.evaluate(() => {
-      document.getElementById('xGround').value = 'smooth';   // the file's ground as in the model, so the heights compare with it
       const M = TM.M, row = document.getElementById('p-lod2'), X = TM.exportScene(), ms = X.meshes.filter(m => /roof 3DBAG/.test(m.name)), b1 = M.buildings.find(b => b.gid === 'nl1');
       const zr = m => { let lo = Infinity, hi = -Infinity; for (let i = 2; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); } return [lo, hi]; };
       const mid = m => { let x = 0, y = 0; for (let i = 0; i < m.pos.length; i += 3) { x += m.pos[i]; y += m.pos[i + 1]; } return Math.hypot(x, y) / (m.pos.length / 3); };
@@ -1085,7 +1085,6 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const out = { row: !row.hidden && row.textContent, lod2: M.lod2, shapes: M.buildings.filter(b => b.lod2).length, edge: M.buildings.filter(b => b.bag && !b.lod2).map(b => b.gid).join(), meshes: ms.length, rise: +(hi - b1.z0).toFixed(2), zm: +(b1.zm - b1.z0).toFixed(2), foot: +(lo - b1.z0).toFixed(2),
         gj: gj.features.filter(f => f.properties.bag_id).map(f => f.properties.roof_shape + ':' + f.properties.height_source).join(), attr: /3DBAG/.test(gj.attribution), rep: /Buildings with their roof shape \(3DBAG LoD 2\.2\)/.test(document.getElementById('stats').textContent), info: TM.infoAt({ x: 0, y: 0, z: 0 }).replace(/<[^>]+>/g, ' ') };
       TM.setHeight(b1, 18); const m2 = TM.exportScene().meshes.find(m => /\(edited\) · roof 3DBAG/.test(m.name)); out.edited = m2 ? +(zr(m2)[1] - b1.z0).toFixed(2) : null;
-      document.getElementById('xGround').value = 'measured';
       return out;
     });
     ok(ui0.lod && ui0.tk && bagAsked > 0 && /3 buildings/.test(bag.row) && bag.lod2 && bag.lod2.n === 2 && bag.lod2.all === 3 && bag.shapes === 2 && bag.edge === 'nl3' && bag.meshes === 2 && Math.abs(bag.rise - bag.zm - 9) < 0.05 && Math.abs(bag.foot + 0.3) < 0.05 && bag.edited === 18

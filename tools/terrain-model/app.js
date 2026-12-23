@@ -212,11 +212,11 @@ async function build(opts = {}) {
   const Tn = { ...T0, z: Float32Array.from(T0.z) };
   if (seaMask) for (let k = 0; k < Tn.z.length; k++) if (seaMask[k]) Tn.z[k] = 0;
   ATTerrain.stats(Tn);
-  // Smooth ground (for the look of the model) softens the natural ground before it is shaped, so pads, benches and
-  // beds stay crisp on it; the sea keeps its level.
-  const smoothed = SMOOTH[$('gSmooth').value] ? $('gSmooth').value : '';
-  const T = ATTerrain.stats({ ...Tn, z: smoothed ? smoothGround(Tn, seaMask) : Float32Array.from(Tn.z) });
-  const shaped = smoothed ? [`ground smoothed (${smoothed})`] : [];
+  // Sudden jumps eased for the model before it is shaped (pads, benches and beds stay crisp on it): the shore of a flat
+  // sea becomes a bank along the real coastline, and steps and teeth anywhere else join the ground around them. Smooth
+  // slopes and the sea keep their heights; the analysis keeps the natural ground (Tn).
+  const ease = easeGround(Tn, seaMask, lay.sea), T = ATTerrain.stats({ ...Tn, z: ease.z });
+  const shaped = ease.n ? [`${ease.n.toLocaleString('en-US')} nodes of sudden jumps eased`] : [];
   const benchRoads = lay.roads.filter(r => r.car && !r.bridge && !r.tunnel && !r.area).map(r => ({ pts: r.pts, width: r.width })), beds = lay.waterways.filter(w => !w.tunnel);
   if ($('rBench').checked && lay.roads.length) { ATTerrain.benches(T, benchRoads); shaped.push('road benches'); }
   if ($('rChan').checked && lay.waterways.length) { ATTerrain.channels(T, beds); shaped.push('stream beds'); }
@@ -245,9 +245,9 @@ async function build(opts = {}) {
   // Sea floor under the sea (the model ground only; the analysis keeps the sea at 0 m).
   let seaDepth = 0;
   if (BA && seaMask) { seaDepth = ATOpen.seaFloor(T, seaMask, BA); ATTerrain.stats(T); shaped.push(`sea floor to ${Math.round(seaDepth)} m`); }
-  // With smooth ground, Tx is the same shaping on the measured ground, for the 3D and GIS files (the analysis uses Tn).
+  // Tx: the same shaping on the measured ground, for the drawings and GIS files (the analysis uses Tn).
   let Tx = T;
-  if (smoothed) {
+  if (ease.n) {
     Tx = ATTerrain.stats({ ...Tn, z: Float32Array.from(Tn.z) });
     if ($('rBench').checked && lay.roads.length) ATTerrain.benches(Tx, benchRoads);
     if ($('rChan').checked && lay.waterways.length) ATTerrain.channels(Tx, beds);
@@ -283,7 +283,7 @@ async function build(opts = {}) {
   }
   if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
   ED.site = { lat: o.lat, lng: o.lng };
-  M = { site: o, half, T, Tx, smoothed, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, outlineCover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo) };
+  M = { site: o, half, T, Tx, eased: ease.n, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, outlineCover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo) };
   M.interval = autoInterval(rep.relief);
   applyEdits();
   buildScene();
@@ -427,13 +427,15 @@ function placeList(OV, WD, o, half) {
   ((OV && OV.places) || []).slice().sort((a, b) => b.rank - a.rank || b.conf - a.conf).forEach(p => { if (NOT_A_PLACE.test(p.name)) return; const [x, y] = Lc.xy(p.lat, p.lon); add({ name: p.name, kind: p.kind, x, y, src: 'overture', tier: p.rank >= 3 ? 2 : 3 }); });
   return out;
 }
-// Smooth ground: the steps a coarse elevation source leaves on ridges and shores soften (edge-aware, so cliffs and
-// terraces stay). The strength is a spread in metres, so it does the same at every grid step, and a height difference
-// over which neighbours stop pulling on each other. The sea keeps its level. Gives new heights.
-const SMOOTH = { light: { spread: 10, sigma: 3 }, medium: { spread: 20, sigma: 6 } };
-function smoothGround(Tn, seaMask) {
-  const sm = SMOOTH[$('gSmooth').value], passes = Math.max(1, Math.min(60, Math.round(2 * (sm.spread / Tn.step) ** 2)));
-  return ATTerrain.smoothHeights(Tn, { passes, sigma: sm.sigma, fixed: seaMask });
+// Sudden jumps in the ground eased for the model: first the shore of a flat sea (a bank about two grid steps wide,
+// at least 5 m, along the coastline), then every step, tooth or wall left (a slope break over 0.5 m between neighbours
+// on a fine grid, more on coarse ones, where the ground itself bends more between nodes). Gives the heights and how
+// many nodes changed.
+function easeGround(Tn, seaMask, seaPolys) {
+  const s = Tn.step, bank = ATTerrain.shoreBank(Tn, seaMask, seaPolys, Math.max(5, 2 * s));
+  const r = ATTerrain.easeJumps({ ...Tn, z: bank }, { thr: Math.max(0.5, 0.02 * s * s), fixed: seaMask });
+  let n = 0; for (let k = 0; k < r.z.length; k++) if (Math.abs(r.z[k] - Tn.z[k]) > 0.01) n++;
+  return { z: r.z, n };
 }
 // 0/1 mask of the grid nodes inside polygons or under lines (drawn on a canvas, one pixel per node).
 function maskOf(T, polys, lines = []) {
@@ -1566,7 +1568,7 @@ function dataQuality() {
   const lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate';
   const T = M.T, lid = /lidar/.test(T.src);
   rows.push(['Ground', lid ? 'measured' : T.ground === 'bare' ? 'derived' : 'measured', T.src + (lid ? '' : T.ground === 'bare' ? ': roofs and trees taken out by a model' : ': a surface model (roofs and trees raise it in towns and woods)')
-    + (M.smoothed ? `. The model's ground is smoothed (${M.smoothed}) for its look. The analysis, the drawings and the GIS files keep the measured heights, and so do the 3D files unless their Ground is set to smoothed` : '')]);
+    + (M.eased ? `. Sudden jumps between neighbouring points (steps, teeth, the wall along a flat sea) are eased into the ground around them on ${(100 * M.eased / M.T.z.length).toFixed(1)}% of the points of the model, its 3D files, print and laser; smooth slopes keep their heights, and the analysis, the drawings and the GIS files use the measured heights` : '')]);
   const b = M.buildings.filter(x => !x.wall && !x.bridge), n = b.length;
   if (n) {
     const ownB = b.filter(isOwn), ownH = ownB.filter(x => x.known).length, mapped = b.filter(x => (x.known || x.est === '3dbag') && !isOwn(x)).length, lm = b.filter(x => !x.known && (x.est === 'wikidata' || x.est === 'landmark rule')).length, ed = b.filter(x => x.edited).length;
@@ -1652,15 +1654,13 @@ function buildingGroups(bs) {
   const g = new Map(); bs.forEach((_, i) => { const r = root(i); (g.get(r) || g.set(r, []).get(r)).push(i); });
   return [...g.values()].sort((a, b) => a[0] - b[0]);
 }
-// The ground of the 3D and GIS files: as measured (with pads, benches and beds), or smoothed as in the model when asked.
-const fileGround = () => (M.smoothed && $('xGround').value === 'smooth' ? M.T : M.Tx);
 function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
-  const T = fileGround(), n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
+  const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
   const P = utm ? (x, y, z) => { const ll = Lc.ll(x, y), u = ATUtm.toUtm(ll.lat, ll.lng, zone, south); return [u.e, u.n, z]; } : (x, y, z) => [x, y, z];
   const ground = (x, y) => ATTerrain.at(T, x, y);
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
-  const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.smoothed ? (T === M.T ? `, ground smoothed (${M.smoothed}) as in the model` : ', ground as measured (not smoothed)') : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
+  const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.eased ? ', sudden jumps in the ground eased as in the model' : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
     P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
   // Where the file sits on the map, for the writers that keep coordinates near 0, 0 (glTF, Collada, IFC) and Rhino's
   // location: the UTM point of the site, the CRS, and true north in file coordinates (grid north differs from it).
@@ -1719,12 +1719,10 @@ function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   // Buildings: one mesh each (merged when there are very many). The pieces of one building are one mesh: its parts
   // (building:part), the minarets beside it, and a castle's wall pieces, towers and merlons (see buildingGroups).
   const bl = layer('Buildings', [235, 232, 225]), many = M.buildings.length > 4000, wl = () => layer('Buildings::Walls and towers', [205, 190, 165]), brl = () => layer('Bridges', [150, 150, 150]);
-  // On the measured ground of the files (smooth ground in the model), each building moves with the ground under it.
-  const lift = b => { if (T === M.T) return b; const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], d = ATTerrain.at(T, c[0], c[1]) - ATTerrain.at(M.T, c[0], c[1]); return Math.abs(d) < 0.005 ? b : { ...b, z0: b.z0 + d, z1: b.z1 + d, ...(b.zm != null ? { zm: b.zm + d } : {}) }; };
-  const mergeP = [], mergeI = [], btris = b0 => { const b = lift(b0); try { return b.lod2 && !nurbs ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 - 0.3, b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 - 0.3, false)]; } catch (e) { return null; } };
+  const mergeP = [], mergeI = [], btris = b => { try { return b.lod2 && !nurbs ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 - 0.3, b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 - 0.3, false)]; } catch (e) { return null; } };
   const flatMesh = tris => { const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3); tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; })); return { pos: p, idx: ix }; };
   const single = (b, k) => {
-    if (nurbs) { const bz = lift(b); X.extrusions.push({ outer: b.outer, holes: b.holes, z0: bz.z0 - 0.3, z1: bz.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
+    if (nurbs) { X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 - 0.3, z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? (b.landmark || 'wall') : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
     const tris = btris(b); if (!tris) return;
     if (many && !b.wall && !b.bridge) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
     const { pos: p, idx: ix } = flatMesh(tris), nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
@@ -2849,7 +2847,7 @@ $('filesClear').addEventListener('click', () => {
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xGround', 'gSmooth', 'xGeom', 'pPaper', 'pOrient', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
@@ -2990,7 +2988,7 @@ const sizeText = () => SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m';
 // The setup panel folds to a strip of its steps once there is a model. The main action then says Rebuild, and is
 // lit when a setting that the build reads (site, size, detail, data, shaping) differs from the model's.
 const strip = ATools.panelStrip('.tool > .panel');
-const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'gSmooth', 'bDefH', 'bFloorH'];
+const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
 const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 let builtSig = null;
 function buildState() {

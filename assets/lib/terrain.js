@@ -246,23 +246,58 @@ function benches(T, roads, { shoulder = 3 } = {}) {
   });
   return stats(T);
 }
-// Edge-aware smoothing of the heights, for the look of the model: binomial 3 × 3 passes whose weights fall off with
-// the height difference (sigma metres), so cliffs and terraces stay while the steps of a coarse elevation source soften.
-// Nodes in fixed (the sea) neither change nor pull on their neighbours. Returns new heights; T is not changed.
-function smoothHeights(T, { passes = 1, sigma = 3, fixed = null } = {}) {
-  const n = T.n, W = [1, 2, 1]; let a = Float32Array.from(T.z), b = new Float32Array(a.length);
-  for (let p = 0; p < passes; p++) {
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * n + i; if (fixed && fixed[k]) { b[k] = a[k]; continue; }
-      const z = a[k]; let s = 0, w = 0;
-      for (let dj = -1; dj <= 1; dj++) { const jj = j + dj; if (jj < 0 || jj >= n) continue;
-        for (let di = -1; di <= 1; di++) { const ii = i + di; if (ii < 0 || ii >= n) continue; const q = jj * n + ii; if (fixed && fixed[q]) continue;
-          const d = (a[q] - z) / sigma, ww = W[di + 1] * W[dj + 1] * Math.exp(-d * d); s += ww * a[q]; w += ww; } }
-      b[k] = s / w;
-    }
-    [a, b] = [b, a];
+// The shore of a flat sea: next to the sea the grid steps from the land's height down to sea level node by node,
+// which leaves a wall of teeth along the coast. Land nodes closer than width metres to the coastline (the sea polygons'
+// edges, not the square's edge) are eased down to the sea's level with the distance, so the drop becomes a smooth bank
+// that follows the real coastline. Every other node keeps its height. Returns new heights; T is not changed.
+function shoreBank(T, seaMask, polys, width) {
+  const n = T.n, s = T.step, half = T.half, z = Float32Array.from(T.z);
+  if (!seaMask || !polys || !polys.length || !(width > 0)) return z;
+  const side = (a, b) => [0, 1].some(c => Math.abs(Math.abs(a[c]) - half) < 0.01 && Math.abs(Math.abs(b[c]) - half) < 0.01 && Math.sign(a[c]) === Math.sign(b[c]));
+  const segs = []; polys.forEach(pg => [pg.outer, ...(pg.holes || [])].forEach(r => r.forEach((p, i) => { const q = r[(i + 1) % r.length]; if (!side(p, q)) segs.push([p, q]); })));
+  const C = Math.max(width, 10), cells = new Map(), key = (i, j) => i * 100003 + j;
+  segs.forEach((sg, k) => { const [p, q] = sg; for (let i = Math.floor((Math.min(p[0], q[0]) - width) / C); i <= Math.floor((Math.max(p[0], q[0]) + width) / C); i++) for (let j = Math.floor((Math.min(p[1], q[1]) - width) / C); j <= Math.floor((Math.max(p[1], q[1]) + width) / C); j++) { const kk = key(i, j); (cells.get(kk) || cells.set(kk, []).get(kk)).push(k); } });
+  const segD = (x, y, [a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0; return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); };
+  const R = Math.ceil(width / s) + 1;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = j * n + i; if (seaMask[k]) continue;
+    let near = false, sea = 0;
+    for (let dj = -R; dj <= R && !near; dj++) for (let di = -R; di <= R; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < n && jj < n && seaMask[jj * n + ii]) { near = true; sea = T.z[jj * n + ii]; break; } }
+    if (!near) continue;
+    const x = -half + i * s, y = -half + j * s; let d = Infinity;
+    (cells.get(key(Math.floor(x / C), Math.floor(y / C))) || []).forEach(q => { d = Math.min(d, segD(x, y, segs[q])); });
+    if (d < width) z[k] = sea + (z[k] - sea) * smooth01(d / width);
   }
-  return a;
+  return z;
+}
+// Sudden jumps in the ground (a step, a tooth, a wall between neighbours) eased away; smooth slopes stay as they are.
+// A node is a jump where the slope breaks: the second difference to its neighbours (along the rows, the columns and
+// the diagonals) is over thr metres. Those nodes and a ring of ring nodes around them are relaxed to the mean of
+// their neighbours (iters passes), so they join the ground around them; nodes in fixed (the sea) neither change nor
+// stop pulling. Every other node keeps its height, and a plain slope is unchanged by the mean. Returns new heights
+// and how many nodes were eased; T is not changed.
+function easeJumps(T, { thr = 0.5, ring = 2, iters = 40, fixed = null } = {}) {
+  const n = T.n, N = n * n, z = Float32Array.from(T.z), flag = new Uint8Array(N);
+  const D = [[1, 0, 1], [0, 1, 1], [1, 1, 0.5], [1, -1, 0.5]];
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    const k = j * n + i; if (fixed && fixed[k]) continue;
+    for (const [dx, dy, w] of D) { const a = k - dy * n - dx, b = k + dy * n + dx; if (Math.abs(z[a] - 2 * z[k] + z[b]) * w > thr) { flag[k] = 1; break; } }
+  }
+  let front = []; for (let k = 0; k < N; k++) if (flag[k]) front.push(k);
+  for (let r = 0; r < ring; r++) {
+    const next = [];
+    front.forEach(k => { const i = k % n, j = (k - i) / n; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const q = jj * n + ii; if (!flag[q] && !(fixed && fixed[q])) { flag[q] = 1; next.push(q); } } });
+    front = next;
+  }
+  const list = []; for (let k = 0; k < N; k++) if (flag[k]) list.push(k);
+  const W = [1, 2, 1], nx = new Float32Array(list.length);
+  for (let it = 0; it < iters; it++) {
+    list.forEach((k, m) => { const i = k % n, j = (k - i) / n; let s = 0, w = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const ww = W[di + 1] * W[dj + 1]; s += ww * z[jj * n + ii]; w += ww; }
+      nx[m] = s / w; });
+    list.forEach((k, m) => { z[k] = nx[m]; });
+  }
+  return { z, eased: list.length };
 }
 // Stream and river beds: the profile never rises downstream (OSM draws waterways downstream), cut `depth` metres.
 function channels(T, ways) {
@@ -545,5 +580,5 @@ function report(T, A) {
   return { min: T.min, max: T.max, mean: sum / N, relief: T.max - T.min, meanSlope: sl / N, classes: cls.map(c => c / N), aspects: asp.map(c => c / N) };
 }
 
-window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, benches, channels, smoothHeights, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
+window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, benches, channels, shoreBank, easeJumps, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
 })();

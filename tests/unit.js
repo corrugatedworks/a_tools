@@ -176,14 +176,23 @@ const T5 = cone(101, 4, (x, y) => 100 - 0.05 * x + 3 * Math.sin(x / 15));
 TR.channels(T5, [{ pts: [[-180, 0], [180, 0]], width: 4, depth: 1 }]);
 const bed = [...Array(36)].map((_, i) => TR.at(T5, -175 + i * 10, 0));
 ok(bed.every((z, i) => !i || z <= bed[i - 1] + 0.05), 'stream bed never rises downstream');
-// Smooth ground: on a slope with 1 m steps (a coarse source) and a 20 m cliff, the steps soften, the cliff stays, the
-// sea (fixed) keeps its height and does not pull the shore down; T itself is not changed.
+// Sudden jumps: land at 8 m beside a flat sea whose mask steps node by node along a diagonal coast becomes a bank that
+// follows the real coastline (no node of the wall left at full height next to the sea), the sea stays at 0 m, ground
+// away from the coast keeps its height; a 3 m step on a plain slope is eased, the slope itself is not changed.
 {
-  const T7 = cone(61, 5, (x, y) => (x < 0 ? 0 : 20 + Math.floor(y / 10))), sea = Uint8Array.from(T7.z, (_, k) => (k % 61 < 20 ? 1 : 0)), before = Float32Array.from(T7.z);
-  const S7 = TR.smoothHeights(T7, { passes: 8, sigma: 3, fixed: sea }), n = 61, rough = z => { let s = 0, c = 0; for (let j = 5; j < 55; j++) for (let i = 35; i < 55; i++) { const k = j * n + i; s += Math.abs(z[k + n] - 2 * z[k] + z[k - n]); c++; } return s / c; };
-  const shore = [...Array(n)].every((_, j) => S7[j * n + 30] > before[j * n + 30] - 1.5 && S7[j * n + 28] < 1), seaKept = [...sea].every((v, k) => !v || S7[k] === before[k]);
-  ok(rough(S7) < rough(before) * 0.6 && shore && seaKept && T7.z.every((v, k) => v === before[k]),
-    `smooth ground: steps softened (curvature ${rough(before).toFixed(2)} → ${rough(S7).toFixed(2)}), the 20 m cliff stays within 1.5 m at its top and the low land at its foot, the sea untouched`);
+  const n = 61, st = 2.5, h = (n - 1) * st / 2, T8 = cone(n, st, () => 8), sea = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = -h + i * st, y = -h + j * st; if (x + 0.5 * y < -10) { sea[j * n + i] = 1; T8.z[j * n + i] = 0; } }
+  const coast = [{ outer: [[-h - 50, -h - 50], [-10 + 0.5 * (h + 50), -h - 50], [-10 - 0.5 * (h + 50), h + 50], [-h - 50, h + 50]], holes: [] }];
+  const B = TR.shoreBank(T8, sea, coast, 5), E = TR.easeJumps({ ...T8, z: B }, { thr: 0.5, fixed: sea }).z;
+  let wall = 0, far = true, seaOk = true;
+  for (let j = 2; j < n - 2; j++) for (let i = 2; i < n - 2; i++) { const k = j * n + i, x = -h + i * st, y = -h + j * st, d = (x + 0.5 * y + 10) / Math.hypot(1, 0.5);
+    if (sea[k]) { if (E[k] !== 0) seaOk = false; continue; }
+    if (d < 1.5 && E[k] > 6) wall++;
+    if (d > 15 && Math.abs(E[k] - 8) > 1e-6) far = false; }
+  const T9 = cone(n, st, (x, y) => 0.3 * x + (y > 0 ? 3 : 0)), E9 = TR.easeJumps(T9, { thr: 0.5 }), row = j => T9.z[j * n + 40] - T9.z[j * n + 20];
+  let step = 0; for (let j = 1; j < n; j++) step = Math.max(step, Math.abs(E9.z[j * n + 30] - E9.z[(j - 1) * n + 30])); const slope = Math.abs((E9.z[10 * n + 40] - E9.z[10 * n + 20]) - row(10));
+  ok(wall === 0 && seaOk && far && step < 1.5 && slope < 1e-4 && E9.eased > 0,
+    `sudden jumps: the coast wall becomes a bank (${wall} nodes left at the top next to the sea), the sea at 0 m, ground 15 m inland unchanged; a 3 m step eased to at most ${step.toFixed(2)} m between neighbours, the plain slope unchanged`);
 }
 // Flow: on a tilted valley the main flow line runs down the valley floor.
 const T6 = cone(81, 10, (x, y) => 200 - 0.05 * y + 0.002 * x * x);
