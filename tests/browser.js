@@ -601,36 +601,37 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       let objs = 0; tm.traverse(c => { if (c.isMesh) objs++; });
       const note = document.getElementById('printNote').textContent;
       set('xStl', '5000'); set('xFrame', false);
-      return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.roads, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note,
+      return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.woods, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note,
         dq: document.querySelectorAll('#dq .dq-row').length, pills: document.querySelectorAll('#glList .dq-pill').length };
     });
     ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.text > 5 && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
       `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm), ${pr.text} letter boxes, every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
-    // 3D print, trees, steps and grooves: trees (four made up here) are closed solids in their own body and in the .stl,
-    // left out when too small at 1:25000 or with Trees off; the .stl has the green and road steps; a water hollow with
-    // grooves on a made-up sea; the preview shows the bodies in place of the model and goes away again. The pieces of a
+    // 3D print, trees, recesses and grooves: trees (four made up here) are closed solids in their own body and in the .stl,
+    // left out when too small at 1:25000 or with Trees off; roads are empty recesses cut along their outlines (no road
+    // body), green is flush; a water hollow with grooves on a made-up sea, cut along its outline; the preview shows the bodies in place of the model and goes away again. The pieces of a
     // building are one object in the 3D files: a merlon with its wall, a part with its building, a minaret with its mosque.
     const pt = await p.evaluate(async () => {
       const open = t => { const E = new Map(), k = q => q.map(v => (Math.round(v * 1000) / 1000 + 0).toFixed(3)).join(','); t.forEach(tr => { for (let i = 0; i < 3; i++) { const e = k(tr[i]) + '|' + k(tr[(i + 1) % 3]); E.set(e, (E.get(e) || 0) + 1); } });
         let bad = 0; E.forEach((v, e) => { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== v) bad++; }); return bad; };
       const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
-      const M = TM.M, keepTrees = M.trees, keepSea = M.sea, h = M.half, out = {};
+      const M = TM.M, keepTrees = M.trees, keepSea = M.sea, keepLaySea = M.lay.sea, h = M.half, out = {};
       M.trees = [[0.3, 0.2, 'broad', 6], [-0.3, 0.25, 'conifer', 5], [0.2, -0.3, 'shrub', 3], [-0.2, -0.2, 'broad', 1.5]].map(([x, y, kind, r]) => ({ x: x * h, y: y * h, r, h: 4 * r, kind, src: 'osm' }));
       M.sea = new Uint8Array(M.T.n * M.T.n); for (let j = 0; j < M.T.n; j++) for (let i = 0; i < M.T.n * 0.15; i++) M.sea[j * M.T.n + i] = 1;   // a sea along the west side
+      M.lay.sea = [{ outer: [[-h, -h], [-0.7 * h, -h], [-0.7 * h, h], [-h, h]], holes: [] }];
       set('xStl', 'fit:150'); set('xTree', 'mesh'); set('xHatch', true); set('xWaterIn', true);
       let o = TM.printOpts(), pp = TM.printParts(o.scale, o), ps = TM.printParts(o.scale, { ...o, stl: true });
       out.trees = pp.trees.length; out.left = pp.treesLeft; out.grooved = pp.grooved; out.water = pp.water.length; out.stlWater = ps.water.length;
-      out.open = [pp.ground, pp.water, pp.green, pp.roads, ...pp.trees, ps.ground].reduce((s, t) => s + open(t), 0);
+      out.open = [pp.ground, pp.water, pp.green, pp.woods, ...pp.trees, ps.ground, ps.woods].reduce((s, t) => s + open(t), 0);
       out.grooves = ps.grooveNodes;
       out.bodies = TM.printBodies(pp).filter(b => b.shells.length).map(b => b.name);
       const stl = TM.printStl(o.scale, o); out.stlTris = new DataView(stl.buffer || stl, stl.byteOffset || 0).getUint32(80, true);
-      out.need = [ps.ground, ps.green, ps.roads, ps.frame, ...ps.buildings, ...ps.trees, ...ps.text].reduce((s, t) => s + t.length, 0); out.expLeft = M.trees.filter(t => 2 * t.r * pp.mm < 0.8).length;
+      out.recessed = pp.recessed; out.need = [ps.ground, ps.woods, ps.frame, ...ps.buildings, ...ps.trees, ...ps.text].reduce((s, t) => s + t.length, 0); out.expLeft = M.trees.filter(t => 2 * t.r * pp.mm < 0.8).length;
       set('xStl', '25000'); o = TM.printOpts(); out.small = TM.printParts(o.scale, o).trees.length; out.note = document.getElementById('printNote').textContent;
       set('xStl', 'fit:150'); set('xTree', 'off'); o = TM.printOpts(); out.off = TM.printParts(o.scale, o).trees.length; set('xTree', 'mesh');
       // The preview.
       set('xPreview', true); out.prev = { shown: !!(TM.parts.print && TM.parts.print.visible), model: TM.parts.ground.visible, note: document.getElementById('printPrevNote').textContent };
       set('xPreview', false); out.prev.gone = !TM.parts.print && TM.parts.ground.visible;
-      M.trees = keepTrees; M.sea = keepSea;
+      M.trees = keepTrees; M.sea = keepSea; M.lay.sea = keepLaySea;
       // Pieces of one building.
       const sq = (x, y, w, d = w) => [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
       const B = [{ outer: sq(0, 0, 20), holes: [], tags: { building: 'yes' } }, { outer: sq(20, 0, 20), holes: [], tags: { building: 'yes' } },
@@ -644,10 +645,10 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       out.smooth = { eased: M.eased, dz: +dz.toFixed(2), note: /sudden jumps in the ground eased/.test(TM.exportScene().note) };
       return out;
     });
-    ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && pt.stlTris === pt.need
+    ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && !pt.bodies.includes('Roads') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && pt.stlTris === pt.need
       && /too small to print/.test(pt.note) && pt.prev.shown && !pt.prev.model && /as it will be written/.test(pt.prev.note) && pt.prev.gone
       && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
-      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with green, roads and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
+      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);

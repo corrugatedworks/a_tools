@@ -1917,19 +1917,6 @@ function textBoxes(text, x0, y0, p, z0, h) {
     x += 6 * p; });
   return out;
 }
-// A closed slab over a set of grid cells: top and bottom given per grid point, walls where the set ends.
-function cellSlab(nx, ny, inSet, P, zTop, zBot) {
-  const tris = [], T = (i, j) => { const p = P(i, j); return [p[0], p[1], zTop(i, j)]; }, B = (i, j) => { const p = P(i, j); return [p[0], p[1], zBot(i, j)]; };
-  const has = (i, j) => i >= 0 && j >= 0 && i < nx - 1 && j < ny - 1 && inSet(i, j);
-  for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) {
-    if (!inSet(i, j)) continue;
-    const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
-    tris.push([T(...c[0]), T(...c[1]), T(...c[2])], [T(...c[0]), T(...c[2]), T(...c[3])], [B(...c[0]), B(...c[2]), B(...c[1])], [B(...c[0]), B(...c[3]), B(...c[2])]);
-    [[0, 1, i, j - 1], [1, 2, i + 1, j], [2, 3, i, j + 1], [3, 0, i - 1, j]].forEach(([a, b, ni, nj]) => { if (has(ni, nj)) return;
-      tris.push([B(...c[a]), B(...c[b]), T(...c[b])], [B(...c[a]), T(...c[b]), T(...c[a])]); });
-  }
-  return tris;
-}
 // The grooves in the water of the print: straight lines parallel to the frame, sized for a 0.4 mm nozzle (millimetres).
 const GROOVE = { w: 0.6, d: 0.4, sp: 2.5 };
 // Trees in the print: none whose crown would be under this width (mm), and at most so many.
@@ -1955,64 +1942,191 @@ function treeSolids(t, x, y, z0, mm) {
   else out.push(spindle(z0 + 0.25 * H, z0 + 0.6 * H, z0 + H), trunk(z0 + 0.5 * H));
   return out;
 }
+// The ground of the print is cut along the outlines of the map, not cell by cell. Each kind of surface is a signed
+// field on the print grid (millimetres, below zero inside): the water (sea, lakes and river areas, waterways by their
+// width), the road recesses (one field per depth), the woods when they stand as a mass, and the green. Every grid cell
+// is two triangles; on a triangle each field is linear, so its outline is a straight cut and the pieces stay convex.
+// A point where an outline crosses an edge is made once and shared by the triangles on both sides, so the surfaces
+// meet without gaps, and where two pieces stand at different heights a wall joins them.
+const lowerBound = (a, v) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; };
+const segDist = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; return Math.hypot(x - ax - t * dx, y - ay - t * dy); };
+// Grid nodes inside polygons, row by row (each polygon even-odd with its holes): span(k, i0, i1) for nodes i0 <= i < i1.
+function scanPolys(polys, xs, ys, span) {
+  polys.forEach(pg => { const rows = new Map();
+    [pg.outer, ...(pg.holes || [])].forEach(r => r.forEach((a, n) => { const b = r[(n + 1) % r.length]; if (a[1] === b[1]) return;
+      const lo = Math.min(a[1], b[1]), hi = Math.max(a[1], b[1]);
+      for (let k = lowerBound(ys, lo); k < ys.length && ys[k] < hi; k++) { const x = a[0] + (ys[k] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]); (rows.get(k) || rows.set(k, []).get(k)).push(x); } }));
+    rows.forEach((c, k) => { c.sort((p, q) => p - q); for (let m = 0; m + 1 < c.length; m += 2) { const i0 = lowerBound(xs, c[m]), i1 = lowerBound(xs, c[m + 1]); if (i1 > i0) span(k, i0, i1); } });
+  });
+}
+// Distance to the nearest edge of polygons (millimetres), up to R; edges lying on the square's edge (at ±E) are left out.
+function edgeDist(polys, E, B) {
+  const cells = new Map(), segs = [], key = (i, j) => (i + 50000) * 100000 + (j + 50000);
+  const side = (a, b) => [0, 1].some(c => Math.abs(a[c]) === E && a[c] === b[c]);
+  polys.forEach(pg => [pg.outer, ...(pg.holes || [])].forEach(r => r.forEach((a, n) => { const b = r[(n + 1) % r.length]; if (side(a, b)) return;
+    if (Math.max(a[0], b[0]) < -E - B || Math.min(a[0], b[0]) > E + B || Math.max(a[1], b[1]) < -E - B || Math.min(a[1], b[1]) > E + B) return;
+    const m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / B));
+    for (let s = 0; s < m; s++) { const x0 = a[0] + (b[0] - a[0]) * s / m, y0 = a[1] + (b[1] - a[1]) * s / m, x1 = a[0] + (b[0] - a[0]) * (s + 1) / m, y1 = a[1] + (b[1] - a[1]) * (s + 1) / m, kk = key(Math.floor((x0 + x1) / 2 / B), Math.floor((y0 + y1) / 2 / B));
+      (cells.get(kk) || cells.set(kk, []).get(kk)).push(segs.length); segs.push([x0, y0, x1, y1]); } })));
+  return (x, y, R) => { let d = R; const i0 = Math.floor((x - R) / B) - 1, i1 = Math.floor((x + R) / B) + 1, j0 = Math.floor((y - R) / B) - 1, j1 = Math.floor((y + R) / B) + 1;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) (cells.get(key(i, j)) || []).forEach(s => { const g = segs[s]; d = Math.min(d, segDist(x, y, g[0], g[1], g[2], g[3])); });
+    return d; };
+}
+// Road recess depth (mm) from the road's width at print scale: a quarter of the width, at least 0.4 and at most 1 mm,
+// never deeper than half the width; roads narrower than 0.4 mm (one nozzle) are not cut.
+const recessDepth = w => (w < 0.4 ? 0 : Math.round(10 * Math.min(1, Math.max(0.4, w / 4), w / 2)) / 10);
 // Closed print block in millimetres at 1:scale (ground with walls and a base, buildings sunk into it): the ground as one
-// shell, each building and each tree as its own closed shell. Green areas stand 0.6 mm and roads 0.4 mm above the
-// ground and water is sunk 1 mm into it when asked; all of them are separate coloured bodies in the .3mf and part of
-// the one-colour .stl (o.stl) too. The water carries shallow grooves (GROOVE) when asked: in the ground of the .stl, on
-// the water body of the .3mf. The frame with its lettering closes it.
+// shell, each building and each tree as its own closed shell. Roads are empty recesses in the ground (recessDepth).
+// Water is sunk 1 mm into the ground when asked and filled by a water body in the .3mf; green areas are flush with the
+// ground, a coloured body 0.6 mm thick in the .3mf and no step in the one-colour .stl (o.stl). Woods stand as a mass
+// as tall as their trees (0.6 to 3 mm) when the trees themselves are not printed. The water carries shallow grooves
+// (GROOVE) when asked: in the ground of the .stl, on the water body of the .3mf. The frame with its lettering closes it.
 function printParts(scale, o = printOpts()) {
   const T = M.T, half = M.half, vx = VX(), mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), nx = Math.ceil((n0 - 1) / stepN) + 1;
   const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, S = half * mm, dw = 1, C = ATLand.COVER, shells = [];
   const src = i => Math.min(n0 - 1, i * stepN), mmAt = s => (-half + s * T.step) * mm, srcAt = y => (y / mm + half) / T.step;
-  const cov = (x, y) => (M.cover ? M.cover.at(x / mm, y / mm) : 0), xs = Float64Array.from({ length: nx }, (_, i) => mmAt(src(i)));
-  const wetAt = (i, sy, y) => (M.sea && M.sea[Math.round(sy) * n0 + src(i)]) || cov(xs[i], y) === C.water;
+  const xs = Float64Array.from({ length: nx }, (_, i) => mmAt(src(i)));
+  // Outlines in millimetres; a point on the square's edge is moved 1 mm out, so the nodes on the edge count as inside.
+  const E = S + 1, cx = v => (Math.abs(Math.abs(v) - S) < 1e-6 ? Math.sign(v) * E : v), P = r => r.map(([x, y]) => [cx(x * mm), cx(y * mm)]), PG = pg => ({ outer: P(pg.outer), holes: (pg.holes || []).map(P) });
+  const lay = M.lay, wPolys = [...lay.sea, ...lay.water].map(PG), wLines = lay.waterways.filter(w => !w.tunnel && w.width * mm >= 0.4).map(w => ({ pts: P(w.pts), hw: w.width * mm / 2 }));
+  const inSq = pts => pts.some(([x, y]) => Math.abs(x) <= E && Math.abs(y) <= E);
   // Grid rows; with grooves also two rows close together at each edge of every groove, so its walls stand almost upright.
   let sys = Array.from({ length: nx }, (_, j) => src(j)), grooved = false;
-  if (o.hatch) {
-    find: for (const sy of sys) for (let i = 0; i < nx; i++) if (wetAt(i, sy, mmAt(sy))) { grooved = true; break find; }
-    if (grooved) {
-      const add = [], { w, sp } = GROOVE;
-      for (let g = -S + sp / 2; g < S; g += sp) [g - w / 2, g - w / 2 + 0.02, g + w / 2 - 0.02, g + w / 2].forEach(y => { if (y > -S && y < S) add.push(srcAt(y)); });
-      sys = [...sys, ...add].sort((a, b) => a - b).filter((s, k, a) => !k || s - a[k - 1] > 1e-7);
-    }
+  if (o.hatch && (wPolys.some(pg => inSq(pg.outer)) || wLines.some(w => inSq(w.pts)))) {
+    grooved = true;
+    const add = [], { w, sp } = GROOVE;
+    for (let g = -S + sp / 2; g < S; g += sp) [g - w / 2, g - w / 2 + 0.02, g + w / 2 - 0.02, g + w / 2].forEach(y => { if (y > -S && y < S) add.push(srcAt(y)); });
+    sys = [...sys, ...add].sort((a, b) => a - b).filter((s, k, a) => !k || s - a[k - 1] > 1e-7);
   }
-  // Per node: the ground (water sunk), wet (2 on a loaded sea floor, which carries no grooves) and in a groove.
-  const ny = sys.length, ys = sys.map(mmAt), N = nx * ny, wet = new Uint8Array(N), zg = new Float32Array(N), deep = new Uint8Array(N);
+  const ny = sys.length, ys = Float64Array.from(sys, mmAt), N = nx * ny, zg = new Float32Array(N), floor = new Uint8Array(N);
   for (let k = 0; k < ny; k++) { const j0 = Math.min(n0 - 1, Math.floor(sys[k])), j1 = Math.min(n0 - 1, j0 + 1), f = sys[k] - j0;
-    for (let i = 0; i < nx; i++) { const c = src(i), z = T.z[j0 * n0 + c] * (1 - f) + T.z[j1 * n0 + c] * f, q = k * nx + i;
-      wet[q] = wetAt(i, sys[k], ys[k]) ? (M.bathy && M.sea && M.sea[Math.round(sys[k]) * n0 + c] && z < -0.01 ? 2 : 1) : 0; zg[q] = Z(z) - (o.water && wet[q] ? dw : 0); } }
+    for (let i = 0; i < nx; i++) { const c = src(i), z = T.z[j0 * n0 + c] * (1 - f) + T.z[j1 * n0 + c] * f, q = k * nx + i; zg[q] = Z(z);
+      floor[q] = M.bathy && M.sea && M.sea[Math.round(sys[k]) * n0 + c] && z < -0.01 ? 1 : 0; } }
+  let dx = 0, dy = 0; for (let i = 1; i < nx; i++) dx = Math.max(dx, xs[i] - xs[i - 1]); for (let k = 1; k < ny; k++) dy = Math.max(dy, ys[k] - ys[k - 1]);
+  const diag = Math.hypot(dx, dy), band = 1.5 * diag, B = 2 * Math.max(dx, dy);
+  // Fields: ins (1 inside) for every node, val(q) the signed distance, worked out only where an outline is near.
+  const strokes = lines => { const f = new Float32Array(N).fill(Infinity);
+    lines.forEach(({ pts, hw }) => { for (let n = 0; n + 1 < pts.length; n++) { const [ax, ay] = pts[n], [bx, by] = pts[n + 1], r = hw + band;
+      const i0 = lowerBound(xs, Math.min(ax, bx) - r), i1 = lowerBound(xs, Math.max(ax, bx) + r), k0 = lowerBound(ys, Math.min(ay, by) - r), k1 = lowerBound(ys, Math.max(ay, by) + r);
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { const v = segDist(xs[i], ys[k], ax, ay, bx, by) - hw, q = k * nx + i; if (v < f[q]) f[q] = v; } } });
+    return f; };
+  const area = (polys, inPoly, dist, line) => { const ins = new Uint8Array(N), memo = new Float32Array(N).fill(NaN);
+    for (let q = 0; q < N; q++) ins[q] = inPoly(q) || (line && line[q] < 0) ? 1 : 0;
+    return { ins, val: q => { let v = memo[q]; if (v === v) return v; v = Infinity;
+      if (polys) { const d = Math.max(1e-6, dist(xs[q % nx], ys[(q / nx) | 0], band)); v = inPoly(q) ? -d : d; }
+      if (line) v = Math.min(v, line[q]); return (memo[q] = v); } }; };
+  const fields = [];
+  if (wPolys.length || wLines.length) {
+    const inW = new Uint8Array(N); scanPolys(wPolys, xs, ys, (k, i0, i1) => inW.fill(1, k * nx + i0, k * nx + i1));
+    fields.push({ kind: 'water', ...area(wPolys.length ? wPolys : null, q => inW[q], edgeDist(wPolys, E, B), wLines.length ? strokes(wLines) : null) });
+  }
+  const byDepth = new Map();
+  lay.roads.forEach(r => { if (r.tunnel || r.bridge) return; const d = recessDepth(r.width * mm); if (d) (byDepth.get(d) || byDepth.set(d, []).get(d)).push({ pts: P(r.pts), hw: r.width * mm / 2 }); });
+  [...byDepth.keys()].sort((a, b) => b - a).forEach(d => { const f = strokes(byDepth.get(d)); fields.push({ kind: 'road', d, ins: Uint8Array.from(f, v => (v < 0 ? 1 : 0)), val: q => f[q] }); });
+  // Green from the land cover, painted like the map (smaller areas over larger ones). Woods stand as a mass only when
+  // no tree is printed (Trees off, or every tree too small at this scale).
+  const GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
+  const cover = ATLand.paintOrder(lay.cover || []).map(pg => ({ ...PG(pg), c: C[pg.cls] })), cls = new Uint8Array(N);
+  cover.forEach(pg => scanPolys([pg], xs, ys, (k, i0, i1) => cls.fill(pg.c, k * nx + i0, k * nx + i1)));
+  const printable = o.trees ? M.trees.filter(t => Math.abs(t.x) < half && Math.abs(t.y) < half && 2 * t.r * mm >= TREE_MIN) : [];
+  const mass = !printable.length && cls.includes(C.wood), covDist = edgeDist(cover, E, B);
+  const hs = M.trees.map(t => t.h).filter(h => h > 0).sort((a, b) => a - b), woodH = Math.min(3, Math.max(0.6, (hs.length ? hs[hs.length >> 1] : 12) * mm));
+  if (mass) fields.push({ kind: 'wood', ...area(cover, q => cls[q] === C.wood, covDist) });
+  if (cover.length) fields.push({ kind: 'green', ...area(cover, q => GREEN.has(cls[q]) && !(mass && cls[q] === C.wood), covDist) });
+  // Grooves on the open water (not on a loaded sea floor), at nodes whose four neighbours are water too.
+  for (let k = fields.length - 1; k >= 0; k--) if (!fields[k].ins.includes(1)) fields.splice(k, 1);
+  const F = fields.length, GR = F, W = fields.findIndex(f => f.kind === 'water'), deep = new Uint8Array(N);
   const inGroove = y => { const g = -S + GROOVE.sp / 2 + Math.round((y + S - GROOVE.sp / 2) / GROOVE.sp) * GROOVE.sp; return Math.abs(y - g) < GROOVE.w / 2 - 1e-6; };
-  if (grooved) for (let k = 1; k < ny - 1; k++) if (inGroove(ys[k])) for (let i = 1; i < nx - 1; i++) { const q = k * nx + i; deep[q] = wet[q] === 1 && wet[q - 1] === 1 && wet[q + 1] === 1 && wet[q - nx] === 1 && wet[q + nx] === 1 ? 1 : 0; }
-  const gIn = o.stl || !o.water, gd = GROOVE.d, tris = [];
-  const Zg = (i, k) => zg[k * nx + i] - (gIn && deep[k * nx + i] ? gd : 0), P = (i, k) => [xs[i], ys[k], Zg(i, k)];
-  for (let k = 0; k + 1 < ny; k++) for (let i = 0; i + 1 < nx; i++) { const a = P(i, k), b = P(i + 1, k), c = P(i + 1, k + 1), d = P(i, k + 1); tris.push([a, b, c], [a, c, d]); }
-  const edge = []; for (let i = 0; i < nx - 1; i++) edge.push(P(i, 0)); for (let k = 0; k < ny - 1; k++) edge.push(P(nx - 1, k)); for (let i = nx - 1; i > 0; i--) edge.push(P(i, ny - 1)); for (let k = ny - 1; k > 0; k--) edge.push(P(0, k));
-  edge.forEach((p, k) => { const qq = edge[(k + 1) % edge.length], a = [p[0], p[1], zb], b = [qq[0], qq[1], zb]; tris.push([a, b, qq], [a, qq, p]); tris.push([[0, 0, zb], [qq[0], qq[1], zb], [p[0], p[1], zb]]); });
+  if (grooved && W >= 0) { const wi = fields[W].ins, open = q => wi[q] && !floor[q];
+    for (let k = 1; k < ny - 1; k++) if (inGroove(ys[k])) for (let i = 1; i < nx - 1; i++) { const q = k * nx + i; deep[q] = open(q) && open(q - 1) && open(q + 1) && open(q - nx) && open(q + nx) ? 1 : 0; } }
+  const gIn = o.stl || !o.water, gd = GROOVE.d;
+  // Height of each kind of piece over the measured ground: water sunk, roads recessed, green lowered under its body.
+  const dz = fields.map(f => (f.kind === 'water' ? (o.water ? -dw : 0) : f.kind === 'road' ? -f.d : f.kind === 'green' && !o.stl ? -0.6 : 0)).concat([0]);
+  const gq = fields.map((f, k) => k === W && gIn).concat([false]);
+  // Bodies of the .3mf on the pieces of one kind: top and bottom over the ground of the piece.
+  const bodyOf = new Map();
+  if (W >= 0 && o.water && !o.stl) bodyOf.set(W, { tris: [], top: u => u.z - 0.2 - u.g * gd, bot: u => u.z - dw });
+  fields.forEach((f, k) => { if (f.kind === 'green' && !o.stl) bodyOf.set(k, { tris: [], top: u => u.z, bot: u => u.z - 0.6 });
+    if (f.kind === 'wood') bodyOf.set(k, { tris: [], top: u => u.z + woodH, bot: u => u.z - 0.3 }); });
+  // Vertices: grid nodes and the points where an outline crosses an edge, each made once.
+  const sideOf = q => { const i = q % nx, k = (q / nx) | 0; return (i === 0 ? 1 : 0) | (i === nx - 1 ? 2 : 0) | (k === 0 ? 4 : 0) | (k === ny - 1 ? 8 : 0); };
+  const NV = new Map(), node = q => NV.get(q) || (NV.set(q, { id: q, q, x: xs[q % nx], y: ys[(q / nx) | 0], z: zg[q], g: deep[q], side: sideOf(q), v: [] }), NV.get(q));
+  const val = (u, k) => { let v = u.v[k]; if (v === undefined) v = u.v[k] = u.q !== undefined ? fields[k].val(u.q) : val(u.pa, k) + u.t * (val(u.pb, k) - val(u.pa, k)); return v; };
+  const XC = new Map(); let nid = N;
+  const cross = (a, b, k) => { const lo = a.id < b.id ? a : b, hi = lo === a ? b : a, key = (lo.id * 4194304 + hi.id) * 16 + k; let X = XC.get(key); if (X) return X;
+    const fl = val(lo, k), t = fl / (fl - val(hi, k)), L = (p, q) => p + t * (q - p);
+    X = { id: nid++, x: L(lo.x, hi.x), y: L(lo.y, hi.y), z: L(lo.z, hi.z), g: L(lo.g, hi.g), side: lo.side & hi.side, pa: lo, pb: hi, t, v: [] }; X.v[k] = 0; XC.set(key, X); return X; };
+  const topAt = (u, L) => { const c = u.tp || (u.tp = []); return c[L] || (c[L] = [u.x, u.y, u.z + dz[L] - (gq[L] ? u.g * gd : 0)]); };
+  const base = u => [u.x, u.y, zb], tris = [];
+  let edgeTop = -Infinity;
+  // A wall standing on the edge u→v between the top of a piece (Pu, Pv) and a lower or higher face (Qu, Qv); its sides
+  // pass through every other height met at u and at v, so the walls around a point fit edge to edge.
+  const wall = (out, u, v, Pu, Pv, Qu, Qv, lv) => {
+    if (Pu[2] === Qu[2] && Pv[2] === Qv[2]) return;
+    const chain = (w, a, b) => { const mids = (lv && lv.get(w.id) || []).filter(z => (z - a[2]) * (z - b[2]) < 0).sort((p, q) => (a[2] < b[2] ? p - q : q - p)); return a[2] === b[2] ? [a] : [a, ...mids.map(z => [w.x, w.y, z]), b]; };
+    const Lc = chain(u, Pu, Qu), Rc = chain(v, Pv, Qv); let i = 0, j = 0;
+    while (i < Lc.length - 1 || j < Rc.length - 1) {
+      if (j === Rc.length - 1 || (i < Lc.length - 1 && (i + 1) / (Lc.length - 1) <= (j + 1) / (Rc.length - 1))) { out.push([Rc[j], Lc[i], Lc[i + 1]]); i++; } else { out.push([Rc[j + 1], Rc[j], Lc[i]]); j++; }
+    }
+  };
+  const C0 = [0, 0, zb], onSide = (u, v) => u.side & v.side;
+  const sideWall = (u, v, L, lv) => { const a = topAt(u, L), b = topAt(v, L); edgeTop = Math.max(edgeTop, a[2], b[2]); wall(tris, u, v, a, b, base(u), base(v), lv); tris.push([C0, base(v), base(u)]); };
+  const slab = (bd, poly, walls) => { const t = poly.map(bd.top), b = poly.map(bd.bot), P3 = (u, z) => [u.x, u.y, z];
+    for (let m = 1; m + 1 < poly.length; m++) { bd.tris.push([P3(poly[0], t[0]), P3(poly[m], t[m]), P3(poly[m + 1], t[m + 1])], [P3(poly[0], b[0]), P3(poly[m + 1], b[m + 1]), P3(poly[m], b[m])]); }
+    poly.forEach((u, m) => { const n = (m + 1) % poly.length, v = poly[n]; if (walls(u, v)) bd.tris.push([P3(v, t[n]), P3(u, t[m]), P3(u, b[m])], [P3(v, t[n]), P3(u, b[m]), P3(v, b[n])]); }); };
+  // Cut a convex piece by field k into the part inside and the part outside.
+  const split = (pc, k) => { const s = pc.p.map(u => val(u, k) < 0); if (s.every(Boolean)) return [{ p: pc.p, m: pc.m | 1 << k }, null]; if (!s.some(Boolean)) return [null, pc];
+    const a = [], b = []; pc.p.forEach((u, m) => { const n = (m + 1) % pc.p.length; (s[m] ? a : b).push(u); if (s[m] !== s[n]) { const X = cross(u, pc.p[n], k); a.push(X); b.push(X); } });
+    return [{ p: a, m: pc.m | 1 << k }, { p: b, m: pc.m }]; };
+  const firstBit = m => { for (let k = 0; k < F; k++) if (m >> k & 1) return k; return GR; };
+  const tri = (qa, qb, qc) => {
+    let act = 0, cin = 0;
+    for (let k = 0; k < F; k++) { const s = fields[k].ins[qa] + fields[k].ins[qb] + fields[k].ins[qc]; if (s === 3) cin |= 1 << k; else if (s) act |= 1 << k; }
+    if (!act) {
+      const L = firstBit(cin), bd = bodyOf.get(L), sd = [sideOf(qa), sideOf(qb), sideOf(qc)], qs = [qa, qb, qc];
+      const pt = q => [xs[q % nx], ys[(q / nx) | 0], zg[q] + dz[L] - (gq[L] ? deep[q] * gd : 0)];
+      tris.push([pt(qa), pt(qb), pt(qc)]);
+      if (sd[0] | sd[1] | sd[2]) for (let m = 0; m < 3; m++) { const n = (m + 1) % 3; if (sd[m] & sd[n]) sideWall(node(qs[m]), node(qs[n]), L, null); }
+      if (bd) { const pl = qs.map(node); slab(bd, pl, (u, v) => onSide(u, v)); }
+      return;
+    }
+    let pcs = [{ p: [node(qa), node(qb), node(qc)], m: 0 }];
+    for (let k = 0; k < F; k++) if (act >> k & 1) { const nx2 = []; pcs.forEach(pc => split(pc, k).forEach(x => { if (x && x.p.length >= 3) nx2.push(x); })); pcs = nx2; }
+    // Pieces in this triangle: their labels, the edges they share (the cuts) and the heights met at each point.
+    const lab = pcs.map(pc => firstBit(cin | pc.m)), own = new Map(), lv = new Map(), key = (u, v) => u.id * 4194304 + v.id;
+    pcs.forEach((pc, n) => pc.p.forEach((u, m) => { own.set(key(u, pc.p[(m + 1) % pc.p.length]), n); const z = topAt(u, lab[n])[2], l = lv.get(u.id) || (lv.set(u.id, []), lv.get(u.id)); if (!l.includes(z)) l.push(z); if (u.side && !l.includes(zb)) l.push(zb); }));
+    pcs.forEach((pc, n) => { const L = lab[n], p = pc.p, bd = bodyOf.get(L);
+      for (let m = 1; m + 1 < p.length; m++) tris.push([topAt(p[0], L), topAt(p[m], L), topAt(p[m + 1], L)]);
+      p.forEach((u, m) => { const v = p[(m + 1) % p.length], tw = own.get(key(v, u));
+        if (tw !== undefined) { if (u.id < v.id && lab[tw] !== L) { wall(tris, u, v, topAt(u, L), topAt(v, L), topAt(u, lab[tw]), topAt(v, lab[tw]), lv); } }
+        else if (onSide(u, v)) sideWall(u, v, L, lv); });
+      if (bd) slab(bd, p, (u, v) => { const tw = own.get(key(v, u)); return tw !== undefined ? lab[tw] !== L : !!onSide(u, v); });
+    });
+  };
+  for (let k = 0; k + 1 < ny; k++) for (let i = 0; i + 1 < nx; i++) { const a = k * nx + i, b = a + 1, c = a + nx + 1, d = a + nx; tri(a, b, c); tri(a, c, d); }
   let top = -Infinity;
   M.buildings.forEach(b => { try { const z0 = Z(b.z0) - 0.4, z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); top = Math.max(top, z1); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
-  // Coloured bodies on the ground, cell by cell (a cell takes the cover at its middle).
-  const cellCls = (i, k) => cov((xs[i] + xs[i + 1]) / 2, (ys[k] + ys[k + 1]) / 2), GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
-  const allWet = (i, k) => wet[k * nx + i] && wet[k * nx + i + 1] && wet[(k + 1) * nx + i] && wet[(k + 1) * nx + i + 1], XY = (i, k) => [xs[i], ys[k]];
-  const water = o.water && !o.stl ? cellSlab(nx, ny, allWet, XY, (i, k) => zg[k * nx + i] + dw - 0.2 - (deep[k * nx + i] ? gd : 0), Zg) : [];
-  const green = cellSlab(nx, ny, (i, k) => !allWet(i, k) && GREEN.has(cellCls(i, k)), XY, (i, k) => Zg(i, k) + 0.6, Zg);
-  const roads = cellSlab(nx, ny, (i, k) => !allWet(i, k) && cellCls(i, k) === C.road, XY, (i, k) => Zg(i, k) + 0.4, Zg);
+  const body = k => (bodyOf.has(k) ? bodyOf.get(k).tris : []), kindAt = kd => fields.findIndex(f => f.kind === kd);
+  const water = W >= 0 ? body(W) : [], green = body(kindAt('green')), woods = body(kindAt('wood'));
   for (const t of tris) for (const p of t) top = Math.max(top, p[2]);
-  // Trees on what is under them (ground, a green area or a road), none in the water; too small ones left out.
+  for (const t of woods) for (const p of t) top = Math.max(top, p[2]);
+  // Trees on what is under them (the ground, a green area, the floor of a road recess), none in the water.
   const trees = []; let treesLeft = 0;
-  if (o.trees && M.trees.length) {
+  if (printable.length) {
     const seek = (a, v) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= v) lo = m; else hi = m - 1; } return lo; };
     const surf = (x, y) => { const i = seek(xs, x), k = seek(ys, y), u = Math.min(1, Math.max(0, (x - xs[i]) / (xs[i + 1] - xs[i]))), v = Math.min(1, Math.max(0, (y - ys[k]) / (ys[k + 1] - ys[k]))), q = k * nx + i;
-      if (wet[q] || wet[q + 1] || wet[q + nx] || wet[q + nx + 1]) return null;
-      const c = cov(x, y); return zg[q] * (1 - u) * (1 - v) + zg[q + 1] * u * (1 - v) + zg[q + nx] * (1 - u) * v + zg[q + nx + 1] * u * v + (GREEN.has(c) ? 0.6 : c === C.road ? 0.4 : 0); };
-    const big = M.trees.filter(t => Math.abs(t.x) < half && Math.abs(t.y) < half && 2 * t.r * mm >= TREE_MIN), list = thinTrees(big, TREE_MAX);
+      const qn = (v < 0.5 ? k : k + 1) * nx + (u < 0.5 ? i : i + 1); let L = GR; for (let f = 0; f < F; f++) if (fields[f].ins[qn]) { L = f; break; }
+      if (L === W) return null;
+      return zg[q] * (1 - u) * (1 - v) + zg[q + 1] * u * (1 - v) + zg[q + nx] * (1 - u) * v + zg[q + nx + 1] * u * v + (L < F && fields[L].kind === 'road' ? -fields[L].d : 0); };
+    const list = thinTrees(printable, TREE_MAX);
     treesLeft = M.trees.length - list.length;
     list.forEach(t => { const x = t.x * mm, y = t.y * mm, z0 = surf(x, y); if (z0 == null) { treesLeft++; return; } treeSolids(t, x, y, z0, mm).forEach(s => { trees.push(s); for (const tr of s) top = Math.max(top, tr[2][2]); }); });
-  }
+  } else if (o.trees) treesLeft = M.trees.length;
   // The frame: a rim around the block, 1 mm over its highest edge; the south side is wider and carries the name and scale.
   let frame = [], text = [], fw = 0, fs = 0;
   if (o.frame) {
     fw = 5; fs = 12;
-    const ez = Math.max(...edge.map(p => p[2])) + 1, outer = [[-S - fw, -S - fs], [S + fw, -S - fs], [S + fw, S + fw], [-S - fw, S + fw]], inner = [[-S, -S], [-S, S], [S, S], [S, -S]];
+    const ez = edgeTop + 1, outer = [[-S - fw, -S - fs], [S + fw, -S - fs], [S + fw, S + fw], [-S - fw, S + fw]], inner = [[-S, -S], [-S, S], [S, S], [S, -S]];
     frame = [...ATModel.walls([outer, inner], zb, ez), ...ATModel.cap([outer, inner], ez, true), ...ATModel.cap([outer, inner], zb, false)];
     const words = [fold5(M.site.name || `${M.site.lat.toFixed(4)} ${M.site.lng.toFixed(4)}`), `1:${Math.round(o.scale).toLocaleString('en-US').replace(/,/g, ' ')}`, '^ N'];
     const width = 2 * S + 2 * fw - 8, line = (t, pmax) => Math.min(pmax, width / (6 * t.length));
@@ -2021,17 +2135,17 @@ function printParts(scale, o = printOpts()) {
     if (p >= 0.5) text = textBoxes(label, -S - fw + 4, -S - fs + (fs - 7 * p) / 2, p, ez - 0.01, 0.8);
     top = Math.max(top, ez + (text.length ? 0.8 : 0));
   }
-  return { ground: tris, buildings: shells, water, green, roads, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), frame, text, size: [2 * S + 2 * fw, 2 * S + fw + fs, top - zb], scale: o.scale, mm };
+  return { ground: tris, buildings: shells, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, size: [2 * S + 2 * fw, 2 * S + fw + fs, top - zb], scale: o.scale, mm };
 }
 function printStl(scale, o = printOpts()) {
   const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);
-  return ATModel.stl({ parts: [{ tris: pp.ground }, ...one(pp.green), ...one(pp.roads), ...pp.buildings.map(tris => ({ tris })), ...pp.trees.map(tris => ({ tris })), ...one(pp.frame), ...pp.text.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${Math.round(pp.scale)}, Z up` });
+  return ATModel.stl({ parts: [{ tris: pp.ground }, ...one(pp.woods), ...pp.buildings.map(tris => ({ tris })), ...pp.trees.map(tris => ({ tris })), ...one(pp.frame), ...pp.text.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${Math.round(pp.scale)}, Z up` });
 }
 // The bodies of the .3mf, each one filament colour (also the colours of the print preview).
 function printBodies(pp) {
   return [{ name: 'Ground', color: [205, 200, 188], shells: [pp.ground] }, { name: 'Buildings', color: [235, 232, 225], shells: pp.buildings },
     { name: 'Water', color: [110, 160, 190], shells: pp.water.length ? [pp.water] : [] }, { name: 'Green', color: [150, 172, 120], shells: pp.green.length ? [pp.green] : [] },
-    { name: 'Roads', color: [120, 118, 112], shells: pp.roads.length ? [pp.roads] : [] }, { name: 'Trees', color: [92, 128, 78], shells: pp.trees },
+    { name: 'Woods', color: [104, 138, 88], shells: pp.woods.length ? [pp.woods] : [] }, { name: 'Trees', color: [92, 128, 78], shells: pp.trees },
     { name: 'Frame', color: [196, 170, 120], shells: pp.frame.length ? [pp.frame] : [] }, { name: 'Lettering', color: [40, 38, 34], shells: pp.text }];
 }
 function print3mf(scale, o = printOpts()) {
