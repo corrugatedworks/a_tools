@@ -53,6 +53,101 @@ function building(b, g) {
   if (g.rr > 0.5 && g.domeH > 0.3) out.push(...dome(b.c[0], b.c[1], g.z1, g.rr, g.domeH));
   return out;
 }
+// One closed surface around touching upright pieces ({ outer, holes, lift? }; no two overlap in plan, except a merlon,
+// which stands on the piece under it): the faces between two pieces are left out, and points and levels where pieces
+// meet are shared, so every edge is used once each way. lo(b) and hi(b) give a piece's foot and top (a merlon's foot is
+// that of its piece). Null when the pieces do not fit together (then draw them one by one).
+function shell(pieces, lo, hi) {
+  const C = ClipperLib, K = 1000, EPS = 2.5, path = r => r.map(p => ({ X: Math.round(p[0] * K), Y: Math.round(p[1] * K) }));
+  const box = r => r.reduce((b, p) => [Math.min(b[0], p.X), Math.min(b[1], p.Y), Math.max(b[2], p.X), Math.max(b[3], p.Y)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const q4 = v => Math.round(v * 1e4) / 1e4, solids = pieces.map(b => ({ rings: [b.outer, ...(b.holes || [])].map(path), lo: q4(lo(b)), hi: q4(hi(b)), tooth: !!b.merlon })), teeth = solids.filter(s => s.tooth);
+  teeth.forEach(t => { t.box = box(t.rings[0]); });
+  // Plan cells: a piece without the merlons on it, and the merlons.
+  const cells = [];
+  const cell = (rings, s) => cells.push({ rings: rings.map((r, i) => (C.Clipper.Area(r) > 0) === !i ? r : r.slice().reverse()), lo: s.lo, hi: s.hi });
+  solids.forEach(s => {
+    if (s.tooth) return cell(s.rings, s);
+    const b = box(s.rings[0]), on = teeth.filter(t => t.box[0] < b[2] && b[0] < t.box[2] && t.box[1] < b[3] && b[1] < t.box[3]); if (!on.length) return cell(s.rings, s);
+    const c = new C.Clipper(), tree = new C.PolyTree(); c.AddPaths(s.rings, 0, true); on.forEach(t => c.AddPaths(t.rings, 1, true)); c.Execute(2, tree, 0, 1);
+    const walk = ns => ns.forEach(n => { if (Math.abs(C.Clipper.Area(n.Contour())) > 2000) cell([n.Contour(), ...n.Childs().map(h => h.Contour())], s); n.Childs().forEach(h => walk(h.Childs())); });
+    walk(tree.Childs());
+  });
+  // Shared points: one within 2.5 mm of another is the same point; a point on an edge is a point of that edge.
+  const V = [], G = 4000, bins = new Map(), bin = (i, j) => i * 1e6 + j;
+  const id = p => { const i = Math.floor(p.X / G), j = Math.floor(p.Y / G);
+    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const v of bins.get(bin(a, b)) || []) if (Math.hypot(V[v].X - p.X, V[v].Y - p.Y) <= EPS) return v;
+    V.push({ X: p.X, Y: p.Y, z: new Set() }); (bins.get(bin(i, j)) || bins.set(bin(i, j), []).get(bin(i, j))).push(V.length - 1); return V.length - 1; };
+  cells.forEach(c => { c.ids = c.rings.map(r => r.map(id)); });
+  const between = (a, b, list) => { const A = V[a], B = V[b], dx = B.X - A.X, dy = B.Y - A.Y, L = Math.hypot(dx, dy), res = [];
+    list.forEach(v => { if (v === a || v === b) return; const x = V[v].X - A.X, y = V[v].Y - A.Y, t = (x * dx + y * dy) / L; if (t > 0 && t < L && Math.abs(x * dy - y * dx) / L <= EPS) res.push([t, v]); });
+    return res.sort((p, q) => p[0] - q[0]).map(p => p[1]); };
+  const nearEdge = (a, b) => { const s = new Set(), A = V[a], B = V[b]; for (let i = Math.floor((Math.min(A.X, B.X) - EPS) / G); i <= Math.floor((Math.max(A.X, B.X) + EPS) / G); i++) for (let j = Math.floor((Math.min(A.Y, B.Y) - EPS) / G); j <= Math.floor((Math.max(A.Y, B.Y) + EPS) / G); j++) (bins.get(bin(i, j)) || []).forEach(v => s.add(v)); return [...s]; };
+  // The outline of a cell over the shared points: a strip of no width (there and back along one edge) drops out, and what
+  // is left is walked into rings again, turning into the cell first where rings touch. → [[outer, ...holes]].
+  const ringArea = r => r.reduce((t, v, i) => { const p = V[v], q = V[r[(i + 1) % r.length]]; return t + (p.X * q.Y - q.X * p.Y) / 2; }, 0);
+  const retrace = rings => {
+    const next = new Map(), has = (u, v) => (next.get(u) || []).includes(v), drop = (u, v) => { const l = next.get(u); l.splice(l.indexOf(v), 1); };
+    rings.forEach(r => r.forEach((u, i) => { const t = r[(i + 1) % r.length]; if (u === t) return; let p = u; [...between(u, t, nearEdge(u, t)), t].forEach(v => { if (has(v, p)) drop(v, p); else (next.get(p) || next.set(p, []).get(p)).push(v); p = v; }); }));
+    const loops = [];
+    next.forEach((l, s0) => { while (l.length) {
+      const r = [s0]; let u = s0, v = l.pop();
+      while (v !== s0) { r.push(v); const o = next.get(v) || []; if (!o.length) return; const back = Math.atan2(V[u].Y - V[v].Y, V[u].X - V[v].X), cw = w => { const d = back - Math.atan2(V[w].Y - V[v].Y, V[w].X - V[v].X); return d <= 1e-9 ? d + 2 * Math.PI : d; };
+        const w = o.reduce((m, x) => (cw(x) < cw(m) ? x : m)); drop(v, w); u = v; v = w; }
+      if (r.length > 2) loops.push(r);
+    } });
+    const outer = loops.filter(r => ringArea(r) > 0).map(r => [r]);
+    loops.filter(r => ringArea(r) <= 0).forEach(h => { const p = V[h[0]], o = outer.filter(([r]) => { let c = false; r.forEach((v, i) => { const m = V[v], n = V[r[(i + 1) % r.length]]; if ((m.Y > p.Y) !== (n.Y > p.Y) && p.X < (n.X - m.X) * (p.Y - m.Y) / (n.Y - m.Y) + m.X) c = !c; }); return c; })[0]; if (o) o.push(h); });
+    return outer;
+  };
+  const edges = new Map(), ek = (a, b) => a * 1e6 + b; let bad = false;
+  const parts = cells.flatMap(c => retrace(c.ids).map(ids => ({ ids, lo: c.lo, hi: c.hi })));
+  parts.forEach(c => {
+    c.ids.forEach(r => r.forEach((a, i) => { const k = ek(a, r[(i + 1) % r.length]); if (edges.has(k)) bad = true; edges.set(k, c); V[a].z.add(c.lo).add(c.hi); }));
+  });
+  if (bad) return null;
+  // Triangles over every point of a cell, also those along a straight edge (earcut leaves them out, and the surface would
+  // open there): the best-shaped free ear first, courtyards joined to the outline by their shortest free link.
+  const turn = (a, b, c) => (V[b].X - V[a].X) * (V[c].Y - V[a].Y) - (V[c].X - V[a].X) * (V[b].Y - V[a].Y), len = (a, b) => Math.hypot(V[a].X - V[b].X, V[a].Y - V[b].Y);
+  const ears = rings => {
+    let r = rings[0].slice(); const left = rings.slice(1), tri = [];
+    while (left.length) {
+      const segs = [r, ...left].flatMap(q => q.map((v, i) => [v, q[(i + 1) % q.length]])), links = left.flatMap((h, k) => h.flatMap((v, j) => r.map((u, i) => [len(u, v), i, k, j, u, v]))).sort((x, y) => x[0] - y[0]);
+      const [, i, k, j] = links.find(([, , , , u, v]) => !segs.some(([p, q]) => p !== u && p !== v && q !== u && q !== v && turn(u, v, p) * turn(u, v, q) <= 0 && turn(p, q, u) * turn(p, q, v) <= 0)) || links[0], h = left.splice(k, 1)[0];
+      r = [...r.slice(0, i + 1), ...h.slice(j), ...h.slice(0, j + 1), ...r.slice(i)];
+    }
+    while (r.length > 3) {
+      let best = -1, bq = -Infinity;
+      for (let i = 0; i < r.length; i++) {
+        const a = r[(i - 1 + r.length) % r.length], v = r[i], b = r[(i + 1) % r.length], t = turn(a, v, b), q = t / Math.max(len(a, v), len(v, b), len(a, b)) ** 2; if (q <= bq || (best >= 0 && q <= 1e-9)) continue;
+        if (q > 1e-9 && r.some(p => p !== a && p !== v && p !== b && turn(a, v, p) >= 0 && turn(v, b, p) >= 0 && turn(b, a, p) >= 0)) continue;
+        best = i; bq = q;
+      }
+      if (best < 0) best = 0;
+      tri.push([r[(best - 1 + r.length) % r.length], r[best], r[(best + 1) % r.length]]); r.splice(best, 1);
+    }
+    tri.push(r); return tri;
+  };
+  const out = [], P = (v, z) => [V[v].X / K, V[v].Y / K, z];
+  parts.forEach(c => {
+    const tri = ears(c.ids);
+    tri.forEach(([a, b, d]) => out.push([P(a, c.hi), P(b, c.hi), P(d, c.hi)], [P(a, c.lo), P(d, c.lo), P(b, c.lo)]));
+    // Sides: only where the neighbour across the edge does not stand.
+    c.ids.forEach(r => r.forEach((a, i) => {
+      const b = r[(i + 1) % r.length], o = edges.get(ek(b, a)), free = !o ? [[c.lo, c.hi]] : [[c.lo, Math.min(c.hi, o.lo)], [Math.max(c.lo, o.hi), c.hi]].filter(([x, y]) => y > x);
+      free.forEach(([z0, z1]) => {
+        const chain = v => [z0, ...[...V[v].z].filter(z => z > z0 && z < z1).sort((x, y) => x - y), z1], A = chain(a), B = chain(b);
+        for (let m = 0, k = 0; m < A.length - 1 || k < B.length - 1;) {
+          if (k === B.length - 1 || (m < A.length - 1 && A[m + 1] <= B[k + 1])) { out.push([P(a, A[m]), P(b, B[k]), P(a, A[m + 1])]); m++; }
+          else { out.push([P(a, A[m]), P(b, B[k]), P(b, B[k + 1])]); k++; }
+        }
+      });
+    }));
+  });
+  const E = new Map(), key = p => p[0] + ',' + p[1] + ',' + p[2];
+  out.forEach(t => t.forEach((p, i) => { const a = key(p), b = key(t[(i + 1) % 3]); E.set(a + '|' + b, (E.get(a + '|' + b) || 0) + 1); }));
+  for (const [e, n] of E) { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== n) return null; }
+  return out;
+}
 // Minaret or tower: 12-sided cylinder from zb to zt and a cone of height cone.
 function spire(p, r, zb, zt, cone, n = 12) {
   const out = [], C = (i, z, rr = r) => [p[0] + rr * Math.cos(i / n * 2 * Math.PI), p[1] + rr * Math.sin(i / n * 2 * Math.PI), z];
@@ -122,5 +217,5 @@ function stl(m) {
   return buf;
 }
 
-window.ATModel = { cap, walls, dome, building, spire, ground, obj, dxf, stl, normal };
+window.ATModel = { shell, cap, walls, dome, building, spire, ground, obj, dxf, stl, normal };
 })();

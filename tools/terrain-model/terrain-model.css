@@ -66,6 +66,8 @@
 .tm-note[hidden] { display: none; }
 .tm-note .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .tm-note .btn { height: 26px; padding: 0 10px; font-size: 12px; }
+.tm-note .row.late > span { flex: 1 0 100%; }
+.tm-note .row.late .btn { flex: 0 0 auto; }
 .tm-note .spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--accent); animation: tmPulse 1s ease-in-out infinite; flex: none; }
 .tm-ask { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); padding: 18px 20px; max-width: 420px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
 .tm-ask::backdrop { background: rgba(0,0,0,.35); }

@@ -562,6 +562,21 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const back = await stat();
       ok(back.own === 0 && back.map === before.map, `Site Model, your building outlines: removing the outlines brings the map buildings back (${back.map} of ${before.map})`);
     }
+    // OpenStreetMap answers after a stand-in build and the answer is "no": the data stays on offer in the note and in the Report tab.
+    {
+      const late = await p.evaluate(async () => {
+        const out = {}, note = () => document.querySelector('#dataNote [data-late="use"]'), rep = () => document.querySelector('#dq [data-late="use"]'), d = () => document.getElementById('osmAsk'), frame = () => new Promise(r => setTimeout(r, 50));
+        const M0 = TM.M; out.none = !note() && !rep();
+        TM.askLate(); out.says = /still take the new data later/.test(d().textContent); d().dispatchEvent(new Event('cancel', { cancelable: true })); await frame();
+        out.esc = !d() && !!note() && !!rep() && TM.M === M0;
+        document.querySelector('#dataNote [data-late="hide"]').click(); out.hidden = !note() && !!rep();
+        const t = document.getElementById('dTrees') || document.querySelector('#gData input[type="checkbox"]'); t.checked = !t.checked; rep().click(); await frame(); out.changed = TM.M === M0 && !document.getElementById('build').disabled && !!rep(); t.checked = !t.checked;
+        rep().click(); await frame(); for (let i = 0; i < 600 && (TM.M === M0 || document.getElementById('build').disabled); i++) await new Promise(r => setTimeout(r, 200));
+        out.rebuilt = TM.M !== M0 && TM.M.buildings.length === M0.buildings.length; out.gone = !note() && !rep();
+        return out;
+      });
+      ok(Object.values(late).every(Boolean), `Site Model: OpenStreetMap data that was answered "no" stays on offer in the note and the Report tab, and one press takes it ${JSON.stringify(late)}`);
+    }
     const sizes = {};
     for (const k of ['lbrn', 'lpdf', 'ldxf', 'bcsv', 'lsvg', '3dm', 'dxf', 'obj', 'stl', '3mf', 'glb', 'dae', 'ifc', 'svg', 'tif', 'tifhand', 'geojson', 'shp', 'kmz']) {
       try { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(x => document.querySelector(`[data-x="${x}"]`).click(), k)]); sizes[k] = fs.statSync(await dl.path()).size; } catch (e) { sizes[k] = 0; }

@@ -161,7 +161,7 @@ function parse(j, o, half) {
     if (t.building || t['building:part']) return;   // buildings and their parts go through ATFabric.masses
     // Castle and city walls (a castle drawn as a closed wall stays a wall), and defensive towers.
     const wk = el.type === 'way' && el.geometry ? wallKind(t) : null;
-    if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: num(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!num(t.height), name: t.name || '' }); return; }
+    if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: num(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!num(t.height), name: t.name || '', area: t.area === 'yes' }); return; }
     // Minarets and bell towers (nodes, mostly without a height), and monuments.
     if (el.type === 'node' && /^(minaret|bell_tower|campanile)$/.test(t['tower:type'] || '')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.spires.push({ p, kind: t['tower:type'] === 'minaret' ? 'minaret' : 'bell tower', h: num(t.height), name: t.name || '' }); return; }
     if (el.type === 'node' && /^(monument|memorial)$/.test(t.historic || '') && !t.building) {
@@ -297,40 +297,144 @@ function trees(layers, cover, half, { s2 = null, lc = null, max = 50000, satelli
   return out.slice(0, Math.max(max, layers.trees.length));
 }
 
-// Solids that stand on the ground like buildings ({ outer, holes, z0, z1 } in local metres): walls cut into pieces
-// of at most 8 m so their foot and top follow the slope, each piece lengthened by half its thickness so corners
-// close; defensive towers as octagons. ground(x, y) gives the terrain height.
-function wallSolids(walls, towers0, ground) {
-  const out = [], towers = towers0.slice(), ccw = r => (area(r) < 0 ? r.slice().reverse() : r);
-  walls.forEach(wl => {
-    const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.01, open = wl.closed && same(wl.pts[0], wl.pts[wl.pts.length - 1]) ? wl.pts.slice(0, -1) : wl.pts;
-    const pts = wl.closed ? open.concat([open[0]]) : open, hw = wl.w / 2;
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const a = pts[i], b = pts[i + 1], L0 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L0 < 0.2) continue;
-      const ux = (b[0] - a[0]) / L0, uy = (b[1] - a[1]) / L0, nx = -uy, ny = ux, n = Math.max(1, Math.ceil(L0 / 8));
-      for (let k = 0; k < n; k++) {
-        const s0 = L0 * k / n - (k ? 0 : hw), s1 = L0 * (k + 1) / n + (k === n - 1 ? hw : 0.05), p = s => [a[0] + ux * s, a[1] + uy * s];
-        const A = p(s0), B = p(s1), ring = ccw([[A[0] - nx * hw, A[1] - ny * hw], [B[0] - nx * hw, B[1] - ny * hw], [B[0] + nx * hw, B[1] + ny * hw], [A[0] + nx * hw, A[1] + ny * hw]]);
-        const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), top = (Math.max(...gs) + z0) / 2 + wl.h;
-        out.push({ outer: ring, holes: [], z0, z1: top, height: wl.h, known: wl.known, est: 'wall rule', wall: true, tags: { name: wl.name, historic: 'wall' }, landmark: wl.name || '' });
-        // Merlons along castle and city walls: 1.4 m teeth every 3.2 m, 1 m high.
-        if (wl.kind !== 'wall') for (let m = s0 + 1.2; m + 1.4 <= s1 - 0.4; m += 3.2) {
-          const M0 = p(m), M1 = p(m + 1.4), mr = ccw([[M0[0] - nx * hw, M0[1] - ny * hw], [M1[0] - nx * hw, M1[1] - ny * hw], [M1[0] + nx * hw, M1[1] + ny * hw], [M0[0] + nx * hw, M0[1] + ny * hw]]);
-          out.push({ outer: mr, holes: [], z0: top - 0.1, z1: top + 1, height: 1.1, known: false, est: 'wall rule', wall: true, merlon: true, tags: { historic: 'wall' } });
-        }
-      }
-      // A tower where a castle or city wall turns by more than 30°, and at the ends of an open wall.
-      if (wl.kind !== 'wall') {
-        const prev = i ? pts[i - 1] : wl.closed ? pts[pts.length - 2] : null, turn = prev ? Math.abs(((Math.atan2(uy, ux) - Math.atan2(a[1] - prev[1], a[0] - prev[0])) * 180 / Math.PI + 540) % 360 - 180) : 180;
-        if (turn > 30) towers.push({ p: a, h: wl.h + 3, r: Math.max(2.5, wl.w * 1.4), name: '', auto: true });
-        if (!wl.closed && i + 2 === pts.length) towers.push({ p: b, h: wl.h + 3, r: Math.max(2.5, wl.w * 1.4), name: '', auto: true });
-      }
+// Solids that stand on the ground like buildings ({ outer, holes, z0, z1 } in local metres) for castle and city walls and
+// their towers. No two of them overlap in plan, whatever the map holds, and pieces of one wall touch, so they join into
+// one closed surface (ATModel.shell). ground(x, y) gives the terrain height; buildings are the model's solids.
+// - A wall drawn as a line is a band of its thickness in pieces of at most 8 m, so foot and top follow the slope.
+// - A closed line no thicker than three walls (or area=yes, up to eight) is the outline of the wall itself, bastions
+//   included: it is raised as it is drawn (a stretch drawn thinner than a metre gets a metre, or it would stand as a
+//   sheet), in pieces only where the ground under it varies by more than a metre.
+//   A loop in a line (a tower drawn in one stroke with its wall) is taken out of it and read the same way.
+// - A wall that is mostly covered by another one is the same wall mapped twice and is left out.
+// - Towers by rule stand where a line turns by more than 30° and at its free ends, one for corners closer than a tower.
+//   Three or more corners in close steps are a bastion drawn by the line itself and get none, and neither does a corner
+//   where the map has a tower, a wall outline or a building.
+// - Mapped buildings stay whole and walls stop at them; then come mapped towers, wall outlines, rule towers and lines.
+// Merlons (1.4 m teeth, 1 m high) stand on their piece: z0 is the foot of the piece, lift where the tooth starts above it.
+function wallSolids(walls, towers0, ground, buildings = []) {
+  const C = ClipperLib, K = 1000, out = [], ccw = r => (area(r) < 0 ? r.slice().reverse() : r), dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const box = r => r.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  const path = r => r.map(p => ({ X: Math.round(p[0] * K), Y: Math.round(p[1] * K) })), back = q => q.map(p => [p.X / K, p.Y / K]);
+  const paths = s => [ccw(s.outer), ...s.holes.map(h => ccw(h).slice().reverse())].map(path);
+  // Shape(s) of a after a boolean operation with the shapes bs, as [{ outer, holes }].
+  const clip = (op, as, bs) => {
+    const c = new C.Clipper(), tree = new C.PolyTree(), res = []; as.forEach(s => c.AddPaths(paths(s), 0, true)); bs.forEach(s => c.AddPaths(paths(s), 1, true));
+    c.Execute(op, tree, 1, 1);
+    const walk = ns => ns.forEach(n => { res.push({ outer: ccw(back(n.Contour())), holes: n.Childs().map(h => ccw(back(h.Contour())).reverse()) }); n.Childs().forEach(h => walk(h.Childs())); });
+    walk(tree.Childs()); return res;
+  };
+  const size = ss => ss.reduce((s, p) => s + Math.abs(area(p.outer)) - p.holes.reduce((a, h) => a + Math.abs(area(h)), 0), 0);
+  const girth = s => [s.outer, ...s.holes].reduce((a, r) => a + r.reduce((l, p, i) => l + dist(p, r[(i + 1) % r.length]), 0), 0);
+  const grow = (ss, d) => { const co = new C.ClipperOffset(2, 25), res = new C.Paths(); ss.forEach(s => co.AddPaths(paths(s), C.JoinType.jtMiter, C.EndType.etClosedPolygon)); co.Execute(res, d * K); return res.map(p => ({ outer: back(p), holes: [] })); };
+  const shape = r => ({ outer: ccw(r), holes: [] }), covered = (s, list) => { const b = box(s.outer), near = list.filter(o => meet(b, o.box)); return near.length ? size(clip(0, [s], near)) : 0; };
+  // What is taken: every solid adds its plan; a new one keeps only what is free, without crumbs and slivers.
+  const taken = []; const take = s => taken.push({ outer: s.outer, holes: s.holes, box: box(s.outer) });
+  const free = s => { const b = box(s.outer), near = taken.filter(o => meet(b, o.box)); if (!near.length || size(clip(0, [s], near)) < 0.01) return [s];
+    return clip(2, [s], near).filter(p => { const a = size([p]); return a > 0.5 && 2 * a / girth(p) > 0.3; }); };
+  const tooth = (ps, q) => {   // on the piece that carries the whole tooth, never over its edge
+    const t = shape(q), bb = box(q), a = size([t]);
+    for (const b of ps) { if (!meet(bb, box(b.outer))) continue; const c = clip(0, [t], [b]);
+      if (c.length === 1 && size(c) > 0.98 * a) return { ...c[0], z0: b.z0, z1: b.z1 + 1, lift: b.z1 - b.z0, height: b.height + 1, known: false, est: 'wall rule', wall: true, merlon: true, tags: { historic: 'wall' } }; }
+    return null;
+  };
+  const wallPiece = (s, z0, z1, wl) => ({ ...s, z0, z1, height: wl.h, known: wl.known, est: 'wall rule', wall: true, tags: { name: wl.name, historic: 'wall' }, landmark: wl.name || '' });
+
+  // Outlines and lines. Open lines of one kind that meet end to end are one line.
+  const thick = s => { const thin = clip(2, [s], grow(grow([s], -0.5), 0.52)).filter(p => size([p]) > 0.5); return thin.length ? clip(1, [s], grow(thin, 0.4)) : [s]; };
+  const areas = [], lines = [], add = (pts, wl) => {
+    pts = pts.filter((p, i) => !i || dist(p, pts[i - 1]) > 0.05); if (pts.length < 2) return;
+    for (let j = 3; j < pts.length; j++) for (let i = 0; i <= j - 3; i++) if (dist(pts[i], pts[j]) < 0.05) {
+      const r = pts.slice(i, j), t = 2 * Math.abs(area(r)) / r.reduce((l, p, k) => l + dist(p, r[(k + 1) % r.length]), 0);
+      if (t > 0.3) (t <= (wl.area ? 8 : 3) * wl.w ? thick(shape(r)).forEach(s => areas.push({ ...wl, s, t })) : lines.push({ ...wl, pts: [...r, r[0]], closed: true }));
+      if (i) add(pts.slice(0, i + 1), wl); if (j + 1 < pts.length) add(pts.slice(j), wl);
+      return;
+    }
+    lines.push({ ...wl, pts, closed: false });
+  };
+  walls.forEach(wl => add(wl.closed ? [...wl.pts.slice(0, -1), wl.pts[0]] : wl.pts, wl));
+  for (let i = 0; i < lines.length; i++) for (let j = 0; j < lines.length; j++) {
+    const a = lines[i], b = lines[j]; if (i === j || !a || !b || a.closed || b.closed || a.kind !== b.kind || a.h !== b.h || a.w !== b.w) continue;
+    const e = l => [l.pts[0], l.pts[l.pts.length - 1]], [a0, a1] = e(a), [b0, b1] = e(b), rev = l => l.pts.slice().reverse();
+    const pts = dist(a1, b0) < 0.05 ? [...a.pts, ...b.pts.slice(1)] : dist(a1, b1) < 0.05 ? [...a.pts, ...rev(b).slice(1)] : dist(a0, b1) < 0.05 ? [...b.pts, ...a.pts.slice(1)] : dist(a0, b0) < 0.05 ? [...rev(b), ...a.pts.slice(1)] : null;
+    if (!pts) continue;
+    lines[i] = { ...a, pts, closed: dist(pts[0], pts[pts.length - 1]) < 0.05, name: a.name || b.name }; lines.splice(j, 1); i = -1; break;
+  }
+  // The band of a line: one quad a segment, mitred where it turns, so neighbours share their edge. At a very sharp turn
+  // both run on by half the thickness instead.
+  lines.forEach(wl => {
+    const P = wl.closed ? wl.pts.slice(0, -1) : wl.pts, n = P.length, hw = wl.w / 2, segs = wl.closed ? n : n - 1;
+    const dir = i => { const a = P[i], b = P[(i + 1) % n], L = dist(a, b); return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+    const mitre = (i, d) => { const has = wl.closed || (i > 0 && i < n - 1); if (!has) return null; const u = dir((i - 1 + n) % n), v = dir(i), k = 1 + u[0] * v[0] + u[1] * v[1]; return k < 0.5 ? null : [(-u[1] - v[1]) / k * hw, (u[0] + v[0]) / k * hw]; };
+    wl.quads = [];
+    for (let i = 0; i < segs; i++) {
+      const a = P[i], b = P[(i + 1) % n], L = dist(a, b), u = dir(i), nn = [-u[1] * hw, u[0] * hw], N = Math.max(1, Math.ceil(L / 8));
+      const end = (p, m, sg) => m ? [[p[0] + m[0], p[1] + m[1]], [p[0] - m[0], p[1] - m[1]]] : [[p[0] + u[0] * hw * sg + nn[0], p[1] + u[1] * hw * sg + nn[1]], [p[0] + u[0] * hw * sg - nn[0], p[1] + u[1] * hw * sg - nn[1]]];
+      const cut = k => k === 0 ? end(a, mitre(i), -1) : k === N ? end(b, mitre((i + 1) % n), 1) : (p => [[p[0] + nn[0], p[1] + nn[1]], [p[0] - nn[0], p[1] - nn[1]]])([a[0] + u[0] * L * k / N, a[1] + u[1] * L * k / N]);
+      for (let k = 0; k < N; k++) { const [l0, r0] = cut(k), [l1, r1] = cut(k + 1); wl.quads.push({ s: shape([r0, r1, l1, l0]), a, u, nn, s0: L * k / N, s1: L * (k + 1) / N }); }
     }
   });
-  towers.forEach(tw => {
-    const ring = [...Array(8)].map((_, i) => [tw.p[0] + tw.r * Math.cos(i * Math.PI / 4 + Math.PI / 8), tw.p[1] + tw.r * Math.sin(i * Math.PI / 4 + Math.PI / 8)]);
-    const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs);
-    out.push({ outer: ring, holes: [], z0, z1: (Math.max(...gs) + z0) / 2 + tw.h, height: tw.h, known: false, est: 'tower rule', wall: true, tags: { name: tw.name, historic: 'tower' }, landmark: tw.name || '' });
+  // The same wall mapped twice: outlines first (the larger one stays), then lines (the longer one stays).
+  const plan = [], once = (list, shapes, len) => list.sort((a, b) => len(b) - len(a)).filter(wl => {
+    const ss = shapes(wl), all = size(ss), dup = ss.reduce((s, x) => s + covered(x, plan), 0) > 0.6 * all; if (!dup) ss.forEach(x => plan.push({ ...x, box: box(x.outer) })); return !dup; });
+  const A = once(areas, wl => [wl.s], wl => size([wl.s])), L = once(lines, wl => wl.quads.map(q => q.s), wl => wl.quads.length);
+
+  // Towers by rule along the lines.
+  const auto = [];
+  L.filter(wl => wl.kind !== 'wall').forEach(wl => {
+    const P = wl.closed ? wl.pts.slice(0, -1) : wl.pts, n = P.length, r = Math.max(2.5, wl.w * 1.4), cs = []; let s = 0;
+    const ang = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI;
+    P.forEach((p, i) => { if (i) s += dist(P[i - 1], p);
+      const tip = !wl.closed && (i === 0 || i === n - 1), turn = tip ? 180 : Math.abs((ang(p, P[(i + 1) % n]) - ang(P[(i - 1 + n) % n], p) + 540) % 360 - 180);
+      if (turn > 30) cs.push({ p, s }); });
+    if (!cs.length) return;
+    const total = s + (wl.closed ? dist(P[n - 1], P[0]) : 0), runs = [[cs[0]]];
+    for (let i = 1; i < cs.length; i++) (cs[i].s - cs[i - 1].s < 4 * r ? runs[runs.length - 1] : (runs.push([]), runs[runs.length - 1])).push(cs[i]);
+    if (wl.closed && runs.length > 1 && cs[0].s + total - cs[cs.length - 1].s < 4 * r) runs[0] = runs.pop().concat(runs[0]);
+    runs.forEach(run => {
+      const m = [0, 1].map(k => run.reduce((a, c) => a + c.p[k], 0) / run.length), far = Math.max(...run.map(c => dist(c.p, m)));
+      const at = run.length === 1 || far <= r ? [m] : run.length === 2 ? run.map(c => c.p) : [];
+      at.forEach(p => auto.push({ p, r, h: wl.h + 3, name: '', auto: true }));
+    });
+  });
+  const oct = tw => shape([...Array(8)].map((_, i) => [tw.p[0] + tw.r * Math.cos(i * Math.PI / 4 + Math.PI / 8), tw.p[1] + tw.r * Math.sin(i * Math.PI / 4 + Math.PI / 8)]));
+  const tower = tw => { const s = oct(tw), gs = s.outer.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), z1 = (Math.max(...gs) + z0) / 2 + tw.h;
+    free(s).forEach(p => { take(p); out.push({ ...p, z0, z1, height: tw.h, known: false, est: 'tower rule', wall: true, tags: { name: tw.name, historic: 'tower' }, landmark: tw.name || '' }); }); };
+
+  const zone = [...A.map(wl => wl.s.outer), ...L.flatMap(wl => wl.quads.map(q => q.s.outer)), ...towers0.concat(auto).map(tw => oct(tw).outer)].map(box);
+  buildings.forEach(b => { const bb = box(b.outer); if (!b.bridge && zone.some(z => meet(z, bb))) take({ outer: b.outer, holes: b.holes || [] }); });
+  towers0.filter((t, i) => !towers0.slice(0, i).some(o => dist(o.p, t.p) < Math.max(o.r, t.r))).forEach(tower);
+  // Wall outlines: halved across their longest reach until the ground under a piece is even enough.
+  A.forEach(wl => {
+    const pieces = [], split = s => {
+      const r = s.outer, gs = r.flatMap((p, i) => { const q = r[(i + 1) % r.length], k = Math.max(1, Math.ceil(dist(p, q) / 4)); return [...Array(k)].map((_, j) => ground(p[0] + (q[0] - p[0]) * j / k, p[1] + (q[1] - p[1]) * j / k)); });
+      let a = r[0], b = r[0]; for (const p of r) if (dist(r[0], p) > dist(r[0], a)) a = p; b = a; for (const p of r) if (dist(a, p) > dist(a, b)) b = p;
+      const z0 = Math.min(...gs), zt = Math.max(...gs), D = dist(a, b);
+      if (zt - z0 > 1 && D > 8) {
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], u = [(b[0] - a[0]) / D * 2 * D, (b[1] - a[1]) / D * 2 * D], v = [-u[1], u[0]];
+        const half = shape([[m[0] + v[0], m[1] + v[1]], [m[0] - v[0], m[1] - v[1]], [m[0] - v[0] + u[0], m[1] - v[1] + u[1]], [m[0] + v[0] + u[0], m[1] + v[1] + u[1]]]);
+        [...clip(0, [s], [half]), ...clip(2, [s], [half])].forEach(split); return;
+      }
+      free(s).forEach(p => pieces.push(wallPiece(p, z0, (zt + z0) / 2 + wl.h, wl)));
+    };
+    split(wl.s); pieces.forEach(take); out.push(...pieces);
+    if (wl.kind === 'wall') return;
+    // Merlons along the outline's own edges.
+    const r = wl.s.outer, d = Math.min(0.8, wl.t * 0.3), teeth = [];
+    r.forEach((a, i) => { const b = r[(i + 1) % r.length], len = dist(a, b), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], at = (m, k) => [a[0] + u[0] * m - u[1] * k, a[1] + u[1] * m + u[0] * k];
+      for (let m = 0.4; m + 1.4 <= len - 0.2; m += 3.2) { const q = [at(m, 0), at(m + 1.4, 0), at(m + 1.4, d), at(m, d)], t = tooth(pieces, q), bb = box(q);
+        if (t && !teeth.some(o => meet(bb, box(o.outer)) && size(clip(0, [t], [o])) > 1e-4)) teeth.push(t); } });
+    out.push(...teeth);
+  });
+  auto.forEach(tw => { const s = oct(tw); if (covered(s, taken) < 0.1 * size([s]) && !out.some(b => b.auto && dist(b.auto, tw.p) < 2 * tw.r)) { const k = out.length; tower(tw); out.slice(k).forEach(b => { b.auto = tw.p; }); } });
+  out.forEach(b => { delete b.auto; });
+  L.forEach(wl => {
+    wl.quads.forEach(q => {
+      const gs = q.s.outer.map(p => ground(p[0], p[1])), z0 = Math.min(...gs), top = (Math.max(...gs) + z0) / 2 + wl.h, ps = free(q.s).map(p => wallPiece(p, z0, top, wl));
+      ps.forEach(take); out.push(...ps);
+      const at = (m, k) => [q.a[0] + q.u[0] * m + q.nn[0] * k, q.a[1] + q.u[1] * m + q.nn[1] * k];
+      if (wl.kind !== 'wall') for (let m = q.s0 + 1.2; m + 1.4 <= q.s1 - 0.4; m += 3.2) { const t = tooth(ps, [at(m, -1), at(m + 1.4, -1), at(m + 1.4, 1), at(m, 1)]); if (t) out.push(t); }
+    });
   });
   return out;
 }
