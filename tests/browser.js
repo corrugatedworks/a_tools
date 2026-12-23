@@ -438,6 +438,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       return r.abort();   // Mapterhorn, Sentinel-2, JRC, GHSL, EMODnet, map tiles: offline
     });
     await p.goto('https://atools.test/tools/terrain-model/index.html'); await p.waitForTimeout(500);
+    ok(await p.evaluate(() => document.querySelector('#detail button.on').dataset.v === '801'), 'Site Model: Fine is the detail level a new visitor starts with');
     await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent), null, { timeout: 120000 }).catch(e => p.errs.push('build: ' + e.message));
     const st = (await p.textContent('#status')).trim();
@@ -486,7 +487,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.setInputFiles('#fRef', { name: 'box.obj', mimeType: 'text/plain', buffer: Buffer.from('v 0 0 0\nv 20 0 0\nv 20 30 0\nv 0 30 0\nv 0 0 -10\nv 20 0 -10\nv 20 30 -10\nv 0 30 -10\nf 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n') });
     await p.setInputFiles('#fUnder', DEM);
     await p.waitForFunction(() => TM.UNDER && TM.REF && TM.M.parcel, null, { timeout: 30000 }).catch(e => p.errs.push('files: ' + e.message)); await p.waitForTimeout(300);
-    const files = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()), L = TM.laser(); return { parcel: M.parcel && Math.round(M.parcel.area), gj: g.features.filter(f => f.properties.layer === 'parcel').length, svg: /id="Parcel"/.test(TM.planSvg()) && /id="Underlay"/.test(TM.planSvg()), scene: TM.exportScene().lines.filter(l => l.layer === 'Site::Parcel').length, ref: !!TM.REF && TM.REF.size.z > 25, under: !!TM.UNDER, laserLines: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), laserBld: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), nums: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.nums.length, 0), blocks: L.blocks.length, note: document.getElementById('refNote').textContent }; });
+    const files = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()), L = TM.laser(); return { parcel: M.parcel && Math.round(M.parcel.area), gj: g.features.filter(f => f.properties.layer === 'parcel').length, svg: /id="Parcel"/.test(TM.planSvg()) && /id="Underlay"/.test(TM.planSvg()), scene: TM.exportScene().lines.filter(l => l.layer === 'Site::Parcel').length, ref: !!TM.REF && TM.REF.size.z > 25, under: !!TM.UNDER, laserLines: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), laserBld: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.lines.length, 0), nums: L.sheets.flatMap(s => s.items).reduce((a, it) => a + it.p.nums.length, 0), next: (() => { const mm = 1000 / +document.getElementById('lScale').value, on = new Set(M.plates.stacked.slice(1).flatMap((rg, k) => rg.flatMap(g => [g.outer, ...g.holes]).flatMap(r => r.map(([x, y]) => [k, ((x + M.half) * mm).toFixed(2), ((y + M.half) * mm).toFixed(2)].join())))); return L.sheets.flatMap(s => s.items).filter(it => it.p.lines.some(l => l.some(([x, y]) => on.has([it.p.plate, x.toFixed(2), y.toFixed(2)].join())))).length; })(), blocks: L.blocks.length, note: document.getElementById('refNote').textContent }; });
     ok(files.parcel > 21000 && files.parcel < 23000 && files.gj === 1 && files.svg && files.scene === 1 && files.ref && files.under, `Site Model: a parcel (GeoJSON), a reference model (OBJ, Y up) and an underlay load and show in the plan and the 3D file ${JSON.stringify(files)}`);
     // A PDF underlay: pdf.js (the CDN copy, checked by its SHA-384, here served from node_modules) draws page 1.
     const pdf = await p.evaluate(async () => {
@@ -494,7 +495,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       try { const u = await ATImport.underlay(new File([src], 'plan.pdf', { type: 'application/pdf' })), g = u.canvas.getContext('2d'), px = (x, y) => [...g.getImageData(x, y, 1, 1).data.slice(0, 3)];
         return { w: u.w, h: u.h, mm: u.pageMm.map(Math.round), mid: px(u.w / 2, u.h / 2), corner: px(5, 5) }; } catch (e) { return { err: e.why || e.message }; } });
     ok(pdf.w === 2400 && pdf.h === 1200 && pdf.mm[0] === 71 && pdf.mid.every(v => v < 40) && pdf.corner.every(v => v > 240), `Site Model: a PDF underlay is drawn by pdf.js 6 (page 1, a black box on white, 71 mm wide) ${JSON.stringify(pdf)}`);
-    ok(files.laserLines > 3 && files.laserBld > files.blocks / 2 && files.nums > 10, 'Site Model: laser plates carry the streets, the parcel, the building outlines and their numbers');
+    ok(files.laserLines > 3 && files.laserBld > files.blocks / 2 && files.nums > 10 && files.next > 1, `Site Model: laser plates carry the streets, the parcel, the building outlines and their numbers, and ${files.next} pieces the outline of the next plate`);
     // Laser by material: streets cut one plate down (less plate than with scored streets), one file per material with
     // the stacked preview, every building as many pieces as its height takes sheets, a base plate in another material,
     // hollow plates, a custom sheet size, wood blocks once each.
@@ -530,6 +531,31 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     // Leaving the Laser tab takes the plate preview away.
     const tabOff = await p.evaluate(() => { const b = q => document.querySelector(`#dlTab [data-v="${q}"]`); b('laser').click(); const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); const on = !!TM.parts.plates; b('model').click(); return on && !TM.parts.plates && !e.checked && TM.parts.ground.visible; });
     ok(exploded && tabOff && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides, and goes when the Laser tab is left');
+    // The hatch on a made-up lake and river: only on them, on the plate in sight there, gone with its switch. The block of
+    // a building cut as a hole rises as high in the preview as one on a scored outline.
+    const hw = await p.evaluate(() => {
+      const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
+      const M = TM.M, h = M.half, keep = [M.lay.water, M.lay.waterways], mm = 1000 / +document.getElementById('lScale').value, out = {}, rw = 6 / mm;
+      const lake = [[-0.6 * h, -0.5 * h], [-0.1 * h, -0.5 * h], [-0.1 * h, 0], [-0.6 * h, 0]], fresh = () => { M.plates = null; return TM.laser(); };
+      M.lay.water = [{ outer: lake, holes: [] }]; M.lay.waterways = [{ pts: [[0.5 * h, -h - 20], [0.5 * h, h + 20]], width: rw, kind: 'river', tunnel: false }];
+      set('lNest', false); set('lHatch', true); out.box = !document.getElementById('lHatchBox').hidden;
+      const rows = L => L.groups[0].sheets.flatMap(s => s.items).flatMap(i => (i.p.plate === undefined ? [] : i.p.lines.filter(l => l.every(q => Math.abs(q[1] - l[0][1]) < 1e-6) && Math.abs((l[0][1] - 1.5) / 3 - Math.round((l[0][1] - 1.5) / 3)) < 1e-4).map(l => [(l[0][0] + l[l.length - 1][0]) / 2 / mm - h, l[0][1] / mm - h, i.p.plate])));
+      const R = rows(fresh()), top = q => { let k = M.plates.stacked.length - 1; while (k > 0 && !M.plates.stacked[k].some(g => ATTerrain.inside(q, g.outer) && !g.holes.some(o => ATTerrain.inside(q, o)))) k--; return k; };
+      const inLake = q => ATTerrain.inside(q, lake), inRiver = q => Math.abs(q[0] - 0.5 * h) < rw / 2;
+      out.lake = R.filter(inLake).length; out.river = R.filter(inRiver).length; out.dry = R.filter(q => !inLake(q) && !inRiver(q)).length; out.top = R.every(q => top(q) === q[2]);
+      set('lHatch', false); out.off = rows(fresh()).filter(q => inLake(q) || inRiver(q)).length; set('lHatch', true);
+      M.lay.water = keep[0]; M.lay.waterways = keep[1]; set('lNest', true); M.plates = null;
+      const high = () => { set('lExplode', true); const c = TM.parts.plates.children, a = c[c.length - 1].geometry.attributes.position; let m = -Infinity; for (let i = 0; i < a.count; i++) m = Math.max(m, a.getZ(i)); set('lExplode', false); return +m.toFixed(2); };
+      out.score = high(); set('lBld', 'hole'); out.hole = high();
+      // The plates alone, with a building pushed over the edge of the square: every edge of the mesh has its counterpart.
+      const b0 = M.buildings.find(b => !b.wall && !b.bridge), o0 = b0.outer, cx = Math.min(...o0.map(q => q[0])); b0.outer = o0.map(q => [q[0] - cx - h - 3, q[1]]); M.plates = null;
+      set('lExpBld', false); set('lExplode', true); const at = TM.parts.plates.children[0].geometry.attributes.position, E = new Map(), key = i => [at.getX(i), at.getY(i), at.getZ(i)].map(v => v.toFixed(3)).join();
+      for (let i = 0; i < at.count; i += 3) for (let j = 0; j < 3; j++) { const e = key(i + j) + '|' + key(i + (j + 1) % 3); E.set(e, (E.get(e) || 0) + 1); }
+      out.open = 0; E.forEach((c, e) => { out.open += Math.max(0, c - (E.get(e.split('|').reverse().join('|')) || 0)); }); out.edges = E.size;
+      set('lExplode', false); set('lExpBld', true); b0.outer = o0; M.plates = null; set('lBld', 'score'); return out;
+    });
+    ok(hw.box && hw.lake > 5 && hw.river > 10 && hw.dry === 0 && hw.top && hw.off === 0 && hw.hole === hw.score && hw.edges > 100 && hw.open === 0,
+      `Site Model laser: water hatch of ${hw.lake} lines on a lake and ${hw.river} on a river (${hw.dry} elsewhere), on the plate in sight, none with the switch off; a building cut as a hole reaches ${hw.hole} m in the preview, on a scored outline ${hw.score} m; the plates with the holes are closed (${hw.open} open of ${hw.edges} edges)`);
     // Your own building outlines (a GeoJSON file of ten footprints, one lying on a map building), the note's OpenStreetMap link
     // and the quiet Retry for the sources that did not answer (satellite scenes are offline here).
     {
@@ -867,6 +893,10 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     const camOff = Math.max(...opened.cam.map((v, i) => Math.abs(v - shared.cam[i])));
     ok(/mapOn=slope/.test(shared.auto) && /cam=/.test(shared.auto) && /Link copied|Copy the address/.test(shared.toast) && /not in the link/.test(shared.toast), `Site Model: the address follows the layer and the camera, and Share copies it (${shared.url.length} characters) "${shared.toast.slice(0, 40)}"`);
     ok(Math.abs(opened.lat - (lat0 + 0.002)) < 1e-5 && Math.abs(opened.lng - (lng0 + 0.002)) < 1e-5 && opened.size === 1000 && opened.mapOn === 'slope' && opened.row === 'slope' && opened.cInt === '2' && opened.style === 'atlas' && camOff < 0.2 && /shared link/.test(opened.note), `Site Model: a shared link opens in a fresh load to the same site, size, layer, settings and view (camera within ${camOff.toFixed(2)} m) ${JSON.stringify({ ...opened, cam: undefined, hash: undefined })}`);
+    // Links carry the detail level; one from before Fine was the default has none and keeps its Standard grid.
+    await p.waitForTimeout(1000);   // the page writes its own address 0.4 s after the link has opened
+    const det = await p.evaluate(async () => { const on = () => document.querySelector('#detail button.on').dataset.v, r = { link: new URLSearchParams(location.hash.slice(1)).get('detail'), n: TM.M.T.n }; location.hash = location.hash.replace(/&detail=\d+/, ''); for (let i = 0; i < 300 && (on() !== '401' || TM.applying || TM.M.T.n !== 401); i++) await new Promise(q => setTimeout(q, 200)); r.old = TM.M.T.n; return r; });
+    ok(det.link === '201' && det.n === 201 && det.old === 401, `Site Model: links carry the detail level, a link without one opens in Standard ${JSON.stringify(det)}`);
     ok(!p.errs.length, `Site Model: shared link without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await ctx.close();
   }
@@ -900,7 +930,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
     await p.evaluate(() => { document.querySelector('#size button[data-v="500"]').click(); document.querySelector('#detail button[data-v="201"]').click(); document.getElementById('build').click(); });
     await p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => errs.push('build: ' + e.message));
     await p.waitForFunction(() => document.getElementById('progress').hidden, null, { timeout: 10000 }).catch(() => {});   // the build card covers the view a moment
-    // A building whose roof is clear on the screen (left of the card), and the click lands on it.
+    // A building whose roof is clear on the screen (left of the card), and the click lands on it. The made-up buildings
+    // change from run to run and may overlap, and a notice may cover some: such places are passed over.
     const pick = skip => p.evaluate(skip => {
       const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = document.getElementById('results').getBoundingClientRect(), vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
       const list = M.buildings.filter(b => TM.editable(b) && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
@@ -908,7 +939,7 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
         const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], s = new V(c[0], c[1], (b.z0 - M.zRef) * vx + (b.z1 - b.z0)).project(TM.camera);
         const x = cv.left + (s.x + 1) / 2 * cv.width, y = cv.top + (1 - s.y) / 2 * cv.height;
         if (x < cv.left + 300 || x > rc.left - 300 || y < cv.top + 140 || y > cv.bottom - 160) continue;
-        const h = TM.hitAt({ clientX: x, clientY: y }); if (h && ATFabric.inside([h.x, h.y], b.outer)) return { x, y };
+        const h = TM.hitAt({ clientX: x, clientY: y }); if (h && ATFabric.inside([h.x, h.y], b.outer) && M.buildings.find(o => !o.bridge && ATFabric.inside([h.x, h.y], o.outer)).gid === b.gid && document.elementFromPoint(x, y) === document.querySelector('#stage canvas')) return { x, y };
       }
       return null;
     }, skip);

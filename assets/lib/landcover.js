@@ -93,34 +93,68 @@ function clsAt(lc, x, y) {
 }
 
 // Outlines of each class: the class grid as cells (row 0 north) read as nodes of a grid half a cell smaller, so
-// ATTerrain.plateRegions traces them; rings on that inner edge are pushed out to the square.
+// ATTerrain.plateRegions traces them; rings on that inner edge are pushed out to the square. Two classes that touch get
+// one and the same border: each border is simplified as a whole, from where a third class meets it to the next such
+// point, so the outlines of neighbours never cross. Where two classes meet corner to corner, the higher id runs through.
 function regions(g, ids, { minArea = 200, tol = null } = {}) {
   const n = g.n, step = g.step, half = g.half - step / 2, z = new Float32Array(n * n), out = [];
   const Tg = { n, step, half, min: 0 }, sq = g.half, snap = p => [Math.abs(Math.abs(p[0]) - half) < 1e-6 ? Math.sign(p[0]) * sq : p[0], Math.abs(Math.abs(p[1]) - half) < 1e-6 ? Math.sign(p[1]) * sq : p[1]];
   tol = tol == null ? step * 0.35 : tol;
+  const cell = (i, j) => (i < 0 || j < 0 || i >= n || j >= n ? -1 : g.cls[(n - 1 - j) * n + i]);
+  // Outline points sit halfway between two cells: put them exactly there, and read the class on the other side.
+  const half2 = v => Math.max(0, Math.min(n - 1, Math.round((v + half) / step * 2) / 2));
+  const trace = (ring, id) => {
+    const hs = ring.map(p => [half2(p[0]), half2(p[1])]);
+    const across = hs.map(([u, v]) => { const a = cell(Math.floor(u), Math.floor(v)), b = cell(Math.ceil(u), Math.ceil(v)); return u % 1 === 0 && v % 1 === 0 ? -1 : a === id ? b : a; });
+    // A border ends where the class on the other side changes, or where three classes meet between two points.
+    const ends = hs.map(([u, v], i) => { const k = (i + hs.length - 1) % hs.length, a = Math.floor((u + hs[k][0]) / 2), b = Math.floor((v + hs[k][1]) / 2);
+      return across[i] !== across[k] || new Set([cell(a, b), cell(a + 1, b), cell(a, b + 1), cell(a + 1, b + 1)]).size > 2; });
+    return simplifyShared(hs.map(([u, v]) => snap([u * step - half, v * step - half])), ends, tol);
+  };
   ids.forEach(id => {
     let any = 0;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = g.cls[(n - 1 - j) * n + i] === id ? 1 : 0; z[j * n + i] = v; any += v; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = g.cls[(n - 1 - j) * n + i]; z[j * n + i] = c === id ? 1 : c < id ? 1e-3 : -1e-3; any += c === id; }
     if (!any) return;
-    const polys = ATTerrain.plateRegions(Tg, 0.5, z).map(pg => ({ outer: simplify(pg.outer.map(snap), tol), holes: pg.holes.map(h => simplify(h.map(snap), tol)).filter(h => Math.abs(ATTerrain.signedArea(h)) >= minArea / 4) }))
+    const polys = ATTerrain.plateRegions(Tg, 0.5, z).map(pg => ({ outer: trace(pg.outer, id), holes: pg.holes.map(h => trace(h, id)).filter(h => Math.abs(ATTerrain.signedArea(h)) >= minArea / 4) }))
       .filter(pg => Math.abs(ATTerrain.signedArea(pg.outer)) >= minArea);
     if (polys.length) out.push({ id, polys, area: any * step * step });
   });
   return out;
 }
 function vectorize(lc, opts) { return regions(lc, [1, 2, 3, 4, 5, 6, 7, 8, 9], opts).map(r => ({ ...r, key: CLASSES[r.id].key, name: CLASSES[r.id].name })); }
-// Douglas–Peucker on a closed ring.
-function simplify(r, tol) {
-  if (r.length < 8 || !(tol > 0)) return r;
+// Simplifies a ring border by border (ends: a new border starts at this point). The ends of a border stay, and it is always
+// read in the same direction, so both neighbours get the same points.
+function simplifyShared(r, ends, tol) {
+  const n = r.length, less = (a, b) => a[0] - b[0] || a[1] - b[1];
+  if (n < 4 || !(tol > 0)) return r;
+  let s = ends.indexOf(true); const whole = s < 0;
+  if (whole) { s = 0; r.forEach((p, i) => { if (less(p, r[s]) < 0) s = i; }); }
+  const at = i => r[(s + i) % n], out = [];
+  for (let i = 0; i < n;) {
+    let j = i; while (j + 1 < n && !ends[(s + j + 1) % n]) j++;
+    const arc = []; for (let k = i; k <= j; k++) arc.push(at(k));
+    if (whole) arc.push(at(0));
+    const flip = whole ? less(arc[1], arc[arc.length - 2]) > 0 : less(arc[0], arc[arc.length - 1]) > 0;
+    if (flip) arc.reverse();
+    let o = arc.length < 3 ? arc : simplify(arc, tol, 3);
+    if (flip) o = o.slice().reverse();
+    if (whole) o = o.slice(0, -1);
+    out.push(...o); i = j + 1;
+  }
+  return out.length >= 3 ? out : r;
+}
+// Douglas–Peucker on a closed ring, or on an open line of at least `least` points.
+function simplify(r, tol, least = 8) {
+  if (r.length < least || !(tol > 0)) return r;
   const keep = new Uint8Array(r.length); keep[0] = keep[r.length - 1] = 1;
   const st = [[0, r.length - 1]];
   while (st.length) {
     const [a, b] = st.pop(); let md = 0, mi = -1;
-    const [ax, ay] = r[a], [bx, by] = r[b], dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1e-9;
-    for (let i = a + 1; i < b; i++) { const d = Math.abs((r[i][0] - ax) * dy - (r[i][1] - ay) * dx) / l; if (d > md) { md = d; mi = i; } }
+    const [ax, ay] = r[a], [bx, by] = r[b], dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy);
+    for (let i = a + 1; i < b; i++) { const d = l > 1e-9 ? Math.abs((r[i][0] - ax) * dy - (r[i][1] - ay) * dx) / l : Math.hypot(r[i][0] - ax, r[i][1] - ay); if (d > md) { md = d; mi = i; } }
     if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
   }
-  const o = r.filter((_, i) => keep[i]); return o.length >= 3 ? o : r;
+  const o = r.filter((_, i) => keep[i]); return o.length >= Math.min(3, least - 1) ? o : r;
 }
 
 // Change between an old summer scene (2017) and today: 1 new building or paving, 2 vegetation lost,

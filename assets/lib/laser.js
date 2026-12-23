@@ -111,16 +111,19 @@ function clipOp(type, subj, clip, { subjFill = 'even', asPaths = false } = {}) {
   });
   walk(tree); return res;
 }
-// Offset paths by d metres (rings closed: true grow or shrink as polygons; lines get a band on both sides).
-function offset(paths, d, kind) {
+// Offset paths by d metres (rings closed: true grow or shrink as polygons; lines get a band on both sides, with round
+// ends: square ones left a wedge where two streets meet at an angle and where one leaves the square at a slant). sharp: corners stay corners.
+function offset(paths, d, kind, sharp = false) {
   const C = CL(), co = new C.ClipperOffset(2, 0.05 * SC), out = [];
-  co.AddPaths(paths, C.JoinType.jtRound, { line: C.EndType.etOpenButt, band: C.EndType.etClosedLine, polygon: C.EndType.etClosedPolygon }[kind]);
+  co.AddPaths(paths, sharp ? C.JoinType.jtMiter : C.JoinType.jtRound, { line: C.EndType.etOpenRound, band: C.EndType.etClosedLine, polygon: C.EndType.etClosedPolygon }[kind]);
   co.Execute(out, d * SC); return out;
 }
-// Strips along lines: [{ pts, hw, closed }] (hw: half width; closed: a band on both sides of a ring) → paths.
+// Strips along lines: [{ pts, hw, closed }] (hw: half width; closed: a band on both sides of a ring) → paths. A line that
+// ends where it starts (a roundabout, a loop road) is a ring: toPath drops its last point, and as an open line it would
+// lose the segment that closes it.
 function strips(lines) {
   const by = new Map(), out = [];
-  lines.forEach(l => { const k = l.hw + (l.closed ? 'c' : 'o'); if (!by.has(k)) by.set(k, { hw: l.hw, closed: l.closed, paths: [] }); by.get(k).paths.push(toPath(l.pts)); });
+  lines.forEach(l => { const ring = l.closed || (l.pts.length > 3 && unclose(l.pts) !== l.pts), k = l.hw + (ring ? 'c' : 'o'); if (!by.has(k)) by.set(k, { hw: l.hw, closed: ring, paths: [] }); by.get(k).paths.push(toPath(l.pts)); });
   by.forEach(g => out.push(...offset(g.paths, g.hw, g.closed ? 'band' : 'line')));
   return out.length ? clipOp('union', out, [], { subjFill: 'nonzero', asPaths: true }) : [];
 }
@@ -137,6 +140,224 @@ function lowerRoads(regions, roads) {
 }
 // The parts of regions a that lie inside regions b (both [{ outer, holes }]).
 const intersect = (a, b) => (a.length && b.length ? clipOp('inter', regPaths(a), regPaths(b)) : []);
+// ---------- Contours and buildings: no cut line through a building, none closer than gap to another ----------
+// Works on Clipper paths (outer rings positive, holes negative).
+const U = (a, b = []) => (a.length || b.length ? clipOp('union', a, b, { subjFill: 'nonzero', asPaths: true }) : []);
+const D = (a, b) => (a.length && b.length ? clipOp('diff', a, b, { subjFill: 'nonzero', asPaths: true }) : a);
+const I = (a, b) => (a.length && b.length ? clipOp('inter', a, b, { subjFill: 'nonzero', asPaths: true }) : []);
+const grow = (p, d) => (p.length ? offset(p, d, 'polygon', true) : []);
+const areaP = p => p.reduce((s, q) => s + CL().Clipper.Area(q), 0) / SC / SC;
+const boxP = ps => { const b = [Infinity, Infinity, -Infinity, -Infinity]; ps.forEach(p => p.forEach(q => { if (q.X < b[0]) b[0] = q.X; if (q.Y < b[1]) b[1] = q.Y; if (q.X > b[2]) b[2] = q.X; if (q.Y > b[3]) b[3] = q.Y; })); return b; };
+const meet = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+const rectP = (x0, y0, x1, y1) => [[{ X: x0, Y: y0 }, { X: x1, Y: y0 }, { X: x1, Y: y1 }, { X: x0, Y: y1 }]];
+// The parts of a shape at least 2r wide (corners stay sharp), and the shape with the gaps narrower than 2r filled.
+const wide = (p, r) => I(p, grow(grow(p, -r), r * 1.002));
+const filled = (p, r) => U(p, grow(grow(p, r), -r * 1.002));
+const pieces = (p, min) => p.filter(q => CL().Clipper.Area(q) / SC / SC > min).length;
+// Hairline slits and spikes left where two shapes share an edge.
+const clean = (p, e) => grow(grow(grow(p, -e), 2 * e), -e);
+// Does the outline turn back on itself somewhere (a spike without width)?
+const spiky = ps => ps.some(p => p.some((b, i) => { const a = p[(i || p.length) - 1], c = p[(i + 1) % p.length], ux = b.X - a.X, uy = b.Y - a.Y, vx = c.X - b.X, vy = c.Y - b.Y; return ux * vx + uy * vy < -0.99 * Math.sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy)); }));
+// The places where the outline of a shape comes nearer than gap to itself or to another of its outlines, but for the two
+// sides of one corner: [{ X, Y, d }], the middle between the two lines and their distance (whole numbers). at: boxes; only
+// the outline in or beside them is looked at.
+function narrows(paths, gap, at = null) {
+  const G = gap * SC * 0.98, CS = G * 1.4, grid = new Map(), out = [], key = (i, j) => i * 1000003 + j, near = at && at.map(b => [b[0] - G, b[1] - G, b[2] + G, b[3] + G]);
+  const N = paths.reduce((s, p) => s + p.length, 0), ax = new Float64Array(N), ay = new Float64Array(N), vx = new Float64Array(N), vy = new Float64Array(N), len = new Float64Array(N), pos = new Float64Array(N), ring = new Int32Array(N), per = [], look = [];
+  let n = 0;
+  paths.forEach((p, r) => { let s = 0; for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], dx = b.X - a.X, dy = b.Y - a.Y, l = Math.sqrt(dx * dx + dy * dy); if (!l) continue;
+    const x0 = Math.min(a.X, b.X), x1 = Math.max(a.X, b.X), y0 = Math.min(a.Y, b.Y), y1 = Math.max(a.Y, b.Y);
+    ax[n] = a.X; ay[n] = a.Y; vx[n] = dx; vy[n] = dy; len[n] = l; pos[n] = s; ring[n] = r; s += l;
+    const on = !near || near.some(q => x0 <= q[2] && x1 >= q[0] && y0 <= q[3] && y1 >= q[1]); if (on) look.push(n);
+    if (!near || near.some(q => x0 - G <= q[2] && x1 + G >= q[0] && y0 - G <= q[3] && y1 + G >= q[1])) for (let i = Math.floor((x0 - G) / CS); i <= Math.floor((x1 + G) / CS); i++) for (let j = Math.floor((y0 - G) / CS); j <= Math.floor((y1 + G) / CS); j++) { const c = grid.get(key(i, j)); if (c) c.push(n); else grid.set(key(i, j), [n]); }
+    n++;
+  } per[r] = s; });
+  const G2 = G * G;
+  for (const g of look) { const m = Math.max(1, Math.ceil(len[g] / (G / 5))); for (let q = 0; q < m; q++) {
+    const t = q / m, x = ax[g] + vx[g] * t, y = ay[g] + vy[g] * t; if (near && !near.some(b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])) continue;
+    const c = grid.get(key(Math.floor(x / CS), Math.floor(y / CS))); if (!c) continue;
+    const s = pos[g] + t * len[g]; let best = G2, bx = 0, by = 0;
+    for (let i = 0; i < c.length; i++) {
+      const o = c[i]; if (o === g) continue;
+      const rx = x - ax[o], ry = y - ay[o], l = len[o]; let u = (rx * vx[o] + ry * vy[o]) / (l * l); u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const ex = rx - u * vx[o], ey = ry - u * vy[o], d2 = ex * ex + ey * ey; if (d2 >= best) continue;
+      if (ring[o] === ring[g]) { const w = Math.abs(s - pos[o] - u * l), way = Math.min(w, per[ring[g]] - w); if (way < G || way * way < 16 * d2) continue; }
+      best = d2; bx = x - ex / 2; by = y - ey / 2;
+    }
+    if (best < G2) out.push({ X: bx, Y: by, d: Math.sqrt(best) });
+  } }
+  return out;
+}
+// Those places put right: a strip of board at least half of gap wide is widened to gap, a thinner one is cut away, and a
+// slit is opened to gap, or filled where a building or the next plate stands beside it. keep: stays board, free: stays
+// clear, within: the most the shape may cover. Where neither works, keep gives way: first to soft (the buildings alone,
+// so the next plate juts out by a corner), then altogether. Islands and openings too small to handle go.
+function widen(X, gap, keep, free, within, soft = []) {
+  const disc = q => { const R = gap * SC * 0.505, p = []; for (let i = 0; i < 16; i++) p.push({ X: Math.round(q.X + R / Math.cos(Math.PI / 16) * Math.cos(i * Math.PI / 8)), Y: Math.round(q.Y + R / Math.cos(Math.PI / 16) * Math.sin(i * Math.PI / 8)) }); return p; };
+  const big = l => l.filter(p => Math.abs(CL().Clipper.Area(p)) / SC / SC > gap * gap * 0.6);
+  if (spiky(X)) X = clean(X, gap * 0.01);
+  let at = null;
+  for (let round = 0; round < 7; round++) {
+    if (round === 3) keep = soft; else if (round === 5) keep = [];
+    const bad = narrows(X, gap, at); if (!bad.length) break;
+    // Places near each other are put right together.
+    const spots = U(bad.filter((q, i) => !i || Math.hypot(q.X - bad[i - 1].X, q.Y - bad[i - 1].Y) > gap * SC * 0.05).map(disc)).filter(p => CL().Clipper.Area(p) > 0), add = [], cut = [], boxes = spots.map(p => boxP([p])), sum = spots.map(() => ({ d: 0, n: 0, board: 0 }));
+    const Xb = X.map(p => boxP([p])), inX = q => X.reduce((c, p, i) => (q.X >= Xb[i][0] && q.X <= Xb[i][2] && q.Y >= Xb[i][1] && q.Y <= Xb[i][3] && CL().Clipper.PointInPolygon({ X: Math.round(q.X), Y: Math.round(q.Y) }, p) ? !c : c), false);
+    bad.forEach(q => { const i = boxes.findIndex((b, k) => q.X >= b[0] && q.X <= b[2] && q.Y >= b[1] && q.Y <= b[3] && CL().Clipper.PointInPolygon({ X: Math.round(q.X), Y: Math.round(q.Y) }, spots[k])); if (i < 0) return; const s = sum[i]; s.n++; s.d += q.d; if (s.n <= 9 && inX(q)) s.board++; });
+    at = boxes;
+    const share = K => { const a = spots.map(() => 0); K.forEach(p => { const b = boxP([p]), i = boxes.findIndex((q, k) => meet(q, b) && CL().Clipper.PointInPolygon(p[0], spots[k])); if (i >= 0) a[i] += CL().Clipper.Area(p) / SC / SC; }); return a; };
+    const near = (l, e = 0) => l.filter(p => { const b = boxP([p]); return boxes.some(q => meet([q[0] - e, q[1] - e, q[2] + e, q[3] + e], b)); }), kept = share(I(I(spots, near(keep)), X)), taken = share(I(spots, near(free)));
+    spots.forEach((p, i) => {
+      const s = sum[i], strip = s.board > Math.min(9, s.n) / 2, ok = kept[i] < gap * gap * 0.002, room = taken[i] < gap * gap * 0.002;
+      const fill = strip ? s.d / Math.max(1, s.n) > gap * SC * 0.5 && room : !ok && room;
+      (round < 2 ? fill || !ok : !ok && room) ? add.push(p) : cut.push(p);
+    });
+    if (add.length) X = U(X, within ? D(I(add, within), free) : D(add, free));
+    if (cut.length) {
+      // What the cut leaves too thin goes with it, and so does the thorn at the end of a tapering strip.
+      const by = d => U(cut.flatMap(p => { const b = boxP([p]), e = d * gap * SC; return rectP(b[0] - e, b[1] - e, b[2] + e, b[3] + e); })), hold = near(keep, 4 * gap * SC);
+      X = D(X, D(cut, hold));
+      const part = I(X, by(3)), core = grow(part, -gap * 0.49), thin = [...I(D(part, grow(core, gap * 0.491)), by(1.5)), ...I(D(part, offset(core, gap * 0.495, 'polygon')), grow(U(cut), gap))];
+      if (thin.length) X = D(X, D(U(thin), hold));
+    }
+    if (spiky(X)) X = clean(X, gap * 0.01);
+  }
+  return big(X);
+}
+// Where every contour runs around the buildings, and the plate every building stands on, decided as one draws it by hand:
+// from the top plate down, a contour that meets a building passes behind it, so the plate has a notch and the building
+// sits in it, on a plate below. Only where the notch would break the plate apart, leave a strip thinner than gap or be
+// narrower than gap itself does the contour pass in front, and the building then stands on this plate.
+//   plates: the contour plates [regions] (0 = the base), blocks: [{ ring, k }] (k: the plate at the height of the
+//   building's foot), roads: strip paths cut one plate down, gap: the least distance between two cut lines, half: half
+//   the side of the square, holes: the buildings are cut out of the plate they stand on. Metres. →
+//   { plates (before the streets), board (after them), seat: [plate of each block], open: per plate [{ outer, holes, of }]
+//   (the openings, of: indices of blocks), scored: blocks that got no opening, front: how many contours pass in front }
+// Openings nearer than gap to each other become one. An opening nearer than gap to the plate's edge or to a street cut
+// joins it as a notch (the building then stands one plate lower), or the edge moves away from it, by the same rule; where
+// neither works, and where the notch towards a street does not, the outline is scored instead.
+function seatPlates({ plates, blocks, roads = [], gap, half, holes = false }) {
+  const r = gap / 2, g2 = gap * gap, h = Math.round(half * SC), S = rectP(-h, -h, h, h), T = Math.round(gap * 8 * SC), M = gap * 4 * SC;
+  const B = blocks.map((b, i) => { const p = I(U([toPath(orient(b.ring, 1))]), S); return { i, p, k: b.k, area: areaP(p), box: boxP(p), s: -1 }; });
+  let todo = B.filter(b => b.area > 0), up = [], front = 0;
+  const out = { plates: [], board: [], open: [], seat: B.map(() => 0), scored: [], front: 0 };
+  const paths = l => l.flatMap(b => b.p);
+  // Buildings of a list that a set of paths touches (by the boxes of the parts in common).
+  const touching = (l, X, min = 0) => { const hit = I(paths(l), X).filter(p => Math.abs(CL().Clipper.Area(p)) / SC / SC > min).map(p => boxP([p])); return l.filter(b => hit.some(q => meet(q, b.box))); };
+  // May shape p be cut out of the board Y0 (in the window W)? → null, or the crumbs of board to take away with it.
+  // split: the board may fall into more pieces, if none is a crumb (a street has cut the plate into blocks already).
+  const mayNotch = (Y0, p, W, area, split = false) => {
+    const Y = D(Y0, p); let firm = wide(Y, r), crumbs = [], was0 = null; const was = () => was0 || (was0 = wide(Y0, r));
+    if (pieces(firm, g2 * 0.6) > 1 && pieces(firm, g2 * 0.6) > pieces(was(), g2 * 0.6)) {   // it would break the plate apart
+      if (!split) return null;
+      const big = clipOp('union', firm, [], { subjFill: 'nonzero' }).filter(g => areaP([toPath(g.outer)]) > g2 * 5);
+      crumbs = D(firm, regPaths(big)); firm = regPaths(big);
+    }
+    const lost = areaP(Y) - areaP(firm), most = Math.max(g2, area / 2);
+    if (lost > most && lost - Math.max(0, areaP(Y0) - areaP(was())) > most) return null;   // too much board left thinner than gap
+    const air = D(W, Y); return areaP(I(D(air, wide(air, r)), p)) < g2 * 0.12 ? crumbs : null;   // the notch itself is wide enough
+  };
+  const windowOf = b => { const x0 = Math.floor((b[0] - M) / T) * T, y0 = Math.floor((b[1] - M) / T) * T, x1 = Math.ceil((b[2] + M) / T) * T, y1 = Math.ceil((b[3] + M) / T) * T; return { key: [x0, y0, x1, y1].join(), box: [x0, y0, x1, y1], p: rectP(x0, y0, x1, y1) }; };
+  for (let k = plates.length - 1; k >= 0; k--) {
+    let X = U(regPaths(plates[k]), up);
+    if (k > 0) X = U(I(filled(wide(X, r), r), S), up);
+    const stand = new Set(), away = new Set();
+    // Only the buildings within a few gaps of this plate, or of a building that touches it (a long one takes the contour
+    // to its far end), matter here.
+    const here = k > 0 ? touching(todo, grow(U(X, paths(touching(todo, X))), gap * 8)) : todo;
+    let list = touching(here, X), fronts = [];
+    const put = (P, within) => widen(P, gap, U(paths([...stand]), up), paths(here.filter(b => !stand.has(b))), within, paths([...stand]));
+    if (k > 0 && !list.length) X = put(X, S);
+    for (let round = 0; list.length && round < 4; round++) {
+      const cache = new Map(), added = [];
+      list.sort((a, b) => b.area - a.area).forEach(b => {
+        const W = windowOf(b.box); let Y0 = cache.get(W.key); if (!Y0) cache.set(W.key, Y0 = I(X, W.p));
+        const near = l => l.filter(o => o !== b && meet(o.box, W.box));
+        Y0 = D(U(Y0, near(added).flatMap(o => o.p)), paths(near([...away])));
+        const cov = areaP(I(b.p, Y0)) / b.area;
+        if (cov < 0.001) { away.add(b); return; }
+        if (cov > 0.995) { stand.add(b); if (cov < 0.99999) added.push({ p: b.p, box: b.box }); return; }
+        if (k > 0 && round < 3 && mayNotch(Y0, b.p, W.p, b.area)) { away.add(b); stand.delete(b); return; }
+        stand.add(b); away.delete(b); front++;
+        const p = D(I(grow(b.p, holes && k >= b.k ? gap * 1.01 : r), S), paths(near(here.filter(o => !stand.has(o)))));
+        added.push({ p: U(p, b.p), box: boxP(p) });
+      });
+      fronts = added.flatMap(o => o.p);
+      const free = paths(here.filter(b => !stand.has(b)));
+      X = D(U(X, fronts), free);
+      if (k > 0) X = put(D(I(filled(U(wide(X, r), up), r), S), free), S);
+      list = stand.size ? touching([...stand], D(paths([...stand]), X), g2 * 0.002) : [];
+    }
+    // Wedged between a notch and a building that has to stand, with no room in front: the contour goes behind these too.
+    const settle = () => { for (let i = 0; k > 0 && i < 8 && stand.size; i++) {
+      const l = touching([...stand], D(paths([...stand]), X), g2 * 0.002); if (!l.length) return;
+      l.forEach(b => stand.delete(b)); X = put(D(X, paths(l)), S);
+    } };
+    settle();
+    // The streets, cut one plate down where the next plate does not cover them, but for the parts under a building
+    // and those narrower than gap; then the strips thinner than gap beside them go too.
+    const streets = P => {
+      if (k === 0 || !roads.length) return P;
+      const cut = D(D(I(roads, P), up), paths([...stand])); if (!cut.length) return P;
+      let b = U(wide(I(filled(D(P, cut), r), P), r), up);
+      const bare = () => (stand.size ? touching([...stand], D(paths([...stand]), b), g2 * 0.002) : []);
+      for (let i = 0, l = bare(); i < 3; i++) { if (l.length) b = U(b, I(grow(paths(l), i ? gap : r), P)); b = put(b, P); l = bare(); if (!l.length) break; }
+      return b;
+    };
+    let board = streets(X), open = [];
+    if (holes) {
+      const groups = l => clipOp('union', widen(wide(filled(U(paths(l)), r), r), gap, [], [], null), [], { subjFill: 'nonzero' }).map(g => { const p = [toPath(g.outer)], q = { outer: g.outer, holes: [], p, box: boxP(p), area: areaP(p) }; q.of = l.filter(b => meet(b.box, q.box) && areaP(I(b.p, p)) > b.area / 2); return q; }).filter(g => g.of.length);
+      const tight = (p, bd, W) => areaP(D(grow(p, gap * 0.99), W ? I(bd, W.p) : bd)) > g2 * 0.01, cuts = () => [...stand].filter(b => k >= b.k && !b.flat);
+      const near = g => { const W = windowOf(g.box); return { W, bd: I(board, W.p) }; };
+      // First by the rule of the contours; where only a street is in the way, or there is no room in front either, the
+      // notch may part the board.
+      for (let pass = 0; pass < 2; pass++) {
+        let moved = false;
+        groups(cuts()).forEach(g => {
+          const { W, bd } = near(g); if (!tight(g.p, bd)) return;
+          const mine = paths(g.of), p = D(g.p, U(up, paths([...stand].filter(b => !g.of.includes(b) && meet(b.box, W.box))))), street = k > 0 && !tight(g.p, I(X, W.p));
+          const crumbs = k > 0 ? mayNotch(bd, p, W.p, g.area, pass > 0 || street) : null;
+          if (crumbs) { const q = D(U([...p, ...mine], crumbs), up); X = D(X, q); board = D(board, q); g.of.forEach(b => stand.delete(b)); moved = true; return; }
+          if (pass || k === 0 || street) return;
+          front++; moved = true; X = U(X, D(I(grow(g.p, gap * 1.01), S), paths(here.filter(b => !stand.has(b) && meet(b.box, W.box)))));
+        });
+        if (moved) { if (k > 0) { X = put(D(U(wide(X, r), up), paths(here.filter(b => !stand.has(b)))), S); settle(); } board = streets(X); }
+      }
+      // What still has no room keeps its outline scored.
+      for (let i = 0; i < 2; i++) groups(cuts()).forEach(g => { const { bd } = near(g); if (tight(g.p, bd)) { const bad = i ? g.of : g.of.filter(b => tight(b.p, bd)); (bad.length ? bad : g.of).forEach(b => { b.flat = true; }); } });
+      open = groups(cuts());
+      const got = new Set(open.flatMap(g => g.of)); cuts().forEach(b => { if (!got.has(b)) out.scored.push(b.i); }); stand.forEach(b => { if (b.flat) out.scored.push(b.i); });
+    }
+    stand.forEach(b => { b.s = k; out.seat[b.i] = k; });
+    todo = todo.filter(b => b.s < 0);
+    const reg = p => (p.length ? clipOp('union', p, [], { subjFill: 'nonzero' }) : []);
+    out.plates[k] = reg(X); out.board[k] = board === X ? out.plates[k] : reg(board);
+    out.open[k] = open.map(g => ({ outer: g.outer, holes: [], of: g.of.map(b => b.i) }));
+    up = X;
+  }
+  out.front = front; return out;
+}
+// Is the ring nowhere as wide as gap? Its own cut lines then lie nearer than gap to each other, whatever is around it.
+const slim = (ring, gap) => !grow([toPath(orient(ring, 1))], -gap / 2).length;
+// Regions a without regions b.
+const without = (a, b) => (a.length && b.length ? clipOp('diff', regPaths(a), regPaths(b)) : a);
+// Water on the plates, for the hatch: for every plate the part of its top that is water and stays in sight, so not under
+// the next plate (next: the plates before the hollows), nor in an opening of its own, nor under keepOut (paths: the
+// buildings and the street beds). water: regions that may overlap (a lake drawn twice, a river over its lake).
+function waterTops(regions, next, water, keepOut = []) {
+  const all = water.length ? clipOp('union', regPaths(water), [], { subjFill: 'nonzero', asPaths: true }) : [];
+  const open = all.length && keepOut.length ? clipOp('diff', all, keepOut, { asPaths: true }) : all;
+  return regions.map((rg, k) => {
+    if (!open.length || !rg.length) return [];
+    const on = clipOp('inter', open, regPaths(rg)), up = next[k + 1] || [];
+    return on.length && up.length ? clipOp('diff', regPaths(on), regPaths(up)) : on;
+  });
+}
+// Rings and strip paths as one list of paths for keepOut.
+const outlines = (rings, paths = []) => [...rings.filter(r => r.length >= 3).map(r => toPath(orient(r, 1))), ...paths];
+// Strip paths as regions.
+const asRegions = paths => (paths.length ? clipOp('union', paths, [], { subjFill: 'nonzero' }) : []);
 // Open polylines (mm) cut to the inside of regions [{ outer, holes }] (mm) → open polylines.
 function clipLines(lines, regions) {
   if (!lines.length || !regions.length) return [];
@@ -149,25 +370,31 @@ function clipLines(lines, regions) {
 // Hollow plates: the part of a plate more than rim inside the next plate's outline (and its holes) is cut away; the
 // rim carries the plate above. keep[k]: rings on plate k (building holes) whose blocks stand on the plate below, which
 // stays whole under them and a rim around. ribs { pitch, width }: an opening wider than pitch keeps bars of that width
-// across it, spaced no more than pitch apart, so a wide hollow cannot sag or break. The base stays whole.
-function hollow(regions, rim, keep = [], ribs = null) {
+// across it, so a wide hollow cannot sag or break. The bars lie on one grid for all the plates, pitch apart and through
+// the middle of the model, so the ribs of a plate stand on the ribs of the plate below: the opening below holds the one
+// above, so it has every bar that crosses it. The base stays whole. gap: parts of an opening narrower than this stay board.
+function hollow(regions, rim, keep = [], ribs = null, gap = 0) {
   return regions.map((rg, k) => {
     const next = regions[k + 1];
     if (k === 0 || !next || !next.length || !rg.length) return rg;
     let inner = offset(regPaths(next), -rim, 'polygon');
+    const spans = inner;   // the bars follow the openings before the blocks' supports split them, so they are the same on every plate
     const kp = (keep[k + 1] || []).filter(r => r.length >= 3);
     if (kp.length && inner.length) inner = clipOp('diff', inner, offset(kp.map(r => toPath(orient(r, 1))), rim, 'polygon'), { subjFill: 'nonzero', asPaths: true });
     const C = CL(); inner = inner.filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim * 4; });
     if (ribs && inner.length) {
-      const bars = [], w = ribs.width * SC / 2;
-      inner.filter(p => C.Clipper.Area(p) > 0).forEach(p => {
-        const xs = p.map(q => q.X), ys = p.map(q => q.Y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), P = ribs.pitch * SC;
-        const nx = Math.ceil((x1 - x0) / P), ny = Math.ceil((y1 - y0) / P);
-        for (let i = 1; i < nx; i++) { const x = Math.round(x0 + (x1 - x0) * i / nx); bars.push([{ X: x - w, Y: y0 - SC }, { X: x + w, Y: y0 - SC }, { X: x + w, Y: y1 + SC }, { X: x - w, Y: y1 + SC }]); }
-        for (let j = 1; j < ny; j++) { const y = Math.round(y0 + (y1 - y0) * j / ny); bars.push([{ X: x0 - SC, Y: y - w }, { X: x1 + SC, Y: y - w }, { X: x1 + SC, Y: y + w }, { X: x0 - SC, Y: y + w }]); }
+      const bars = [], w = Math.round(ribs.width * SC / 2), P = Math.round(ribs.pitch * SC);
+      const box = (x0, y0, x1, y1) => bars.push([{ X: x0, Y: y0 }, { X: x1, Y: y0 }, { X: x1, Y: y1 }, { X: x0, Y: y1 }]);
+      spans.filter(p => C.Clipper.Area(p) > 0).forEach(p => {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        p.forEach(q => { x0 = Math.min(x0, q.X); x1 = Math.max(x1, q.X); y0 = Math.min(y0, q.Y); y1 = Math.max(y1, q.Y); });
+        if (x1 - x0 > P) for (let i = Math.ceil((x0 - w) / P); i * P - w <= x1; i++) box(i * P - w, y0 - SC, i * P + w, y1 + SC);
+        if (y1 - y0 > P) for (let j = Math.ceil((y0 - w) / P); j * P - w <= y1; j++) box(x0 - SC, j * P - w, x1 + SC, j * P + w);
       });
-      if (bars.length) inner = clipOp('diff', inner, bars, { subjFill: 'nonzero', asPaths: true }).filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || a > rim * rim; });
+      // Left over beside a bar: small openings, and slits narrower than half a rib, stay board.
+      if (bars.length) inner = clipOp('diff', inner, bars, { subjFill: 'nonzero', asPaths: true }).filter(p => { const a = C.Clipper.Area(p) / SC / SC; return a < 0 || (a > rim * rim && offset([p], -ribs.width / 4, 'polygon').length > 0); });
     }
+    if (gap) inner = widen(wide(inner, gap / 2), gap, [], [], inner);
     return inner.some(p => C.Clipper.Area(p) > 0) ? clipOp('diff', regPaths(rg), inner) : rg;
   });
 }
@@ -203,35 +430,48 @@ function inside(p, r) {
 }
 
 // Guide (score) lines of a piece, made safe for the laser: every guide becomes an open polyline (a ring starts and ends
-// at its first point, so no closing segment is burnt twice), and no guide runs along a cut line (a cut line would burn
-// through it anyway) or over the empty parts of the piece, such as the area a hollow plate has lost. Rings in
-// piece.score and polylines in piece.lines end up in piece.lines; piece.score is left empty. Millimetres.
-function guides(p, eps = 0.12, step = 0.6) {
-  const cutR = [p.outer, ...(p.holes || []), ...(p.cut || [])].map(unclose), CS = 5, grid = new Map(), key = (i, j) => i * 100003 + j;
-  cutR.forEach(r => r.forEach((a, k) => {
-    const b = r[(k + 1) % r.length], x0 = Math.min(a[0], b[0]) - eps, x1 = Math.max(a[0], b[0]) + eps, y0 = Math.min(a[1], b[1]) - eps, y1 = Math.max(a[1], b[1]) + eps;
+// at its first point, so no closing segment is burnt twice), and no two lines ever lie on each other. A cut line wins
+// over a guide, also over one that runs beside it nearer than 0.5 mm, and of two guides the first stays: the buildings (rings in piece.score), the outline of the next plate
+// (rings in piece.next), then piece.lines in their order. Guides that cross each other stay whole. Nothing is drawn
+// outside the piece or over its openings. All of them end up in piece.lines. Millimetres.
+function guides(p, eps = 0.12, step = 0.6, beside = 0.5) {
+  const CS = 5, key = (i, j) => i * 100003 + j;
+  const put = (grid, a, b) => {
+    const x0 = Math.min(a[0], b[0]) - beside, x1 = Math.max(a[0], b[0]) + beside, y0 = Math.min(a[1], b[1]) - beside, y1 = Math.max(a[1], b[1]) + beside;
     for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(y0 / CS); j <= Math.floor(y1 / CS); j++) { const g = grid.get(key(i, j)); if (g) g.push([a, b]); else grid.set(key(i, j), [[a, b]]); }
-  }));
-  const onCut = (x, y) => (grid.get(key(Math.floor(x / CS), Math.floor(y / CS))) || []).some(([a, b]) => {
+  };
+  // Is the point on a line of the grid? With a direction (ux, uy): on one that runs the same way, within some 15°.
+  const on = (grid, x, y, eps, ux, uy) => (grid.get(key(Math.floor(x / CS), Math.floor(y / CS))) || []).some(([a, b]) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
-    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < eps;
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < eps && (ux === undefined || Math.abs(ux * dy - uy * dx) < 0.26 * Math.sqrt(l2));
   });
+  const red = new Map(), blue = new Map();
+  [p.outer, ...(p.holes || []), ...(p.cut || [])].map(unclose).forEach(r => r.forEach((a, k) => put(red, a, r[(k + 1) % r.length])));
   const ox = p.outer.map(q => q[0]), oy = p.outer.map(q => q[1]), bx0 = Math.min(...ox), bx1 = Math.max(...ox), by0 = Math.min(...oy), by1 = Math.max(...oy);
   const solid = (x, y) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && inside([x, y], p.outer) && !(p.holes || []).some(h => inside([x, y], h));
-  const src = [...(p.lines || []), ...(p.score || []).map(r => { const u = unclose(r); return [...u, u[0]]; })], out = [];
-  src.forEach(line => {
-    let run = [];
-    const flush = () => { if (run.length > 1) { const keep = run.filter((q, i) => !q.mid || i === 0 || i === run.length - 1); out.push(keep.map(q => [q[0], q[1]])); } run = []; };
-    for (let i = 0; i < line.length; i++) {
-      const a = line[i], b = line[i + 1] || a, n = i + 1 < line.length ? Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)) : 1;
-      for (let j = 0; j < (i + 1 < line.length ? n : 1); j++) {
-        const t = j / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
-        if (onCut(x, y) || !solid(x, y)) { flush(); continue; }
-        const q = [x, y]; q.mid = j > 0; q.seg = i; run.push(q);
+  const ring = r => { const u = unclose(r); return [...u, u[0]]; }, out = [];
+  [...(p.score || []).map(ring), ...(p.next || []).map(ring), ...(p.lines || [])].forEach(line => {
+    const runs = []; let run = [];
+    const flush = () => { if (run.length > 1) runs.push(run); run = []; };
+    for (let i = 0; i + 1 < line.length; i++) {
+      const a = line[i], b = line[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (!l) continue;
+      const at = t => [a[0] + dx * t, a[1] + dy * t], free = t => { const [x, y] = at(t); return !on(red, x, y, eps) && !on(red, x, y, beside, dx / l, dy / l) && !on(blue, x, y, eps, dx / l, dy / l) && solid(x, y); };
+      // Where a guide meets a line it may not lie on, it ends within a hair of it.
+      const edge = (t0, t1) => { for (let q = 0; q < 6; q++) { const m = (t0 + t1) / 2; if (free(m)) t0 = m; else t1 = m; } return t0; };
+      const n = Math.max(1, Math.ceil(l / step)); let was = free(0);
+      if (!was) flush(); else if (!run.length) run.push(a);
+      for (let j = 1; j <= n; j++) {
+        const now = free(j / n);
+        if (now && !was) run = [at(edge(j / n, (j - 1) / n))];
+        if (!now && was) { run.push(at(edge((j - 1) / n, j / n))); flush(); }
+        was = now;
       }
+      if (was) run.push(b);
     }
     flush();
+    runs.filter(r => r.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - r[i - 1][0], q[1] - r[i - 1][1]) : 0), 0) > eps).forEach(r => { out.push(r); r.forEach((q, i) => { if (i) put(blue, r[i - 1], q); }); });
   });
+  p.next = [];
   p.lines = out; p.score = []; return p;
 }
 
@@ -287,14 +527,14 @@ function svg(sheets, W, H, title, { preview, text = false } = {}) {
 // ---------- DXF (R12, millimetres; layers CUT, SCORE, NUMBERS, SHEET, PREVIEW) ----------
 const f3 = v => (Math.round(v * 1000) / 1000).toString();
 function dxf(sheets, W, H, { preview, text = false } = {}) {
-  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0;
-  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
-    '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '5',
+  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0, view = window.ATExport.dxfView();
+  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '4', ...view.header, '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'TABLES', ...view.table, '0', 'TABLE', '2', 'LAYER', '70', '5',
     '0', 'LAYER', '2', 'CUT', '70', '0', '62', '1', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SCORE', '70', '0', '62', '5', '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'NUMBERS', '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SHEET', '70', '0', '62', '8', '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'PREVIEW', '70', '0', '62', '8', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES'];
-  const poly = (L, l, ox) => { o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '1' : '0'); l.pts.forEach(([x, y]) => o.push('0', 'VERTEX', '8', L, '10', f3(x + ox), '20', f3(y), '30', '0')); o.push('0', 'SEQEND', '8', L); };
+  const poly = (L, l, ox) => { o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '1' : '0'); l.pts.forEach(([x, y]) => { view.grow(x + ox, y, 0); o.push('0', 'VERTEX', '8', L, '10', f3(x + ox), '20', f3(y), '30', '0'); }); o.push('0', 'SEQEND', '8', L); };
   if (P) P.lines.forEach(l => poly('PREVIEW', l, 0));
   sheets.forEach((sh, k) => {
     const ox = x0 + k * (W + gap), L = layers(sh, { text });
@@ -304,6 +544,7 @@ function dxf(sheets, W, H, { preview, text = false } = {}) {
     L.score.forEach(l => poly('SCORE', l, ox)); L.cut.forEach(l => poly('CUT', l, ox));
   });
   o.push('0', 'ENDSEC', '0', 'EOF');
+  view.fill(o);
   return o.join('\n') + '\n';
 }
 
@@ -382,5 +623,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
+window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
 })();
