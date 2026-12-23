@@ -411,6 +411,8 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
       if ((m = q.match(/npm\/rhino3dm@8\.17\.0\/(.*)$/))) return file(r, path.join(NM, 'rhino3dm', m[1]));
       if ((m = q.match(/npm\/pdfjs-dist@6\.5\.438\/(.*)$/))) return file(r, path.join(NM, 'pdfjs-dist', m[1]));
+      if ((m = q.match(/npm\/opentype\.js@1\.3\.4\/(.*)$/))) return file(r, path.join(NM, 'opentype.js', m[1]));
+      if ((m = q.match(/npm\/@fontsource\/barlow-semi-condensed@5\.3\.1\/(.*)$/))) return file(r, path.join(NM, '@fontsource', 'barlow-semi-condensed', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -595,17 +597,20 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
       const open = t => { const E = new Map(), k = q => q.map(v => (Math.round(v * 1000) / 1000 + 0).toFixed(3)).join(','); t.forEach(tr => { for (let i = 0; i < 3; i++) { const e = k(tr[i]) + '|' + k(tr[(i + 1) % 3]); E.set(e, (E.get(e) || 0) + 1); } });
         let bad = 0; E.forEach((v, e) => { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== v) bad++; }); return bad; };
       const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change')); };
-      set('xStl', 'fit:150'); set('xFrame', true); set('xWaterIn', true);
+      set('xStl', 'fit:150'); set('xFrame', true); set('xWaterIn', true); set('xFrameText', 'Çeşme kıyısı, Aralık 2026');
+      await TM.printFont();
       const o = TM.printOpts(), pp = TM.printParts(o.scale, o), mf = await TM.print3mf(o.scale, o);
+      set('xLetters', 'engraved'); const oe = TM.printOpts(), pe = TM.printParts(oe.scale, oe), se = TM.printParts(oe.scale, { ...oe, stl: true }); set('xLetters', 'raised'); set('xFrameText', '');
+      const cutOpen = [pe.frame, ...pe.text, se.frame].reduce((s, t) => s + open(t), 0), frameNote = document.getElementById('frameNote').textContent;
       const { ThreeMFLoader } = await import('three/addons/loaders/3MFLoader.js'), tm = new ThreeMFLoader().parse(mf.buffer.slice(mf.byteOffset, mf.byteOffset + mf.byteLength));
       let objs = 0; tm.traverse(c => { if (c.isMesh) objs++; });
       const note = document.getElementById('printNote').textContent;
       set('xStl', '5000'); set('xFrame', false);
-      return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.woods, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note,
+      return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.woods, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note, cutOpen, cutText: pe.text.length, stlCut: se.text.length, letters: pp.letters, frameNote,
         dq: document.querySelectorAll('#dq .dq-row').length, pills: document.querySelectorAll('#glList .dq-pill').length };
     });
-    ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.text > 5 && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
-      `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm), ${pr.text} letter boxes, every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
+    ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.letters && pr.text > 20 && pr.cutOpen === 0 && pr.cutText === pr.text && pr.stlCut === 0 && /characters fit/.test(pr.frameNote) && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
+      `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm) lettered in the frame's font (${pr.text} letter shells raised; cut in: frame closed, ${pr.cutText} fillings in the .3mf, none in the .stl), "${pr.frameNote}", every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
     // 3D print, trees, recesses and grooves: trees (four made up here) are closed solids in their own body and in the .stl,
     // left out when too small at 1:25000 or with Trees off; roads are empty recesses cut along their outlines (no road
     // body), green is flush; a water hollow with grooves on a made-up sea, cut along its outline; the preview shows the bodies in place of the model and goes away again. The pieces of a

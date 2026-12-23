@@ -1826,6 +1826,7 @@ async function download(kind, btn) {
     if (kind === '3dm') saveBlob(base() + '.3dm', await ATExport.write3dm(exportScene({ nurbs: $('xGeom').value === 'nurbs' })), 'application/octet-stream');
     if (kind === 'dxf') saveBlob(base() + '.dxf', ATExport.writeDxf(exportScene()), 'application/dxf');
     if (kind === 'obj') saveBlob(base() + '.obj', ATExport.writeObj(exportScene()), 'text/plain');
+    if ((kind === 'stl' || kind === '3mf') && $('xFrame').checked) await printFont().catch(e => ATools.toast(`${e.message}. The frame is written without its lettering.`));
     if (kind === 'stl') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.stl`, printStl(o.scale, o), 'model/stl'); }
     if (kind === '3mf') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.3mf`, await print3mf(o.scale, o), 'model/3mf'); }
     if (kind === 'glb') saveBlob(base() + '.glb', ATExport.writeGlb(exportScene()), 'model/gltf-binary');
@@ -1890,32 +1891,137 @@ async function viewPng() {
 }
 
 // ---------- 3D print ----------
-// Print settings from the Export card: the scale (or a width to fit, "fit:200"), the base, a frame with the site name
-// and scale, the water lowered 1 mm, grooves in the water, and the trees (the Trees setting of the 3D files).
+// Print settings from the Export card: the scale (or a width to fit, "fit:200"), the base, the frame (your text, the
+// scale and north arrow each optional, letters raised or cut in), the water lowered 1 mm, grooves in the water, and the
+// trees (the Trees setting of the 3D files).
 function printOpts() {
   const v = $('xStl').value, fit = /^fit:/.test(v) ? +v.slice(4) : 0;
-  return { scale: fit ? 2 * M.half * 1000 / fit : +v, fit, base: +$('xBase').value || 3, frame: $('xFrame').checked, water: $('xWaterIn').checked, hatch: $('xHatch').checked, trees: $('xTree').value !== 'off' };
+  return { scale: fit ? 2 * M.half * 1000 / fit : +v, fit, base: +$('xBase').value || 3, frame: $('xFrame').checked, water: $('xWaterIn').checked, hatch: $('xHatch').checked, trees: $('xTree').value !== 'off',
+    frameText: $('xFrameText').value.trim().slice(0, 100), frameScale: $('xFrameScale').checked, frameNorth: $('xFrameNorth').checked, letters: $('xLetters').value };
 }
 const printName = o => o.fit ? `${o.fit}mm` : `1to${Math.round(o.scale)}`;
-// A 5 × 7 letter font for the frame (columns, bit 0 at the top); Turkish letters are written without their marks.
-const FONT5 = { ' ': [0, 0, 0, 0, 0], ',': [0, 0x50, 0x30, 0, 0], '-': [8, 8, 8, 8, 8], '.': [0, 0x60, 0x60, 0, 0], '/': [0x20, 0x10, 8, 4, 2], ':': [0, 0x36, 0x36, 0, 0], '^': [4, 2, 0x7f, 2, 4],
-  0: [0x3e, 0x51, 0x49, 0x45, 0x3e], 1: [0, 0x42, 0x7f, 0x40, 0], 2: [0x42, 0x61, 0x51, 0x49, 0x46], 3: [0x21, 0x41, 0x45, 0x4b, 0x31], 4: [0x18, 0x14, 0x12, 0x7f, 0x10],
-  5: [0x27, 0x45, 0x45, 0x45, 0x39], 6: [0x3c, 0x4a, 0x49, 0x49, 0x30], 7: [1, 0x71, 9, 5, 3], 8: [0x36, 0x49, 0x49, 0x49, 0x36], 9: [6, 0x49, 0x49, 0x29, 0x1e],
-  A: [0x7e, 0x11, 0x11, 0x11, 0x7e], B: [0x7f, 0x49, 0x49, 0x49, 0x36], C: [0x3e, 0x41, 0x41, 0x41, 0x22], D: [0x7f, 0x41, 0x41, 0x22, 0x1c], E: [0x7f, 0x49, 0x49, 0x49, 0x41],
-  F: [0x7f, 9, 9, 9, 1], G: [0x3e, 0x41, 0x49, 0x49, 0x7a], H: [0x7f, 8, 8, 8, 0x7f], I: [0, 0x41, 0x7f, 0x41, 0], J: [0x20, 0x40, 0x41, 0x3f, 1], K: [0x7f, 8, 0x14, 0x22, 0x41],
-  L: [0x7f, 0x40, 0x40, 0x40, 0x40], M: [0x7f, 2, 0x0c, 2, 0x7f], N: [0x7f, 4, 8, 0x10, 0x7f], O: [0x3e, 0x41, 0x41, 0x41, 0x3e], P: [0x7f, 9, 9, 9, 6], Q: [0x3e, 0x41, 0x51, 0x21, 0x5e],
-  R: [0x7f, 9, 0x19, 0x29, 0x46], S: [0x46, 0x49, 0x49, 0x49, 0x31], T: [1, 1, 0x7f, 1, 1], U: [0x3f, 0x40, 0x40, 0x40, 0x3f], V: [0x1f, 0x20, 0x40, 0x20, 0x1f], W: [0x3f, 0x40, 0x38, 0x40, 0x3f],
-  X: [0x63, 0x14, 8, 0x14, 0x63], Y: [7, 8, 0x70, 8, 7], Z: [0x61, 0x51, 0x49, 0x45, 0x43] };
-const fold5 = t => String(t).toLocaleUpperCase('tr').replace(/[ÇĞİÖŞÜÂÎÛ]/g, c => 'CGIOSUAIU'['ÇĞİÖŞÜÂÎÛ'.indexOf(c)]).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^ ,\-./:^0-9A-Z]/g, ' ').replace(/\s+/g, ' ').trim();
-// Raised letters: each run of lit pixels in a column is one box (x0, y0 the lower left, p the pixel size).
-function textBoxes(text, x0, y0, p, z0, h) {
-  const out = []; let x = x0;
-  [...text].forEach(ch => { const g = FONT5[ch] || FONT5[' '];
-    g.forEach((col, c) => { let r = 0; while (r < 7) { if (!(col >> r & 1)) { r++; continue; } let e = r; while (e < 7 && (col >> e & 1)) e++;
-      const ring = [[x + c * p, y0 + (7 - e) * p], [x + (c + 1) * p, y0 + (7 - e) * p], [x + (c + 1) * p, y0 + (7 - r) * p], [x + c * p, y0 + (7 - r) * p]];
-      out.push([...ATModel.walls([ring], z0, z0 + h), ...ATModel.cap([ring], z0 + h, true), ...ATModel.cap([ring], z0, false)]); r = e; } });
-    x += 6 * p; });
-  return out;
+// Letters of the print frame: Barlow Semi Condensed Medium (SIL Open Font License 1.1, from its Fontsource package),
+// read with opentype.js (MIT). Both come from jsDelivr and are checked by their SHA-384; the Latin and the Latin
+// Extended files together hold the Turkish letters. The letters become outlines in the print; the font file itself
+// is neither changed nor kept.
+const OT_JS = ['https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js', 'sha384-3TaxGqyHrMuRIWY5Z5WHNIzgNRqGIUJE+mk6tm+g1wkm9Ux2kUyOLfy9AsNWXA6u'];
+const FONT_FILES = [['https://cdn.jsdelivr.net/npm/@fontsource/barlow-semi-condensed@5.3.1/files/barlow-semi-condensed-latin-500-normal.woff', 'sha384-SnoRg/0iQ//Hpz5nTXE8GlSL8lDdr9UPyoDiJbzxpU2MjEykvsH6nrgcm20k6iDy'],
+  ['https://cdn.jsdelivr.net/npm/@fontsource/barlow-semi-condensed@5.3.1/files/barlow-semi-condensed-latin-ext-500-normal.woff', 'sha384-5be33adWZGBSLFffPHIXloLxi/DMBlTU1jneHpayAY3DgUqzZwY6nd1y3oS3XI5T']];
+let PFONT = null, pfontWait = null, pfontFail = false;
+function printFont() {
+  if (PFONT) return Promise.resolve(PFONT);
+  return pfontWait || (pfontWait = (async () => {
+    if (!window.opentype) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = OT_JS[0]; s.integrity = OT_JS[1]; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = () => no(new Error('opentype.js did not load')); document.head.appendChild(s); });
+    const fonts = await Promise.all(FONT_FILES.map(async ([u, sri]) => { const r = await fetch(u, { integrity: sri }); if (!r.ok) throw new Error(`The font did not load (${r.status})`); return window.opentype.parse(await r.arrayBuffer()); }));
+    return (PFONT = fonts);
+  })().catch(e => { pfontWait = null; pfontFail = true; throw e; }));
+}
+// A line of text laid out with the font: per letter the font that has it, the kerning within one font. cap is the
+// height of a capital letter in millimetres. Gives the contours (millimetres, baseline at y, starting at x) and the width.
+function textLine(text, x, y, cap, shapes = true) {
+  const [A, B] = PFONT, size = cap * A.unitsPerEm / (A.tables.os2.sCapHeight || 700), out = [];
+  let pen = x, prev = null;
+  for (const ch of String(text)) {
+    const f = A.charToGlyphIndex(ch) || !B.charToGlyphIndex(ch) ? A : B, g = f.charToGlyph(ch), k = size / f.unitsPerEm;
+    if (prev && prev.f === f) pen += f.getKerningValue(prev.g, g) * k;
+    if (shapes) {
+      let cur = null, last = null; const seg = Math.max(0.08, cap / 25);
+      const to = p => { cur.push([pen + p[0], y - p[1]]); last = p; };
+      g.getPath(0, 0, size).commands.forEach(c => {
+        if (c.type === 'M') { if (cur && cur.length > 2) out.push(cur); cur = []; to([c.x, c.y]); }
+        else if (c.type === 'L') to([c.x, c.y]);
+        else if (c.type === 'Q' || c.type === 'C') { const p0 = last, n = Math.max(2, Math.ceil(Math.hypot(c.x - p0[0], c.y - p0[1]) / seg));
+          for (let i = 1; i <= n; i++) { const t = i / n, u = 1 - t;
+            to(c.type === 'Q' ? [u * u * p0[0] + 2 * u * t * c.x1 + t * t * c.x, u * u * p0[1] + 2 * u * t * c.y1 + t * t * c.y]
+              : [u * u * u * p0[0] + 3 * u * u * t * c.x1 + 3 * u * t * t * c.x2 + t * t * t * c.x, u * u * u * p0[1] + 3 * u * u * t * c.y1 + 3 * u * t * t * c.y2 + t * t * t * c.y]); } }
+        else if (c.type === 'Z') { if (cur && cur.length > 2) out.push(cur); cur = null; }
+      });
+      if (cur && cur.length > 2) out.push(cur);
+    }
+    pen += g.advanceWidth * k; prev = { f, g };
+  }
+  return { contours: out, width: pen - x };
+}
+// Contours joined into polygons with holes (outer anticlockwise, holes clockwise), thickened by grow millimetres so
+// that thin strokes still print with a 0.4 mm nozzle.
+function shapesOf(contours, grow) {
+  const K = 1e4, CL = ClipperLib, c = new CL.Clipper(), paths = new CL.Paths();
+  c.AddPaths(contours.map(r => r.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) }))), CL.PolyType.ptSubject, true);
+  c.Execute(CL.ClipType.ctUnion, paths, CL.PolyFillType.pftNonZero, CL.PolyFillType.pftNonZero);
+  const tree = new CL.PolyTree(), co = new CL.ClipperOffset(2, 0.02 * K); co.AddPaths(paths, CL.JoinType.jtRound, CL.EndType.etClosedPolygon); co.Execute(tree, grow * K);
+  const R = p => p.map(q => [q.X / K, q.Y / K]), turn = (r, ccw) => (ATTerrain.signedArea(r) > 0) === ccw ? r : r.slice().reverse(), res = [];
+  // in: the hole (of another shape) a shape stands in, as [shape, hole number]; null for one standing free.
+  const walk = (nodes, inn) => nodes.forEach(n => { if (n.IsHole()) return; const s = { outer: turn(R(n.Contour()), true), holes: n.Childs().map(h => turn(R(h.Contour()), false)), in: inn }; res.push(s); n.Childs().forEach((h, k) => walk(h.Childs(), [s, k])); });
+  walk(tree.Childs(), null);
+  return res;
+}
+// Lines of the free text: words wrapped into at most two lines of the given width; what does not fit is left out.
+function wrapText(text, cap, width) {
+  const words = String(text).trim().split(/\s+/).filter(Boolean), lines = [];
+  let line = '', used = 0;
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (textLine(t, 0, 0, cap, false).width <= width) { line = t; used++; continue; } if (lines.length === 1 || !line) break; lines.push(line); line = w; used++; if (textLine(w, 0, 0, cap, false).width > width) { line = ''; used--; break; } }
+  if (line) lines.push(line);
+  return { lines, cut: used < words.length };
+}
+const coordText = s => `${Math.abs(s.lat).toFixed(4)}° ${s.lat >= 0 ? 'N' : 'S'}   ${Math.abs(s.lng).toFixed(4)}° ${s.lng >= 0 ? 'E' : 'W'}`;
+const scaleText = sc => `1:${Math.round(sc).toLocaleString('en-US').replace(/,/g, ' ')}`;
+// The frame of the print: a rim fw wide around the block, ez high. Along the bottom the site name, your text (one or
+// two lines; the band grows with it), the scale and a north arrow; along the top the coordinates in smaller letters
+// and the a_tools mark with the credit. Letters raised 0.8 mm (their own shells) or cut 0.6 mm into the frame (then
+// filled by the lettering body of the .3mf, empty in the .stl). Capitals at least 2.5 mm tall.
+const FRAME = { fw: 5, ft: 7, capName: 4, capText: 3, capSmall: 2.5, raise: 0.8, cut: 0.6 };
+function frameLayout(S, o) {
+  const { fw, capName, capText, capSmall } = FRAME, inner = 2 * S + 2 * fw - 6;
+  if (!PFONT) return { fw, ft: FRAME.ft, fs: 9, lines: [], cut: false, capT: capText, fits: 0 };
+  let w = null, capT = capText;
+  if (o.frameText) for (capT = capText; capT >= capSmall - 1e-9; capT -= 0.25) { w = wrapText(o.frameText, capT, inner); if (!w.cut) break; }
+  if (w && w.cut) { capT = capSmall; w = wrapText(o.frameText, capT, inner); }
+  const lines = w ? w.lines : [], pitch = capT * 1.55, fs = 2 + capName + (lines.length ? capName * 0.35 + 0.6 + lines.length * pitch : 0) + 2.4;
+  const per = textLine('abcdefghijklmnopqrstuvwxyz ', 0, 0, capSmall, false).width / 27;
+  return { fw, ft: FRAME.ft, fs: Math.max(9, fs), lines, cut: !!(w && w.cut), capT, pitch, fits: Math.floor(2 * inner / per) };
+}
+function printFrame(S, ez, zb, o, L) {
+  const { fw, ft, fs } = L, { capName, capSmall } = FRAME, x0 = -S - fw + 3, x1 = S + fw - 3, items = [];
+  const outer = [[-S - fw, -S - fs], [S + fw, -S - fs], [S + fw, S + ft], [-S - fw, S + ft]], inner = [[-S, -S], [-S, S], [S, S], [S, -S]];
+  let cut = L.cut;
+  if (PFONT) {
+    const add = t => { items.push(...t.contours); return t.width; };
+    // Bottom band, right: the north arrow, the scale to its left.
+    const row = -S - 2 - capName; let right = x1;
+    if (o.frameNorth) { const h = capName + 1.6, w = h * 0.55, cx = right - w / 2, yb = row - 0.6;
+      items.push([[cx, yb + h], [cx - w / 2, yb], [cx, yb + h * 0.28], [cx + w / 2, yb]]);
+      const n = textLine('N', 0, 0, capSmall, false).width; add(textLine('N', cx - w / 2 - 0.8 - n, row, capSmall)); right = cx - w / 2 - 0.8 - n - 3; }
+    if (o.frameScale) { const t = scaleText(o.scale), wd = textLine(t, 0, 0, 3, false).width; add(textLine(t, right - wd, row, 3)); right -= wd + 4; }
+    // Bottom band, left: the name (smaller or shortened when the band is narrow), then your text.
+    let name = M.site.name || coordText(M.site), cap = capName;
+    while (cap > capSmall && textLine(name, 0, 0, cap, false).width > right - x0) cap = Math.max(capSmall, cap - 0.25);
+    while (name.length > 1 && textLine(name, 0, 0, cap, false).width > right - x0) { name = name.slice(0, -2) + '…'; cut = true; }
+    add(textLine(name, x0, row, cap));
+    L.lines.forEach((ln, i) => add(textLine(ln, x0, row - capName * 0.35 - 0.6 - (i + 1) * L.pitch + L.capT * 0.3, L.capT)));
+    // Top band: the coordinates left, the mark with a_tools and the credit right.
+    const tb = S + (ft - capSmall) / 2, credit = 'a_tools  © 2026 Utku Coşkuner', cw = textLine(credit, 0, 0, capSmall, false).width, m = capSmall * 1.5, lw = 0.6;
+    const mx = x1 - cw - 1.2 - m, my = S + (ft - m) / 2, sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]];
+    items.push(sq(mx, my, mx + m, my + lw), sq(mx + m - lw, my, mx + m, my + m), sq(mx, my + m - lw, mx + m, my + m), sq(mx, my, mx + lw, my + m));
+    const r = m * 0.16, dx = mx + m - lw - 0.35 - r, dy = my + m - lw - 0.35 - r; items.push(Array.from({ length: 16 }, (_, k) => [dx + r * Math.cos(k * Math.PI / 8), dy + r * Math.sin(k * Math.PI / 8)]));
+    add(textLine(credit, x1 - cw, tb, capSmall));
+    const co = coordText(M.site); if (textLine(co, 0, 0, capSmall, false).width < mx - x0 - 3) add(textLine(co, x0, tb, capSmall));
+  }
+  // Strokes of a 2.5 mm letter are about 0.3 mm: thickened to print.
+  const shapes = items.length ? shapesOf(items, 0.06) : [], text = [], up = o.letters !== 'engraved';
+  const rev = r => r.slice().reverse();
+  let frame;
+  if (up || !shapes.length) {
+    frame = [...ATModel.walls([outer, inner], zb, ez), ...ATModel.cap([outer, inner], ez, true), ...ATModel.cap([outer, inner], zb, false)];
+    if (up) shapes.forEach(s => { const rr = [s.outer, ...s.holes]; text.push([...ATModel.walls(rr, ez - 0.01, ez + FRAME.raise), ...ATModel.cap(rr, ez + FRAME.raise, true), ...ATModel.cap(rr, ez - 0.01, false)]); });
+  } else {
+    // Cut letters: the top of the frame with the letters as holes, their counters as islands, pockets with walls and floors.
+    const zc = ez - FRAME.cut, topPolys = [[outer, inner, ...shapes.filter(s => !s.in).map(s => rev(s.outer))]];
+    shapes.forEach(s => s.holes.forEach((h, k) => topPolys.push([rev(h), ...shapes.filter(t => t.in && t.in[0] === s && t.in[1] === k).map(t => rev(t.outer))])));
+    frame = [...ATModel.walls([outer, inner], zb, ez), ...ATModel.cap([outer, inner], zb, false), ...topPolys.flatMap(p => ATModel.cap(p, ez, true))];
+    shapes.forEach(s => { const rr = [s.outer, ...s.holes]; frame.push(...ATModel.walls(rr.map(rev), zc, ez), ...ATModel.cap(rr, zc, true));
+      if (!o.stl) text.push([...ATModel.walls(rr, zc, ez), ...ATModel.cap(rr, ez, true), ...ATModel.cap(rr, zc, false)]); });
+  }
+  return { frame, text, cut, top: ez + (up && shapes.length ? FRAME.raise : 0) };
 }
 // The grooves in the water of the print: straight lines parallel to the frame, sized for a 0.4 mm nozzle (millimetres).
 const GROOVE = { w: 0.6, d: 0.4, sp: 2.5 };
@@ -2122,20 +2228,13 @@ function printParts(scale, o = printOpts()) {
     treesLeft = M.trees.length - list.length;
     list.forEach(t => { const x = t.x * mm, y = t.y * mm, z0 = surf(x, y); if (z0 == null) { treesLeft++; return; } treeSolids(t, x, y, z0, mm).forEach(s => { trees.push(s); for (const tr of s) top = Math.max(top, tr[2][2]); }); });
   } else if (o.trees) treesLeft = M.trees.length;
-  // The frame: a rim around the block, 1 mm over its highest edge; the south side is wider and carries the name and scale.
-  let frame = [], text = [], fw = 0, fs = 0;
+  // The frame: a rim around the block, 1 mm over its highest edge, with its lettering.
+  let frame = [], text = [], fw = 0, fs = 0, ft = 0, frameCut = false;
   if (o.frame) {
-    fw = 5; fs = 12;
-    const ez = edgeTop + 1, outer = [[-S - fw, -S - fs], [S + fw, -S - fs], [S + fw, S + fw], [-S - fw, S + fw]], inner = [[-S, -S], [-S, S], [S, S], [S, -S]];
-    frame = [...ATModel.walls([outer, inner], zb, ez), ...ATModel.cap([outer, inner], ez, true), ...ATModel.cap([outer, inner], zb, false)];
-    const words = [fold5(M.site.name || `${M.site.lat.toFixed(4)} ${M.site.lng.toFixed(4)}`), `1:${Math.round(o.scale).toLocaleString('en-US').replace(/,/g, ' ')}`, '^ N'];
-    const width = 2 * S + 2 * fw - 8, line = (t, pmax) => Math.min(pmax, width / (6 * t.length));
-    let label = words.join('  '), p = line(label, (fs - 4) / 7);
-    if (p < 0.5) { label = words.slice(1).join('  '); p = line(label, (fs - 4) / 7); }
-    if (p >= 0.5) text = textBoxes(label, -S - fw + 4, -S - fs + (fs - 7 * p) / 2, p, ez - 0.01, 0.8);
-    top = Math.max(top, ez + (text.length ? 0.8 : 0));
+    const L = frameLayout(S, o), fr = printFrame(S, edgeTop + 1, zb, o, L);
+    ({ fw, fs, ft } = L); frame = fr.frame; text = fr.text; frameCut = fr.cut; top = Math.max(top, fr.top);
   }
-  return { ground: tris, buildings: shells, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, size: [2 * S + 2 * fw, 2 * S + fw + fs, top - zb], scale: o.scale, mm };
+  return { ground: tris, buildings: shells, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [2 * S + 2 * fw, 2 * S + ft + fs, top - zb], scale: o.scale, mm };
 }
 function printStl(scale, o = printOpts()) {
   const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);
@@ -2155,17 +2254,24 @@ function print3mf(scale, o = printOpts()) {
 // The size of the print, under the settings (without building the meshes).
 function printNote() {
   const el = $('printNote'); if (!el) return;
+  $('xFrameOpts').hidden = !$('xFrame').checked;
+  if ($('xFrame').checked && !PFONT && !pfontWait && !pfontFail) printFont().then(printNote, () => printNote());
   if (!M) { el.textContent = ''; return; }
-  const o = printOpts(), mm = 1000 / o.scale, S = 2 * M.half * mm, top = Math.max(M.T.max - M.T.min, ...M.buildings.map(b => b.z1 - M.T.min)) * VX() * mm + 0.6 + o.base;
+  const o = printOpts(), mm = 1000 / o.scale, S = 2 * M.half * mm, FL = frameLayout(S / 2, o), top = Math.max(M.T.max - M.T.min, ...M.buildings.map(b => b.z1 - M.T.min)) * VX() * mm + 0.6 + o.base;
   const small = o.trees ? M.trees.filter(t => 2 * t.r * mm < TREE_MIN).length : 0;
-  el.textContent = `${Math.round(S + (o.frame ? 10 : 0))} × ${Math.round(S + (o.frame ? 17 : 0))} × ${Math.round(top)} mm · 1:${Math.round(o.scale).toLocaleString('en-US')} · heights × ${VX()} · base ${o.base} mm` + (S > 256 ? ' · larger than most print beds' : '')
+  el.textContent = `${Math.round(S + (o.frame ? 2 * FL.fw : 0))} × ${Math.round(S + (o.frame ? FL.ft + FL.fs : 0))} × ${Math.round(top)} mm · 1:${Math.round(o.scale).toLocaleString('en-US')} · heights × ${VX()} · base ${o.base} mm` + (S > 256 ? ' · larger than most print beds' : '')
     + (!small ? '' : small === M.trees.length ? ' · the trees are too small to print at this scale and are left out' : ` · ${small.toLocaleString('en-US')} trees too small to print at this scale are left out`);
+  const fn = $('frameNote');
+  if (fn) fn.textContent = !o.frame ? '' : !PFONT ? (pfontWait ? 'The letters of the frame are loading.' : 'The letters of the frame could not be loaded, so the frame has no lettering. Turn the frame off and on again to try once more.')
+    : FL.cut ? `Your text is longer than the frame holds at this size: about ${FL.fits} characters fit on two lines, and the words after them are left out.`
+    : `At this size about ${FL.fits} characters fit on two lines${o.frameText ? `; your text has ${o.frameText.length}` : ''}.`;
 }
 // Print preview: the bodies of the .3mf in the 3D view in their filament colours, in place of the model.
 function modelShow() { return { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked }; }
 function dropPrintPreview() { if (parts.print) { world.remove(parts.print); disposeGroup(parts.print); parts.print = null; } }
-function printPreview() {
+async function printPreview() {
   if (!M) return;
+  if ($('xPreview').checked && $('xFrame').checked && !PFONT) await printFont().catch(() => {});
   const on = $('xPreview').checked;
   dropPrintPreview(); $('printPrevNote').hidden = !on;
   if (on && $('lExplode').checked) { $('lExplode').checked = false; explode(); }
@@ -2190,8 +2296,12 @@ function printPreview() {
 }
 let prevT = null; const prevLater = () => { if (!$('xPreview').checked) return; clearTimeout(prevT); prevT = setTimeout(printPreview, 150); };
 $('xPreview').addEventListener('change', printPreview);
-['xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xTree'].forEach(id => $(id).addEventListener('change', prevLater));
-['xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xTree'].forEach(id => $(id).addEventListener('change', printNote));
+$('xFrame').addEventListener('change', () => { pfontFail = false; });   // turned on again: try the letters once more
+const PRINT_IN = ['xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xTree', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters'];
+PRINT_IN.forEach(id => $(id).addEventListener('change', prevLater));
+PRINT_IN.forEach(id => $(id).addEventListener('change', printNote));
+$('xFrameText').addEventListener('input', printNote);
+
 
 function geoTiff(arr) {
   const T = M.T, n = T.n, Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half - T.step / 2, M.half + T.step / 2);
@@ -2964,7 +3074,7 @@ $('filesClear').addEventListener('click', () => {
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xGeom', 'pPaper', 'pOrient', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
@@ -3227,6 +3337,6 @@ $('build').onclick = async () => {
   const P = AFTER; AFTER = null; await build();
   if (P && M) { applying = true; try { afterState(P, false); } finally { applying = false; queueHash(); } }   // a large shared model: its layer and view
 };
-window.TM = { printParts, printPreview, printBodies, buildingGroups, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { printParts, printPreview, printFont, printBodies, buildingGroups, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);
