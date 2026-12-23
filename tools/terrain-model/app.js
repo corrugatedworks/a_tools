@@ -429,11 +429,14 @@ function placeList(OV, WD, o, half) {
 }
 // Sudden jumps in the ground eased for the model: first the shore of a flat sea (a bank about two grid steps wide,
 // at least 5 m, along the coastline), then every step, tooth or wall left (a slope break over 0.5 m between neighbours
-// on a fine grid, more on coarse ones, where the ground itself bends more between nodes). Gives the heights and how
-// many nodes changed.
+// on a fine grid, more on coarse ones, where the ground itself bends more between nodes). On a grid coarser than 5 m
+// no node moves more than half a grid step from its measured height (a 6.25 m grid: about 3 m), so a high sea cliff
+// is only rounded at its edge and not cut down; the cap follows the grid step, not the size of the square. Gives the
+// heights and how many nodes changed.
 function easeGround(Tn, seaMask, seaPolys) {
-  const s = Tn.step, bank = ATTerrain.shoreBank(Tn, seaMask, seaPolys, Math.max(5, 2 * s));
-  const r = ATTerrain.easeJumps({ ...Tn, z: bank }, { thr: Math.max(0.5, 0.02 * s * s), fixed: seaMask });
+  const s = Tn.step, cap = s > 5 + 1e-6 ? s / 2 : Infinity, bank = ATTerrain.shoreBank(Tn, seaMask, seaPolys, Math.max(5, 2 * s));
+  if (cap < Infinity) for (let k = 0; k < bank.length; k++) bank[k] = Math.max(Tn.z[k] - cap, Math.min(Tn.z[k] + cap, bank[k]));
+  const r = ATTerrain.easeJumps({ ...Tn, z: bank }, { thr: Math.max(0.5, 0.02 * s * s), fixed: seaMask, cap, base: Tn.z });
   let n = 0; for (let k = 0; k < r.z.length; k++) if (Math.abs(r.z[k] - Tn.z[k]) > 0.01) n++;
   return { z: r.z, n };
 }

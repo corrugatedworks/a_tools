@@ -194,6 +194,14 @@ ok(bed.every((z, i) => !i || z <= bed[i - 1] + 0.05), 'stream bed never rises do
   ok(wall === 0 && seaOk && far && step < 1.5 && slope < 1e-4 && E9.eased > 0,
     `sudden jumps: the coast wall becomes a bank (${wall} nodes left at the top next to the sea), the sea at 0 m, ground 15 m inland unchanged; a 3 m step eased to at most ${step.toFixed(2)} m between neighbours, the plain slope unchanged`);
 }
+// Capped easing on a coarse grid: a 100 m cliff above the sea on a 6.25 m grid moves no node more than half a step.
+{
+  const n = 41, st = 6.25, T = cone(n, st, x => x > 0 ? 100 : 0), sea = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) if (!T.z[k]) sea[k] = 1;
+  const E = TR.easeJumps(T, { thr: Math.max(0.5, 0.02 * st * st), fixed: sea, cap: st / 2 });
+  let most = 0; for (let k = 0; k < n * n; k++) most = Math.max(most, Math.abs(E.z[k] - T.z[k]));
+  ok(E.eased > 0 && most <= st / 2 + 1e-4 && most > 1, `capped easing: a 100 m cliff on a 6.25 m grid changes at most ${most.toFixed(2)} m at a node (cap ${st / 2} m)`);
+}
 // Flow: on a tilted valley the main flow line runs down the valley floor.
 const T6 = cone(81, 10, (x, y) => 200 - 0.05 * y + 0.002 * x * x);
 const A6 = TR.analyse(T6, { streamArea: 5e4 });

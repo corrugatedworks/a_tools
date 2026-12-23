@@ -274,9 +274,11 @@ function shoreBank(T, seaMask, polys, width) {
 // A node is a jump where the slope breaks: the second difference to its neighbours (along the rows, the columns and
 // the diagonals) is over thr metres. Those nodes and a ring of ring nodes around them are relaxed to the mean of
 // their neighbours (iters passes), so they join the ground around them; nodes in fixed (the sea) neither change nor
-// stop pulling. Every other node keeps its height, and a plain slope is unchanged by the mean. Returns new heights
-// and how many nodes were eased; T is not changed.
-function easeJumps(T, { thr = 0.5, ring = 2, iters = 40, fixed = null } = {}) {
+// stop pulling. Every other node keeps its height, and a plain slope is unchanged by the mean. With cap, no node ends
+// more than cap metres from its height in base (the measured ground; T's own heights if not given): each pass is held
+// inside that band, so a high cliff is rounded only a little. Returns new heights and how many nodes were eased;
+// T is not changed.
+function easeJumps(T, { thr = 0.5, ring = 2, iters = 40, fixed = null, cap = Infinity, base = null } = {}) {
   const n = T.n, N = n * n, z = Float32Array.from(T.z), flag = new Uint8Array(N);
   const D = [[1, 0, 1], [0, 1, 1], [1, 1, 0.5], [1, -1, 0.5]];
   for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
@@ -295,7 +297,7 @@ function easeJumps(T, { thr = 0.5, ring = 2, iters = 40, fixed = null } = {}) {
     list.forEach((k, m) => { const i = k % n, j = (k - i) / n; let s = 0, w = 0;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const ww = W[di + 1] * W[dj + 1]; s += ww * z[jj * n + ii]; w += ww; }
       nx[m] = s / w; });
-    list.forEach((k, m) => { z[k] = nx[m]; });
+    list.forEach((k, m) => { const b = (base || T.z)[k]; z[k] = Math.max(b - cap, Math.min(b + cap, nx[m])); });
   }
   return { z, eased: list.length };
 }
