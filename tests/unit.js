@@ -75,6 +75,20 @@ ok(near(vol(t), 800 * 6, 0.01) && !open(t), 'courtyard building is closed, hole 
   ok(rh.lod2 && !open(solid(rh)) && near(vol(solid(rh)), 1463.2, 1), `hipped roof on a turned outline with an extra corner: closed, ${vol(solid(rh)).toFixed(1)} m³`);
   const ell = mk({ building: 'yes', height: '9', 'roof:shape': 'gabled' }, 9, [[0, 0], [20, 0], [20, 5], [5, 5], [5, 20], [0, 20]]); F.roofs([ell]);
   ok(!ell.lod2, 'an L-shaped outline keeps a flat roof');
+  // Landmark parts (Cologne Cathedral): a spire's mapped roof height is kept (not held to 14 m); an eight-sided spire
+  // stays eight-sided; a thin triangular rib gets its point; a part that starts high keeps its walls above its floor;
+  // a mapped pyramid on a notched outline gives a flat top at a third of its height above the eaves.
+  const oct = [...Array(8)].map((_, i) => [6 * Math.cos(i * Math.PI / 4), 6 * Math.sin(i * Math.PI / 4)]);
+  const sp = mk({ 'building:part': 'yes', height: '157', min_height: '71', 'roof:height': '61.6', 'roof:shape': 'pyramidal' }, 157, oct); F.roofs([sp]);
+  const spLow = Math.min(...solid(sp).flat().filter(p => p[2] > 0.05).map(p => p[2]));
+  ok(sp.lod2 && !open(solid(sp)) && near(sp.roof.h, 61.6, 1e-6) && near(top(sp), 157, 1e-6) && spLow > 71 && solid(sp).flat().filter(p => near(p[2], 157 - 61.6, 1e-6)).length >= 8,
+    `a spire keeps its mapped 61.6 m roof over eight sides, closed, eaves at ${(157 - 61.6).toFixed(1)} m above its 71 m floor`);
+  const rib = mk({ 'building:part': 'yes', height: '155', min_height: '71', 'roof:height': '61.6', 'roof:shape': 'pyramidal' }, 155, [[0, 0], [4, 0], [0, 3]]); F.roofs([rib]);
+  ok(rib.lod2 && !open(solid(rib)) && near(top(rib), 155, 1e-6) && solid(rib).flat().filter(p => near(p[2], 155, 1e-6)).every(p => near(p[0], 4 / 3, 1e-6) && near(p[1], 1, 1e-6)), 'a thin triangular rib rises to one point over its centre, closed');
+  const hi = mk({ 'building:part': 'yes', height: '30', min_height: '25', 'roof:height': '20', 'roof:shape': 'gabled' }, 30); F.roofs([hi]);
+  ok(hi.lod2 && !open(solid(hi)) && Math.min(...solid(hi).flat().filter(p => p[2] > 0.05).map(p => p[2])) > 25, 'a roof taller than a high part leaves its walls above the part\'s floor (no solid turned inside out)');
+  const notch = mk({ building: 'yes', height: '30', 'roof:height': '12', 'roof:shape': 'pyramidal' }, 30, [[0, 0], [10, 0], [10, 4], [6, 4], [6, 2], [4, 2], [4, 6], [10, 6], [10, 10], [0, 10]]); F.roofs([notch]);
+  ok(!notch.lod2 && near(notch.z1, 18 + 4, 1e-6), `a mapped pyramid on a notched outline: a flat top at ${notch.z1} m (eaves 18 m + a third of 12 m)`);
   const hs = mk({ building: 'house' }, 6.5), ap = mk({ building: 'apartments' }, 6.5), big = mk({ building: 'house' }, 24);
   const rg = F.roofs([hs, ap, big], { guess: true });
   ok(rg.guessed === 1 && hs.roof && hs.roof.guessed && hs.roof.kind === 'hipped' && near(hs.z1, 6.5, 1e-6) && !ap.lod2 && !big.lod2, 'guessed hipped roofs only on small low houses, keeping their height');

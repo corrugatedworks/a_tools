@@ -486,6 +486,14 @@ function obb(r) {
   return { c, u, v, hl: Math.max(best.ha, best.hb), hw: Math.min(best.ha, best.hb), fill: Math.abs(signedArea(r)) / Math.max(best.A, 1e-9) };
 }
 
+// The area centre of a ring, when every edge of the (anticlockwise) ring faces it, so a fan from it stays inside; else null.
+function starCentre(r) {
+  let a = 0, cx = 0, cy = 0;
+  r.forEach((p, i) => { const q = r[(i + 1) % r.length], k = p[0] * q[1] - q[0] * p[1]; a += k; cx += (p[0] + q[0]) * k; cy += (p[1] + q[1]) * k; });
+  if (Math.abs(a) < 1e-9) return null;
+  const c = [cx / (3 * a), cy / (3 * a)], s = a > 0 ? 1 : -1;
+  return r.every((p, i) => { const q = r[(i + 1) % r.length]; return s * ((q[0] - p[0]) * (c[1] - p[1]) - (q[1] - p[1]) * (c[0] - p[0])) > 1e-9; }) ? c : null;
+}
 // The roof plan of a mass: { kind, roofH, wallH, guessed } or null (flat). total is its height from the middle
 // ground (z1 − zm). A height that comes from building:levels alone counts the walls, so the roof goes on top (OSM:
 // height runs to the top of the roof); a mapped or estimated height keeps its top and the walls get shorter.
@@ -500,8 +508,15 @@ function roofPlan(m, floorH = 3, guess = false) {
   let ruleDome = false;
   if (!kind && m.domeRule && !t['roof:shape']) { const Bd = obb(r); if (Bd && Bd.hw >= 5 && (Bd.hw <= 14 || m.domeWide || (m.part && Bd.hw <= 20)) && Bd.hw / Bd.hl >= 0.6 && Bd.fill >= 0.75) { kind = 'dome'; guessed = ruleDome = true; } }
   if (!kind) return null;
-  const B = obb(r); if (!B || B.hw < 1) return null;
-  if (kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return null;   // pitched roofs only on outlines close to a rectangle
+  const B = obb(r); if (!B) return null;
+  // A pyramid or cone rises from every edge to one apex over the outline's centre (an eight-sided spire stays eight-sided,
+  // a thin rib or pinnacle gets its point), when every edge can see that centre. A mapped roof that cannot be drawn
+  // leaves a flat top at the height that keeps its volume (a pyramid a third of its height above the eaves, other
+  // roofs half), not a block up to the ridge or the tip.
+  const fan = kind === 'pyramidal' && starCentre(r);
+  const flatTop = () => { const k = kind === 'pyramidal' ? 1 / 3 : 0.5, tot = m.z1 - m.zm, rh = num(t['roof:height']); return !guessed && rh && rh < tot ? { flat: tot - rh * (1 - k) } : null; };
+  if (!fan && (B.hw < 1 || kind === 'pyramidal')) return flatTop();   // (planes over a notched outline fold into each other)
+  if (!fan && kind !== 'dome' && B.fill < (guessed ? 0.85 : 0.7)) return flatTop();   // pitched roofs only on outlines close to a rectangle
   const across = String(t['roof:orientation'] || '') === 'across';
   const pitch = Math.min(60, Math.max(5, num(t['roof:angle']) || (kind === 'skillion' ? 15 : guessed ? 25 : 30))) * rad;
   const span = kind === 'gabled' && across ? B.hl : B.hw;
@@ -515,12 +530,16 @@ function roofPlan(m, floorH = 3, guess = false) {
   if (ruleDome && m.domeWide && B.hw > 10) { domeR = Math.max(0.45 * B.hw, 10); roofH = Math.min(0.8 * domeR, 20); wide = true; }
   else if (ruleDome && m.part) roofH = Math.min(0.8 * domeR, 20);
   else if (ruleDome) roofH = Math.min(B.hw * 0.55, 14);
-  roofH = Math.min(roofH, kind === 'dome' ? 30 : 14);
+  // A roof height from the data is kept (a spire's 60 m); only a height worked out here is held to 14 m (domes 30 m).
+  if (!given || ruleDome) roofH = Math.min(roofH, kind === 'dome' ? 30 : 14);
   let total = m.z1 - m.zm, wallH;
   const onTop = (!num(t.height) && num(t['building:levels']) && !num(t['roof:levels']) && !num(t['roof:height']) && !guessed) || (wide && m.est !== 'wikidata' && !m.known);
-  if (onTop) wallH = total; else { wallH = total - roofH; if (wallH < 2.5) { roofH = total - 2.5; wallH = 2.5; } }
+  // The walls keep at least 2.5 m, and on a part that starts high (min_height) they reach above its floor, so the roof
+  // never turns the solid inside out.
+  const low = Math.max(2.5, (num(t.min_height) || 0) + 0.5);
+  if (onTop) wallH = total; else { wallH = total - roofH; if (wallH < low) { roofH = total - low; wallH = low; } }
   if (roofH < 0.5) return null;
-  return { kind, roofH, wallH, guessed, B, across, domeR };
+  return { kind, roofH, wallH, guessed, B, across, domeR, fan: fan || null };
 }
 
 // The building as triangles of [x, y, dz] (dz above its middle ground; dz 0 is the floor), the way a LoD2 roof is
@@ -545,9 +564,16 @@ function roofSolid(m, plan) {
   }
   const out = [], z = p => wallH + Math.max(0, Math.min(...F.map(f => f[0] + f[1] * A(p) + f[2] * Bv(p))));
   const ring = m.outer;
+  if (plan.fan) {   // walls up to the eaves, then a face from every edge to the apex
+    const [ax, ay] = plan.fan, top = wallH + roofH;
+    ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; out.push([[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], wallH]], [[p[0], p[1], 0], [q[0], q[1], wallH], [p[0], p[1], wallH]], [[p[0], p[1], wallH], [q[0], q[1], wallH], [ax, ay, top]]); });
+    out.push(...ATModel.cap([ring], 0, false));
+    return out;
+  }
   if (kind === 'dome') {
     ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; out.push([[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], wallH]], [[p[0], p[1], 0], [q[0], q[1], wallH], [p[0], p[1], wallH]]); });
-    out.push(...ATModel.cap([ring], 0, false), ...ATModel.cap([ring], wallH, true), ...ATModel.dome(c[0], c[1], wallH, domeR || Math.min(hw, hl), roofH, 24, 8).filter(tr => tr.some(q => q[2] > wallH + 1e-6)));
+    // The dome is its own closed shell (with its base disc) standing on the closed walls.
+    out.push(...ATModel.cap([ring], 0, false), ...ATModel.cap([ring], wallH, true), ...ATModel.dome(c[0], c[1], wallH, domeR || Math.min(hw, hl), roofH, 24, 8));
     return out;
   }
   // Where the roof line bends along the outline (two pieces meet as the lowest): those points go into the outline, so
@@ -587,6 +613,13 @@ function roofSolid(m, plan) {
   });
   return out;
 }
+// Every edge of the triangles used once each way (a closed, consistently turned shell); points matched to 0.1 mm.
+function closedSolid(tris) {
+  const E = new Map(), k = p => Math.round(p[0] * 1e4) + ',' + Math.round(p[1] * 1e4) + ',' + Math.round(p[2] * 1e4);
+  tris.forEach(t => { const K = t.map(k); for (let i = 0; i < 3; i++) { const e = K[i] + '>' + K[(i + 1) % 3]; E.set(e, (E.get(e) || 0) + 1); } });
+  for (const [e, n] of E) { const [a, b] = e.split('>'); if (a !== b && (E.get(b + '>' + a) || 0) !== n) return false; }
+  return true;
+}
 // Gives masses their roof shape: m.roof = { kind, guessed, h }, m.lod2 = { tris, h } (drawn like a LoD2 building) and
 // the top m.z1 when the roof goes on top of the walls. keep(m) says which may take one (e.g. those not cut by the edge).
 function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
@@ -594,8 +627,12 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
   ms.forEach(m => {
     if (m.zm == null || !keep(m)) return;
     const plan = roofPlan(m, floorH, guess); if (!plan) return;
+    if (plan.flat) { m.z1 = m.zm + plan.flat; m.height = plan.flat; return; }
     let tris; try { tris = roofSolid(m, plan); } catch (e) { return; }
     if (!tris.length) return;
+    // Only a closed solid is kept: on an outline whose notches fold the roof planes into each other, a guessed roof is
+    // left out and a mapped one gives a flat top at the height that keeps its volume.
+    if (!closedSolid(tris)) { if (!plan.guessed) { const f = plan.wallH + plan.roofH * (plan.kind === 'pyramidal' ? 1 / 3 : 0.5); m.z1 = m.zm + f; m.height = f; } return; }
     const h = plan.wallH + plan.roofH;
     m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || (plan.kind === 'dome' ? 'dome' : 'hipped'), h: plan.roofH };
     n++; if (plan.guessed) g++;
