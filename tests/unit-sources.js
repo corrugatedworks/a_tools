@@ -21,7 +21,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
 {
   const c = { window: {}, console }; vm.createContext(c); vm.runInContext(fs.readFileSync(path.join(root, 'assets/lib/sitecontext.js'), 'utf8'), c);
   const SC = c.window.ATContext, n = SC.count({ each: fn => { fn(0, 0, 40); fn(800, 0, 100); fn(2000, 0, 7); } }, 500);
-  ok(n.square === 40 && n.near === 140 && /1 km × 1 km/.test(SC.popText(n, 500)), 'site context: residents counted in the model square and within 1 km');
+  ok(n.square === 40 && n.near === 140 && SC.people(40) === 'Under 100' && SC.people(0) === 'None' && SC.people(4633) === '4,600' && /not a census/.test(SC.about), 'site context: residents counted in the model square and within 1 km, rounded');
 }
 // Data source registry: every entry complete, ids unique, probes on https (tests/sources-check.js reads it).
 {

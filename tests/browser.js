@@ -14,7 +14,7 @@
 //   browser-site-area.js     Site Model, the Place page: an area drawn on the map and the model cut to it, search, your
 //                            own files, the question before the page is left
 //   browser-site-explore.js  Site Model, the Explore page: light, styles, layers, contour lines, the card of a building,
-//                            Undo, notes and measuring
+//                            Undo, notes and measuring; the Report page
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
 //                            hand; Precedents
 const { chromium, failed } = require('./browser-shared.js');

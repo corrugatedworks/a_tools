@@ -88,7 +88,7 @@ module.exports = async browser => {
       for (const ln of objTxt.split('\n')) { if (ln.startsWith('o ')) { end(); cur = ln.slice(2); } else if (ln.startsWith('v ') && cur) ys.push(+ln.split(' ')[2]); } end(); }
     const edObj = objH.filter(([n]) => /\(edited\)$/.test(n));
     const hb = B2.h;
-    ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height edited by hand/.test(files.stats) && files.stl,
+    ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height you changed/.test(files.stats) && files.stl,
       `Site Model heights: the edits reach the GeoJSON (${files.gj.join(', ')} m, edited: true), the OBJ (${edObj.map(e => e.join(' ')).join('; ')}), the NURBS .3dm (${files.ext.join(', ')}), the plan SVG, the 3D print and the site report`);
     // Project file and shared link: both carry the edits; reset all and undo; the project opened again brings them back.
     // Saved from Place, where Save or open a project is.
@@ -248,7 +248,7 @@ module.exports = async browser => {
       const mid = m => { let x = 0, y = 0; for (let i = 0; i < m.pos.length; i += 3) { x += m.pos[i]; y += m.pos[i + 1]; } return Math.hypot(x, y) / (m.pos.length / 3); };
       const m1 = ms.find(m => mid(m) < 2), [lo, hi] = m1 ? zr(m1) : [0, 0], gj = JSON.parse(TM.geoJson());   // the house at the centre
       const out = { row: !row.hidden && row.textContent, lod2: M.lod2, shapes: M.buildings.filter(b => b.lod2).length, edge: M.buildings.filter(b => b.bag && !b.lod2).map(b => b.gid).join(), meshes: ms.length, rise: +(hi - b1.z0).toFixed(2), zm: +(b1.zm - b1.z0).toFixed(2), foot: +(lo - b1.z0).toFixed(2),
-        gj: gj.features.filter(f => f.properties.bag_id).map(f => f.properties.roof_shape + ':' + f.properties.height_source).join(), attr: /3DBAG/.test(gj.attribution), rep: /Buildings with their roof shape \(3DBAG LoD 2\.2\)/.test(document.getElementById('stats').textContent), info: TM.infoAt({ x: 0, y: 0, z: 0 }).replace(/<[^>]+>/g, ' ') };
+        gj: gj.features.filter(f => f.properties.bag_id).map(f => f.properties.roof_shape + ':' + f.properties.height_source).join(), attr: /3DBAG/.test(gj.attribution), rep: /Buildings with their roof shape from 3DBAG/.test(document.getElementById('stats').textContent), info: TM.infoAt({ x: 0, y: 0, z: 0 }).replace(/<[^>]+>/g, ' ') };
       TM.setHeight(b1, 18); const m2 = TM.exportScene().meshes.find(m => /\(edited\) · roof 3DBAG/.test(m.name)); out.edited = m2 ? +(zr(m2)[1] - b1.z0).toFixed(2) : null;
       return out;
     });
