@@ -24,6 +24,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-site-controls.js` | Site Model, controls no other part uses: what to load, shaping the ground, mouse and keyboard, section, paper, .kml |
 | `browser-site-making.js` | Site Model, where something is made: 3D print, laser cutter, plan and section to scale, the Linework look |
 | `browser-site-start.js` | Site Model, the first load, landmarks and thin buildings on the laser page, a round area and its print frame, sending a file |
+| `browser-site-laser.js` | Site Model, the laser page in use: water lines in the view, many thin plates, the wait with Cancel; another place after a model |
 | `browser-late.js` | OpenStreetMap busy, Sun Study by hand, Precedents |
 
 They guard bugs that were found and fixed:

@@ -15,7 +15,7 @@ import { laserOn } from './layout.js';
 // Three kinds of sheets, each in its own material: the ground plates, the base plate (when it is another material) and
 // the buildings (laser-cut layers, wood blocks or none; 3D printed ones go to an .stl).
 // Plates and blocks are drawn in these tones in the exploded preview; no material is chosen, only thicknesses.
-const TONE = { plates: ['#d8c29b', '#e6d4b2'], base: ['#c49f73'], blocks: ['#fbfaf7'], wood: ['#c9a676'] };
+const TONE = { water: '#3d7fae', plates: ['#d8c29b', '#e6d4b2'], base: ['#c49f73'], blocks: ['#fbfaf7'], wood: ['#c9a676'] };
 var hollowT = null;   // the plan of a hollowed plate waits until the settings stop changing (var: laserInfo may run before this line)
 // A sheet select: 'W×H' in mm or 'custom' with its two fields (id + W, id + H).
 export function sheetWH(id) {
@@ -282,14 +282,15 @@ export function laser() {
   });
   // The water: a hatch of straight lines parallel to the frame, scored on the plates whose tops are the sea, a lake or a
   // river, cut to the shore and to the next plate and, like every guide line, never on a cut line.
+  const hatch = [];   // the same lines in metres, by plate, for the view
   if ($('lHatch').checked) {
-    const rows = [];
+    const rows = [], [w0, , s0] = extents(half);
     for (let y = HATCH_MM / 2; y < SH; y += HATCH_MM) rows.push([[0, y], [SW, y]]);
     plateWater(G, p).forEach((rg, k) => {
       if (!rg.length) return;
       ATLaser.clipLines(rows, rg.map(g => ({ outer: g.outer.map(mmPt), holes: g.holes.map(h => h.map(mmPt)) }))).forEach(l => {
         const a = l[0], b = l[l.length - 1]; if (Math.abs(b[0] - a[0]) < HATCH_MIN) return;
-        const pc = pieceAt(k, [(a[0] + b[0]) / 2, a[1]]); if (pc) pc.lines.push(l);
+        const pc = pieceAt(k, [(a[0] + b[0]) / 2, a[1]]); if (pc) { pc.lines.push(l); (hatch[k] = hatch[k] || []).push([a, b].map(([x, y]) => [w0 + x / p.mm, s0 + y / p.mm])); }
       });
     });
   }
@@ -305,7 +306,7 @@ export function laser() {
   groups.push({ id: 'plates', t: p.t, W: p.W, H: p.H, get sheets() { return platePack.get(); }, ready: platePack.ready, preview, title: `${name} · 1:${p.scale} · ground plates${merged ? ' and buildings' : ''}, ${p.t} mm · ${nPl} plates` });
   if (p.base) groups.push({ id: 'base', t: p.base.t, W: p.base.sheet[0], H: p.base.sheet[1], get sheets() { return basePack.get(); }, ready: basePack.ready, preview, title: `${name} · 1:${p.scale} · base plate, ${p.base.t} mm` });
   const g0 = groups[0];
-  return { get sheets() { return g0.sheets; }, W: g0.W, H: g0.H, title: g0.title, plates: nPl, pieces: pieces.length, regions: G.regions, open: G.regions.map((rg, k) => ATLaser.without(rg, G.open[k])), front: G.front, base, stepM: p.stepM, blocks, groups, preview, note: G.note, merged };
+  return { get sheets() { return g0.sheets; }, W: g0.W, H: g0.H, title: g0.title, plates: nPl, pieces: pieces.length, regions: G.regions, open: G.regions.map((rg, k) => ATLaser.without(rg, G.open[k])), front: G.front, base, stepM: p.stepM, blocks, groups, preview, hatch, note: G.note, merged };
 }
 // Exploded preview: the plates as slabs, spread apart, with the buildings on their plates; the model is hidden.
 export function explode() {
@@ -327,6 +328,9 @@ export function explode() {
     });
     const add = (pos, colour) => { if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (!colour) g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial(colour ? { color: colour, roughness: 1 } : { vertexColors: true, roughness: 1 })); m.castShadow = m.receiveShadow = true; gr.add(m); };
     add(P);
+    // The fine lines on the water, on top of the plate that carries them.
+    const H = L.hatch.flatMap((ls, k) => { const z = (L.base + (k + 1) * L.stepM - M.zRef) * vx + k * gap + M.half * 4e-4; return ls.flatMap(l => l.flatMap(q => [q[0], q[1], z])); });
+    if (H.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(H, 3)); const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: TONE.water })); ln.name = 'water lines'; gr.add(ln); }
     if (p.make !== 'off' && $('lExpBld').checked) {
       // A block stands on top of its plate and rises to its true height. Cut as a hole, the piece that fell out is back
       // in the hole under it, so the block is drawn from the bottom of the hole.
@@ -341,7 +345,7 @@ export function explode() {
 }
 $('lExplode').addEventListener('change', explode);
 let gapT = null; $('lGap').addEventListener('input', () => { clearTimeout(gapT); gapT = setTimeout(explode, 120); });
-['lScale', 'lThick', 'lVx', 'lBld', 'lSheet', 'lRoad', 'lHollow', 'lRim', 'lMake', 'lBase', 'lSea', 'lSeaOn', 'lExpBld', 'lThinB', 'lThinW'].forEach(id => $(id).addEventListener('change', () => { if ($('lExplode').checked) explode(); }));
+['lScale', 'lThick', 'lVx', 'lBld', 'lSheet', 'lRoad', 'lHollow', 'lRim', 'lMake', 'lBase', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lThinB', 'lThinW'].forEach(id => $(id).addEventListener('change', () => { if ($('lExplode').checked) explode(); }));
 // Buildings for the laser: numbered from the north-west corner row by row, footprint at the scale, height at the
 // scale (true height; the terrain may be exaggerated). print: to be 3D printed (all of them, or the ones picked).
 // plate: the plate it stands on; foot: how many plates that is below the one at the height of its foot, which the block

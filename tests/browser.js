@@ -19,6 +19,8 @@
 //   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
 //   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
 //                            sending a file
+//   browser-site-laser.js    Site Model, the laser page in use: water lines, many thin plates, the wait with Cancel;
+//                            another place after a model
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
 //                            hand; Precedents
 const { chromium, failed } = require('./browser-shared.js');
@@ -36,6 +38,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-controls.js')(browser);
   await require('./browser-site-making.js')(browser);
   await require('./browser-site-start.js')(browser);
+  await require('./browser-site-laser.js')(browser);
   await require('./browser-late.js')(browser);
 
   await browser.close();
