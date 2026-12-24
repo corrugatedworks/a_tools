@@ -67,11 +67,24 @@ module.exports = async browser => {
     ok(r.bars.length === 5 && r.bars.every(t => /^\d+ %$/.test(t)) && Math.abs(r.sum - 100) <= 1 && /Buildings/.test(r.nums) && /Average slope/.test(r.more) && r.dq >= 6 && /did not answer/.test(r.people) && r.retry && r.steep.includes('The ground is very steep.') && /mostly south\..*good for winter sun/.test(r.south) && /mostly south\..*little sun in winter/.test(r.flip) && r.flat.includes('The ground is almost flat.') && !r.flat.some(t => /slopes face/.test(t)) && /m²Your parcel/.test(r.parcel) && /4,600People in the square/.test(r.folk) && /Under 100People within 1 km/.test(r.folk),
       `Site Model report: what matters follows the ground, the sun and the side of the world, people with Retry, the parcel ${JSON.stringify(r)}`);
   }
+  // 9f. Export: the size said before a download is close to the size of the file; the plan on its paper; changed heights.
+  {
+    const r = await p.evaluate(async () => {
+      const $ = id => document.getElementById(id), W = ms => new Promise(q => setTimeout(q, ms)), out = {}, b = TM.M.buildings.find(TM.editable), O = URL.createObjectURL; let size = 0; URL.createObjectURL = x => { size = x.size; return O.call(URL, x); };
+      document.querySelector('[data-job="export"]').click(); out.plain = $('expNote').hidden; TM.setHeight(b, 33); await W(50); out.note = $('expNote').hidden ? '' : $('expNote').textContent; TM.resetEdits();
+      document.querySelector('[data-prog="other"]').click(); for (const k of ['obj', 'glb', 'dae', 'dxf']) { document.querySelector(`[data-fmt="other"] [data-v="${k}"]`).click(); await W(50); const x = document.querySelector(`[data-x="${k}"]`); out[k] = [$('dlMb').textContent, $('dlGo').textContent.includes('.' + k)]; x.click(); while (x.disabled) await W(50); out[k].push(+(size / 1e6).toFixed(2)); }
+      TM.setProg('plan'); await W(50); const t = () => $('planNote').textContent; out.plan = [t()]; for (const v of ['A4', 'A1']) { document.querySelector(`[data-for="pPaper"] [data-v="${v}"]`).click(); await W(50); out.plan.push(t()); } document.querySelector('[data-for="pPaper"] [data-v="A2"]').click(); URL.createObjectURL = O; TM.setProg(null); document.querySelector('[data-job="explore"]').click(); return out;
+    });
+    const near = ([t, named, mb]) => named && (/under/.test(t) ? mb < 1.3 : (v => v < 2 * mb && v > mb / 2)(+t.match(/\d+/)[0]));
+    ok(r.plain && r.note === 'Every file has the height you changed on 1 building.' && [r.obj, r.glb, r.dae, r.dxf].every(near) && /^25 × 25 cm on A2.*1:2000/.test(r.plan[0]) && /on A4/.test(r.plan[1]) && /^50 × 50 cm on A1.*1:1000/.test(r.plan[2]),
+      `Site Model export: the size said before the download, the plan on its paper, the note on changed heights ${JSON.stringify(r)}`);
+  }
   // 9d. On a phone the card opens in the panel, with a way back.
   {
     await p.setViewportSize({ width: 390, height: 844 }); await wait(700);
-    const at = await p.evaluate(() => { TM.refit(true); const M = TM.M, c = document.querySelector('#stage canvas.gl').getBoundingClientRect(); for (let k = 0; k < 900; k++) { const x = c.left + 60 + (k * 37 % 270), y = c.top + 90 + (k * 53 % Math.max(60, c.height - 190)), h = TM.hitAt({ clientX: x, clientY: y }), b = h && M.buildings.find(m => ATFabric.inside([h.x, h.y], m.outer)); if (b && TM.editable(b) && document.elementFromPoint(x, y).className === 'gl') return [x, y]; } return null; });
-    await wait(700); if (at) await p.mouse.click(...at); await card();
+    await p.evaluate(() => TM.refit(true)); await wait(1500);
+    const at = await p.evaluate(() => { const M = TM.M, c = document.querySelector('#stage canvas.gl').getBoundingClientRect(); for (let k = 0; k < 900; k++) { const x = c.left + 60 + (k * 37 % 270), y = c.top + 90 + (k * 53 % Math.max(60, c.height - 190)), h = TM.hitAt({ clientX: x, clientY: y }), b = h && M.buildings.find(m => ATFabric.inside([h.x, h.y], m.outer)); if (b && TM.editable(b) && document.elementFromPoint(x, y).className === 'gl') return [x, y]; } return null; });
+    if (at) await p.mouse.click(...at); await card();
     const c = await p.evaluate(() => { const e = document.getElementById('vInfo'); return { in: e.parentElement.id, seen: e.offsetParent !== null, others: [...document.querySelectorAll('#body>:not(#vInfo)')].some(x => x.offsetParent), back: !!e.querySelector('.back'), wide: document.documentElement.scrollWidth <= innerWidth }; }); await click('#vInfo .back'); const d = await p.evaluate(() => [document.getElementById('vInfo').hidden, document.querySelector('[data-page="explore"]').offsetParent !== null]);
     ok(c.in === 'body' && c.seen && !c.others && c.back && c.wide && d.every(Boolean), `Site Model on a phone: the card of a building is in the panel and goes back to it ${JSON.stringify([c, d])}`);
   }

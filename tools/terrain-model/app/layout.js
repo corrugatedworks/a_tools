@@ -10,7 +10,7 @@ import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
 import { ED, editable, editedCount, infoAt, pickLayer, resetEdits, sameSite, SEL, select, setHeight, undoEdit } from './inspect.js';
-import { buildingGroups, exportScene, groupBuildings, pieceOf, planPng, wallShell } from './export.js';
+import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, planPng, wallShell } from './export.js';
 import { print3mf, printBodies, printFont, printNote, printOpts, printParts, printPreview, printStl } from './print3d.js';
 import { geoJson, geoTiff } from './geodata.js';
 import { planSvg } from './drawing.js';
@@ -112,9 +112,13 @@ export function buildState() {
 export function buildSum() { $('placeSize').textContent = sizeText(); }
 onSync(() => { buildState(); buildSum(); if (M) { notes(); barUi(); } fileUi(); });
 function fileUi() {
+  const ed = M ? editedCount() : 0; $('expNote').hidden = !ed; $('expNote').textContent = ed ? `Every file has the height you changed on ${ed === 1 ? '1 building' : ed + ' buildings'}.` : '';
   if (!PROG) return;
   const k = fileKind(), x = document.querySelector(`[data-x="${k}"]`); all('[data-fmt]').forEach(g => all('[data-v]', g).forEach(b => { const on = b.dataset.v === FMT[g.dataset.fmt]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }));
   if (!$('dlGo').dataset.busy) { $('dlGo').querySelector('span').textContent = 'Download ' + (EXT[k] || '.' + k); $('dlGo').disabled = !x || x.disabled; }
+  const mb = fileMb(k); $('dlMb').textContent = !mb || $('dlGo').disabled ? '' : mb < 1 ? 'under 1 MB' : `about ${Math.round(mb)} MB`;
+  $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs');
+  const s = phone() && all('#progPage .res').find(e => e.offsetParent && e.querySelector('b')); $('dlSum').innerHTML = !s ? '' : [...s.children].filter((e, i) => !i || e.matches('.warnt')).map(e => `<p class="${e.className}">${e.matches('b') ? e.outerHTML : e.innerHTML}</p>`).join('');
   $('planSet').hidden = PROG === 'plan' && FMT.plan === 'png'; $('viewNote').hidden = !(PROG === 'plan' && FMT.plan === 'png');
 }
 $('dlGo').addEventListener('click', () => { const x = document.querySelector(`[data-x="${fileKind()}"]`); if (x) x.click(); });

@@ -3,7 +3,7 @@ import './report.js';   // first, so that the parts run in the order of ../app.j
 import * as THREE from 'three';
 import { msg } from './frame.js';
 import { $, M, modelText, MS, segVal } from './site.js';
-import { contours, CUT, cutMesh, ringOf } from './area.js';
+import { contours, CUT, cutMesh, many, nodes, ringOf } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { gridMap, imgCredit, isDark, lcRamp, lodTris, MAPS, paint, setLight, sty, viewBg, viewSty } from './paint.js';
 import { camera, domeAt, dress, footOf, groundTexture, nameHouses, parts, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
@@ -258,6 +258,16 @@ export function offsetLine(pts, d) {
 // ---------- Downloads ----------
 export const base = () => `terrain-${ATools.slug(M.site.name || `${M.site.lat.toFixed(4)}-${M.site.lng.toFixed(4)}`)}-${M.area ? { circle: 'circle-', poly: 'polygon-', rect: '' }[M.area.t] + (M.area.t === 'rect' ? M.area.w + 'x' + M.area.h : MS()) : MS()}m`;
 export function saveBlob(name, data, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); ATools.track('download/' + name.split('.').pop()); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+// About how large a 3D file will be, in megabytes, from the points of the ground, the triangles of the buildings and the
+// trees (bytes for each, measured on files of this tool); 0 when it is not known.
+const BYTES = { '3dm': [33, 133, 380], nurbs: [4.3, 80, 380], dae: [32, 238, 3460], dxf: [100, 486, 180], ifc: [32.5, 126, 1290], glb: [26, 221, 3250], obj: [35, 231, 3950], tif: [4, 0, 0], tifslope: [4, 0, 0], tifhand: [4, 0, 0] };
+export function fileMb(kind) {
+  if (!M) return 0;
+  if ((kind === '3mf' || kind === 'stl') && parts.print) { let n = 0; parts.print.traverse(o => { if (o.geometry) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); return n * (kind === 'stl' ? 50 : 9.5) / 1e6; }
+  const c = BYTES[kind === '3dm' && $('xGeom').value === 'nurbs' ? 'nurbs' : kind]; if (!c) return 0;
+  const N = M.T.n * M.T.n, area = kind.startsWith('tif') ? 1 : many(N, nodes(M.T.n, M.half)) / N, tris = parts.buildings ? parts.buildings.geometry.attributes.position.count / 3 : 0;
+  return (c[0] * N * area + c[1] * tris + ($('xTree').value === 'mesh' ? c[2] : 120) * (c[2] ? M.trees.length : 0)) / 1e6;
+}
 async function download(kind, btn) {
   if (!M) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
@@ -279,7 +289,7 @@ async function download(kind, btn) {
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
       const k = $('mapOn').value, v = k ? mapValues(k) : null;
-      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a ground layer first (Layers → Ground layer).' });
+      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a map under Explore, Layers first.' });
       saveBlob(base() + `-${k}.tif`, v.node ? geoTiff(v.data) : geoTiffCells(v.data, v.n), 'image/tiff');
     }
     if (kind === 'shp') saveBlob(base() + '-shapefiles.zip', await shapeZip(), 'application/zip');

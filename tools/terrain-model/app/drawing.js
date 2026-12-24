@@ -16,11 +16,13 @@ import { PARCEL, UNDER } from './files.js';
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
 const SCALES = [200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2, 5 in every decade
 const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
+let autoScale = 0;   // the scale chosen here, not by the person: the largest one that fits the paper
 export function scaleOptions(keepLaser = false) {
   const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph, { legend: true }), room = Math.min(A.w, A.h);
   const fit = SCALES.filter(s => MS() * 1000 / s <= room), cur = +$('pScale').value;
   $('pScale').innerHTML = fit.map(s => `<option value="${s}">1:${s}</option>`).join('');
-  $('pScale').value = fit.includes(cur) ? cur : fit[0];
+  if (fit.includes(cur) && cur !== autoScale) $('pScale').value = cur; else $('pScale').value = autoScale = fit[0];
+  planNote();
   // Laser: scales that give a 80–1000 mm model; by default the largest model that fits the sheet in one piece.
   const lf = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000], lc = +$('lScale').value || 0, [W, H] = sheetWH('lSheet');
   const ok = lf.filter(s => MS() * 1000 / s <= 1000 && MS() * 1000 / s >= 80);
@@ -31,6 +33,8 @@ export function scaleOptions(keepLaser = false) {
 }
 $('pPaper').addEventListener('change', () => scaleOptions(true));
 $('pOrient').addEventListener('change', () => scaleOptions(true));
+$('pScale').addEventListener('change', () => { autoScale = 0; planNote(); });
+function planNote() { const cm = +(MS() * 100 / +$('pScale').value).toFixed(1); $('planNote').innerHTML = `<b>${cm} × ${cm} cm on ${$('pPaper').value}</b><p class="soft">The plan fits on the paper at 1:${$('pScale').value}.</p>`; }
 scaleOptions();
 export function planSvg() {
   const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = MS() * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
