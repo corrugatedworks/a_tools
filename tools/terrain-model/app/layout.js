@@ -86,7 +86,7 @@ export function notes() {
   const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
   const ai = on && (sat ? src === 'satlas' : (under || segVal('style') === 'atlas' && !k) && M.satlas && M.satlas.rgb);
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
-  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = GL_ROWS[k || (sat ? 'img:' + src : '')].name;
+  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = GL_ROWS[k || (sat ? 'img:' + src : '')].name + (k === 'slope' ? ', per cent' : '');
   $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
   const c = [], chip = (t, a, n) => c.push(`<div class="chip"><span>${t}</span><button type="button" class="cx" data-do="${a}" data-name="${n}" aria-label="${n}">${ic('x')}</button></div>`);
   if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
@@ -209,7 +209,7 @@ $('sMetro').addEventListener('change', e => {
   setTimeout(() => { $('sMetro').checked = false; repaint(); sync(); }, 350); if (e.isTrusted) msg('There is no metro here.', 'Metro lines show in cities that have one.', { ic: 'info', id: 'nometro' });
 });
 onSync(() => { const n = M ? editedCount() : 0; $('nh').hidden = !n; if (n) $('nh').querySelector('small').textContent = `You changed the height of ${n === 1 ? '1 building' : n + ' buildings'}.`; });
-$('nhReset').addEventListener('click', resetEdits);
+$('nhReset').addEventListener('click', () => { resetEdits(); msg('All heights are as they were.', '', { ic: 'undo', ms: 9000, id: 'height', links: [['Undo', undo]] }); });
 export function filesStep() { foldSums(); }
 // After a build: the model is there, so the panel opens at Explore.
 export function layoutAfterBuild(stay = false) {   // stay: only your own file changed

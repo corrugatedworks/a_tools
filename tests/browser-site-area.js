@@ -1,30 +1,9 @@
 // Browser checks: Site Model, the Place page: an area drawn on the map (circle, polygon, rectangle) and the model cut to it,
 // the places a search found, your own files, the question before the page is left. The list of parts is in browser.js.
-const { EARCUT, F, fs, json, lat0, LEAF, lng0, ok, path } = require('./browser-shared.js');
+const { F, fs, json, lat0, lng0, ok, path, place } = require('./browser-shared.js');
 
 module.exports = async browser => {
-  const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
-  const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
-  const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
-  await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
-  const osm = F.osm(), errs = [];
-  await ctx.route('**/*', r => {
-    const u = r.request().url(), q = u.split('?')[0]; let m;
-    if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
-    if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
-    if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
-    if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
-    if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
-    if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
-    if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
-    if (u.includes('nominatim.openstreetmap.org')) return json(r, [['Moda', 40.98, 29.02, 'Moda, Caferağa Mahallesi, Kadıköy, İstanbul, 34710, Türkiye'], ['Moda', 40.21, 28.9, 'Moda, Nilüfer, Bursa, Türkiye'], ['Moda', 40.21, 28.9, 'Moda, Nilüfer, Bursa, Türkiye']].map(([, lat, lon, display_name]) => ({ lat: String(lat), lon: String(lon), display_name })));
-    if (/overpass|interpreter/.test(u)) return json(r, osm);
-    if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
-    return r.abort();
-  });
-  const open = async (hash = '') => { const p = await ctx.newPage(); p.asked = 0; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { p.asked++; d.accept(); }); await p.goto('https://atools.test/tools/terrain-model/index.html' + hash); await p.waitForTimeout(400); return p; };
-  const built = p => p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled && document.getElementById('progress').hidden, null, { timeout: 120000 }).catch(e => errs.push('build: ' + e.message));
+  const { ctx, errs, open, built, DEM } = await place(browser);
   const area = p => p.evaluate(() => ({ a: TM.area, text: document.getElementById('placeSize').textContent, name: document.getElementById('placeName').textContent, msg: document.getElementById('msg').textContent, link: new URLSearchParams(TM.linkHash()).get('area'), draw: document.getElementById('draw').hidden }));
 
   // 8a. Drawing on the map: each shape, what cannot be built, the size typed, a point dragged, Undo and Cancel.

@@ -51,7 +51,7 @@ module.exports = async ({ ctx, p }) => {
       `Site Model names: ${nm.n} of ${keepPlaces + 43} drawn (cap 16), none overlap (${!nm.lap}), only inside the square (${nm.inside}, ${!nm.out}), big ones first (${nm.t1} tier 1, ${nm.t3} tier 3); the plan SVG's Labels layer has ${nm.svgTexts} names with a white halo (${nm.svgHalo}), no line or dot; the named buildings are coloured in the view and in the plan (${nm.svgHouses})`);
     const ms = await p.evaluate(() => [TM.lastMeasure, document.getElementById('vInfo').innerText, (() => { const a = document.getElementById('vInfo').getBoundingClientRect(), c = document.getElementById('stage').getBoundingClientRect(); return a.left >= c.left && a.right <= c.right; })()]);
     await p.click('#measureBtn');
-    ok(vc.n && vc.top && vc.edge && px1 >= 14 && px1 <= 48 && (px2 === 0 || Math.abs(px2 - px1) <= 0.5) && /m tall|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
+    ok(vc.n && vc.top && vc.edge && px1 >= 14 && px1 <= 48 && (px2 === 0 || Math.abs(px2 - px1) <= 0.5) && /The height|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
       `Site Model viewer: the view cube looks from the top, from an edge and from the north, names stay ${px1} px tall when zooming in (${px2} px, 0 if gone from the view), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, inside the view ${p.errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => document.getElementById('viewHome').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the

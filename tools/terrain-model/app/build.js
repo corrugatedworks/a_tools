@@ -227,7 +227,7 @@ export async function build(opts = {}) {
     trees = trees.filter(t => inCut(t.x, t.y)); places = places.filter(p => inCut(p.x, p.y));
     if (lc) { lc.count = lc.count.map(() => 0); for (let q = 0; q < mask.length; q++) if (mask[q]) lc.count[lc.cls[q]]++; lc.total = many(0, mask); }
   }
-  if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
+  if (!sameSite(ED.site, o)) { ED.h.clear(); }
   ED.site = { lat: o.lat, lng: o.lng };
   setM({ site: o, half, area: inside ? area : null, T, Tx, eased: ease.n, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, outlineCover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo) });
   M.groups = groupBuildings(M.buildings);   // the pieces of one building as one object, from here on

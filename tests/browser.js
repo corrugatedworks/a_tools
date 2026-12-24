@@ -13,6 +13,8 @@
 //                            sports grounds
 //   browser-site-area.js     Site Model, the Place page: an area drawn on the map and the model cut to it, search, your
 //                            own files, the question before the page is left
+//   browser-site-explore.js  Site Model, the Explore page: light, styles, layers, contour lines, the card of a building,
+//                            Undo, notes and measuring
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
 //                            hand; Precedents
 const { chromium, failed } = require('./browser-shared.js');
@@ -26,6 +28,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-view.js')(site);
   await require('./browser-site-cases.js')(browser);
   await require('./browser-site-area.js')(browser);
+  await require('./browser-site-explore.js')(browser);
   await require('./browser-late.js')(browser);
 
   await browser.close();
