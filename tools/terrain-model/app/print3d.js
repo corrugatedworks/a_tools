@@ -202,7 +202,8 @@ function edgeDist(polys, E, B) {
 const recessDepth = w => (w < 0.4 ? 0 : Math.round(10 * Math.min(1, Math.max(0.4, w / 4), w / 2)) / 10);
 // Closed print block in millimetres at 1:scale (ground with walls and a base, buildings sunk into it): the ground as one
 // shell, each building and each tree as its own closed shell (a wall with its towers and merlons is one). Roads are empty recesses in the ground (recessDepth).
-// Water is sunk 1 mm into the ground when asked and filled by a water body in the .3mf; green areas are flush with the
+// Water lies 1 mm under the ground when asked, else level with it; in the .3mf it is a body of its own, 0.6 mm thick,
+// either way. Green areas are flush with the
 // ground, a coloured body 0.6 mm thick in the .3mf and no step in the one-colour .stl (o.stl). Woods stand as a mass
 // as tall as their trees (0.6 to 3 mm) when the trees themselves are not printed. The water carries shallow grooves
 // (GROOVE) when asked: in the ground of the .stl, on the water body of the .3mf. The frame with its lettering closes it.
@@ -260,17 +261,17 @@ export function printParts(scale, o = printOpts()) {
   if (cover.length) fields.push({ kind: 'green', ...area(cover, q => GREEN.has(cls[q]) && !(mass && cls[q] === C.wood), covDist) });
   // Grooves on the open water (not on a loaded sea floor), at nodes whose four neighbours are water too.
   for (let k = fields.length - 1; k >= 0; k--) if (!fields[k].ins.includes(1)) fields.splice(k, 1);
-  const F = fields.length, GR = F, W = fields.findIndex(f => f.kind === 'water'), deep = new Uint8Array(N);
+  const F = fields.length, GR = F, wet = o.water ? dw : 0, W = fields.findIndex(f => f.kind === 'water'), deep = new Uint8Array(N);
   const inGroove = y => { const g = -S + GROOVE.sp / 2 + Math.round((y + S - GROOVE.sp / 2) / GROOVE.sp) * GROOVE.sp; return Math.abs(y - g) < GROOVE.w / 2 - 1e-6; };
   if (grooved && W >= 0) { const wi = fields[W].ins, open = q => wi[q] && !floor[q];
     for (let k = 1; k < ny - 1; k++) if (inGroove(ys[k])) for (let i = 1; i < nx - 1; i++) { const q = k * nx + i; deep[q] = open(q) && open(q - 1) && open(q + 1) && open(q - nx) && open(q + nx) ? 1 : 0; } }
-  const gIn = o.stl || !o.water, gd = GROOVE.d;
-  // Height of each kind of piece over the measured ground: water sunk, roads recessed, green lowered under its body.
-  const dz = fields.map(f => (f.kind === 'water' ? (o.water ? -dw : 0) : f.kind === 'road' ? -f.d : f.kind === 'green' && !o.stl ? -0.6 : 0)).concat([0]);
+  const gIn = !!o.stl, gd = GROOVE.d;
+  // Height of each kind of piece over the measured ground: water and green lowered under their bodies, roads recessed.
+  const dz = fields.map(f => (f.kind === 'water' ? -wet - (o.stl ? 0 : 0.6) : f.kind === 'road' ? -f.d : f.kind === 'green' && !o.stl ? -0.6 : 0)).concat([0]);
   const gq = fields.map((f, k) => k === W && gIn).concat([false]);
   // Bodies of the .3mf on the pieces of one kind: top and bottom over the ground of the piece.
   const bodyOf = new Map();
-  if (W >= 0 && o.water && !o.stl) bodyOf.set(W, { tris: [], top: u => u.z - 0.2 - u.g * gd, bot: u => u.z - dw });
+  if (W >= 0 && !o.stl) bodyOf.set(W, { tris: [], top: u => u.z - wet - u.g * gd, bot: u => u.z - wet - 0.6 });
   fields.forEach((f, k) => { if (f.kind === 'green' && !o.stl) bodyOf.set(k, { tris: [], top: u => u.z, bot: u => u.z - 0.6 });
     if (f.kind === 'wood') bodyOf.set(k, { tris: [], top: u => u.z + woodH, bot: u => u.z - 0.3 }); });
   // Vertices: grid nodes and the points where an outline crosses an edge, each made once.

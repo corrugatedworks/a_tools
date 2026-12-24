@@ -117,7 +117,7 @@ stage.addEventListener('pointerup', e => {
 function open(b, p, e) { if (!selectable(b)) return; select(b, p); card(cardHtml(b, p), e); editUi(); }
 renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); select(null); }, { capture: true });
 addEventListener('keydown', e => {
-  if (e.key === 'Escape') { select(null); if (measuring) $('measureBtn').click(); if (picking) pickMode(false); }
+  if (e.key === 'Escape') { select(null); if (measuring) $('measureBtn').click(); if (picking) pickMode(false, true); }
 });
 
 // ---------- Building heights by hand: click a building, drag its arrow or type metres or floors ----------

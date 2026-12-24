@@ -239,7 +239,7 @@ function widen(X, gap, keep, free, within, soft = []) {
 // neither works, and where the notch towards a street does not, the outline is scored instead.
 function seatPlates({ plates, blocks, roads = [], gap, half, holes = false }) {
   const r = gap / 2, g2 = gap * gap, h = Math.round(half * SC), S = rectP(-h, -h, h, h), T = Math.round(gap * 8 * SC), M = gap * 4 * SC;
-  const B = blocks.map((b, i) => { const p = I(U([toPath(orient(b.ring, 1))]), S); return { i, p, k: b.k, area: areaP(p), box: boxP(p), s: -1 }; });
+  const B = blocks.map((b, i) => { const p = I(U([toPath(orient(b.ring, 1))]), S); return { i, p, k: b.k, flat: b.flat, area: areaP(p), box: boxP(p), s: -1 }; });
   let todo = B.filter(b => b.area > 0), up = [], front = 0;
   const out = { plates: [], board: [], open: [], seat: B.map(() => 0), scored: [], front: 0 };
   const paths = l => l.flatMap(b => b.p);
