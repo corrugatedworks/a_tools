@@ -133,7 +133,7 @@ module.exports = async ({ ctx, p }) => {
       await TM.build();
       document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k="slope"]').click();
       const c = TM.camera, t = TM.controls.target; c.position.set(t.x + 900, t.y - 400, t.z + 600); TM.controls.update();
-      await wait(600); const auto = location.hash;
+      for (let i = 0; i < 60 && !(/mapOn=slope/.test(location.hash) && /cam=/.test(location.hash)); i++) await wait(100); const auto = location.hash;   // it follows by itself, before Share
       document.querySelector('[data-do=share]').click(); await wait(100); document.querySelector('[data-do=link]').click(); for (let i = 0; i < 50 && !/not in the link/.test(document.getElementById('msg').textContent); i++) await wait(100);
       return { url: location.href, auto, toast: document.getElementById('msg').textContent, cam: c.position.toArray(), half: TM.M.half };
     }, [lat0 + 0.002, lng0 + 0.002]);
