@@ -429,8 +429,9 @@ function interiorPoint(r) {
 // ---------- Analysis ----------
 // water: optional 0/1 mask of mapped water (rivers, lakes, sea) that counts as drainage for the flood map, with flow
 // lines draining at least floodArea m²;
-// sea: optional 0/1 mask of the sea, where catchments end.
-function analyse(T, { streamArea, floodArea, water = null, sea = null } = {}) {
+// sea: optional 0/1 mask of the sea, where catchments end;
+// open: optional 0/1 mask of open water (lakes, the sea, wide rivers): flow lines end at its shore.
+function analyse(T, { streamArea, floodArea, water = null, sea = null, open = sea } = {}) {
   const n = T.n, s = T.step, z = T.z, N = n * n;
   const slope = new Float32Array(N), aspect = new Float32Array(N), shade = new Float32Array(N);
   const az = 315 * rad, alt = 45 * rad;
@@ -473,22 +474,24 @@ function analyse(T, { streamArea, floodArea, water = null, sea = null } = {}) {
   for (let m = N - 1; m >= 0; m--) { const k = order[m]; if (to[k] >= 0) acc[to[k]] += acc[k]; }   // highest first
   const twi = new Float32Array(N);
   for (let k = 0; k < N; k++) twi[k] = Math.log(acc[k] * s / Math.max(0.001, Math.tan(slope[k] * rad)));
-  // Streams: cells draining at least streamArea m² (default: 1/400 of the site, at least 2 ha), traced downstream.
+  // Streams: cells draining at least streamArea m² (default: 1/400 of the site, at least 2 ha), traced downstream to
+  // the first cell of open water. Water has no slope to follow, so a line across it would only be the straight way out.
   const thr = (streamArea || Math.max(2e4, 4 * T.half * T.half / 400)) / (s * s);
   const isS = k => acc[k] >= thr, hasUp = new Uint8Array(N), visited = new Uint8Array(N), streams = [];
-  for (let k = 0; k < N; k++) if (isS(k) && to[k] >= 0) hasUp[to[k]] = 1;
+  const wet = k => !!(open && open[k]), starts = k => isS(k) && !wet(k);
+  for (let k = 0; k < N; k++) if (starts(k) && to[k] >= 0) hasUp[to[k]] = 1;
   const P = k => { const i = k % n; return [-T.half + i * s, -T.half + (k - i) / n * s]; };
   for (let k = 0; k < N; k++) {
-    if (!isS(k) || hasUp[k]) continue;
+    if (!starts(k) || hasUp[k]) continue;
     let c = k; const pts = [P(c)], flow = [acc[c]];
-    while (to[c] >= 0 && !visited[c]) { visited[c] = 1; c = to[c]; pts.push(P(c)); flow.push(acc[c]); if (visited[c]) break; }
+    while (to[c] >= 0 && !visited[c]) { visited[c] = 1; c = to[c]; pts.push(P(c)); flow.push(acc[c]); if (visited[c] || wet(c)) break; }
     if (pts.length > 2) streams.push({ pts, area: flow[flow.length - 1] * s * s });
   }
   // Join the remaining unvisited stream cells (below confluences) the same way.
   for (let k = 0; k < N; k++) {
-    if (!isS(k) || visited[k]) continue;
+    if (!starts(k) || visited[k]) continue;
     let c = k; const pts = [P(c)];
-    while (to[c] >= 0 && !visited[c]) { visited[c] = 1; c = to[c]; pts.push(P(c)); }
+    while (to[c] >= 0 && !visited[c] && !wet(c)) { visited[c] = 1; c = to[c]; pts.push(P(c)); }
     if (pts.length > 2) streams.push({ pts, area: acc[c] * s * s });
   }
   // Roughness (TRI) and curvature compare each node with neighbours about 10 m away; TPI with the mean of a

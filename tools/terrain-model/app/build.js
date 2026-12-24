@@ -131,6 +131,7 @@ export async function build(opts = {}) {
   // Sea: flat at sea level (some elevation tiles carry the sea floor). The natural ground (Tn) keeps everything else
   // as measured; T is shaped below for the model.
   const seaMask = lay.sea.length ? maskOf(T0, lay.sea) : null, waterMask = maskOf(T0, [...lay.sea, ...lay.water], lay.waterways.filter(w => !w.tunnel));
+  const openWater = lay.sea.length || lay.water.length ? maskOf(T0, [...lay.sea, ...lay.water]) : null;   // areas only: a flow line may follow a brook
   const Tn = { ...T0, z: Float32Array.from(T0.z) };
   if (seaMask) for (let k = 0; k < Tn.z.length; k++) if (seaMask[k]) Tn.z[k] = 0;
   ATTerrain.stats(Tn);
@@ -187,7 +188,7 @@ export async function build(opts = {}) {
 
   step('analyse', 'run');
   // Slope, aspect, wetness, flow, flood and catchments describe the natural ground, before pads, benches and beds.
-  const A = ATTerrain.analyse(Tn, { water: waterMask, sea: seaMask });
+  const A = ATTerrain.analyse(Tn, { water: waterMask, sea: seaMask, open: openWater });
   const rep = ATTerrain.report(Tn, A);
   step('analyse', 'ok', `${A.streams.length} flow lines`);
   await tick();

@@ -112,6 +112,16 @@ const A6 = TR.analyse(T6, { streamArea: 5e4 });
 const main = A6.streams.sort((a, b) => b.area - a.area)[0];
 ok(main && main.pts.every(([x]) => Math.abs(x) <= 30) && main.pts[main.pts.length - 1][1] > 300, 'flow line follows the valley floor downhill (north)');
 ok(near(A6.slope[40 * 81 + 40], Math.atan(0.05) * 180 / Math.PI, 0.1) && near(A6.aspect[40 * 81 + 40], 0, 1) && near(A6.aspect[40 * 81 + 50], 270, 15), 'slope and aspect: valley floor faces north, east side faces west');
+// The same valley with a flat lake across it (y from 0 to 150 m): the line ends at the shore, runs on below the outlet,
+// and no line crosses the lake. Without the lake mask it does.
+{
+  const lake = new Uint8Array(81 * 81), T = cone(81, 10, (x, y) => (y >= 0 && y <= 150 ? 200 - 0.05 * 150 + 0.002 * x * x * (Math.abs(x) > 100 ? 1 : 0) : 200 - 0.05 * y + 0.002 * x * x));
+  for (let k = 0; k < 81 * 81; k++) { const x = -400 + (k % 81) * 10, y = -400 + Math.floor(k / 81) * 10; if (y >= 0 && y <= 150 && Math.abs(x) <= 100) lake[k] = 1; }
+  const inside = p => p[1] >= 0 && p[1] <= 150 && Math.abs(p[0]) <= 100, deep = S => S.filter(l => l.pts.slice(1, -1).some(inside)).length;
+  const A = TR.analyse(T, { streamArea: 5e4, open: lake }).streams, B = TR.analyse(T, { streamArea: 5e4 }).streams;
+  ok(deep(A) === 0 && deep(B) > 0 && A.some(l => inside(l.pts[l.pts.length - 1])) && A.some(l => !inside(l.pts[0]) && l.pts[l.pts.length - 1][1] > 300),
+    `flow lines end at a lake's shore and run on below it (${deep(B)} crossed it before, ${deep(A)} now)`);
+}
 // Two valleys side by side (floors at x = ±200 m, ridges at 0 and the edges): two catchments, HAND zero on the floors
 // and rising up the sides, TPI and curvature read the floors as valleys and hollows, the ridge as a crest.
 const T10 = TR.stats({ n: 81, step: 10, half: 400, z: Float32Array.from({ length: 81 * 81 }, (_, k) => { const i = k % 81, j = Math.floor(k / 81), x = -400 + i * 10, y = -400 + j * 10; return 100 - 0.05 * y + 8 * Math.abs(Math.cos(x * Math.PI / 400)); }) });

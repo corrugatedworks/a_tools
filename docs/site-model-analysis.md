@@ -6,7 +6,7 @@ Sudden jumps in the ground are first eased for the model, with no setting: the s
 
 - slope (Horn), aspect, hillshade
 - roughness (TRI, against the ground 10 m around), landform position (TPI against a window a tenth of the site wide, 30–150 m, sorted into Weiss's valley / lower slope / flat / mid-slope / upper slope / ridge classes) and curvature (Laplacian over 10 m)
-- hydrology: priority-flood fill, D8 flow accumulation, flow lines above 2 ha, topographic wetness
+- hydrology: priority-flood fill, D8 flow accumulation, flow lines above 2 ha (they end at the shore of lakes, wide rivers and the sea), topographic wetness
 - flood screening: height above the nearest drainage (HAND), where drainage is mapped water (rivers, lakes, sea) or a flow line draining at least 25 ha (or 1/16 of a large site); ground that drains out of the square first has no value
 - catchments: one per stream segment between confluences, per outlet on the edge and per outlet into the sea, small ones merged downstream until each is at least 4% of the land
 - sea level rise: land at or below a raised sea and connected to it (flood fill from the sea), for the IPCC AR6 WGI Table 9.9 global means against 1995–2014 (2050 and 2100: SSP1-2.6 median, SSP2-4.5 median, SSP5-8.5 upper likely) or a fixed +1 to +5 m
