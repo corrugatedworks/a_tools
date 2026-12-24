@@ -8,11 +8,24 @@ module.exports = async browser => {
   {
     const { ctx, errs, open } = await place(browser); await ctx.addInitScript(() => { const k = 'atools.site', was = sessionStorage.was; if (was) localStorage.setItem(k, was); else localStorage.removeItem(k); addEventListener('pagehide', () => { sessionStorage.was = localStorage.getItem(k) || ''; }); });   // place() writes a site on every load
     const p = await open(), at = () => p.evaluate(() => ({ name: document.getElementById('placeName').textContent, hint: document.getElementById('q').placeholder, co: document.getElementById('where').dataset.copy, model: !!TM.M, saved: localStorage.getItem('atools.site') })), a = await at();
+    // The window: photograph with its credit, text with its source, another place, closed with Esc; it does not come back.
+    const win = () => p.evaluate(async () => { const d = document.getElementById('dlg'), i = d.querySelector('.first img'); if (!d.open || !i) return null; await i.decode().catch(() => {}); return { title: d.querySelector('h2').textContent, pic: i.naturalWidth, asked: performance.getEntriesByType('resource').filter(e => /\/places\/.*\.jpg/.test(e.name)).length, links: [...d.querySelectorAll('a')].map(l => l.href), name: document.getElementById('placeName').textContent }; });
+    const w1 = await win(); await p.click('#fNext'); const w2 = await win(), b2 = await at(); await p.keyboard.press('Escape'); const shut = await win();
     await p.reload(); await p.waitForFunction(() => window.TM); const b = await at();
-    const all = await p.evaluate(async () => { const { PLACES } = await import(new URL('app/site.js', location.href).href); return PLACES.map(q => q.name); });
+    const all = await p.evaluate(async () => { const { PLACES } = await import(new URL('app/places.js', location.href).href); return PLACES.map(q => q.name); });
     await p.fill('#q', 'M'); const typing = await at(); await p.fill('#q', ''); const empty = await at(); await p.fill('#q', '48.6361, -1.5115'); await p.click('#go'); await p.waitForTimeout(300); await p.reload(); await p.waitForFunction(() => window.TM); const back = await at();
-    ok(all.length === 18 && all.includes(a.name) && a.hint === a.name && !a.model && !a.saved && b.name === a.name && b.co === a.co && /Search a place or paste lat, lng/.test(empty.hint) && /Search a place/.test(typing.hint) && back.co === '48.63610, -1.51150' && !errs.length,
-      `Site Model, first visit: ${a.name}, one of ${all.length} places, the same after a reload and no model is built; "${empty.hint}" after typing; the place chosen last comes back (${back.co}) ${errs.join(' ')}`);
+    ok(all.length === 18 && all.includes(a.name) && a.hint === a.name && !a.model && !a.saved && b.name === b2.name && b.co === b2.co && b2.name !== a.name && /Search a place or paste lat, lng/.test(empty.hint) && /Search a place/.test(typing.hint) && back.co === '48.63610, -1.51150' && !errs.length,
+      `Site Model, first visit: ${a.name}, one of ${all.length} places; another one (${b2.name}) stays after a reload and no model is built; "${empty.hint}" after typing; the place chosen last comes back (${back.co}) ${errs.join(' ')}`);
+    const again = await win(), full = w => w && w.pic === 640 && w.title === w.name && w.links.length >= 2 && w.links.some(l => /commons\.wikimedia\.org\/wiki\/File:/.test(l)) && w.links.every(l => /^https:/.test(l));
+    ok(full(w1) && full(w2) && w1.asked === 1 && w2.asked === 2 && w1.title === a.name && w2.title !== w1.title && !shut && !again, `Site Model, the window of the first visit: "${w1 && w1.title}", then "${w2 && w2.title}", one picture loaded for each, closed with Esc and gone after a reload`);
+    // On a phone it fits the screen; the backdrop and the cross close it; Try this place builds; a shared link opens without it.
+    for (const how of ['cross', 'outside', 'try', 'link']) {
+      const { ctx: c2, open: o2, errs: e2 } = await place(browser); await c2.addInitScript(() => localStorage.removeItem('atools.site')); const q = await o2(how === 'link' ? '#at=40.99,29.028' : ''); await q.waitForFunction(() => window.TM); await q.setViewportSize({ width: 390, height: 844 }); const isOpen = () => q.evaluate(() => document.getElementById('dlg').open), was = await isOpen();
+      const box = was && await q.evaluate(() => { const r = document.getElementById('dlg').getBoundingClientRect(), t = document.getElementById('fTry').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && t.bottom <= r.bottom && t.height >= 40; });
+      if (how === 'cross') await q.click('#dlg .first [data-close]'); if (how === 'outside') await q.mouse.click(195, 8); if (how === 'try') await q.click('#fTry');
+      const now = await isOpen(), builds = await q.evaluate(() => document.getElementById('build').disabled || !document.getElementById('progress').hidden || !!TM.M);
+      ok(how === 'link' ? !was : was && box && !now && builds === (how === 'try') && !e2.length, `Site Model, first visit on a phone, ${how}: ${how === 'link' ? 'no window for a shared link' : `the window fits, closes, ${builds ? 'and the model is built' : 'nothing is built'}`} ${e2.join(' ')}`); await c2.close();
+    }
     await ctx.close();
   }
 

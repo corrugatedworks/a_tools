@@ -2,6 +2,7 @@
 import { app, ic, msg, narrow } from './frame.js';
 import { areaText, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
+import { PLACES } from './places.js';
 import { laserInfo } from './laser.js';
 import { queueHash } from './files.js';
 import { buildState, buildSum } from './layout.js';
@@ -9,15 +10,17 @@ import { buildState, buildSum } from './layout.js';
 export const $ = id => document.getElementById(id);
 export const rad = Math.PI / 180;
 // Where the map stands at first: the place seen last, else one of these, by chance, and the same one until another place
-// is chosen. A shared link comes before both (layout.js). The model is built only when it is asked for.
-export const PLACES = [['Tatlıca Waterfalls', 41.8407, 34.7802], ['Étretat, Falaise d’Aval', 49.7036, 0.1947], ['Lac Pavin', 45.4958, 2.8878], ['Puy de Pariou', 45.7964, 2.9716], ['Eixample, Barcelona', 41.3917, 2.1649], ['Bryant Park, Manhattan', 40.7536, -73.9832],
-  ['Venice', 45.4346, 12.3323], ['Verdon Gorge', 43.7844, 6.3935], ['Beemster', 52.5480, 4.9180], ['Xiaozhai Tiankeng', 30.7510, 109.4690], ['Mitte, Berlin', 52.5194, 13.3981], ['Battersea Power Station', 51.4818, -0.1446],
-  ['Sinop Castle', 42.0259, 35.1463], ['Kars Castle', 40.6135, 43.0900], ['Sultanahmet, Istanbul', 41.0072, 28.9783], ['Naarden', 52.2953, 5.1625], ['Giza Pyramids', 29.9758, 31.1317], ['Mont-Saint-Michel', 48.6361, -1.5115]].map(([name, lat, lng]) => ({ lat, lng, name }));
+// is chosen (places.js). A shared link comes before both (layout.js). The model is built only when it is asked for.
+const FKEY = 'atools.firstPlace';
+export const visit = p => { try { localStorage.setItem(FKEY, p.name); } catch (e) { /* no storage */ } };
+export const bare = p => ({ lat: p.lat, lng: p.lng, name: p.name });
+export let FIRST = false;   // the very first visit: it is told about the place (first.js)
 function firstSite() {
-  const saved = ATools.getSite(); if (saved) return saved; const KEY = 'atools.firstPlace';
-  let name = null; try { name = localStorage.getItem(KEY); } catch (e) { /* no storage */ }
-  const p = PLACES.find(q => q.name === name) || PLACES[Math.floor(Math.random() * PLACES.length)]; if (location.hash.length < 2) try { localStorage.setItem(KEY, p.name); } catch (e) { /* no storage */ }
-  return p;
+  const saved = ATools.getSite(); if (saved) return saved;
+  let name = null; try { name = localStorage.getItem(FKEY); } catch (e) { /* no storage */ }
+  const p = PLACES.find(q => q.name === name) || PLACES[Math.floor(Math.random() * PLACES.length)];
+  if (location.hash.length < 2) { FIRST = !name; visit(p); }
+  return bare(p);
 }
 export let site = firstSite();
 // The search box shows the name of the place in grey until something is typed, then what can be typed.

@@ -26,10 +26,11 @@
 //   draw.js     drawing the area on the map and changing it
 //   layout.js   the four steps (Place, Explore, Report, Export) and their panel, the layers, the export pages, the
 //               default view; opens a shared link at the start
+//   first.js    the window of the first visit; places.js holds the places it shows, their texts and pictures
 // Each part names what it takes from the others in its import lines, and what it gives them with "export". The order
 // holds because the first import of every part is the part before it: keep that line first. A name from another part
 // can be read but not assigned; the few that are set from elsewhere have a function for it (setM, setPin…).
-import './app/layout.js';
+import './app/first.js';
 // The same files once more, so that the browser fetches them all at once and not one after another.
 import './app/tips.js';
 import './app/frame.js';
@@ -51,3 +52,5 @@ import './app/viewdraw.js';
 import './app/laser.js';
 import './app/files.js';
 import './app/draw.js';
+import './app/layout.js';
+import './app/places.js';
