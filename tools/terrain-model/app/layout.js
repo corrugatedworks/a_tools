@@ -213,7 +213,7 @@ export function foldSums() {
 onSync(() => {
   const on = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.options ? e.selectedOptions[0].textContent : e.value; }, put = (id, t) => { $(id + 'S').textContent = t; };
   put('gWT', [$('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', ')); put('gLet', on('xFrame') ? 'on' : 'none');
-  put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLS', on('lRoad').toLowerCase()); put('gLW', on('lHatch') ? 'fine lines' : 'plain');
+  put('gLT', `1:${on('lScale')}, ${on('lThick')} mm`);   put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLS', on('lRoad').toLowerCase()); put('gLW', on('lHatch') ? 'fine lines' : 'plain');
   put('gLN', on('lNum') ? 'on' : 'none'); put('gLM', [on('lHollow') && 'hollow', on('lBase') && 'bottom plate'].filter(Boolean).join(', '));
 });
 onSync(foldSums); glDraw(); foldSums();

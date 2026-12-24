@@ -17,6 +17,11 @@ module.exports = async browser => {
     const a = await lines(); await set('lHatch', false); const off = await until(() => !TM.parts.plates.children.some(o => o.name === 'water lines')); await set('lHatch', true); const on = await until(() => TM.parts.plates.children.some(o => o.name === 'water lines'));
     ok(a && a.n > 10 && off && on, `Site Model laser: the fine lines on the water are drawn on the plates in the view (${JSON.stringify(a)}) and follow their switch`);
   }
+  // 13b. Topography is a part of the page like the others, open at first, and says what is set when it is closed.
+  {
+    const t = await p.evaluate(() => { const d = document.getElementById('gLT'), names = [...document.querySelectorAll('.dl[data-tab="laser"] summary')].map(s => s.firstChild.textContent), was = d.open, others = [...document.querySelectorAll('.dl[data-tab="laser"] details')].filter(x => x !== d && x.open).length; d.querySelector('summary').click(); return { was, others, names, shut: !d.open, said: document.getElementById('gLTS').textContent, in: !!d.querySelector('#lThick') && !!d.querySelector('#lScale') }; }); await p.evaluate(() => document.querySelector('#gLT summary').click());
+    ok(t.was && !t.others && t.shut && t.in && t.names[0] === 'Topography' && /^1:\d+, 2 mm$/.test(t.said), `Site Model laser: Topography is the first part of the page, open at first ${JSON.stringify(t)}`);
+  }
   ok(!errs.length, `Site Model, the laser page in use: no page errors ${errs.slice(0, 3).join(' | ')}`);
   await ctx.close();
 };
