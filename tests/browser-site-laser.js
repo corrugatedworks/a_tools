@@ -22,6 +22,23 @@ module.exports = async browser => {
     const t = await p.evaluate(() => { const d = document.getElementById('gLT'), names = [...document.querySelectorAll('.dl[data-tab="laser"] summary')].map(s => s.firstChild.textContent), was = d.open, others = [...document.querySelectorAll('.dl[data-tab="laser"] details')].filter(x => x !== d && x.open).length; d.querySelector('summary').click(); return { was, others, names, shut: !d.open, said: document.getElementById('gLTS').textContent, in: !!d.querySelector('#lThick') && !!d.querySelector('#lScale') }; }); await p.evaluate(() => document.querySelector('#gLT summary').click());
     ok(t.was && !t.others && t.shut && t.in && t.names[0] === 'Topography' && /^1:\d+, 2 mm$/.test(t.said), `Site Model laser: Topography is the first part of the page, open at first ${JSON.stringify(t)}`);
   }
+  // 13c. Material of 0.5 mm is offered. More than 150 plates are not refused: a window says how many there are, and the
+  // person goes on or takes thicker material. A flat place gets no window.
+  {
+    const t0 = Date.now(), D = () => p.evaluate(() => { const d = document.getElementById('dlg'); return { open: d.open, title: d.open ? d.querySelector('h2').textContent : '', plates: !!TM.parts.plates, thick: +document.getElementById('lThick').value, sum: document.getElementById('lInfo').innerText.replace(/\s+/g, ' ') }; });
+    // An even slope in place of the rough ground of the test place, without streets and buildings on it: as many plates, in seconds.
+    await set('lRoad', 'off'); await set('lBld', 'off');
+    await p.evaluate(() => { const T = TM.M.T; for (let k = 0; k < T.z.length; k++) T.z[k] = 100 + 36 * (k % T.n) / (T.n - 1); ATTerrain.stats(T); TM.M.laserT = TM.M.plates = null; });
+    const thin = await p.evaluate(() => ['lThick', 'lBThick'].every(id => document.querySelector(`[data-for="${id}"] [data-v="0.5"]`)));
+    await p.click('[data-for="lThick"] [data-v="0.5"]'); await until(() => TM.parts.plates); const few = await D();
+    await set('lScale', 200); const asked = await D(), n = +(asked.title.match(/[\d,]+/) || ['0'])[0].replace(',', '');
+    await p.click('[data-many="less"]'); await until(() => TM.parts.plates); const less = await D();
+    await p.click('[data-for="lThick"] [data-v="0.5"]'); const again = await D(); await p.keyboard.press('Escape'); await p.waitForTimeout(200); const shut = await D();
+    await p.evaluate(() => setTimeout(() => document.querySelector('[data-make]').click())); const there = await until(() => TM.parts.plates), all = await D(), same = await p.evaluate(() => TM.laser().plates);
+    ok(thin && !few.open && few.plates && asked.open && n > 150 && !asked.plates && !less.open && less.plates && less.thick > 0.5, `Site Model laser: 0.5 mm is offered, ${n} plates open a window first, and it offers ${less.thick} mm in place of it`);
+    ok(again.open && again.title === asked.title && !shut.open && !shut.plates && /not worked out yet/.test(shut.sum) && there && same === n && !all.open && all.sum.includes(`${n} plates`), `Site Model laser: closed, the plates wait for “Work them out”, which makes all ${same} (${Math.round((Date.now() - t0) / 1000)} s)`);
+    await set('lScale', 1000); await set('lThick', 2); await set('lRoad', 'lower'); await set('lBld', 'score'); await until(() => TM.parts.plates);
+  }
   ok(!errs.length, `Site Model, the laser page in use: no page errors ${errs.slice(0, 3).join(' | ')}`);
   await ctx.close();
 };

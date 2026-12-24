@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { $, M, picking, PRINT, setPicking, MS } from './site.js';
 import { CUT, extents, spans } from './area.js';
 import { buildingTris, disposeGroup, parts, requestRender, VX, world } from './view.js';
-import { ABOUT, clearMsg, msg, phone, put, result, say, step, syncSoon } from './frame.js';
+import { ABOUT, clearMsg, dlg, msg, phone, put, result, say, step, syncSoon } from './frame.js';
 import { pickLayer, select } from './inspect.js';
 import { base, clipLine, offsetLine, wallShell } from './export.js';
 import { dropPrintPreview, modelShow } from './print3d.js';
@@ -44,18 +44,32 @@ function laserT() {
 const onPlate = p => { const [w, , s] = extents(M.half); return ([x, y]) => [(x - w) * p.mm, (y - s) * p.mm]; };
 const sizeMm = p => (M ? spans(M.half) : [MS(), MS()]).map(v => v * p.mm);
 const outline = p => (CUT || [[-M.half, -M.half], [M.half, -M.half], [M.half, M.half], [-M.half, M.half]]).map(onPlate(p));
+// Thin material on a hilly site gives hundreds of plates. They are made, but more than MANY only after the person has
+// seen how many there are and has said yes; the yes holds for this model and for up to that number.
+const MANY = 150, BOARDS = [0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20], num = n => n.toLocaleString('en-US');
+let AGREED = { m: null, n: 0 }, ASKED = '';
+const plateBase = p => Math.floor(laserT().min / p.stepM) * p.stepM, plateCount = p => Math.floor((laserT().max - plateBase(p)) / p.stepM) + 1;
+const tooMany = p => { const n = plateCount(p); return n > MANY && !(AGREED.m === M && n <= AGREED.n) ? n : 0; };
+function agree() { AGREED = { m: M, n: plateCount(laserParams()) }; laserInfo(); explode(); }
+function askMany(p) {
+  const n = tooMany(p), key = [+M.built, p.stepM].join(); if (!n || ASKED === key || $('dlg').open) return; ASKED = key;
+  const t = BOARDS.find(v => v > p.t && plateCount({ ...p, t: v, stepM: v / 1000 * p.scale / p.vx }) <= MANY);
+  const d = dlg(`<h2>This model needs ${num(n)} plates</h2><p>Every plate is ${p.t} mm thick and stands for ${p.stepM.toFixed(p.stepM < 1 ? 2 : 1)} m of height. It takes long to work out, cut and glue so many plates.${t ? ` With ${t} mm material there are ${plateCount({ ...p, t, stepM: t / 1000 * p.scale / p.vx })}.` : ' A smaller scale needs fewer.'}</p><button type="button" class="btn pri" data-many="yes" data-close>Continue with ${num(n)} plates</button>${t ? `<button type="button" class="btn qt" data-many="less" data-close>Use ${t} mm material</button>` : '<button type="button" class="btn qt" data-close>Go back to the settings</button>'}`);
+  d.querySelector('[data-many="yes"]').onclick = agree; if (t) d.querySelector('[data-many="less"]').onclick = () => put('lThick', t);
+}
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-make]')) agree(); });
 export function laserInfo() {
   laserUi(); LONG = [];
   if (!M) { $('lInfo').textContent = ''; return; }
-  const p = laserParams(), LT = laserT(), base = Math.floor(LT.min / p.stepM) * p.stepM, nPl = Math.floor((LT.max - base) / p.stepM) + 1, [SW, SH] = sizeMm(p), warn = [], done = [], r0 = Math.round;
+  const p = laserParams(), nPl = plateCount(p), hold = tooMany(p), [SW, SH] = sizeMm(p), warn = [], done = [], r0 = Math.round;
   LONG.push(`There are ${nPl} plates of ${p.t} mm, one for every ${p.stepM < 1 ? p.stepM.toFixed(2) : p.stepM.toFixed(1)} m of height. The ground is ${r0(nPl * p.t + (p.base ? p.base.t - p.t : 0))} mm tall.`);
-  if (nPl > 150) warn.push(`${nPl} plates are too many. Use thicker sheets or a smaller scale.`); else if (nPl < 3) warn.push('The land is flat, so there are few plates. Thinner sheets show more steps.');
+  if (hold) warn.push(`${num(nPl)} plates are not worked out yet. <button type="button" class="link" data-make>Work them out</button>`); else if (nPl > MANY) warn.push(`${num(nPl)} plates take long to cut and glue. Thicker material or a smaller scale needs fewer.`); else if (nPl < 3) warn.push('The land is flat, so there are few plates. Thinner sheets show more steps.');
   // A plate that reaches all four edges is as large as the model: say when it, or two of them, cannot lie on a sheet.
   const two = (a, b) => 2 * SW + 12 <= a && SH + 8 <= b || SW + 8 <= a && 2 * SH + 12 <= b, one = (a, b) => SW + 8 <= a && SH + 8 <= b;
   if (!one(p.W, p.H) && !one(p.H, p.W)) warn.push('The largest plate does not fit on the sheet. Choose a smaller scale or a larger sheet.');
   else if (!two(p.W, p.H) && !two(p.H, p.W)) LONG.push('A plate that reaches all four edges needs a sheet of its own. Smaller pieces fill the rest of it.');
   if (p.make !== 'off') {
-    const bl = laserBlocks(), ones = groupsIn, pr = ones(bl.filter(x => x.print)), lz = bl.filter(x => !x.print), n = v => v.toLocaleString('en-US');
+    const bl = laserBlocks(), ones = groupsIn, pr = ones(bl.filter(x => x.print)), lz = bl.filter(x => !x.print), n = num;
     LONG.push(p.make === 'wood' ? `There are ${n(bl.length)} wood blocks.` : p.make === 'print' ? `There are ${n(pr)} buildings to 3D print.` : `The buildings are made of ${n(lz.reduce((a, x) => a + x.layers, 0))} pieces of ${p.bt} mm${pr ? `, and ${pr} ${pr === 1 ? 'is' : 'are'} 3D printed` : ''}.`);
     THIN.forEach(([id, wall, one, many]) => {
       const k = ones(lz.filter(x => x.thin && !!x.b.wall === wall)), off = LEFT[id], link = t => `<button type="button" class="link" data-thin="${id}">${t}</button>`;
@@ -66,9 +80,9 @@ export function laserInfo() {
     if (bl.some(x => x.kind) && laserExt() === '.dxf') done.push('Switch off the white layer with the names of the landmarks before you cut.');
   }
   if ($('lRoad').value === 'lower' && laserStreets(false).some(r => r.width * p.mm < GAP_MM)) LONG.push(`Streets narrower than ${GAP_MM} mm at this scale are scored and not cut.`);
-  const c = MADE && MADE.sig === laserSig() ? MADE.count : null, num = v => (v == null ? '…' : v.toLocaleString('en-US')), files = packList();
-  result('lInfo', { nums: [[`${r0(SW)} × ${r0(SH)} mm`, 'size'], [nPl > 150 ? '150+' : nPl, nPl === 1 ? 'plate' : 'plates'], [num(c && c.sheets), c && c.sheets === 1 ? 'sheet' : 'sheets'], [num(c && c.pieces), 'pieces']], warn, done, files });
-  clearTimeout(countT); if (!c && nPl <= 150) countT = setTimeout(countUp, 900);
+  const c = MADE && MADE.sig === laserSig() ? MADE.count : null, known = v => (v == null ? '…' : num(v)), files = packList();
+  result('lInfo', { nums: [[`${r0(SW)} × ${r0(SH)} mm`, 'size'], [num(nPl), nPl === 1 ? 'plate' : 'plates'], [known(c && c.sheets), c && c.sheets === 1 ? 'sheet' : 'sheets'], [known(c && c.pieces), 'pieces']], warn, done, files });
+  clearTimeout(countT); if (!c && !hold) countT = setTimeout(countUp, 900);
   clearTimeout(hollowT); hollowT = setTimeout(hollowView, 250); syncSoon();
 }
 let LONG = []; var countT = 0;
@@ -96,7 +110,7 @@ function fitSheets(m) {   // → a promise: every group has its sheets
   })());
 }
 async function countUp() {
-  if (!M || !laserOn() || picking) return;
+  if (!M || !laserOn() || picking || tooMany(laserParams())) return;
   try { const m = made(); await fitSheets(m); if (MADE === m && m.sig === laserSig()) laserInfo(); } catch (e) { if (!e.stale) console.warn(e); }
 }
 // How a plate is hollowed: a plan of the plate that loses the most to the hollow, the board that stays in the plates'
@@ -104,7 +118,7 @@ async function countUp() {
 function hollowView() {
   const box = $('lHollowView');
   if (!M || !$('lHollow').checked) { box.innerHTML = ''; return; }
-  let G; try { G = platesGeo(laserParams()); } catch (e) { box.textContent = ''; return; }
+  let G; try { G = tooMany(laserParams()) ? null : platesGeo(laserParams()); } catch (e) { G = null; } if (!G) { box.textContent = ''; return; }
   const area = rg => rg.reduce((a, g) => a + Math.abs(ATTerrain.signedArea(g.outer)) - g.holes.reduce((b, h) => b + Math.abs(ATTerrain.signedArea(h)), 0), 0);
   let k = -1, lost = 0;
   G.regions.forEach((rg, i) => { if (!i) return; const d = area(G.stacked[i]) - area(rg); if (d > lost) { lost = d; k = i; } });
@@ -163,8 +177,7 @@ const hollowShape = p => { const h = HOLLOW[$('lRim').value] || HOLLOW.standard,
 // stacked: before the hollows (for the preview); seat: the plate each building stands on; open: the openings cut for the
 // buildings on each plate.
 function platesGeo(p) {
-  const T = laserT(), half = M.half, base = Math.floor(T.min / p.stepM) * p.stepM, nPl = Math.floor((T.max - base) / p.stepM) + 1;
-  if (nPl > 150) throw Object.assign(new Error('plates'), { why: `That would be ${nPl} plates. Choose a thicker sheet, a smaller scale or more height exaggeration.` });
+  const T = laserT(), half = M.half, base = plateBase(p), nPl = plateCount(p);
   const rMode = $('lRoad').value, bMode = $('lBld').value, sm = seaMode(), key = [p.stepM, p.mm, rMode, p.hollow, bMode, T === M.T, $('lRim').value, sm, p.make === 'print', $('lThinB').checked, $('lThinW').checked, ...wallsToPrint(p)].join();
   if (M.plates && M.plates.key === key) return M.plates;
   const thin = rg => rg.map(g => ({ outer: simplify(g.outer, 0.08 / p.mm), holes: g.holes.map(h => simplify(h, 0.08 / p.mm)) }));
@@ -317,8 +330,9 @@ export function explode() {
   if (on && $('xPreview').checked) { $('xPreview').checked = false; $('printPrevNote').hidden = true; dropPrintPreview(); }
   const show = modelShow();
   Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = on ? false : v; });
-  if (on) {
-    let L; try { L = made().L; } catch (e) { $('lExplode').checked = false; $('lExpBox').hidden = true; Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); msg('The plates could not be made.', e.why || e.message, { warn: 1 }); return; }
+  if (on && tooMany(laserParams())) { Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); $('lExpBox').hidden = true; askMany(laserParams()); }
+  else if (on) {
+    ASKED = ''; let L; try { L = made().L; } catch (e) { $('lExplode').checked = false; $('lExpBox').hidden = true; Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); msg('The plates could not be made.', e.why || e.message, { warn: 1 }); return; }
     const p = laserParams(), vx = VX(), gap = +$('lGap').value * M.half * 0.9 / Math.max(1, L.regions.length), gr = new THREE.Group(), P = [], C = [], col = new THREE.Color();
     const tone = k => col.set(k === 0 && p.base ? TONE.base[0] : TONE.plates[k % 2]);
     // Buildings cut as holes: the plates are drawn with their openings, whether or not the buildings are shown.
@@ -351,7 +365,7 @@ let gapT = null; $('lGap').addEventListener('input', () => { clearTimeout(gapT);
 // plate: the plate it stands on; foot: how many plates that is below the one at the height of its foot, which the block
 // makes up for, so its roof stays at its true height (cutMm: the height to cut).
 export function laserBlocks() {
-  const p = laserParams(), list = rawBlocks(p); let G; try { G = platesGeo(p); } catch (e) { G = null; }   // too many plates: the note says so
+  const p = laserParams(), list = rawBlocks(p); let G; try { G = tooMany(p) ? null : platesGeo(p); } catch (e) { G = null; }   // too many plates: the note says so
   const holes = new Set(G ? G.open.flat().flatMap(g => g.of) : []);
   list.forEach(x => {
     const k = G ? plateOf(x.z0, G.base, p.stepM, G.nPl) : 0, s = G ? G.seat.get(x.b) : undefined;
@@ -518,6 +532,7 @@ export function blockStl() {
 // The laser files: one per material (ground plates, base plate, buildings).
 // onProgress(share done, 0 to 1) follows the fitting of the pieces on the sheets, the slow part.
 export async function laserFiles(ext, onProgress = null) {
+  if (tooMany(laserParams())) throw Object.assign(new Error('plates'), { why: 'The plates are not worked out yet. Choose “Work them out” above the download button first.' });
   const m = made(), { L, p, groups } = m;
   m.tell = onProgress; await fitSheets(m);
   if (onProgress) { onProgress(1); await new Promise(r => setTimeout(r, 0)); }
