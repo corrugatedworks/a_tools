@@ -98,6 +98,16 @@ module.exports = async browser => {
     if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/panel-open.png' });
     ok(l0.panel === 56 && l0.steps === 4 && l0.ticks >= 3 && l0.clear && l0.label === 'Rebuild' && l0.quiet && !l0.dirty && l1.rcH < 110 && l1.clear && l2.dirty && l2.stripDirty && !l2.quiet && !l3.dirty && l3.quiet && l3.bg !== l0.bg && l3.ink !== l3.bg && l4.panel > 300 && l4.clear && !p.errs.length,
       `Site Model layout at 1280 px: the setup folds to a ${l0.panel} px strip of ${l0.steps} steps (${l0.ticks} ticked), the card leaves the tool bar clear (${l0.clear}) and folds to ${l1.rcH} px, a changed setting lights ${l2.label} (${l2.dirty}, strip ${l2.stripDirty}) and changed back is quiet (${l3.quiet}); dark strip ${l3.bg}; a step opens the setup (${l4.panel} px) and the tool bar wraps clear of the card (${l4.clear}) ${p.errs.join(' ')}`);
+    // On a phone and a tablet the results card sits under the view, above the setup panel, and can be tapped.
+    const reach = [];
+    for (const [width, height] of [[390, 844], [768, 1024]]) {
+      await p.setViewportSize({ width, height }); await p.waitForTimeout(400);
+      reach.push(await p.evaluate(() => { const on = s => { const e = document.querySelector(s); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && e.contains(h); };
+        const was = document.querySelector('.rc-tabs button.on').dataset.tab, out = ['layers', 'view', 'analysis', 'report', 'export'].filter(t => !on(`.rc-tabs [data-tab=${t}]`));
+        document.querySelector('.rc-tabs [data-tab=export]').click(); if (!on('[data-x="3dm"]')) out.push('.3dm'); document.querySelector(`.rc-tabs [data-tab=${was}]`).click();
+        const rc = document.getElementById('results').getBoundingClientRect(), pn = document.querySelector('.tool > .panel').getBoundingClientRect(); if (rc.bottom > pn.top + 0.5) out.push('overlap'); scrollTo(0, 0); return out; }));
+    }
+    ok(reach.every(r => !r.length), `Site Model at 390 and 768 px: the results card is clear of the setup panel, its tabs and the .3dm button can be tapped ${JSON.stringify(reach)}`);
     await p.setViewportSize({ width: 1366, height: 900 });
     // Your files: a parcel (GeoJSON), a reference model (OBJ) and an underlay image, then the laser files with them.
     const parcel = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-80, -60], [90, -60], [90, 70], [-80, 70], [-80, -60]].map(([x, y]) => [lng0 + x * mLng, lat0 + y * mLat])] } };
