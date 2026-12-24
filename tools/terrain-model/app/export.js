@@ -2,7 +2,8 @@
 import './report.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { msg } from './frame.js';
-import { $, M, SIZE } from './site.js';
+import { $, M, modelText, MS } from './site.js';
+import { contours, CUT, cutMesh, ringOf } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { gridMap, imgCredit, lcRamp, lodTris, MAPS, paint, sty, viewBg } from './paint.js';
 import { camera, domeAt, footOf, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
@@ -75,13 +76,15 @@ export function wallShell(bs, lo, hi) {
   try { return ATModel.shell(bs, lo, hi); } catch (e) { console.warn(e); return null; }
 }
 export const pieceOf = b => (b && b.grp ? b.grp.main : b);   // what a click on a piece selects
+// The ground as a mesh within tol metres of the grid, cut to a drawn area.
+export function groundMesh(tol) { const T = M.T, G = ATExport.gridMesh(T.z, T.n, T.step, M.half, tol); if (!CUT) return G; const { pos, idx } = cutMesh(G); return { pos, idx }; }
 export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
   const P = utm ? (x, y, z) => { const ll = Lc.ll(x, y), u = ATUtm.toUtm(ll.lat, ll.lng, zone, south); return [u.e, u.n, z]; } : (x, y, z) => [x, y, z];
   const ground = (x, y) => ATTerrain.at(T, x, y);
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
-  const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.eased ? ', sudden jumps in the ground eased as in the model' : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
+  const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${modelText()}, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.eased ? ', sudden jumps in the ground eased as in the model' : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
     P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
   // Where the file sits on the map, for the writers that keep coordinates near 0, 0 (glTF, Collada, IFC) and Rhino's
   // location: the UTM point of the site, the CRS, and true north in file coordinates (grid north differs from it).
@@ -92,14 +95,15 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   }
   const layer = (p, c) => { if (!X.layers.some(l => l[0] === p)) X.layers.push([p, c]); return p; };
   // NURBS (Rhino only): the ground as one cubic surface through the grid, buildings as extrusions.
-  if (nurbs) X.surfaces.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), n, half, step: T.step, z: T.z });
+  // A drawn area has no such grid: its ground is a mesh, cut along the edge of the area.
+  if (nurbs && !CUT) X.surfaces.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), n, half, step: T.step, z: T.z });
   // Ground mesh: larger triangles where the ground is even, within 5 cm of the grid, so the files stay light.
-  else X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), ...ATExport.gridMesh(T.z, n, T.step, half, 0.05) });
+  else X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), ...groundMesh(0.05) });
   // Contours.
-  const ci = contourInterval() || M.interval, cl = ATTerrain.contours(T, ci);
+  const ci = contourInterval() || M.interval, cl = contours(T, ci);
   cl.forEach(l => { const ix = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; X.lines.push({ layer: layer(ix ? 'Terrain::Contours index' : 'Terrain::Contours', ix ? [90, 84, 74] : [150, 144, 132]), pts: l.pts.map(p => [p[0], p[1], flat ? 0 : l.z]), closed: l.closed, name: Math.round(l.z * 100) / 100 + ' m' }); });
   // Square outline at the lowest ground.
-  X.lines.push({ layer: layer('Site', [200, 85, 61]), pts: [[-half, -half], [half, -half], [half, half], [-half, half]].map(p => [p[0], p[1], flat ? 0 : T.min]), closed: true, name: 'site square' });
+  X.lines.push({ layer: layer('Site', [200, 85, 61]), pts: (CUT || [[-half, -half], [half, -half], [half, half], [-half, half]]).map(p => [p[0], p[1], flat ? 0 : T.min]), closed: true, name: CUT ? 'site area' : 'site square' });
   // Water.
   const clipR = r => r.map(p => [Math.max(-half, Math.min(half, p[0])), Math.max(-half, Math.min(half, p[1]))]);
   [...M.lay.sea, ...M.lay.water].forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Water', [86, 132, 170]), pts: drape(clipR(r), 0.05), closed: true, name: pg.name || 'water' })));
@@ -140,7 +144,7 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const mk = $('mapOn').value;
   if (['sunh', 'irr', 'wind'].includes(mk)) { const gm = gridMap(mk); if (gm && gm.cls) {
     const g2 = { n: gm.n, step: 2 * half / gm.n, half, cls: Uint8Array.from({ length: gm.n * gm.n }, (_, q) => gm.cls(q) + 1) };
-    ATCover.regions(g2, gm.ramp.map((_, i) => i + 1), { minArea: Math.max(100, SIZE * SIZE / 2e4) }).forEach(r => r.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(ring => X.lines.push({ layer: layer(`Analysis::${MAPS[mk].title.replace(/,.*$/, '')}::${gm.labels[r.id - 1]}`, hexRgb(gm.ramp[r.id - 1])), pts: drape([...ring, ring[0]], 0.1), closed: true, name: `${MAPS[mk].title}: ${gm.labels[r.id - 1]} (${$('season').value})` }))));
+    ATCover.regions(g2, gm.ramp.map((_, i) => i + 1), { minArea: Math.max(100, MS() * MS() / 2e4) }).forEach(r => r.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(ring => X.lines.push({ layer: layer(`Analysis::${MAPS[mk].title.replace(/,.*$/, '')}::${gm.labels[r.id - 1]}`, hexRgb(gm.ramp[r.id - 1])), pts: drape([...ring, ring[0]], 0.1), closed: true, name: `${MAPS[mk].title}: ${gm.labels[r.id - 1]} (${$('season').value})` }))));
   } }
   // Your parcel boundary.
   if (M.parcel) M.parcel.rings.forEach(r => X.lines.push({ layer: layer('Site::Parcel', [200, 85, 61]), pts: drape(r.closed ? [...r, r[0]] : r, 0.3), closed: false, name: M.parcel.name }));
@@ -252,7 +256,7 @@ export function offsetLine(pts, d) {
 }
 
 // ---------- Downloads ----------
-export const base = () => `terrain-${ATools.slug(M.site.name || `${M.site.lat.toFixed(4)}-${M.site.lng.toFixed(4)}`)}-${SIZE}m`;
+export const base = () => `terrain-${ATools.slug(M.site.name || `${M.site.lat.toFixed(4)}-${M.site.lng.toFixed(4)}`)}-${M.area ? { circle: 'circle-', poly: 'polygon-', rect: '' }[M.area.t] + (M.area.t === 'rect' ? M.area.w + 'x' + M.area.h : MS()) : MS()}m`;
 export function saveBlob(name, data, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); ATools.track('download/' + name.split('.').pop()); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
 async function download(kind, btn) {
   if (!M) return;
@@ -269,7 +273,7 @@ async function download(kind, btn) {
     if (kind === 'ifc') saveBlob(base() + '.ifc', ATExport.writeIfc(exportScene(), { file: base() + '.ifc' }), 'application/x-step');
     if (kind === 'svg') saveBlob(base() + '-plan.svg', planSvg(), 'image/svg+xml');
     if (kind === 'pdf') printPlan();
-    if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg('The plan is on the Site Board.', 'Open the Site Board to place it on a sheet.'); }
+    if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg('The plan is on the Site Board.', 'Open the Site Board to place it on a sheet.'); }
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
@@ -303,9 +307,16 @@ function creditStrip(c) {
   g.fillStyle = '#2b2a27'; g.fillText(txt, fs * 0.7, px - fs * 0.55);
   return c;
 }
+// A painted plan without what lies outside a drawn area: white there, or see-through with fill null.
+export function whiteOut(c, fill = '#ffffff') {
+  if (!CUT) return c; const k = c.width / (2 * M.half), g = c.getContext('2d');
+  g.globalCompositeOperation = 'destination-in'; g.beginPath(); CUT.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] + M.half) * k, (M.half - p[1]) * k)); g.fillStyle = '#000'; g.fill();
+  if (fill) { g.globalCompositeOperation = 'destination-over'; g.fillStyle = fill; g.fillRect(0, 0, c.width, c.height); } g.globalCompositeOperation = 'source-over'; return c;
+}
 // The plan PNG: the painted plan with the names on top (when Labels is on), sized for a 4096 px picture.
 export function planPng(px = 4096) {
   const c = paint(px, { trees: true });
+  whiteOut(c);
   if ($('sLabels').checked && (M.places || []).length) {
     const k = px / (2 * M.half), s = px / 1400, items = M.places.filter(p => Math.abs(p.x) <= M.half && Math.abs(p.y) <= M.half).map(p => ({ p: { ...p, _side: null }, sx: (p.x + M.half) * k, sy: (M.half - p.y) * k }));
     paintNames(c.getContext('2d'), layoutNames(items, { W: px, H: px, s, most: 40 }), s, false);

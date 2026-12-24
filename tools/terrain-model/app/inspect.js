@@ -1,6 +1,7 @@
 // Site Model: a click in the view: what is there, measuring, building heights by hand. The list of parts is in ../app.js.
 import './labels.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
+import { cutLine } from './area.js';
 import { $, M, picking, rad, segVal } from './site.js';
 import { clearMsg, msg, phone } from './frame.js';
 import { GRID_KINDS, gridMap, sty } from './paint.js';
@@ -242,9 +243,8 @@ export function section() {
   if (ns) { clip.normal.set(0, 1, 0); clip.constant = -c; } else { clip.normal.set(1, 0, 0); clip.constant = -c; }
   disposeGroup(parts.cut);
   const P = [], zb = -M.plinth, n = 400;
-  for (let i = 0; i < n; i++) {
-    const a = -half + 2 * half * i / n, b = -half + 2 * half * (i + 1) / n;
-    const pa = ns ? [a, c] : [c, a], pb = ns ? [b, c] : [c, b];
+  for (const [q0, q1] of cutLine(ns ? [[-half, c], [half, c]] : [[c, -half], [c, half]])) for (let i = 0; i < n; i++) {   // the pieces inside the area
+    const on = k => [q0[0] + (q1[0] - q0[0]) * k / n, q0[1] + (q1[1] - q0[1]) * k / n], pa = on(i), pb = on(i + 1);
     const za = (ATTerrain.at(T, pa[0], pa[1]) - M.zRef) * vx, zb2 = (ATTerrain.at(T, pb[0], pb[1]) - M.zRef) * vx;
     P.push(pa[0], pa[1], zb, pb[0], pb[1], zb, pb[0], pb[1], zb2, pa[0], pa[1], zb, pb[0], pb[1], zb2, pa[0], pa[1], za);
   }

@@ -1,24 +1,25 @@
 // Site Model: the four steps (Place, Explore, Report, Export), the layers, the default view, and the start. The list of parts is in ../app.js.
-import './files.js';   // first, so that the parts run in the order of ../app.js
-import { $, DETAIL, fitMap, M, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
-import { app, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, setIcon, shut, step, sync, undo } from './frame.js';
+import './draw.js';   // first, so that the parts run in the order of ../app.js
+import { areaText, CUT, encode } from './area.js';
+import { $, AREA, setArea, DETAIL, fitMap, M, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
+import { app, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
 import { paint } from './paint.js';
 import { buildScene, camera, controls, DIR0, dirty, fit, go, hitAt, parts, refit, renderer, requestRender, scene, setView, stopMove, sun, touched, updateSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
-import { ED, editable, editedCount, infoAt, pickLayer, resetEdits, SEL, select, setHeight, undoEdit } from './inspect.js';
+import { ED, editable, editedCount, infoAt, pickLayer, resetEdits, sameSite, SEL, select, setHeight, undoEdit } from './inspect.js';
 import { buildingGroups, exportScene, groupBuildings, pieceOf, planPng, wallShell } from './export.js';
 import { print3mf, printBodies, printFont, printNote, printOpts, printParts, printPreview, printStl } from './print3d.js';
 import { geoJson, geoTiff } from './geodata.js';
 import { planSvg } from './drawing.js';
 import { blockCsv, blockSheets, blockStl, explode, laser, laserBlocks, laserFiles, pickMode, togglePrint } from './laser.js';
 import { AFTER, afterState, applying, clearOwn, copyLink, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
-  REF, setAfter, setApplying, UNDER } from './files.js';
+  REF, removeFile, setAfter, takeFile, unsaved, setApplying, UNDER } from './files.js';
 
 const all = (q, r = document) => [...r.querySelectorAll(q)], press = (id, v) => { const b = document.querySelector(`#${id} [data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
-export const sizeText = () => SIZE >= 1000 ? +(SIZE / 1000).toFixed(2) + ' km' : SIZE + ' m';
+export const sizeText = () => AREA ? areaText(AREA) : SIZE >= 1000 ? +(SIZE / 1000).toFixed(2) + ' km' : SIZE + ' m';
 
 // ---------- The four steps and their pages in the one panel ----------
 export let JOB = 'place', PROG = null, TAB = 'layers';
@@ -94,8 +95,8 @@ $('legBox').addEventListener('click', e => { if (phone() && !e.target.closest('.
 
 // ---------- Build: what the button says ----------
 const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
-export const placeSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE]);
-export const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
+export const placeSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA)]);
+export const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA), DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 export let builtSig = null;
 let builtPlace = null;
 export const eta = () => SIZE > 3500 ? ['about 2 minutes', 120] : SIZE > 1400 ? ['about a minute', 60] : ['about half a minute', 30];
@@ -103,6 +104,7 @@ export function buildState() {
   const b = $('build'), done = !!M && builtSig != null, dirtySig = done && buildSig() !== builtSig, back = done && !dirtySig;
   $('buildLabel').textContent = !done ? 'Build model' : back ? 'Back to the model' : placeSig() === builtPlace ? 'Build again' : 'Build the new place';
   $('buildSum').textContent = back ? '' : eta()[0]; $('buildAgain').hidden = !back;
+  const kept = done && ED.h.size && placeSig() !== builtPlace && !sameSite(ED.site, site); $('buildWarn').hidden = !kept; if (kept) $('buildWarn').textContent = `A new model does not keep the height you changed on ${ED.h.size === 1 ? '1 building' : ED.h.size + ' buildings'}.`;
   b.classList.toggle('pri', !back); b.classList.toggle('qt', back); b.classList.toggle('dirty', dirtySig);
 }
 export function buildSum() { $('placeSize').textContent = sizeText(); }
@@ -187,10 +189,13 @@ export function foldSums() {
   $('gDataS').textContent = off('gData', 'input') ? 'changed' : 'everything'; const other = off('gAdv', 'input') || segVal('detail') !== '801' || $('osmBusy').value !== 'standin'; $('gAdvS').textContent = [segVal('ground') === 'bare' && 'bare ground', other && 'changed'].filter(Boolean).join(', ') || 'standard';
 }
 onSync(foldSums); glDraw(); foldSums();
+// Roofs: three choices for two switches.
+$('roofSel').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('dRoofs').checked = b.dataset.v !== 'flat'; $('dRoofGuess').checked = b.dataset.v === 'guess'; syncSoon(); } });
+onSync(() => { const v = !$('dRoofs').checked ? 'flat' : $('dRoofGuess').checked ? 'guess' : 'data'; all('#roofSel button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); }); });
 export function filesStep() { foldSums(); }
 // After a build: the model is there, so the panel opens at Explore.
-export function layoutAfterBuild() {
-  builtPlace = placeSig(); if (JOB === 'place') JOB = 'explore';
+export function layoutAfterBuild(stay = false) {   // stay: only your own file changed
+  builtPlace = placeSig(); if (JOB === 'place' && !stay) JOB = 'explore';
   forget(); modes(); glDraw(); foldSums(); queueHash();
 }
 
@@ -230,6 +235,8 @@ document.addEventListener('click', e => {
   const t = q => e.target.closest && e.target.closest(q); let b;
   if (!t('#menu,[data-do=menu],#barMore')) $('menu').hidden = true;
   if ((b = t('[data-do]'))) { if (t('#menu')) $('menu').hidden = true; const f = ACT[b.dataset.do]; if (f) f(); return; }
+  if ((b = t('[data-rm]'))) return removeFile(b.dataset.rm);
+  if ((b = t('[data-own]'))) return takeFile(b.dataset.own);
   if ((b = t('[data-job]'))) { const j = b.dataset.job; if (phone() && j === JOB && !app.classList.contains('shut') && !PROG) return shut(true); if (j === 'export' && JOB === 'export' && PROG) return setProg(null); return job(j); }
   if ((b = t('#xTabs [data-tab]'))) return setTab(b.dataset.tab);
   if ((b = t('[data-prog]'))) return setProg(b.dataset.prog);
@@ -249,7 +256,7 @@ const doBuild = async () => {
 };
 $('build').onclick = () => { if (M && builtSig != null && buildSig() === builtSig && !AFTER) job('explore'); else doBuild(); };
 $('buildAgain').onclick = doBuild;
-window.TM = { clearOwn, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 panel(); sync(); fitMap();
 addEventListener('resize', () => { if (!M) fitMap(); });
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.

@@ -215,10 +215,18 @@
   // finds nothing, or has not answered within GEO_SLOW; then whichever finds the place first. → { lat, lng, name, by }
   // or null when neither finds it. A toast says when Photon answered. (Tests set window.ATOOLS_GEO_SLOW.)
   const GEO_SLOW = () => window.ATOOLS_GEO_SLOW != null ? window.ATOOLS_GEO_SLOW : 4000;
+  // Every place the search found, for a tool that shows a list: hit.all = [{ lat, lng, name, detail, full }], the one taken
+  // first. It is not enumerable, so that a stored or copied site stays { lat, lng, name, by }.
+  function found(hit, rows) {
+    const seen = new Set(), all = rows.map(([lat, lng, w]) => ({ lat, lng, name: w[0], detail: w.slice(1).filter(x => !/^\d[\d\s-]*$/.test(x)).filter((x, i, a) => x && x !== w[0] && a.indexOf(x) === i).filter((x, i, a) => i < 2 || i === a.length - 1).join(', '), full: w.slice(0, 2).join(', ') }))
+      .sort((a, b) => (b.lat === hit.lat && b.lng === hit.lng) - (a.lat === hit.lat && a.lng === hit.lng)).filter(r => { const k = r.name + '|' + r.detail; return !seen.has(k) && seen.add(k); });
+    return Object.defineProperty(hit, 'all', { value: all });
+  }
   async function nominatim(q) {
-    const j = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {}, 15000);
+    const j = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=6&q=' + encodeURIComponent(q), {}, 15000);
     if (!j[0]) return null;
-    return { lat: +j[0].lat, lng: +j[0].lon, name: j[0].display_name.split(',').slice(0, 2).join(',').trim(), by: 'nominatim' };
+    const w = r => r.display_name.split(',').map(x => x.trim());
+    return found({ lat: +j[0].lat, lng: +j[0].lon, name: w(j[0]).slice(0, 2).join(', '), by: 'nominatim' }, j.map(r => [+r.lat, +r.lon, w(r)]));
   }
   async function photon(q) {
     const j = await fetchJson('https://photon.komoot.io/api/?limit=5&q=' + encodeURIComponent(q), {}, 12000), fs = ((j && j.features) || []).filter(f => f.geometry);
@@ -229,7 +237,7 @@
     const f = rk(fs[0]) === 99 ? fs[0] : fs.filter(g => rk(g) < 99 && (g.properties || {}).name === fs[0].properties.name).reduce((a, g) => rk(g) < rk(a) ? g : a);
     const p = f.properties || {}, [lng, lat] = f.geometry.coordinates;
     const name = [p.name, p.district, p.city || p.county, p.state].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 2).join(', ');
-    return { lat: +lat, lng: +lng, name: name || q, by: 'photon' };
+    return found({ lat: +lat, lng: +lng, name: name || q, by: 'photon' }, fs.map(g => { const r = g.properties || {}; return [+g.geometry.coordinates[1], +g.geometry.coordinates[0], [r.name || q, r.district, r.city || r.county, r.state, r.country].filter(Boolean)]; }));
   }
   // The first of the promises to give a place; null when all give none; throws when all fail.
   const firstHit = ps => new Promise((res, rej) => {

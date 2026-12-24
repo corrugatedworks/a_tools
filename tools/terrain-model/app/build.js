@@ -1,10 +1,11 @@
 // Site Model: loads the data and builds the model; sources that did not answer; coverage of the building outlines. The list of parts is in ../app.js.
 import './site.js';   // first, so that the parts run in the order of ../app.js
-import { $, DETAIL, M, picking, prog, progress, segVal, setM, site, SIZE, step, stepNote } from './site.js';
+import { $, AREA, DETAIL, M, picking, prog, progress, segVal, setM, site, SIZE, step, stepNote } from './site.js';
 import { mergeLod2 } from './paint.js';
 import { buildScene, drawRose, updateSun } from './view.js';
 import { applyEdits, ED, escH, sameSite } from './inspect.js';
 import { dataQuality, legend, repaint, report } from './report.js';
+import { cutLine, cutPolys, cells, encode, inCut, lowHigh, many, nodes, setCut, wholeIn } from './area.js';
 import { clipToSquare, groupBuildings } from './export.js';
 import { printNote } from './print3d.js';
 import { scaleOptions } from './drawing.js';
@@ -59,7 +60,7 @@ export async function build(opts = {}) {
     return fn().then(v => { store[k] = { v, state: Object.fromEntries(keys.map(x => [x, prog[x]])), note: Object.fromEntries(keys.map(x => [x, stepNote[x]])) }; return v; });
   };
   hideNote();
-  const sig = buildSig(), o = { ...site }, half = ATools.clampHalf(SIZE / 2), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
+  const sig = buildSig(), o = { ...site }, area = AREA, half = ATools.clampHalf(SIZE / 2), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
   progress('Building the model', eta()[1]); panel();
@@ -130,7 +131,7 @@ export async function build(opts = {}) {
   await tick();
 
   // Layers from OSM.
-  step('shape', 'run');
+  step('shape', 'run'); setCut(area, half);
   const lay = j ? ATLand.parse(j, o, half) : { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], sea: [], metro: [] };
   if (j && !lay.sea.length && j.sea.length) { const Lc = ATUtm.local(o), P = r => r.map(([lng, lat]) => Lc.xy(lat, lng)); lay.sea = j.sea.map(pg => ({ outer: P(pg.outer), holes: pg.holes.map(P) })); }
   if (!want.r) { lay.roads = []; lay.rails = []; }
@@ -156,18 +157,18 @@ export async function build(opts = {}) {
   const flatSea = (G = T) => { if (!seaMask) return; for (let k = 0; k < G.z.length; k++) if (seaMask[k]) G.z[k] = Tn.z[k]; ATTerrain.stats(G); };
   flatSea();
   const massOpts = () => ({ defH: +$('bDefH').value || 9, floorH: +$('bFloorH').value || 3, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
-  // Buildings cut to the square, so the model has a clean edge.
-  const cut = bs => bs.flatMap(b => clipToSquare(b, half)).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
+  // Buildings cut to the square, or to the area drawn on the map, so the model has a clean edge.
+  const cut = bs => cutPolys(bs.flatMap(b => clipToSquare(b, half))).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > (b.wall ? 0.3 : 2));
   // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
   // wholly inside the square (those cut by its edge stay blocks).
   let roofN = null;
   const roofed = bs => { if (!$('dRoofs').checked) return bs;
-    roofN = ATFabric.roofs(bs, { floorH: +$('bFloorH').value || 3, guess: $('dRoofGuess').checked, keep: m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) }); return bs; };
+    roofN = ATFabric.roofs(bs, { floorH: +$('bFloorH').value || 3, guess: $('dRoofGuess').checked, keep: m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) && wholeIn(m.outer) }); return bs; };
   let buildings = j && want.b ? cut(roofed(ATFabric.masses(j, o, half, massOpts()))) : [];
   if ($('rPads').checked && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); flatSea(); buildings = cut(roofed(ATFabric.masses(j, o, half, massOpts()))); shaped.push('building pads'); }
   let lod2 = null;
-  if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = r.buildings; lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
+  if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cutPolys(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
   // overlaps another or a mapped building.
   const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, buildings)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt));
@@ -190,14 +191,19 @@ export async function build(opts = {}) {
   const landmarks = landmarkList(buildings);
   // How much of the built-up land has an outline (nothing to say without the satellite data or without buildings asked for).
   let outlineCover = null;
-  if (SRF && want.b) { try { outlineCover = ATGhsl.coverage(SRF, buildings, half); outlineCover.from = outlineSources(buildings); } catch (e) { console.warn(e); } }
+  if (SRF && want.b) { try { const sq = SRF.cells.filter(c => inCut(c.x, c.y)); outlineCover = ATGhsl.coverage({ ...SRF, cells: sq, total: sq.length === SRF.cells.length ? SRF.total : sq.reduce((a, c) => a + c.v, 0) }, buildings, half); outlineCover.from = outlineSources(buildings); } catch (e) { console.warn(e); } }
   step('shape', 'ok', shaped.join(', ') || 'as measured');
   await tick();
 
   step('analyse', 'run');
   // Slope, aspect, wetness, flow, flood and catchments describe the natural ground, before pads, benches and beds.
   const A = ATTerrain.analyse(Tn, { water: waterMask, sea: seaMask, open: openWater });
-  const rep = ATTerrain.report(Tn, A);
+  const inside = nodes(T.n, half);
+  if (inside) {   // a drawn area: the figures and the lines of the area, from an analysis of the whole square around it
+    [Tn, T, Tx].forEach(G => lowHigh(G, half)); A.streams = A.streams.flatMap(s => cutLine(s.pts).filter(q => q.length > 1).map(q => ({ ...s, pts: q })));
+    const n = new Map(); for (let k = 0; k < inside.length; k++) if (inside[k]) n.set(A.basin[k], (n.get(A.basin[k]) || 0) + 1); A.basins = A.basins.filter(b => n.get(b.id)).map(b => ({ ...b, area: n.get(b.id) * T.step ** 2 }));
+  }
+  const rep = ATTerrain.report(Tn, A, inside);
   step('analyse', 'ok', `${A.streams.length} flow lines`);
   await tick();
 
@@ -213,16 +219,24 @@ export async function build(opts = {}) {
     trees.forEach(t => { if (t.src === 'chm' && lc) t.kind = ATCover.leafAt(lc, t.x, t.y) || 'broad'; });
     chmNote = { changed: r.changed, removed: r.removed, added: r.added };
   }
+  let places = placeList(OV, WD, o, half);
+  // A drawn area: everything that is left on the ground is cut to it.
+  if (inside) {
+    const lines = l => l.flatMap(r => cutLine(r.pts).filter(q => q.length > 1).map(pts => (pts === r.pts ? r : { ...r, pts }))), mask = lc ? cells(lc.n, half) : null;
+    ['roads', 'rails', 'waterways', 'metro'].forEach(k => { if (lay[k]) lay[k] = lines(lay[k]); }); lay.coast = lay.coast.flatMap(l => cutLine(l)); ['water', 'sea', 'cover'].forEach(k => { lay[k] = cutPolys(lay[k]); });
+    trees = trees.filter(t => inCut(t.x, t.y)); places = places.filter(p => inCut(p.x, p.y));
+    if (lc) { lc.count = lc.count.map(() => 0); for (let q = 0; q < mask.length; q++) if (mask[q]) lc.count[lc.cls[q]]++; lc.total = many(0, mask); }
+  }
   if (!sameSite(ED.site, o)) { ED.h.clear(); ED.undo = []; }
   ED.site = { lat: o.lat, lng: o.lng };
-  setM({ site: o, half, T, Tx, eased: ease.n, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, outlineCover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places: placeList(OV, WD, o, half), wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo) });
+  setM({ site: o, half, area: inside ? area : null, T, Tx, eased: ease.n, T0: Tn, sea: seaMask, A, rep, cache: {}, lay, buildings, trees, cover, outlineCover, s2: S2, s2w: W, lc, extra: {}, landmarks, chm: CH, chmNote, lod2, roofs: roofN, hist: H, ghsl: G, bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo) });
   M.groups = groupBuildings(M.buildings);   // the pieces of one building as one object, from here on
   M.interval = autoInterval(rep.relief);
   applyEdits();
   buildScene();
   step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
   report(); legend(); scaleOptions(true); updateSun(); drawRose(); printNote();
-  try { layoutAfterBuild(); } catch (e) { console.error(e); }   // never leave the progress card up
+  try { layoutAfterBuild(opts.stay); } catch (e) { console.error(e); }   // never leave the progress card up
   document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true; $('xPreview').disabled = false; $('xPreview').checked = false; $('printPrevNote').hidden = true;
   pickOutline(); if (picking) pickMode(false);
   const osmGone = needOsm && (!jo || jo.failed.length), miss = [j || !needOsm ? '' : 'OpenStreetMap and Overture', S2 || !want.s ? '' : 'Sentinel-2'].filter(Boolean);

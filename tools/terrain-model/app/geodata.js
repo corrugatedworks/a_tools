@@ -1,16 +1,17 @@
 // Site Model: files for GIS and Google Earth. The list of parts is in ../app.js.
 import './print3d.js';   // first, so that the parts run in the order of ../app.js
-import { $, M, SIZE } from './site.js';
+import { $, M, modelText, MS } from './site.js';
+import { cells, contours, CUT, cutPolys, nodes } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, imgCredit, lcRamp, MAPS, paint, slrClasses, slrLevels } from './paint.js';
 import { ha } from './report.js';
-import { base, clipLine, clipSquare } from './export.js';
+import { base, clipLine, clipSquare, whiteOut } from './export.js';
 import { isOwn, PARCEL } from './files.js';
 
-export function geoTiff(arr) {
-  const T = M.T, n = T.n, Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half - T.step / 2, M.half + T.step / 2);
+export function geoTiff(arr) {   // no value outside a drawn area
+  const T = M.T, n = T.n, ins = nodes(n, M.half), Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half - T.step / 2, M.half + T.step / 2);
   const dLng = T.step / ATUtm.mpd(M.site.lat)[0], dLat = T.step / ATUtm.mpd(M.site.lat)[1], data = new Float32Array(n * n);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = arr[(n - 1 - j) * n + i];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = (n - 1 - j) * n + i; data[j * n + i] = ins && !ins[k] ? -9999 : arr[k]; }
   return ATExport.geotiff(data, n, n, nw.lng, nw.lat, dLng, dLat);
 }
 // The map on the ground as values: node grids (row 0 south) or cell grids (row 0 north); classes as codes 1, 2, ...
@@ -29,31 +30,31 @@ export function mapValues(kind) {
 }
 // A cell grid (row 0 north) as a GeoTIFF in WGS 84.
 export function geoTiffCells(arr, n) {
-  const Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half, M.half), st = 2 * M.half / n;
-  return ATExport.geotiff(Float32Array.from(arr, v => (isNaN(v) ? -9999 : v)), n, n, nw.lng, nw.lat, st / ATUtm.mpd(M.site.lat)[0], st / ATUtm.mpd(M.site.lat)[1]);
+  const Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half, M.half), st = 2 * M.half / n, ins = cells(n, M.half);
+  return ATExport.geotiff(Float32Array.from(arr, (v, q) => (isNaN(v) || (ins && !ins[q]) ? -9999 : v)), n, n, nw.lng, nw.lat, st / ATUtm.mpd(M.site.lat)[0], st / ATUtm.mpd(M.site.lat)[1]);
 }
 // Outlines of the flood bands, catchments and sea level rise, as polygons in local metres (cached per model).
 export function slrPolys(sel) {
   const key = 'slrp' + sel; if (M.cache[key]) return M.cache[key];
-  return (M.cache[key] = M.sea ? slrLevels(sel).map(l => ({ ...l, polys: ATTerrain.plateRegions(M.T0, 0.5, Float32Array.from(ATTerrain.inundate(M.T0, M.sea, l.rise))) })) : []);
+  return (M.cache[key] = M.sea ? slrLevels(sel).map(l => ({ ...l, polys: cutPolys(ATTerrain.plateRegions(M.T0, 0.5, Float32Array.from(ATTerrain.inundate(M.T0, M.sea, l.rise)))) })) : []);
 }
 export function analysisPolys() {
   if (M.cache.polys) return M.cache.polys;
   const T = M.T0, N = T.z.length, A = M.A, neg = new Float32Array(N);
   for (let k = 0; k < N; k++) neg[k] = M.sea && M.sea[k] ? -1e5 : -A.hand[k];
-  const flood = [1, 2, 5].map(L => ({ level: L, polys: ATTerrain.plateRegions(T, -L, neg) }));
-  const basins = A.basins.map(b => { const ind = new Float32Array(N); for (let k = 0; k < N; k++) ind[k] = A.basin[k] === b.id ? 1 : 0; return { ...b, polys: ATTerrain.plateRegions(T, 0.5, ind) }; });
+  const flood = [1, 2, 5].map(L => ({ level: L, polys: cutPolys(ATTerrain.plateRegions(T, -L, neg)) }));
+  const basins = A.basins.map(b => { const ind = new Float32Array(N); for (let k = 0; k < N; k++) ind[k] = A.basin[k] === b.id ? 1 : 0; return { ...b, polys: cutPolys(ATTerrain.plateRegions(T, 0.5, ind)) }; });
   return (M.cache.polys = { flood, basins, slr: ['2050', '2100'].flatMap(slrPolys) });
 }
 // Land cover outlines (nine classes) and, once read, the change and burn outlines (cached per model).
 export function lcPolys() {
   if (!M.lc) return [];
-  return M.cache.lcPolys || (M.cache.lcPolys = ATCover.vectorize(M.lc, { minArea: Math.max(150, SIZE * SIZE / 1e5) }));
+  return M.cache.lcPolys || (M.cache.lcPolys = ATCover.vectorize(M.lc, { minArea: Math.max(150, MS() * MS() / 1e5) }).map(c => ({ ...c, polys: cutPolys(c.polys) })).filter(c => c.polys.length));
 }
 export function extraPolys(kind) {
   const r = M.extra[kind]; if (!r || !r.cls) return [];
   const key = 'xp' + kind; if (M.cache[key] && M.cache[key].r === r) return M.cache[key].p;
-  const p = ATCover.regions(r, [1, 2, 3, 4, 5], { minArea: Math.max(200, SIZE * SIZE / 5e4) }).map(g => ({ ...g, name: MAPS[kind].labels[g.id - 1] }));
+  const p = ATCover.regions(r, [1, 2, 3, 4, 5], { minArea: Math.max(200, MS() * MS() / 5e4) }).map(g => ({ ...g, polys: cutPolys(g.polys), name: MAPS[kind].labels[g.id - 1] })).filter(g => g.polys.length);
   M.cache[key] = { r, p }; return p;
 }
 export function geoJson() { const g = geoFeatures(); return JSON.stringify({ type: 'FeatureCollection', name: base(), attribution: g.attribution, features: g.features }); }
@@ -61,7 +62,7 @@ function geoFeatures() {
   const Lc = ATUtm.local(M.site), ll = p => { const g = Lc.ll(p[0], p[1]); return [+g.lng.toFixed(7), +g.lat.toFixed(7)]; }, F = [], half = M.half;
   const ring = r => { const c = r.map(ll); c.push(c[0]); return c; };
   const ci = contourInterval() || M.interval;
-  ATTerrain.contours(M.Tx, ci).forEach(l => F.push({ type: 'Feature', properties: { layer: 'contour', elevation: l.z, index: Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6 }, geometry: { type: 'LineString', coordinates: l.pts.map(ll) } }));
+  contours(M.Tx, ci).forEach(l => F.push({ type: 'Feature', properties: { layer: 'contour', elevation: l.z, index: Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6 }, geometry: { type: 'LineString', coordinates: l.pts.map(ll) } }));
   M.lay.roads.forEach(r => clipLine(r.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: r.car ? 'road' : 'path', highway: r.kind, name: r.name, width: r.width, bridge: r.bridge, tunnel: r.tunnel }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   (M.lay.metro || []).forEach(r => clipLine(r.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'metro', line: r.line, name: r.name, ref: r.ref, level: r.layer }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
@@ -84,7 +85,7 @@ function geoFeatures() {
 // Shapefiles (WGS 84) of every layer, zipped with a note on the sources.
 export async function shapeZip() {
   const g = geoFeatures(), files = ATGis.shapefiles(g.features, base() + '_');
-  files.push({ name: 'README.txt', data: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square.\r\nOne shapefile per layer, WGS 84 (EPSG:4326), attributes in UTF-8.\r\nflood_zone: ground at most hand_max_m above the nearest stream, lake or sea (screening, not an official flood map).\r\nsea_level_rise: IPCC AR6 global mean sea level rise against 1995-2014, land connected to the sea.\r\nData: ${g.attribution}.\r\n` });
+  files.push({ name: 'README.txt', data: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${modelText()}.\r\nOne shapefile per layer, WGS 84 (EPSG:4326), attributes in UTF-8.\r\nflood_zone: ground at most hand_max_m above the nearest stream, lake or sea (screening, not an official flood map).\r\nsea_level_rise: IPCC AR6 global mean sea level rise against 1995-2014, land connected to the sea.\r\nData: ${g.attribution}.\r\n` });
   return ATGis.zip(files);
 }
 // Google Earth: buildings extruded to their heights, roads, water, flow lines, the flood and catchment outlines and
@@ -101,13 +102,13 @@ export async function kmz() {
   const style = (id, line, fill) => `<Style id="${id}"><LineStyle><color>${line[0]}</color><width>${line[1]}</width></LineStyle><PolyStyle>${fill ? `<color>${fill}</color>` : '<fill>0</fill>'}</PolyStyle></Style>`;
   const AP = analysisPolys(), half = M.half;
   const nw = Lc.ll(-h, h), se = Lc.ll(h, -h);
-  const png = new Uint8Array(await (await new Promise(r => paint(2048, { trees: true, buildings: false }).toBlob(r, 'image/png'))).arrayBuffer());
+  const png = new Uint8Array(await (await new Promise(r => whiteOut(paint(2048, { trees: true, buildings: false }), null).toBlob(r, 'image/png'))).arrayBuffer());
   const doc = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(base())}</name><open>1</open>
 <description>a_tools Site Model. ${esc(geoFeatures().attribution)}.</description>
 ${style('site', ['ff3d55c8', 2])}${style('bld', ['ff6b6b6b', 1], 'ffece8e0')}${style('road', ['ffffffff', 2])}${style('path', ['ffcfd8dc', 1])}${style('water', ['ffc2885a', 1], '99d6b07a')}${style('stream', ['ffc2885a', 2])}${style('flow', ['ffe0b070', 2])}${style('flood', ['ffa06a2f', 1], '66a06a2f')}${style('basin', ['ff5a7a4a', 2])}${style('slr', ['ff90662f', 1], '5590662f')}${lcRamp().map((c, i) => style('lc' + (i + 1), ['ff' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3), 1], '99' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3))).join('')}
 <GroundOverlay><name>Plan (${esc($('mapOn').selectedOptions[0].text)})</name><Icon><href>files/plan.png</href></Icon><LatLonBox><north>${nw.lat.toFixed(7)}</north><south>${se.lat.toFixed(7)}</south><east>${se.lng.toFixed(7)}</east><west>${nw.lng.toFixed(7)}</west></LatLonBox></GroundOverlay>
-${pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co([[-h, -h], [h, -h], [h, h], [-h, h]])}</coordinates></LineString>`, `Site square ${SIZE} m`)}
+${pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co(CUT || [[-h, -h], [h, -h], [h, h], [-h, h]])}</coordinates></LineString>`, M.area ? 'Site area, ' + modelText() : `Site square ${MS()} m`)}
 ${folder('Buildings', M.buildings.map(b => pm('bld', poly(b, b.z1 - b.z0, true), `${(b.tags && b.tags.name) || 'Building'} · ${Math.round(b.z1 - b.z0)} m`)).join(''))}
 ${folder('Roads', M.lay.roads.filter(r => !r.tunnel).flatMap(r => clipLine(r.pts, half).map(pts => pm(r.car ? 'road' : 'path', line(pts), r.name || r.kind))).join(''))}
 ${folder('Water', [...M.lay.sea, ...M.lay.water].map(pg => pm('water', poly({ outer: clipSquare(pg.outer, half), holes: pg.holes.map(r => clipSquare(r, half)).filter(r => r.length > 2) }, 0), pg.name || 'Water')).join('') + M.lay.waterways.filter(w => !w.tunnel).flatMap(w => clipLine(w.pts, half).map(pts => pm('stream', line(pts), w.name || w.kind))).join(''))}
@@ -123,6 +124,6 @@ ${folder('Sea level rise 2100 (IPCC AR6)', AP.slr.filter(l => l.year === 2100).f
   return ATGis.zip([{ name: 'doc.kml', data: doc }, { name: 'files/plan.png', data: png }]);
 }
 export function kml() {
-  const Lc = ATUtm.local(M.site), h = M.half, c = [[-h, -h], [h, -h], [h, h], [-h, h], [-h, -h]].map(p => { const g = Lc.ll(p[0], p[1]); return `${g.lng.toFixed(7)},${g.lat.toFixed(7)},0`; }).join(' ');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${base()}</name><Placemark><name>Site square ${SIZE} m</name><Style><LineStyle><color>ff3d55c8</color><width>2</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style><Polygon><outerBoundaryIs><LinearRing><coordinates>${c}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark><Placemark><name>${(M.site.name || 'Site').replace(/[<&]/g, '')}</name><Point><coordinates>${M.site.lng},${M.site.lat},0</coordinates></Point></Placemark></Document></kml>\n`;
+  const Lc = ATUtm.local(M.site), h = M.half, R = CUT || [[-h, -h], [h, -h], [h, h], [-h, h]], c = [...R, R[0]].map(p => { const g = Lc.ll(p[0], p[1]); return `${g.lng.toFixed(7)},${g.lat.toFixed(7)},0`; }).join(' ');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${base()}</name><Placemark><name>${M.area ? 'Site area, ' + modelText() : `Site square ${MS()} m`}</name><Style><LineStyle><color>ff3d55c8</color><width>2</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style><Polygon><outerBoundaryIs><LinearRing><coordinates>${c}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark><Placemark><name>${(M.site.name || 'Site').replace(/[<&]/g, '')}</name><Point><coordinates>${M.site.lng},${M.site.lat},0</coordinates></Point></Placemark></Document></kml>\n`;
 }

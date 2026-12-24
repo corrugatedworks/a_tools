@@ -2,7 +2,8 @@
 import './paint.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, M, rad, seg, segVal, site, SIZE } from './site.js';
+import { boundsOf, CUT, cutMesh } from './area.js';
+import { $, M, rad, seg, segVal, site, MS } from './site.js';
 import { contourInterval } from './build.js';
 import { lodTris, paint, sty, viewBg } from './paint.js';
 import { drawNames } from './labels.js';
@@ -62,12 +63,14 @@ export function buildScene() {
   disposeGroup(world); parts = {};
   const st = sty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
   const T = M.T, half = M.half, n = T.n, vx = VX();
-  M.zRef = T.min; M.plinth = Math.max(3, SIZE * 0.025);
+  M.box = CUT ? boundsOf(CUT) : [-half, half, -half, half]; M.zRef = T.min; M.plinth = Math.max(3, MS() * 0.025);
   const zr = v => (v - M.zRef) * vx;
   // Ground.
-  const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx = new Uint32Array((n - 1) * (n - 1) * 6);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; pos[3 * k] = -half + i * T.step; pos[3 * k + 1] = -half + j * T.step; pos[3 * k + 2] = zr(T.z[k]); uv[2 * k] = i / (n - 1); uv[2 * k + 1] = j / (n - 1); }
+  let pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx = new Uint32Array((n - 1) * (n - 1) * 6);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; pos[3 * k] = -half + i * T.step; pos[3 * k + 1] = -half + j * T.step; pos[3 * k + 2] = T.z[k]; uv[2 * k] = i / (n - 1); uv[2 * k + 1] = j / (n - 1); }
   let q = 0; for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i, b = a + 1, c = a + n + 1, d = a + n; idx[q++] = a; idx[q++] = b; idx[q++] = c; idx[q++] = a; idx[q++] = c; idx[q++] = d; }
+  if (CUT) { const c = M.cache.ground || (M.cache.ground = cutMesh({ pos, idx })); pos = Float32Array.from(c.pos); idx = c.idx; uv = new Float32Array(pos.length / 3 * 2); for (let k = 0; k < uv.length / 2; k++) { uv[2 * k] = (pos[3 * k] + half) / (2 * half); uv[2 * k + 1] = (pos[3 * k + 1] + half) / (2 * half); } }
+  for (let k = 2; k < pos.length; k += 3) pos[k] = zr(pos[k]);
   const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); gg.setIndex(new THREE.BufferAttribute(idx, 1)); gg.computeVertexNormals();
   const tex = new THREE.CanvasTexture(paint(Math.min(4096, renderer.capabilities.maxTextureSize)));
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); tex.generateMipmaps = true;
@@ -87,7 +90,7 @@ export function buildScene() {
   // Place names, and a pale sea surface over the sea floor.
   parts.labels = placeLabels(); parts.labels.visible = $('sLabels').checked; world.add(parts.labels);
   if (M.bathy) {
-    const sg = new THREE.PlaneGeometry(2 * half, 2 * half); sg.translate(0, 0, (0 - M.zRef) * vx);
+    const sg = CUT ? new THREE.ShapeGeometry(new THREE.Shape(CUT.map(p => new THREE.Vector2(p[0], p[1])))) : new THREE.PlaneGeometry(2 * half, 2 * half); sg.translate(0, 0, (0 - M.zRef) * vx);
     parts.sea = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: st.water, transparent: true, opacity: 0.45, roughness: 0.3, depthWrite: false, clippingPlanes: [clip] }));
     parts.sea.renderOrder = 2; world.add(parts.sea);
   }
@@ -95,7 +98,7 @@ export function buildScene() {
   parts.paths = sunPaths(); parts.paths.visible = $('sPaths').checked; world.add(parts.paths);
   sun.target.position.set(0, 0, 0);
   const sc = sun.shadow.camera, r = half * 1.6; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = half * 10; sc.updateProjectionMatrix();
-  sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = SIZE / 2000;
+  sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = MS() / 2000;
   if (sun.shadow.map && sun.shadow.map.width !== 4096) { sun.shadow.map.dispose(); sun.shadow.map = null; }   // made at 512 px before the first model: make it again at the new size
   renderer.shadowMap.enabled = $('sShadow').checked;
   clearPins(); select(null);
@@ -105,6 +108,11 @@ export function buildScene() {
 }
 function plinthGeometry() {
   const T = M.T, n = T.n, half = M.half, vx = VX(), zb = -M.plinth, P = [], zr = v => (v - M.zRef) * vx;
+  if (CUT) {   // walls along the edge of a drawn area, and its floor
+    const { pos, rim } = M.cache.ground, at = k => [pos[3 * k], pos[3 * k + 1], zr(pos[3 * k + 2])]; rim.forEach(([a, b]) => { const A = at(a), B = at(b); P.push(A[0], A[1], zb, B[0], B[1], zb, ...B, A[0], A[1], zb, ...B, ...A); });
+    ATModel.cap([CUT], zb, false).forEach(t => t.forEach(v => P.push(v[0], v[1], v[2])));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
+  }
   const edge = (pts) => { for (let i = 0; i + 1 < pts.length; i++) { const [ax, ay, az] = pts[i], [bx, by, bz] = pts[i + 1]; P.push(ax, ay, zb, bx, by, zb, bx, by, bz, ax, ay, zb, bx, by, bz, ax, ay, az); } };
   const E = (i, j) => [-half + i * T.step, -half + j * T.step, zr(T.z[j * n + i])];
   edge([...Array(n)].map((_, i) => E(i, 0))); edge([...Array(n)].map((_, j) => E(n - 1, j)));
@@ -224,18 +232,16 @@ export function drawRose() {
 function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }
 const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#c9c4b9' : '#55524c';
 function frame() {
-  const gr = new THREE.Group(), half = M.half, zb = -M.plinth, P = [], d = SIZE * 0.03, ink = frameInk();
-  const every = SIZE <= 300 ? 50 : SIZE <= 600 ? 100 : SIZE <= 1400 ? 250 : SIZE <= 2600 ? 500 : 1000, few = phone(), fmt = v => v >= 1000 ? +(v / 1000).toFixed(2) + ' km' : Math.round(v) + ' m';
-  const put = (t, x, y, z) => { const s = label(t, ink); s.position.set(x, y, z); gr.add(s); }, shown = v => !few || v === 0 || v + every > SIZE + 1e-6;
-  for (let v = 0; v <= SIZE + 1e-6; v += every) {
-    const q = -half + v; P.push(q, -half - d * 0.3, zb, q, -half - d, zb, half + d * 0.3, q, zb, half + d, q, zb);
-    if (shown(v)) { put(fmt(v), q, -half - d * 2, zb); if (v > 0) put(fmt(v), half + d * 2.2, q, zb); }
-  }
-  P.push(-half, -half - d * 0.6, zb, half, -half - d * 0.6, zb, half + d * 0.6, -half, zb, half + d * 0.6, half, zb);
+  const gr = new THREE.Group(), [W, E, S, N] = M.box, side = Math.max(E - W, N - S), zb = -M.plinth, P = [], d = side * 0.03, ink = frameInk();
+  const every = side <= 120 ? 20 : side <= 300 ? 50 : side <= 600 ? 100 : side <= 1400 ? 250 : side <= 2600 ? 500 : 1000, few = phone(), fmt = v => v >= 1000 ? +(v / 1000).toFixed(2) + ' km' : Math.round(v) + ' m';
+  const put = (t, x, y, z) => { const s = label(t, ink); s.position.set(x, y, z); gr.add(s); }, shown = (v, len) => !few || v === 0 || v + every > len + 1e-6;
+  for (let v = 0; v <= E - W + 1e-6; v += every) { P.push(W + v, S - d * 0.3, zb, W + v, S - d, zb); if (shown(v, E - W)) put(fmt(v), W + v, S - d * 2, zb); }
+  for (let v = 0; v <= N - S + 1e-6; v += every) { P.push(E + d * 0.3, S + v, zb, E + d, S + v, zb); if (v > 0 && shown(v, N - S)) put(fmt(v), E + d * 2.2, S + v, zb); }
+  P.push(W, S - d * 0.6, zb, E, S - d * 0.6, zb, E + d * 0.6, S, zb, E + d * 0.6, N, zb);
   // Height axis at the north-west corner, in metres above sea level.
-  const vx = VX(), T = M.T, minGap = SIZE * 0.035 / vx, hs = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000].find(s => (T.max - T.min) / s <= (few ? 3 : 6) && s >= minGap) || 5000, top = T.max + hs * 0.5;
-  P.push(-half - d * 0.6, half, zb, -half - d * 0.6, half, (top - M.zRef) * vx);
-  for (let h = Math.ceil(T.min / hs) * hs; h <= top; h += hs) { const z = (h - M.zRef) * vx; P.push(-half - d * 0.6, half, z, -half - d, half, z); put(Math.round(h * 10) / 10 + ' m', -half - d * 2.4, half, z); }
+  const vx = VX(), T = M.T, minGap = side * 0.035 / vx, hs = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000].find(s => (T.max - T.min) / s <= (few ? 3 : 6) && s >= minGap) || 5000, top = T.max + hs * 0.5;
+  P.push(W - d * 0.6, N, zb, W - d * 0.6, N, (top - M.zRef) * vx);
+  for (let h = Math.ceil(T.min / hs) * hs; h <= top; h += hs) { const z = (h - M.zRef) * vx; P.push(W - d * 0.6, N, z, W - d, N, z); put(Math.round(h * 10) / 10 + ' m', W - d * 2.4, N, z); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: ink })));
   return gr;
@@ -258,8 +264,9 @@ export const DIR0 = new THREE.Vector3(-0.55, -0.83, 0.72), dirNow = () => (mv ? 
 export const faceOn = () => { const d = dirNow(); return Math.abs(d.z) < 0.03 && (Math.abs(d.x) < 0.03 || Math.abs(d.y) < 0.03); };
 // The corners of what has to be seen: the model with its base, its marks, the frame of a print, the plates pulled apart.
 function corners() {
-  const H = M.half, la = laserOn(), pr = printOn(), vx = la ? +$('lVx').value || 1 : VX(), rel = (M.T.max - M.T.min) * vx, up = la ? +$('lGap').value * 2.2 * H : 0, m = pr ? ($('xFrame').checked ? H * 0.14 : 0) : la || !$('sGrid').checked ? 0 : H * 0.13, z1 = rel + H * 0.08 + up, out = [];
-  for (const x of [-H - m, H + m]) for (const y of [-H - m, H + m]) for (const z of [-M.plinth, x < 0 && y < 0 ? z1 * 0.75 : z1]) out.push(new THREE.Vector3(x, y, z));
+  const H = M.half, la = laserOn(), pr = printOn(), vx = la ? +$('lVx').value || 1 : VX(), rel = (M.T.max - M.T.min) * vx, up = la ? +$('lGap').value * 2.2 * H : 0, m = pr ? ($('xFrame').checked ? H * 0.14 : 0) : la || !$('sGrid').checked ? 0 : H * 0.13, z1 = Math.max(rel + H * 0.08, la || pr ? 0 : M.buildings.reduce((a, b) => Math.max(a, (b.z0 - M.zRef) * vx + b.z1 - b.z0), 0)) + up, out = [];
+  const [bw, be, bs, bn] = la || pr ? [-H, H, -H, H] : M.box;
+  for (const x of [bw - m, be + m]) for (const y of [bs - m, bn + m]) for (const z of [-M.plinth, x < 0 && y < 0 ? z1 * 0.75 : z1]) out.push(new THREE.Vector3(x, y, z));
   return { pts: out, mid: new THREE.Vector3(0, 0, rel / 2 + up / 2) };
 }
 // Looks from a direction, as near as shows the whole model, clear of the bar under the view.

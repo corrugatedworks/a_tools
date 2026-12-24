@@ -11,6 +11,8 @@
 //                            shared link
 //   browser-site-cases.js    Site Model, own builds: heights by hand, tree heights, the Netherlands, trees off
 //                            sports grounds
+//   browser-site-area.js     Site Model, the Place page: an area drawn on the map and the model cut to it, search, your
+//                            own files, the question before the page is left
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
 //                            hand; Precedents
 const { chromium, failed } = require('./browser-shared.js');
@@ -23,6 +25,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-exports.js')(site);
   await require('./browser-site-view.js')(site);
   await require('./browser-site-cases.js')(browser);
+  await require('./browser-site-area.js')(browser);
   await require('./browser-late.js')(browser);
 
   await browser.close();

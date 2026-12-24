@@ -1,15 +1,18 @@
 // Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
 import { app, ic, msg, narrow } from './frame.js';
+import { areaText, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
 import { laserInfo } from './laser.js';
 import { queueHash } from './files.js';
-import { buildState } from './layout.js';
+import { buildState, buildSum } from './layout.js';
 
 export const $ = id => document.getElementById(id);
 export const rad = Math.PI / 180;
 export let site = ATools.getSite() || { lat: 40.1467, lng: 26.4086, name: 'Çanakkale' };
-export let SIZE = 1000, DETAIL = 801;
+export let SIZE = 1000, DETAIL = 801, AREA = null;   // AREA: a drawn shape (area.js); null for a square of SIZE metres
 export let M = null;   // the built model
+export const MS = () => (M ? 2 * M.half : SIZE);   // the side of the square around the model, or of the one to build
+export const modelText = () => (M && M.area ? areaText(M.area) : `${MS()} m square`);
 export const PRINT = new Set();   // buildings to 3D print (ids), picked for the laser files
 export let picking = false;
 
@@ -24,16 +27,19 @@ pick.zoomControl.setPosition('bottomright');
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#b8452c', fillOpacity: 1 }).addTo(pick);
 // The area that will be built: a dashed outline in the accent colour with a light fill.
 const areaInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#e07a5c' : '#b8452c';
-export const square = L.rectangle([[0, 0], [0, 0]], { color: areaInk(), weight: 2.5, fill: true, fillOpacity: 0.09, dashArray: '9 7' }).addTo(pick);
+export const square = L.polygon([[0, 0], [0, 1], [1, 0]], { color: areaInk(), weight: 2.5, fill: true, fillOpacity: 0.09, dashArray: '9 7' }).addTo(pick);
 window.addEventListener('atools:theme', () => { square.setStyle({ color: areaInk() }); marker.setStyle({ fillColor: areaInk() }); });
+// The credit of the map stands over the start card on a phone, whatever its height is.
+new ResizeObserver(() => pick.getContainer().style.setProperty('--card', Math.max(0, $('start').offsetHeight - 10) + 'px')).observe($('start'));
 // Shows the whole area in the part of the map that the start card leaves free.
 export function fitMap() {
-  const c = $('start'), st = app.classList.contains('start') && !c.hidden, h = pick.getContainer().clientHeight; pick.getContainer().style.setProperty('--card', c.offsetHeight - 14 + 'px');
+  const c = $('start'), st = app.classList.contains('start') && !c.hidden, h = pick.getContainer().clientHeight; 
   pick.fitBounds(square.getBounds(), { animate: false, ...(!st ? { padding: [40, 40] } : narrow() ? { paddingTopLeft: [16, 16], paddingBottomRight: [16, Math.min(c.offsetHeight + 16, h - 90)] } : { paddingTopLeft: [c.offsetLeft + c.offsetWidth + 40, 40], paddingBottomRight: [60, 40] }) });
 }
 function drawSquare() {
-  const h = SIZE / 2, Lc = ATUtm.local(site), a = Lc.ll(-h, -h), b = Lc.ll(h, h);
-  square.setBounds([[a.lat, a.lng], [b.lat, b.lng]]);
+  const h = SIZE / 2, Lc = ATUtm.local(site);
+  square.setLatLngs((ringOf(AREA) || [[-h, -h], [h, -h], [h, h], [-h, h]]).map(p => Lc.ll(p[0], p[1])));
+  window.dispatchEvent(new Event('sm:area'));   // the points to drag and the boxes in the panel (draw.js)
 }
 export function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
@@ -49,15 +55,24 @@ function nationalUi() {
 }
 setSite(site, false);
 fitMap();
-pick.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
+export let drawing = '';   // the shape that is being drawn on the map (draw.js)
+export const setDrawing = v => { drawing = v; };
+pick.on('click', e => { if (!drawing) { $('found').hidden = true; setSite({ lat: e.latlng.lat, lng: e.latlng.lng }); } });
+// The places a search found: the first one is taken at once, the others stay on offer under the search box.
+function showFound(list) {
+  const el = $('found'); el.hidden = list.length < 2; el.innerHTML = list.map((f, i) => `<button type="button" data-i="${i}" data-notip>${ic('place')}<span><b></b><small></small></span></button>`).join('');
+  el.querySelectorAll('button').forEach((b, i) => { b.querySelector('b').textContent = list[i].name; b.querySelector('small').textContent = list[i].detail; b.classList.toggle('on', !i);
+    b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('q').value = list[i].name; setSite({ lat: list[i].lat, lng: list[i].lng, name: list[i].full }); fitMap(); }; });
+}
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
   const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (m) { setSite({ lat: +m[1], lng: +m[2] }); fitMap(); return; }
-  try { const s = await ATools.geocode(q); if (!s) return msg('This place was not found.', 'Check the spelling, or click the map.', { warn: 1 }); setSite(s); fitMap(); }
+  if (m) { showFound([]); if (Math.abs(+m[1]) > 85 || Math.abs(+m[2]) > 180) return msg('These coordinates are not on the map.', 'Write the latitude first and then the longitude, for example 37.3131, 40.7350.', { warn: 1 }); setSite({ lat: +m[1], lng: +m[2] }); fitMap(); return; }
+  try { const s = await ATools.geocode(q); if (!s) { showFound([]); return msg('This place was not found.', 'Check the spelling, or click the map.', { warn: 1 }); } setSite(s); showFound(s.all || []); fitMap(); }
   catch { msg('The search did not answer.', 'Try again in a minute, or click the map.', { warn: 1 }); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+$('q').addEventListener('input', () => { $('found').hidden = true; });
 
 export function seg(id, fn) {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
@@ -67,7 +82,9 @@ export function seg(id, fn) {
 export const segVal = id => (document.querySelector(`#${id} button.on`) || {}).dataset?.v;
 // The side of the square, at most 5 km (ATools.MAX_HALF is half of it); the one place where the area is set.
 const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2); };
-seg('size', v => { setSize(v); drawSquare(); fitMap(); scaleOptions(); isoLink(); });
+// A drawn shape, or null for a square of v metres.
+export function setArea(a, v = SIZE) { AREA = a; setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); drawSquare(); scaleOptions(); isoLink(); queueHash(); buildState(); buildSum(); }
+seg('size', v => { if (v !== 'more') { setArea(null, v); fitMap(); } });   // More: draw.js
 // The isometric drawing (tools/iso-map) of the same site and about the same size.
 function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/index.html?size=${[300, 500, 700, 1000].find(v => v >= Math.min(SIZE, 1000)) || 1000}`; }
 isoLink();

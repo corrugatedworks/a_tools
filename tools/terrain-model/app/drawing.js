@@ -1,6 +1,7 @@
 // Site Model: the plan drawn to scale. The list of parts is in ../app.js.
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
-import { $, M, rad, segVal, SIZE } from './site.js';
+import { $, M, modelText, rad, segVal, MS } from './site.js';
+import { contours, CUT } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
 import { sunTz } from './view.js';
@@ -17,14 +18,14 @@ const SCALES = [200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2, 5 i
 const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
 export function scaleOptions(keepLaser = false) {
   const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph, { legend: true }), room = Math.min(A.w, A.h);
-  const fit = SCALES.filter(s => SIZE * 1000 / s <= room), cur = +$('pScale').value;
+  const fit = SCALES.filter(s => MS() * 1000 / s <= room), cur = +$('pScale').value;
   $('pScale').innerHTML = fit.map(s => `<option value="${s}">1:${s}</option>`).join('');
   $('pScale').value = fit.includes(cur) ? cur : fit[0];
   // Laser: scales that give a 80–1000 mm model; by default the largest model that fits the sheet in one piece.
   const lf = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000], lc = +$('lScale').value || 0, [W, H] = sheetWH('lSheet');
-  const ok = lf.filter(s => SIZE * 1000 / s <= 1000 && SIZE * 1000 / s >= 80);
-  $('lScale').innerHTML = ok.map(s => `<option value="${s}">1:${s} · ${Math.round(SIZE * 1000 / s)} mm</option>`).join('');
-  const fitSheet = ok.find(s => SIZE * 1000 / s <= Math.min(W, H) - 10) || ok[ok.length - 1];
+  const ok = lf.filter(s => MS() * 1000 / s <= 1000 && MS() * 1000 / s >= 80);
+  $('lScale').innerHTML = ok.map(s => `<option value="${s}">1:${s} · ${Math.round(MS() * 1000 / s)} mm</option>`).join('');
+  const fitSheet = ok.find(s => MS() * 1000 / s <= Math.min(W, H) - 10) || ok[ok.length - 1];
   $('lScale').value = keepLaser && ok.includes(lc) ? lc : fitSheet;
   if (document.querySelector('.dl[data-tab="laser"]').hidden) laserUi(); else laserInfo();   // the plates take seconds on a dense site: they wait for their tab
 }
@@ -32,15 +33,15 @@ $('pPaper').addEventListener('change', () => scaleOptions(true));
 $('pOrient').addEventListener('change', () => scaleOptions(true));
 scaleOptions();
 export function planSvg() {
-  const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = SIZE * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
+  const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = MS() * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
   const PA = ATSheet.area(pw, ph, { legend: true }), ox = +(PA.x + (PA.w - side) / 2).toFixed(2), oy = +(PA.y + (PA.h - side) / 2).toFixed(2), X = x => (ox + (x + half) * mm).toFixed(2), Y = y => (oy + (half - y) * mm).toFixed(2);
   const d = r => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('');
   const dp = pg => [pg.outer, ...(pg.holes || [])].map(r => d(r) + 'Z').join('');
   const layerG = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
-  const L = M.lay, ci = contourInterval() || M.interval, lines = ATTerrain.contours(M.Tx, ci);
+  const L = M.lay, ci = contourInterval() || M.interval, lines = contours(M.Tx, ci);
   const isIdx = z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
   let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" data-area="${ox} ${oy} ${side.toFixed(2)} ${side.toFixed(2)}" font-family="Inter, Arial, sans-serif">\n`;
-  s += `<defs><clipPath id="sq"><rect x="${ox}" y="${oy}" width="${side}" height="${side}"/></clipPath></defs>\n`;
+  s += `<defs><clipPath id="sq">${CUT ? `<path d="${d(CUT)}Z"/>` : `<rect x="${ox}" y="${oy}" width="${side}" height="${side}"/>`}</clipPath></defs>\n`;
   s += layerG('Sheet', titleBlock(pw, ph, scale, ci, st));
   s += `<g clip-path="url(#sq)">\n`;
   s += layerG('Ground', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="${st.ground}"/>`);
@@ -85,13 +86,14 @@ export function planSvg() {
   s += layerG('Contour labels', labels.join(''), `font-size="2" fill="#6b6355" text-anchor="middle" stroke="#ffffff" stroke-width="0.6" paint-order="stroke"`);
   s += '</g>\n';
   // Frame, ticks every grid step with local metres.
-  const gs = [50, 100, 200, 250, 500, 1000].find(v => SIZE / v <= 10), tk = [];
-  for (let v = 0; v <= SIZE + 1e-6; v += gs) {
+  const gs = [50, 100, 200, 250, 500, 1000].find(v => MS() / v <= 10), tk = [];
+  for (let v = 0; v <= MS() + 1e-6; v += gs) {
     const p = ox + v * mm, q = oy + side - v * mm;
     tk.push(`<path d="M${p.toFixed(2)},${oy + side} v2 M${p.toFixed(2)},${oy} v-2 M${ox},${q.toFixed(2)} h-2 M${ox + side},${q.toFixed(2)} h2"/>`);
     tk.push(`<text x="${p.toFixed(2)}" y="${oy + side + 5}" text-anchor="middle" stroke="none">${v}</text>`);
   }
-  s += layerG('Frame', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="none" stroke-width="0.35"/>` + tk.join(''), `stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"`);
+  if (CUT) s += layerG('Edge of the area', `<path d="${d(CUT)}Z"/>`, 'fill="none" stroke="#1b1b19" stroke-width="0.35" stroke-linejoin="round"');
+  s += layerG('Frame', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="none" stroke-width="${CUT ? 0.12 : 0.35}"/>` + tk.join(''), `stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"`);
   return s + '</svg>\n';
 }
 // Names on the plan in vector: dots, leaders and text with a white halo (0.22 mm a screen pixel), the same layout.
@@ -115,7 +117,7 @@ function titleBlock(pw, ph, scale, ci, st) {
   const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 132})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
   lg += '</g>'; lh += 43;
   const src = [`Elevation: ${M.T.src}${demCredit() ? ', ' + demCredit() : ''}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : '', ownCredit(), coverClause()].filter(Boolean).join('; ');
-  const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · site plan', title: M.site.name || 'Site', subtitle: `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square. Contours every ${ci} m, every fifth labelled (m above sea level).`,
+  const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · site plan', title: M.site.name || 'Site', subtitle: `${M.area ? modelText() : (MS() >= 1000 ? MS() / 1000 + ' km' : MS() + ' m') + ' square'}. Contours every ${ci} m, every fifth labelled (m above sea level).`,
     site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, legend: lg, legendW: 80, legendH: lh, paper: '#ffffff',
     notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, 'Ticks on the frame: local metres from the south-west corner.'],
     sources: src + '. Made with a_tools.' });

@@ -3,7 +3,9 @@
 // The code is in app/, one file per topic. The parts run as one program, in this order:
 //   tips.js     the explanation of every option, shown on hover, on focus and with a long press
 //   frame.js    icons, messages, windows, tooltips, buttons that stand for a list, the panel's size, undo
-//   site.js     shared state (site, SIZE, DETAIL, M = the built model), site picker, progress card
+//   area.js     areas that are not a square (circle, polygon, rectangle): their size and code in links, and cutting
+//               lines, polygons and the ground to them
+//   site.js     shared state (site, SIZE, AREA, DETAIL, M = the built model), site picker, progress card
 //   build.js    Build model: loads every source, puts the model together (M); water history; sources that did not
 //               answer, Retry and the late OpenStreetMap answer; coverage of the building outlines
 //   paint.js    looks (Clay, Atlas, Ink, Satellite) and map colours, 3DBAG buildings, the plan painted on the
@@ -19,6 +21,7 @@
 //   drawing.js  plan drawing to scale (.svg, .pdf, print)
 //   laser.js    laser plates, sheets and files; buildings picked for 3D printing
 //   files.js    your files (parcel, reference model, underlay, building outlines), project file, shared link
+//   draw.js     drawing the area on the map and changing it
 //   layout.js   the four steps (Place, Explore, Report, Export) and their panel, the layers, the export pages, the
 //               default view; opens a shared link at the start
 // Each part names what it takes from the others in its import lines, and what it gives them with "export". The order
@@ -28,6 +31,7 @@ import './app/layout.js';
 // The same files once more, so that the browser fetches them all at once and not one after another.
 import './app/tips.js';
 import './app/frame.js';
+import './app/area.js';
 import './app/site.js';
 import './app/build.js';
 import './app/paint.js';
@@ -42,3 +46,4 @@ import './app/geodata.js';
 import './app/drawing.js';
 import './app/laser.js';
 import './app/files.js';
+import './app/draw.js';

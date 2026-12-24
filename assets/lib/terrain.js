@@ -574,11 +574,12 @@ class Heap {
 }
 
 // Summary figures for the site report.
-function report(T, A) {
-  const N = T.n * T.n; let sum = 0, sl = 0; const cls = [0, 0, 0, 0, 0], asp = new Array(9).fill(0);
+function report(T, A, mask = null) {   // mask: only the points of the grid that are 1
+  const all = T.n * T.n; let N = 0, sum = 0, sl = 0; const cls = [0, 0, 0, 0, 0], asp = new Array(9).fill(0);
   const b = [5, 10, 15, 25];   // slope classes in percent: 0–5 flat, 5–10 gentle, 10–15 moderate, 15–25 steep, >25 very steep
-  for (let k = 0; k < N; k++) {
-    sum += T.z[k]; const p = Math.tan(A.slope[k] * rad) * 100; sl += p;
+  for (let k = 0; k < all; k++) {
+    if (mask && !mask[k]) continue;
+    N++; sum += T.z[k]; const p = Math.tan(A.slope[k] * rad) * 100; sl += p;
     cls[p < b[0] ? 0 : p < b[1] ? 1 : p < b[2] ? 2 : p < b[3] ? 3 : 4]++;
     asp[A.aspect[k] < 0 || p < 3 ? 8 : Math.round(A.aspect[k] / 45) % 8]++;
   }

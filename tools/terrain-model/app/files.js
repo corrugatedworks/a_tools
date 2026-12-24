@@ -1,7 +1,8 @@
 // Site Model: your own files, the project file and the shared link. The list of parts is in ../app.js.
 import './laser.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { $, M, pick, PRINT, rad, segVal, setSite, site, SIZE, square } from './site.js';
+import { $, AREA, fitMap, M, PRINT, rad, segVal, setArea, setSite, site, SIZE } from './site.js';
+import { decode, encode, inCut } from './area.js';
 import { build, setPin } from './build.js';
 import { ensureExtra } from './paint.js';
 import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, updateSun, VX } from './view.js';
@@ -10,7 +11,7 @@ import { ha, repaint, report } from './report.js';
 import { base, saveBlob } from './export.js';
 import { laserInfo } from './laser.js';
 import { buildSum, filesStep, foldSums, glDraw, sizeText } from './layout.js';
-import { msg } from './frame.js';
+import { dlg, msg } from './frame.js';
 
 // ---------- Your files: parcel boundary, reference model, underlay (read in the browser, never uploaded) ----------
 export let PARCEL = null, REF = null, UNDER = null;
@@ -28,16 +29,16 @@ export function parcelLocal(o) {
 // The parcel another tool loaded (ATools.getParcel), when it lies within 2 km of the site.
 (() => { const sp = ATools.getParcel(); if (!sp || !sp.rings || !sp.rings[0]) return; const p0 = sp.rings[0][0], s0 = site;
   if (Math.hypot((p0[0] - s0.lat) * ATUtm.mpd(s0.lat)[1], (p0[1] - s0.lng) * ATUtm.mpd(s0.lat)[0]) < 2000) { PARCEL = { name: sp.name, rings: sp.rings, polygon: true }; setTimeout(() => { $('parcelNote').textContent = `${sp.name || 'Parcel'} (from the other tools).`; filesUi(); }, 0); } })();
-function filesUi() { $('filesClear').hidden = !(PARCEL || REF || UNDER || OWN); $('ownBox').hidden = !OWN; $('refBox').hidden = !REF; $('undBox').hidden = !UNDER; filesStep(); }
+function filesUi() { $('filesClear').hidden = !(PARCEL || REF || UNDER || OWN); $('ownParcel').hidden = !PARCEL; $('ownBox').hidden = !OWN; $('refBox').hidden = !REF; $('undBox').hidden = !UNDER; filesStep(); }
 $('fParcel').addEventListener('change', async e => {
-  const f = e.target.files[0]; if (!f) return;
+  const f = e.target.files[0]; if (!f) return; reading('parcelNote', 'ownParcel', f);
   try {
     PARCEL = await ATImport.boundary(f, M ? M.site : site); PARCEL.polygon = true;   // a parcel closes on itself
     ATools.setParcel({ name: f.name.replace(/\.\w+$/, ''), rings: PARCEL.rings, source: 'file' });   // shared with Zoning, Section, Sun Study
-    const P = parcelLocal(M ? M.site : site), h = (M ? M.half : SIZE / 2), out = P.rings.every(r => r.every(([x, y]) => Math.abs(x) > h || Math.abs(y) > h));
-    $('parcelNote').textContent = `${f.name}: ${P.rings.length} outline${P.rings.length === 1 ? '' : 's'}${P.area ? ', ' + ha(P.area) : ''}.` + (out ? ' It lies outside the square: move the site or check the coordinates (DXF: metres from the site, UTM or degrees).' : '');
+    const P = parcelLocal(M ? M.site : site), h = (M ? M.half : SIZE / 2), out = P.rings.every(r => r.every(([x, y]) => Math.abs(x) > h || Math.abs(y) > h || (M && M.area && !inCut(x, y))));
+    $('parcelNote').textContent = `${f.name}: ${P.rings.length} outline${P.rings.length === 1 ? '' : 's'}${P.area ? ', ' + ha(P.area) : ''}.` + (out ? ' It lies outside the area. Move the site to where the parcel is, or check the coordinates of the file.' : '');
     if (M) { M.parcel = P; repaint(); report(); }
-  } catch (err) { PARCEL = null; $('parcelNote').textContent = err.why || 'The file could not be read: ' + err.message; }
+  } catch (err) { PARCEL = null; unread(f, err); }
   filesUi();
 });
 // Your own building outlines (GeoJSON, KML, KMZ, DXF): read in the browser, kept in OWN as [lat, lng] rings with the height or
@@ -80,23 +81,24 @@ export function ownNoteText() {
   if (!OWN) return '';
   const n = OWN.items.length, built = M && M.from && M.from.ownBuildings != null;
   const lines = [`${OWN.name}: ${n.toLocaleString('en-US')} building outline${n === 1 ? '' : 's'}.`, OWN.crs.text];
-  if (built && M.from.ownBuildings === 0) lines.push('None of them lies inside the square. Check the coordinates above, or move the site to where the file is.');
+  if (built && M.from.ownBuildings === 0) lines.push('None of them lies inside the area. Choose another kind of coordinates below, or move the site to where the file is.');
   else if (built) { const d = M.from.ownDropped, mb = `${d.toLocaleString('en-US')} map building${d === 1 ? '' : 's'}`;
-    lines.push(`${M.from.ownBuildings.toLocaleString('en-US')} lie inside the square and are in the model; ${$('ownOnly').checked ? `${mb} ${d === 1 ? 'was' : 'were'} left out because only your file is used` : `${mb} under them ${d === 1 ? 'was' : 'were'} left out`}.`); }
+    lines.push(`${M.from.ownBuildings.toLocaleString('en-US')} lie inside the area and are in the model; ${$('ownOnly').checked ? `${mb} ${d === 1 ? 'was' : 'were'} left out because only your file is used` : `${mb} under them ${d === 1 ? 'was' : 'were'} left out`}.`); }
   else lines.push(M ? 'They are used in the model once it is rebuilt.' : 'They are used when the model is built.');
   return lines.join(' ');
 }
 async function loadOwn(f) {
+  reading('ownNote', 'ownBox', f);
   try {
     const r = await ATImport.buildings(f, M ? M.site : site, { crs: $('ownCrs').value });
     const r7 = v => Math.round(v * 1e7) / 1e7;
     OWN = { name: f.name, crs: r.crs, items: r.items.map(it => ({ ...it, rings: it.rings.map(q => q.map(([a, b]) => [r7(a), r7(b)])) })) }; OWN_FILE = f;
     msg(`${r.items.length.toLocaleString('en-US')} building outlines were read.`, f.name);
-  } catch (err) { OWN = null; OWN_FILE = null; $('ownNote').textContent = err.why || 'The file could not be read: ' + err.message; filesUi(); return; }
+  } catch (err) { OWN = null; OWN_FILE = null; $('ownNote').textContent = err.why || 'The file could not be read: ' + err.message; unread(f, err); filesUi(); return; }
   $('ownNote').textContent = ownNoteText(); filesUi(); ownChanged();
 }
 // A quick rebuild: the ground and every other answer already loaded are kept.
-function ownChanged() { if (M && !$('build').disabled) build({ redo: new Set() }); else $('ownNote').textContent = ownNoteText(); }
+function ownChanged() { if (M && !$('build').disabled) build({ redo: new Set(), stay: true }); else $('ownNote').textContent = ownNoteText(); }
 $('fOwn').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadOwn(f); });
 $('ownCrs').addEventListener('change', () => { if (OWN_FILE) loadOwn(OWN_FILE); });
 $('ownOnly').addEventListener('change', () => { if (OWN) ownChanged(); });
@@ -104,14 +106,14 @@ export function clearOwn() { OWN = null; OWN_FILE = null; $('fOwn').value = ''; 
 // The cadastral parcel at the site centre from the national parcel service (TKGM in Türkiye), read live on request.
 $('tkgmBtn').addEventListener('click', async () => {
   const a = ATOpen.national(site).find(n => n.parcel); if (!a) return;
-  $('parcelNote').textContent = 'Asking TKGM for the parcel at the site centre…';
+  $('parcelNote').textContent = 'Asking TKGM for the parcel in the middle of the area…'; $('ownParcel').hidden = false;
   try {
     const p = await a.parcel(site.lat, site.lng);
     PARCEL = { name: p.name, rings: p.rings, polygon: true, source: 'tkgm', credit: p.credit };
     ATools.setParcel({ name: p.name, rings: p.rings, source: 'tkgm' });   // shared with Zoning, Section, Sun Study
-    $('parcelNote').textContent = `TKGM parcel ${p.name}${p.place ? ', ' + p.place : ''}${p.area ? ', ' + p.area.toLocaleString('en-US') + ' m²' : ''}${p.use ? ' (' + p.use + ')' : ''}. At the site centre: move the site to take another. Check it on parselsorgu.tkgm.gov.tr.`;
+    $('parcelNote').textContent = `TKGM parcel ${p.name}${p.place ? ', ' + p.place : ''}${p.area ? ', ' + p.area.toLocaleString('en-US') + ' m²' : ''}${p.use ? ' (' + p.use + ')' : ''}. This is the parcel in the middle of the area. Move the site to get another one. Check it on parselsorgu.tkgm.gov.tr.`;
     if (M) { M.parcel = parcelLocal(M.site); repaint(); report(); }
-  } catch (e) { $('parcelNote').textContent = e.why || 'The TKGM parcel could not be read.'; }
+  } catch (e) { msg('The parcel could not be read from TKGM.', e.why || 'Try again in a minute.', { warn: 1 }); }
   filesUi();
 });
 // Reference model: OBJ and glTF through three.js loaders, Rhino through rhino3dm (meshes, and the render meshes of
@@ -161,31 +163,57 @@ export function placeRef() {
 }
 $('fRef').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
-  $('refNote').textContent = 'Reading the model…'; $('refBox').hidden = false;
+  reading('refNote', 'refBox', f);
   try {
     if (REF) { refRoot.remove(REF.inner); disposeGroup(REF.inner); }
     REF = await loadRef(f); refRoot.add(REF.inner); placeRef();
     $('refNote').textContent = `${f.name}: ${REF.size.x.toFixed(0)} × ${REF.size.y.toFixed(0)} × ${REF.size.z.toFixed(0)} m${REF.far ? ', moved from far-off coordinates to the site centre' : ''}. Shown for reference only; it is not in the downloads.${REF.note}`;
-  } catch (err) { console.error(err); REF = null; $('refNote').textContent = err.why || 'The model could not be read: ' + err.message; }
-  filesUi(); if (!REF) $('refBox').hidden = false;
+  } catch (err) { console.error(err); REF = null; unread(f, err); }
+  filesUi();
 });
 ['refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'].forEach(id => $(id).addEventListener('input', placeRef));
 $('refUp').addEventListener('change', placeRef);
 $('fUnder').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { UNDER = await ATImport.underlay(f); $('undW').value = M ? 2 * M.half : SIZE; $('undX').value = 0; $('undY').value = 0; $('undR').value = 0; repaint(); }
-  catch (err) { UNDER = null; msg('The file could not be read.', err.why || err.message, { warn: 1 }); }
+  try { UNDER = await ATImport.underlay(f); $('undNote').textContent = f.name; $('undW').value = M ? 2 * M.half : SIZE; $('undX').value = 0; $('undY').value = 0; $('undR').value = 0; repaint(); }
+  catch (err) { UNDER = null; unread(f, err); }
   filesUi();
 });
 $('undOp').addEventListener('input', () => { $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%'; repaint(); });
 ['undX', 'undY', 'undW', 'undR'].forEach(id => $(id).addEventListener('input', repaint));
-$('filesClear').addEventListener('click', () => {
-  const hadOwn = !!OWN; OWN = null; OWN_FILE = null; $('ownNote').textContent = ''; $('ownOnly').checked = false;
-  PARCEL = null; UNDER = null; if (REF) { refRoot.remove(REF.inner); disposeGroup(REF.inner); REF = null; }
-  ['fParcel', 'fRef', 'fUnder', 'fOwn'].forEach(id => { $(id).value = ''; }); $('parcelNote').textContent = 'Shown on the model and in every download, scored on the laser plates.';
-  if (M) { M.parcel = null; repaint(); report(); } filesUi(); requestRender();
-  if (hadOwn) ownChanged();
+// Takes one file off the model ('parcel', 'outl', 'ref', 'plan'), or all of them.
+export function removeFile(k) {
+  const is = x => !k || k === x, hadOwn = is('outl') && !!OWN;
+  if (is('parcel')) { PARCEL = null; $('fParcel').value = ''; $('parcelNote').textContent = ''; if (M) M.parcel = null; }
+  if (is('outl')) { OWN = null; OWN_FILE = null; $('fOwn').value = ''; $('ownNote').textContent = ''; $('ownOnly').checked = false; }
+  if (is('ref')) { if (REF) { refRoot.remove(REF.inner); disposeGroup(REF.inner); } REF = null; $('fRef').value = ''; $('refNote').textContent = ''; }
+  if (is('plan')) { UNDER = null; $('fUnder').value = ''; }
+  if (M && (is('parcel') || is('plan'))) { repaint(); report(); } filesUi(); requestRender(); if (hadOwn) ownChanged();
+}
+$('filesClear').addEventListener('click', () => removeFile());
+// Add your own file: one button for every kind. The site asks what is in it when the ending does not tell.
+const KINDS = { parcel: ['Parcel boundary', '.kml .kmz .geojson .dxf', 'fParcel'], outl: ['Building outlines', '.geojson .kml .kmz .dxf', 'fOwn'], ref: ['Reference model', '.3dm .obj .glb', 'fRef'], plan: ['Plan to lay on the ground', '.pdf .png .jpg', 'fUnder'] };
+let waiting = null;
+export function takeFile(k) { if (!waiting) return; const d = new DataTransfer(), el = $(KINDS[k][2]); d.items.add(waiting); waiting = null; el.files = d.files; el.dispatchEvent(new Event('change', { bubbles: true })); }
+$('ownAdd').addEventListener('click', () => { $('fAny').value = ''; $('fAny').click(); });
+$('fAny').addEventListener('change', e => {
+  waiting = e.target.files[0]; if (!waiting) return; const x = waiting.name.toLowerCase().split('.').pop();
+  if (['3dm', 'obj', 'glb', 'gltf'].includes(x)) return takeFile('ref'); if (['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(x)) return takeFile('plan');
+  if (!['kml', 'kmz', 'geojson', 'json', 'dxf'].includes(x)) { waiting = null; return msg('This kind of file cannot be read.', 'Use .kml, .kmz, .geojson, .dxf, .3dm, .obj, .glb, .pdf, .png or .jpg.', { warn: 1 }); }
+  dlg(`<h2>What is in your file?</h2><p class="soft"></p>${['parcel', 'outl'].map(k => `<button type="button" class="btn qt" data-close data-own="${k}" data-notip style="justify-content:space-between">${KINDS[k][0]}<small>${k === 'parcel' ? 'the edge of your plot' : 'they replace the buildings of the map'}</small></button>`).join('')}<button type="button" class="btn" data-close>Cancel</button>`).querySelector('p').textContent = waiting.name;
 });
+function reading(note, card, f) { $(note).textContent = `Reading ${f.name}…`; $(card).hidden = false; }
+function unread(f, err) { console.error(err); msg(`${f.name} could not be read.`, err.why || err.message, { warn: 1 }); }
+
+// ---------- Work that would be lost: changed heights, picked buildings, your files, a drawn area ----------
+// The page asks before it is closed while there is some that is in no saved project and in no copied link. A parcel is
+// not lost: the browser keeps it for all the tools.
+const workSig = () => JSON.stringify([[...ED.h], [...PRINT], OWN && OWN.name, UNDER && UNDER.name, REF && REF.name, AREA && AREA.t === 'poly' ? encode(AREA) : '']);
+let safe = workSig();
+export const saved = () => { safe = workSig(); };
+export const unsaved = () => workSig() !== safe && workSig() !== NOTHING;
+const NOTHING = JSON.stringify([[], [], null, null, null, '']);
+addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
@@ -199,9 +227,9 @@ const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference 
 function stateOf() {
   const P = { format: 'atools-terrain', version: 1, saved: new Date().toISOString(), site: { ...site }, settings: {}, segs: {} };
   SETTINGS.forEach(id => { const e = $(id); if (e) P.settings[id] = e.type === 'checkbox' ? e.checked : e.value; });
-  SEGS.forEach(id => { P.segs[id] = segVal(id); });
+  SEGS.forEach(id => { P.segs[id] = segVal(id); }); P.segs.size = String(SIZE); if (AREA) P.area = encode(AREA);
   if (M) {
-    P.site = { ...M.site }; P.segs.size = String(2 * M.half);
+    P.site = { ...M.site }; P.segs.size = String(2 * M.half); if (M.area) P.area = encode(M.area); else delete P.area;
     P.data = { s2: M.s2 && M.s2.id, s2w: M.s2w && M.s2w.id, overture: M.overture || null, windYear: M.wind ? M.wind.year : null, dem: M.T.src, built: M.built.toISOString() };
     P.camera = { position: camera.position.toArray(), target: controls.target.toArray(), zoom: camera.zoom };
   }
@@ -224,6 +252,7 @@ export function linkHash(P = stateOf()) {
   q.set('at', `${(+P.site.lat).toFixed(5)},${(+P.site.lng).toFixed(5)}`); if (P.site.name) q.set('n', P.site.name);
   SEGS.forEach(id => { if (P.segs[id] != null && (P.segs[id] !== DEFAULTS.segs[id] || id === 'size' || id === 'detail' || (id === 'secKind' && P.segs.view === 'section'))) q.set(id, P.segs[id]); });
   SETTINGS.forEach(id => { const v = P.settings[id]; if (!FILE_ONLY.test(id) && v != null && v !== DEFAULTS.settings[id]) q.set(id, typeof v === 'boolean' ? +v : v); });
+  if (P.area) q.set('area', P.area);
   if (P.camera) q.set('cam', [...P.camera.position.map(r), ...P.camera.target.map(r), +(+P.camera.zoom || 1).toFixed(3)].join(','));
   if (P.edits && Object.keys(P.edits).length) q.set('bh', Object.entries(P.edits).map(([k, v]) => k + '-' + fmtH(+v)).join('_'));
   if (P.data && (P.data.s2 || P.data.s2w || P.data.overture || P.data.windYear)) q.set('pin', [P.data.s2, P.data.s2w, P.data.overture, P.data.windYear].map(v => v || '').join('~'));
@@ -234,7 +263,7 @@ function stateFromHash(h) {
   if (at.length !== 2 || !at.every(Number.isFinite) || Math.abs(at[0]) > 85 || Math.abs(at[1]) > 180) return null;
   const P = { site: { lat: at[0], lng: at[1] }, segs: { ...DEFAULTS.segs }, settings: {} };
   P.segs.detail = '401';   // a link without a detail level was made when Standard was the default
-  if (q.get('n')) P.site.name = q.get('n');
+  if (q.get('n')) P.site.name = q.get('n'); if (q.get('area')) P.area = q.get('area');
   if (q.get('view') === 'section') P.segs.secKind = 'ortho';   // sections had no perspective before the link carried their kind
   SEGS.forEach(id => { if (q.has(id)) P.segs[id] = q.get(id); });
   SETTINGS.forEach(id => { if (FILE_ONLY.test(id)) return; const d = DEFAULTS.settings[id], v = q.has(id) ? q.get(id) : d; P.settings[id] = typeof d === 'boolean' ? v === true || v === '1' : v; });
@@ -251,9 +280,11 @@ export let applying = false, AFTER = null;   // AFTER: a large shared model wait
 async function applyState(P, { files = true, ask = false, note = '' } = {}) {
   applying = true;
   try {
-    setSite(P.site); pick.fitBounds(square.getBounds(), { padding: [12, 12] });
+    setSite(P.site);
     const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
-    press('size', P.segs.size); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
+    const g = decode(P.area), sq = document.querySelector(`#size button[data-v="${P.segs.size}"]`);   // 2 and 3 km squares had their own buttons before
+    if (g) setArea(g); else if (sq) press('size', P.segs.size); else if (+P.segs.size) { const v = Math.max(50, Math.min(5000, +P.segs.size)); setArea({ t: 'rect', w: v, h: v }); }
+    fitMap(); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
     $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
     if (files) {
@@ -273,7 +304,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     await build();
     afterState(P, files);
     $('projNote').textContent = note;
-  } finally { applying = false; queueHash(); }
+  } finally { applying = false; queueHash(); saved(); }
 }
 // After the build: the look, the view, the camera, the sun and the laser scale as saved.
 export function afterState(P, files = true) {
@@ -294,7 +325,7 @@ export async function openProject(text) {
 }
 $('projSave').addEventListener('click', () => {
   const name = M ? base() : `terrain-${ATools.slug(site.name || `${site.lat.toFixed(4)}-${site.lng.toFixed(4)}`)}-${SIZE}m`;
-  saveBlob(name + '.atools-terrain', projectJson(), 'application/json');
+  saveBlob(name + '.atools-terrain', projectJson(), 'application/json'); saved();
 });
 $('projOpen').addEventListener('click', () => $('projFile').click());
 $('projFile').addEventListener('change', async e => {
@@ -321,6 +352,7 @@ export async function copyLink() {
     const t = document.createElement('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
     try { done = document.execCommand('copy'); } catch {} t.remove();
   }
+  if (done && !(OWN || UNDER || REF || PRINT.size)) saved();
   msg(done ? 'The link is copied.' : 'Copy the address in the address bar.', 'It opens the same place, size and view. Your own files are not in the link. Save a project to keep them.', { ms: 9000 });
   ATools.track('terrain-model/share');
 }

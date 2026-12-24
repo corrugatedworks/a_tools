@@ -9,12 +9,12 @@ const people = v => v < 1 ? 'no' : v < 100 ? 'fewer than 100' : 'about ' + num(+
 const side = m => m >= 1000 ? `${+(m / 1000).toFixed(2)} km` : `${num(m)} m`;
 
 // Residents in the model square and in the circle of NEAR metres: each cell counts where its middle lies.
-function count(G, half) {
+function count(G, half, inside) {
   let square = 0, near = 0;
-  G.each((x, y, v) => { if (Math.abs(x) <= half && Math.abs(y) <= half) square += v; if (Math.hypot(x, y) <= NEAR) near += v; });
+  G.each((x, y, v) => { if (Math.abs(x) <= half && Math.abs(y) <= half && (!inside || inside(x, y))) square += v; if (Math.hypot(x, y) <= NEAR) near += v; });
   return { square, near };
 }
-const popText = (p, half) => `${people(p.square)} residents in the model square (${side(2 * half)} × ${side(2 * half)}) and ${people(p.near)} within ${side(NEAR)} of the site centre. This is a modelled 2025 estimate on cells of about 90 m, not a census count.`.replace(/^./, c => c.toUpperCase());
+const popText = (p, half, inside) => `${people(p.square)} residents in the ${inside ? 'area of the model' : `model square (${side(2 * half)} × ${side(2 * half)})`} and ${people(p.near)} within ${side(NEAR)} of the site centre. This is a modelled 2025 estimate on cells of about 90 m, not a census count.`.replace(/^./, c => c.toUpperCase());
 
 function draw(el) {
   el.innerHTML = `<div class="dq-head">Population</div><p class="hint">${el.atModel.context}</p><p class="hint">${CREDIT}</p>`;
@@ -25,7 +25,7 @@ function show(el, model) {
   if (!model.context) {
     model.context = 'Loading…';
     new Promise(r => r(ATGhsl.population(model.site, Math.max(NEAR, model.half))))
-      .then(G => popText(count(G, model.half), model.half))
+      .then(G => popText(count(G, model.half, model.inside), model.half, model.inside))
       .catch(e => { console.warn(e); return 'The population figure is unavailable because the data source did not answer. Build the model again to retry.'; })
       .then(s => { model.context = s; if (el.atModel === model) draw(el); });
   }

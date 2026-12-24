@@ -1,6 +1,7 @@
 // Site Model: the looks and map colours, 3DBAG buildings, and the plan painted on the ground. The list of parts is in ../app.js.
 import './build.js';   // first, so that the parts run in the order of ../app.js
-import { $, M, rad, segVal, SIZE } from './site.js';
+import { $, M, rad, segVal, MS } from './site.js';
+import { contours, nodes } from './area.js';
 import { contourInterval, tick } from './build.js';
 import { repaint, report } from './report.js';
 import { clipSquare } from './export.js';
@@ -116,19 +117,19 @@ export function wcGrid() {
 }
 // Sun and wind maps on a surface model (ground, buildings, tree crowns), per season; the sun ones are traced in the
 // background the first time they are asked for.
-function swSurface() { return M.sw.S || (M.sw.S = ATSunWind.surface({ T: M.T, buildings: M.buildings, trees: M.trees, n: Math.min(200, Math.ceil(SIZE / 5)) })); }
+function swSurface() { return M.sw.S || (M.sw.S = ATSunWind.surface({ T: M.T, buildings: M.buildings, trees: M.trees, n: Math.min(200, Math.ceil(MS() / 5)) })); }
 function swMap(kind) {
   const season = $('season').value, key = kind + ':' + season;
   if (M.sw[key]) return M.sw[key];
   if (kind === 'wind') {
     if (!M.wind) return { error: 'The wind record (ERA5 via Open-Meteo) could not be loaded. Build again to retry.' };
     const S = swSurface(), R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths(season, M.site.lat));
-    return (M.sw[key] = { n: S.n, v: ATSunWind.exposure(S, R, { reach: Math.min(400, Math.max(150, SIZE / 4)) }), rose: R, season });
+    return (M.sw[key] = { n: S.n, v: ATSunWind.exposure(S, R, { reach: Math.min(400, Math.max(150, MS() / 4)) }), rose: R, season });
   }
   const m0 = M; m0.sw[key] = { loading: true, msg: 'Tracing the sun over the ground, buildings and trees…' };
   setTimeout(async () => {
     try {
-      const S = swSurface(), r = await ATSunWind.sun(S, m0.site.lat, m0.site.lng, ATSunWind.seasonDays(season, new Date().getFullYear(), m0.site.lat), { tz: ATSun.guessTz(m0.site.lat, m0.site.lng), stepMin: SIZE > 2000 ? 30 : 20, onStep: tick });
+      const S = swSurface(), r = await ATSunWind.sun(S, m0.site.lat, m0.site.lng, ATSunWind.seasonDays(season, new Date().getFullYear(), m0.site.lat), { tz: ATSun.guessTz(m0.site.lat, m0.site.lng), stepMin: MS() > 2000 ? 30 : 20, onStep: tick });
       m0.sw['sunh:' + season] = { n: S.n, v: r.hours, season }; m0.sw['irr:' + season] = { n: S.n, v: r.kwh, season };
     } catch (e) { console.error(e); m0.sw[key] = { error: 'The sun could not be traced: ' + e.message }; }
     if (M === m0) repaint();
@@ -158,8 +159,8 @@ export const slrLevels = (sel = $('slrSel').value) => SLR[sel] ? SLR[sel].map(([
 export function slrClasses(sel = $('slrSel').value) {
   if (!M.sea) return null;
   const key = 'slr' + sel; if (M.cache[key]) return M.cache[key];
-  const lv = slrLevels(sel), cls = new Uint8Array(M.T0.z.length), area = [];
-  lv.forEach((l, q) => { const f = ATTerrain.inundate(M.T0, M.sea, l.rise); let c = 0; for (let k = 0; k < f.length; k++) if (f[k]) { c++; if (!cls[k]) cls[k] = q + 1; } area.push(c * M.T0.step ** 2); });
+  const lv = slrLevels(sel), cls = new Uint8Array(M.T0.z.length), area = [], ins = nodes(M.T0.n, M.half);
+  lv.forEach((l, q) => { const f = ATTerrain.inundate(M.T0, M.sea, l.rise); let c = 0; for (let k = 0; k < f.length; k++) if (f[k]) { if (!ins || ins[k]) c++; if (!cls[k]) cls[k] = q + 1; } area.push(c * M.T0.step ** 2); });
   return (M.cache[key] = { cls, levels: lv, area });
 }
 export const tpiClass = k => { const t = M.A.tpi[k] / (M.A.tpiSd || 1); return t <= -1 ? 0 : t <= -0.5 ? 1 : t < 0.5 ? (M.A.slope[k] < 5 ? 2 : 3) : t < 1 ? 4 : 5; };
@@ -260,7 +261,7 @@ export function paint(px, { trees = false, buildings = true } = {}) {
   // Contours.
   const ci = contourInterval();
   if (ci > 0) {
-    const lines = ATTerrain.contours(T, ci); M.contours = lines;
+    const lines = contours(T, ci); M.contours = lines;
     lines.forEach(l => { const idx = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; g.beginPath(); path(l.pts); g.strokeStyle = idx ? st.index : st.contour; g.lineWidth = (idx ? 1.6 : 0.9) * Math.max(1, px / 3000); g.stroke(); });
   } else M.contours = [];
   // Roads and rails.
@@ -287,16 +288,16 @@ function satImage() {
   if ($('satSrc').value === 'oam') {
     if (M.oam && M.oam.rgb) return M.oam;
     if (!M.oam) { const m0 = M; m0.oam = { loading: true }; $('status').textContent = 'Looking for an open drone or aerial image on OpenAerialMap…';
-      ATOpen.aerial(m0.site, m0.half, { px: SIZE <= 1000 ? 2048 : 1536 }).then(r => { m0.oam = r; $('status').textContent = `Aerial image: ${r.credit}.`; }, e => { m0.oam = { error: e.why }; $('status').textContent = (e.why || 'OpenAerialMap could not be reached from this browser.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
+      ATOpen.aerial(m0.site, m0.half, { px: MS() <= 1000 ? 2048 : 1536 }).then(r => { m0.oam = r; $('status').textContent = `Aerial image: ${r.credit}.`; }, e => { m0.oam = { error: e.why }; $('status').textContent = (e.why || 'OpenAerialMap could not be reached from this browser.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
   if ($('satSrc').value === 'satlas') {
     if (M.satlas && M.satlas.rgb) return M.satlas;
     if (!M.satlas) { const m0 = M; m0.satlas = { loading: true }; $('status').textContent = 'Loading the Satlas 2.5 m image…';
-      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(SIZE / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'Satlas 2023: Sentinel-2 sharpened by AI to about 2.5 m. Small details can be invented; check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
+      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'Satlas 2023: Sentinel-2 sharpened by AI to about 2.5 m. Small details can be invented; check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
   if ($('satSrc').value === 'eox') {
     if (M.eox && M.eox.rgb) return M.eox;
-    if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(SIZE / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; }).then(() => { if (M === m0) repaint(); }); }
+    if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(MS() / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; }).then(() => { if (M === m0) repaint(); }); }
   }
   return M.s2 && M.s2.rgb ? M.s2 : null;
 }

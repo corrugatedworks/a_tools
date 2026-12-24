@@ -1,7 +1,7 @@
 // Site Model: the laser plates and sheets, and the buildings picked for 3D printing. The list of parts is in ../app.js.
 import './drawing.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { $, M, picking, PRINT, setPicking, SIZE } from './site.js';
+import { $, M, picking, PRINT, setPicking, MS } from './site.js';
 import { buildingTris, disposeGroup, parts, requestRender, VX, world } from './view.js';
 import { clearMsg, msg, phone, say } from './frame.js';
 import { pickLayer, select, selectable } from './inspect.js';
@@ -42,9 +42,9 @@ export function laserInfo() {
   laserUi();
   if (!M) { $('lInfo').textContent = 'Build a model to see the plates.'; return; }
   const p = laserParams(), LT = laserT(), base = Math.floor(LT.min / p.stepM) * p.stepM, nPl = Math.floor((LT.max - base) / p.stepM) + 1;
-  let s = `${nPl} plates of ${p.t} mm, one every ${p.stepM < 1 ? p.stepM.toFixed(2) : p.stepM.toFixed(1)} m of height. Model ${Math.round(SIZE * p.mm)} × ${Math.round(SIZE * p.mm)} mm, ${Math.round(nPl * p.t + (p.base ? p.base.t - p.t : 0))} mm tall.` + (nPl > 150 ? ' Too many plates: choose a thicker sheet, a smaller scale or more height exaggeration.' : '');
+  let s = `${nPl} plates of ${p.t} mm, one every ${p.stepM < 1 ? p.stepM.toFixed(2) : p.stepM.toFixed(1)} m of height. Model ${Math.round(MS() * p.mm)} × ${Math.round(MS() * p.mm)} mm, ${Math.round(nPl * p.t + (p.base ? p.base.t - p.t : 0))} mm tall.` + (nPl > 150 ? ' Too many plates: choose a thicker sheet, a smaller scale or more height exaggeration.' : '');
   // A plate that reaches all four edges is as large as the model: say when two of them cannot share a sheet.
-  const S = SIZE * p.mm, two = (a, b) => 2 * S + 12 <= a && S + 8 <= b, one = (a, b) => S + 8 <= a && S + 8 <= b;
+  const S = MS() * p.mm, two = (a, b) => 2 * S + 12 <= a && S + 8 <= b, one = (a, b) => S + 8 <= a && S + 8 <= b;
   if (one(Math.max(p.W, p.H), Math.min(p.W, p.H)) && !two(p.W, p.H) && !two(p.H, p.W)) s += ` A plate that reaches all four edges of the ${Math.round(S)} mm square needs a sheet of its own, because two of them do not fit side by side on ${p.W} × ${p.H} mm; narrower plates and small pieces fill the rest.`;
   if (p.make !== 'off') {
     const bl = laserBlocks(), pr = bl.filter(x => x.print).length, lz = bl.filter(x => !x.print);
