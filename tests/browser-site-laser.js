@@ -53,6 +53,20 @@ module.exports = async browser => {
     ok(again.open && again.title === asked.title && !shut.open && !shut.plates && /not worked out yet/.test(shut.sum) && there && same === n && !all.open && all.sum.includes(`${n} plates`), `Site Model laser: closed, the plates wait for “Work them out”, which makes all ${same} (${Math.round((Date.now() - t0) / 1000)} s)`);
     await set('lScale', 1000); await set('lThick', 2); await set('lRoad', 'lower'); await set('lBld', 'score'); await until(() => TM.parts.plates);
   }
+  // 13e. Another place after a model: the button over the view opens the map at the place chosen last, with the land
+  // around it, and the search box ready; the model stays. On a phone the notes leave the button free.
+  {
+    const at = () => p.evaluate(() => { const m = document.getElementById('map'), r = document.querySelector('.leaflet-overlay-pane path[stroke-dasharray]').getBoundingClientRect(), b = m.getBoundingClientRect(); return { map: !m.hidden, btn: !document.getElementById('chgPlace').hidden, q: document.activeElement.id === 'q', off: Math.round(Math.hypot(r.x + r.width / 2 - b.x - b.width / 2, r.y + r.height / 2 - b.y - b.height / 2)), part: +(r.width / b.width).toFixed(2), co: document.getElementById('where').dataset.copy, model: !!TM.M, go: document.getElementById('buildLabel').textContent }; });
+    const seen = []; for (const j of ['explore', 'report', 'export']) { await p.evaluate(j => TM.job(j), j); seen.push((await at()).btn); }
+    await p.click('#chgPlace'); await p.waitForTimeout(300); const a = await at(), box = await p.locator('#map').boundingBox();
+    await p.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.7); await p.waitForTimeout(300); const moved = await at();
+    await p.evaluate(() => TM.job('explore')); await p.click('#chgPlace'); await p.waitForTimeout(300); const b = await at();
+    ok(seen.every(Boolean) && a.map && !a.btn && a.q && a.off < 6 && a.part < 0.4 && a.go === 'Back to the model', `Site Model: “Change location” opens the map at the place, with the land around it ${JSON.stringify(a)}`);
+    ok(moved.co !== a.co && moved.off > 50 && b.co === moved.co && b.off < 6 && b.model && b.go === 'Build the new place', `Site Model: the map opens again at the place chosen last ${JSON.stringify(b)}`);
+    await p.setViewportSize({ width: 390, height: 800 }); await p.evaluate(() => TM.job('explore')); await p.waitForTimeout(400);
+    const ph = await p.evaluate(() => { const r = document.getElementById('chgPlace').getBoundingClientRect(); return r.width > 90 && r.height >= 36 && !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('#chgPlace'); });
+    ok(ph, 'Site Model on a phone: “Change location” can be pressed, notes or not');
+  }
   ok(!errs.length, `Site Model, the laser page in use: no page errors ${errs.slice(0, 3).join(' | ')}`);
   await ctx.close();
 };

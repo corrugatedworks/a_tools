@@ -14,7 +14,7 @@
 <div id="app" class="start">
 <header id="top"><span class="crumb" hidden><b>Site Model</b></span>
   <a class="logo" href="../../index.html" aria-label="a_tools, all tools"><i></i><span class="w1">a_tools</span></a>
-  <button type="button" id="placeBtn" data-name="Change the place"><svg class="i" data-i="place"></svg><span id="placeName"></span><small id="placeSize"></small></button><button type="button" id="topCo" class="coo" data-copy hidden></button><span class="sp"></span>
+  <button type="button" id="placeBtn" data-name="Change location"><svg class="i" data-i="place"></svg><span id="placeName"></span><small id="placeSize"></small></button><button type="button" id="topCo" class="coo" data-copy hidden></button><span class="sp"></span>
   <button type="button" class="tx only-d" data-do="share"><svg class="i" data-i="share"></svg><span class="w1">Share</span></button><button type="button" class="tx only-d" data-do="feedback"><svg class="i" data-i="talk"></svg><span class="w1">Feedback</span></button><button type="button" class="ib only-d" data-do="about" aria-label="About the data"><svg class="i" data-i="info"></svg></button><button type="button" class="ib only-d" data-do="theme" aria-label="Dark or light"><svg class="i" data-i="moon"></svg></button>
   <button type="button" class="ib only-p" data-do="share" aria-label="Share"><svg class="i" data-i="share"></svg></button><button type="button" class="ib only-p" data-do="menu" aria-label="More"><svg class="i" data-i="more"></svg></button>
 </header>
@@ -22,7 +22,7 @@
 <aside id="panel"><button type="button" id="grip" aria-label="Make the panel taller or shorter" data-notip></button>
   <div id="body">
     <section data-page="card" hidden></section>
-    <section data-page="place" hidden><h2 style="margin-bottom:12px">Place</h2></section>
+    <section data-page="place" hidden><h2 style="margin-bottom:4px">Place</h2><p class="soft" style="margin-bottom:12px">Click the map or search to choose another place. Your model stays until you build the new one.</p></section>
     <section data-page="explore" hidden><div class="tabs" role="tablist" id="xTabs"><button type="button" role="tab" data-tab="layers">Layers</button><button type="button" role="tab" data-tab="sun">Sun</button><button type="button" role="tab" data-tab="look">Style</button></div>
     <div data-pane="layers">
       <div class="grp" id="glCats"></div><div class="lay" id="glList"></div>
@@ -75,6 +75,7 @@
   <canvas id="cube" hidden></canvas>
   <div id="vInfo" hidden></div>
   <button type="button" id="bArrow" aria-label="Drag to change the height" hidden><svg viewBox="0 0 24 40" aria-hidden="true"><path d="M12 2l8 10h-5v16h5l-8 10-8-10h5V12H4z"/></svg></button>
+  <button type="button" id="chgPlace" data-name="Change location" hidden><svg class="i" data-i="place"></svg>Change location</button>
   <div id="hint" hidden><b>Drag</b> to turn<br><b>Shift + drag</b> or the middle button to move<br><b>Scroll</b> to zoom<br><b>Click a building</b> to see its height or change it</div>
   <div id="extra" hidden><div id="secBox" hidden><div class="sg" id="secDir" data-g="Cut"><button type="button" data-v="ew">North–south</button><button type="button" data-v="ns" class=on>East–west</button></div><input type="range" id="secPos" min="-1" max="1" step="0.01" value="0" aria-label="Move the section"><div class="sg" id="secKind" data-g="Cut"><button type="button" data-v="persp" class=on>Perspective</button><button type="button" data-v="ortho">Orthographic</button></div></div>
     <div id="lExpBox" hidden><span>Pull the plates apart</span><input id="lGap" type="range" min="0" max="1" step="0.02" value="0" aria-label="Pull the plates apart"></div></div>

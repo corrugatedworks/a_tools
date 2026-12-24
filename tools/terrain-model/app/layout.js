@@ -38,7 +38,8 @@ export function panel() {
   if (!first) $('buildRow').hidden = JOB !== 'place';
   $('progList').hidden = !!PROG; $('progPage').hidden = !PROG; $('dlFoot').hidden = JOB !== 'export' || !PROG; $('foot').hidden = !first && $('buildRow').hidden && $('dlFoot').hidden;
   all('#jobs [data-job]').forEach(b => { b.classList.toggle('on', b.dataset.job === JOB); b.disabled = first; });
-  const map = $('map'), was = map.hidden; map.hidden = !first && JOB !== 'place'; if (was && !map.hidden) { pick.invalidateSize(); fitMap(); }
+  const map = $('map'), was = map.hidden; map.hidden = !first && JOB !== 'place'; if (was && !map.hidden) { pick.invalidateSize(); fitMap(); pick.setZoom(pick.getZoom() - 2, { animate: false }); }   // the last chosen place, with what is around it
+  $('chgPlace').hidden = first || JOB === 'place'; app.classList.toggle('chg', !$('chgPlace').hidden);
   ['bar', 'cube'].forEach(id => { $(id).hidden = first || JOB === 'place'; });
   if (shown !== key) { body.scrollTop = PAGE_AT[key] || 0; shown = key; }
   updateSun(); barUi(); notes(); requestRender();
@@ -287,7 +288,7 @@ document.addEventListener('click', e => {
   if ((b = t('#xTabs [data-tab]'))) return setTab(b.dataset.tab);
   if ((b = t('[data-prog]'))) return setProg(b.dataset.prog);
   if ((b = t('[data-fmt] [data-v]'))) { FMT[b.closest('[data-fmt]').dataset.fmt] = b.dataset.v; fileUi(); return; }
-  if (t('#placeBtn') && M) job('place');
+  if (t('#placeBtn,#chgPlace') && M) { job('place'); if (!phone()) $('q').focus(); }
 });
 addEventListener('keydown', e => {
   const z = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase();
