@@ -8,7 +8,6 @@ One page for the three sun tools (the old addresses open the matching tab): your
 
 #### Shadows (was Sun & Shadow Study)
 
-
 Pick a site on the map, draw a building footprint, set its height, and see:
 
 - shadows of the building and its neighbours (from OpenStreetMap) for any date and time
@@ -54,12 +53,6 @@ Draw a line A–B (up to 1 km) on the map. Terrain: the Site Model's engine (Map
 ### Urban Analysis
 
 Pick a scale (1:500 to 1:5000) and a paper (A4 to A0, landscape or portrait); the frame is the drawing area of that sheet at that scale and load everything in it from Overpass in one query. Four sheets share the frame. Land use: buildings coloured by use from their own tags (`building`, `amenity`, `shop`, `office`, `tourism`); a residential building with shops or cafés mapped inside it becomes "residential with shops"; untagged buildings take the use of the `landuse` area around them, else stay "not tagged"; counts and footprint share per use. Transport: streets drawn by OSM road class (the usual proxy for traffic) with km per class in the frame, rail, tram and metro lines, and stops by mode (bus, dolmuş, tram, metro, rail, ferry; duplicates of the same stop within 40 m merged). Open space: parks, playgrounds, woods, cemeteries, beaches, squares and water with their area inside the frame, and mapped trees. Landmarks: named historic, listed (`heritage`), museum, attraction and tower features, numbered from the top. Three graphic styles: Atlas (muted flat colour on a pale ground, white party walls, one red accent), Riso (three overprinted inks, yellow, blue and pink, with multiply blending and a slight misregistration; mixed uses read as mixed inks) and Ink (black and white hatches and dot screens that photocopy cleanly). Exports: SVG and 300 dpi PNG per sheet, CSV of all counts, and a print of one sheet or all of them at the chosen paper size.
-
-### Isometric
-
-A 300 m to 1 km square around the site drawn as an isometric A3 sheet from eight directions, in three styles (Warm, Clay, Ink). One Overpass query brings buildings, building parts, streets, coastline, water, green, squares, trees, city walls, towers and minarets; terrain comes from the Site Model engine (see below). The sea is built from `natural=coastline` (land on the left), clipped to the square. Heights: OSM `height`, else `building:levels` × 3.2 m, else a Wikidata landmark height, else type defaults for monuments (minaret 45 m, mosque body scaled to its footprint with a dome on the main part, keep 20 m, defensive tower 14 m, city wall 10 m × 4 m, tomb with a dome), else an estimate: the GHSL built-height layer (GHS-BUILT-H 2018, average building height per 90 m cell, CC BY 4.0, read from its cloud-optimised GeoTIFF with range requests through `assets/lib/ghsl.js`) scaled by footprint size with ±1 floor of jitter and kept inside the height band of its 10 m GHS-BUILT-C class (or that band alone), falling back to footprint size alone, or a fixed floor count. A large `historic=castle` area is ground, not a building; walls get crenellations; `roof:shape=pyramidal|cone` and `dome` are drawn. Exports: SVG and PNG (4200 × 2970 px) of the poster, a drawing sheet on any paper (the diorama in the a_tools frame with its legend and notes), and the same scene as a 3D model (OBJ, DXF with 3D faces plus street, green, water and tree layers, and binary STL with a closed base for 3D printing) through `assets/lib/model.js`.
-
-The ground comes from the Site Model engine (Mapterhorn: Copernicus GLO-30 or national lidar; AWS Terrain Tiles as the fallback), about 10 m apart, with roofs stripped by an opening, instead of a 12 × 12 grid of 90 m points: hills read as hills. Terrain can be flat, true, exaggerated × 2 or **stepped like a contour model** (plates of 1–50 m, about a dozen over the site, cut with `ATTerrain.plateRegions`, stacked with their walls and alternating tones). Buildings use the shared heights (Wikidata landmarks, GHSL with the position jitter). The Site Model's Drawing tab opens the isometric drawing of the same site and size, and the Isometric links back for the 3D files.
 
 ### Programme
 

@@ -63,14 +63,6 @@ const JOBS = {
     await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(2500);
     await shot(p.locator('#stage'), 'model'); await p.context().close();
   },
-  async iso(b) {
-    const p = await open(b, 'tools/iso-map/index.html', { lat: 40.9840, lng: 29.0270, name: 'Moda, Kadıköy' });   // dense and legible (Şirince came out with a handful of houses)
-    await p.click('#run'); await until(p, () => document.querySelector('#draw svg') && !document.getElementById('run').disabled);
-    const r = await p.evaluate(() => ({ svg: document.querySelector('#draw svg').outerHTML, vb: document.querySelector('#draw svg').getAttribute('viewBox').split(/\s+/).map(Number) }));
-    // the drawing without its legend column: the left three quarters of the sheet
-    await sheetPart(b, r.svg, r.vb[2], 'iso', [r.vb[2] * 0.02, r.vb[3] * 0.06, r.vb[2] * 0.7, r.vb[3] * 0.88]);
-    await p.context().close();
-  },
   async zoning(b) {
     const p = await open(b, 'tools/zoning/index.html', KADIKOY);
     await shot(p.locator('#axo'), 'zoning'); await p.context().close();

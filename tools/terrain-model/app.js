@@ -20,6 +20,7 @@
 //   geodata.js  GeoTIFF, GeoJSON, shapefiles, KMZ
 //   drawing.js  plan drawing to scale (.svg, .pdf, print)
 //   sectiondraw.js  the section drawn to scale, where the cut stands in the view
+//   viewdraw.js the 3D view as a drawing in lines and areas, such as the isometric one
 //   laser.js    laser plates, sheets and files; buildings picked for 3D printing
 //   files.js    your files (parcel, reference model, underlay, building outlines), project file, shared link
 //   draw.js     drawing the area on the map and changing it
@@ -46,6 +47,7 @@ import './app/print3d.js';
 import './app/geodata.js';
 import './app/drawing.js';
 import './app/sectiondraw.js';
+import './app/viewdraw.js';
 import './app/laser.js';
 import './app/files.js';
 import './app/draw.js';

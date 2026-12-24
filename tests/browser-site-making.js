@@ -34,7 +34,7 @@ module.exports = async browser => {
       const a = read(at(0)), b = read(at(0.5)); document.querySelector('#secDir [data-v="ew"]').click(); const c = read(at(0)); document.querySelector('#secDir [data-v="ns"]').click();
       // Every building of the model that the line goes through is cut, at its true width.
       const M = TM.M, hit = M.buildings.filter(b => { const y = b.outer.map(q => q[1]); return Math.min(...y) < 0 && Math.max(...y) > 0; }).length; at(0);
-      return { a, b, c, hit, scale, mm: 1000 * 500 / scale, view: document.querySelector('#view .on, #view [aria-pressed="true"]').dataset.v, png: document.querySelector('[data-for="pFile"]').lastElementChild.hidden };
+      return { a, b, c, hit, scale, mm: 1000 * 500 / scale, view: document.querySelector('#view .on, #view [aria-pressed="true"]').dataset.v, png: document.querySelector('[data-for="pFile"] [data-v="png"]').hidden };
     });
     const n3 = await text('planNote'), go = await text('dlGo'); await tap('[data-for="pFile"] [data-v="svg"]'); const goS = await text('dlGo'); await tap('[data-for="pFile"] [data-v="pdf"]'); await tap('[data-for="pWhat"] [data-v="view"]'); const n4 = await text('planNote'), goV = await text('dlGo'); await tap('[data-for="pWhat"] [data-v="plan"]');
     ok(p1 && p2 && p1 !== p2 && !/larger than the paper/.test(n1) && /1:300/.test(n2) && /larger than the paper/.test(n2) && !s.a.bad && Math.abs(s.a.box[2] - s.mm) < 0.1 && s.a.cut >= s.hit && s.hit > 0 && s.a.behind > 50 && s.a.ground !== s.b.ground && /towards the north/.test(s.a.text) && /towards the east/.test(s.c.text) && s.view === 'section' && s.png && /section/.test(n3) && /\.pdf/.test(go) && /\.svg/.test(goS) && /pixels/.test(n4) && /\.png/.test(goV),

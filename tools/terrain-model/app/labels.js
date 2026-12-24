@@ -12,7 +12,7 @@ import { camera, clip, namesCv, parts, renderer, requestRender, stage, VX } from
 // and no dot. Long names break into two or three lines. Names never touch: lower tiers give way first, then later ones
 // in the list. They keep their size on the screen whatever the zoom, and only places inside the area are named.
 export const NAME = { fs: 13, w: 600, lh: 1.15, max: 128 };
-export const NAME_COLOR = { light: ['#0f4d54', '#ffffff', '#000000'], dark: ['#a5dcde', '#1b1c1e', '#ffffff'], house: '#8cc2c3' };
+export const NAME_COLOR = { light: ['#0f4d54', '#ffffff', '#000000'], dark: ['#a5dcde', '#1b1c1e', '#ffffff'], plates: ['#ffffff', '#1c1b19', '#ffffff'], house: '#8cc2c3' };
 const nameFont = (s = 1) => `${NAME.w} ${(NAME.fs * s).toFixed(2)}px "Public Sans", Inter, system-ui, "Segoe UI", sans-serif`;
 // Names written all in capitals are set in sentence case; very long ones are cut.
 function nameText(n) {
@@ -65,7 +65,7 @@ export function layoutNames(items, { W, H, s = 1, most = 24, x0 = 0, y0 = 0, blo
 }
 // Draw laid-out names on a 2D canvas (s: canvas pixels per screen pixel; hot: the place under the pointer or selected).
 export function paintNames(g, placed, s, dark, hot = null) {
-  const c = NAME_COLOR[dark ? 'dark' : 'light']; g.save(); g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = nameFont(s);
+  const c = NAME_COLOR[dark === 'plates' ? dark : dark ? 'dark' : 'light']; g.save(); g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = nameFont(s);
   placed.forEach(n => n.rows.forEach((t, i) => {
     const y = n.y + (i + 0.5) * NAME.fs * NAME.lh * s; g.strokeStyle = c[1]; g.globalAlpha = 0.9; g.lineWidth = 3.4 * s; g.strokeText(t, n.x, y); g.globalAlpha = 1; g.fillStyle = hot && hot(n.p) ? c[2] : c[0]; g.fillText(t, n.x, y);
   }));
@@ -75,6 +75,12 @@ export function paintNames(g, placed, s, dark, hot = null) {
 // tool bar, the cube and the hint line; at most about one per 55 000 px² of open view (5 to 16).
 export let NAMES = [];
 let hover = null;
+// The names of the landmarks over the plates of the laser cutter (laser.js, nameFrames): white, as in the file.
+function plateNames(w, h) {
+  if (!M || !laserOn() || !$('lExplode').checked || !(M.laserNames || []).length || !parts.plates) return [];
+  const v = new THREE.Vector3(), items = []; M.laserNames.forEach(p => { v.set(...p.at).project(camera); if (v.z > -1 && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) items.push({ p, sx: (v.x + 1) / 2 * w, sy: (1 - v.y) / 2 * h }); });
+  return layoutNames(items, { W: w, H: h, most: 14 });
+}
 const isHot = p => p === hover || !!(SEL && houseOf(p) && (houseOf(p) === SEL || houseOf(p).grp && houseOf(p).grp === SEL.grp));
 export function viewNames(w, h) {
   if (!M || !parts.labels || !parts.labels.visible || JOB === 'place' || laserOn() || printOn() || !(M.places || []).length) return [];
@@ -94,6 +100,7 @@ export function drawNames() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
   if (namesCv.width !== Math.round(w * pr) || namesCv.height !== Math.round(h * pr)) { namesCv.width = Math.round(w * pr); namesCv.height = Math.round(h * pr); }
   const g = namesCv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, namesCv.width, namesCv.height);
+  const plates = plateNames(w, h); if (plates.length) { g.setTransform(pr, 0, 0, pr, 0, 0); paintNames(g, plates, 1, 'plates'); }
   NAMES = viewNames(w, h); if (!NAMES.length) return;
   g.setTransform(pr, 0, 0, pr, 0, 0); paintNames(g, NAMES, 1, isDark(), isHot);
 }

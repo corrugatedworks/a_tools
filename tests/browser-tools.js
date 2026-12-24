@@ -3,7 +3,7 @@ const { F, json, kx0, ky0, lat0, LEAF, lng0, ok, page, path, ROOT, runBtn } = re
 
 module.exports = async browser => {
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
-  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map', 'iso-map']) {
+  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map']) {
     const p = await page(browser, t.endsWith('.html') ? t : `tools/${t}/index.html`);
     for (const id of ['load', 'run']) if (await p.$(`#${id}:not([disabled])`)) { await runBtn(p, id).catch(e => p.errs.push('run: ' + e.message)); break; }
     ok(!p.errs.length, `${t} opens and runs without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
@@ -53,7 +53,7 @@ module.exports = async browser => {
     await p.context().close();
   }
 
-  // 1d. 3D Context now opens the Site Model; the Site Model links to the isometric drawing of the same size.
+  // 1d. 3D Context now opens the Site Model.
   {
     const p = await page(browser, 'tools/context-3d/index.html'); await p.waitForTimeout(600);
     ok(/terrain-model\/index\.html$/.test(p.url()), `3D Context opens the Site Model (${p.url().split('/').slice(-2).join('/')})`);
@@ -98,7 +98,7 @@ module.exports = async browser => {
   {
     const p = await page(browser, 'index.html');
     const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.hub-row .lab h2')].map(h => h.textContent.trim()), cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), live: document.querySelectorAll('.tag.live').length, imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, foot: document.querySelector('footer').textContent, cellH: Math.round(document.querySelector('a.htool').getBoundingClientRect().height), grip: !!document.querySelector('.panel-grip') }));
-    ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 11 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live && hub.imgs.length === 11 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s)) && /Site analysisin seconds/.test(hub.headline) && /open data - read live - nothing stored/.test(hub.foot) && hub.cellH < 420 && !hub.grip, `Hub: "Site analysis in seconds", five steps of a project, eleven tools each with a picture of its output, no New/Live badges ${JSON.stringify(hub.cards)}`);
+    ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 10 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live && hub.imgs.length === 10 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s)) && /Site analysisin seconds/.test(hub.headline) && /open data - read live - nothing stored/.test(hub.foot) && hub.cellH < 420 && !hub.grip, `Hub: "Site analysis in seconds", five steps of a project, eleven tools each with a picture of its output, no New/Live badges ${JSON.stringify(hub.cards)}`);
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));

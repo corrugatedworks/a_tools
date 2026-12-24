@@ -90,7 +90,12 @@ const scaleText = sc => `1:${Math.round(sc).toLocaleString('en-US').replace(/,/g
 // and the a_tools mark. Letters raised 0.8 mm (their own shells) or cut 0.6 mm into the frame (then
 // filled by the lettering body of the .3mf, empty in the .stl). Capitals at least 2.5 mm tall.
 const FRAME = { fw: 5, ft: 7, capName: 4, capText: 3, capSmall: 2.5, raise: 0.8, cut: 0.6 };
+// Around a circle the frame is a ring of one width, and its texts run along it: the name and your text along the bottom,
+// north at the very top, the coordinates to its left, the scale and the mark to its right.
+const isRound = () => !!(M && M.area && M.area.t === 'circle');
+const ARC = { low: 160, high: 74 };   // degrees of the ring for the texts at the bottom, and on each side of the north arrow
 function frameLayout(wide, o) {   // wide: the width of the block
+  if (isRound()) return ringLayout(wide / 2, o);
   const { fw, capName, capText, capSmall } = FRAME, inner = wide + 2 * fw - 6;
   if (!PFONT) return { fw, ft: FRAME.ft, fs: 9, lines: [], cut: false, capT: capText, fits: 0 };
   // With no site name your text takes the name's row, beside the scale and north arrow (so its lines are shorter).
@@ -103,12 +108,45 @@ function frameLayout(wide, o) {   // wide: the width of the block
   const per = textLine('abcdefghijklmnopqrstuvwxyz ', 0, 0, capSmall, false).width / 27;
   return { fw, ft: FRAME.ft, fs: Math.max(9, fs), lines, cut: !!(w && w.cut), capT, pitch, named, fits: Math.floor(2 * width / per) };
 }
+function ringLayout(R, o) {
+  const { capName, capText, capSmall } = FRAME, named = !!M.site.name; if (!PFONT) return { round: true, fw: 9, ft: 9, fs: 9, lines: [], cut: false, capT: capText, fits: 0 };
+  const width = (R + 3) * ARC.low * Math.PI / 180; let w = null, capT = capText;
+  if (o.frameText) for (capT = capText; capT >= capSmall - 1e-9; capT -= 0.25) { w = wrapText(o.frameText, capT, width); if (!w.cut) break; }
+  if (w && w.cut) { capT = capSmall; w = wrapText(o.frameText, capT, width); }
+  const lines = w ? w.lines : [], pitch = capT * 1.55, fw = Math.max(9, 2.2 + (named || !lines.length ? capName : capT) + (named ? lines.length : Math.max(0, lines.length - 1)) * pitch + 2.6), per = textLine('abcdefghijklmnopqrstuvwxyz ', 0, 0, capSmall, false).width / 27;
+  return { round: true, fw, ft: fw, fs: fw, lines, cut: !!(w && w.cut), capT, pitch, named, fits: Math.floor(2 * width / per) };
+}
+// The letters of a round frame. R: the radius of the block. A line is laid out straight, then bent: at the top the letters
+// stand with their feet to the middle, at the bottom with their heads, so all of them read from left to right.
+function ringItems(R, o, L) {
+  const { capName, capSmall } = FRAME, { fw } = L, items = [], rad = Math.PI / 180; let cut = L.cut;
+  const bend = (contours, width, mid, foot, cap, low) => { const m = low ? foot - cap / 2 : foot + cap / 2; contours.forEach(c => items.push(c.map(([x, y]) => { const u = (x - width / 2) / m, t = low ? mid * rad + u : mid * rad - u, r = low ? foot - y : foot + y; return [r * Math.cos(t), r * Math.sin(t)]; }))); };
+  // Bottom: the name on the inner row, then your text.
+  let name = M.site.name || '', cap = capName, foot = R + 2.2 + capName; const room = (R + 3) * ARC.low * rad, wd = (t, c) => textLine(t, 0, 0, c, false).width;
+  while (cap > capSmall && wd(name, cap) > room) cap = Math.max(capSmall, cap - 0.25);
+  while (name.length > 1 && wd(name, cap) > room) { name = name.slice(0, -2) + '…'; cut = true; }
+  if (name) { const t = textLine(name, 0, 0, cap); if (!L.lines.length) foot = R + fw / 2 + cap / 2; bend(t.contours, t.width, 270, foot, cap, true); } else foot = R + (L.lines.length > 1 ? 2.2 + L.capT : fw / 2 + L.capT / 2) - L.pitch;
+  L.lines.forEach((ln, i) => { const t = textLine(ln, 0, 0, L.capT); bend(t.contours, t.width, 270, foot + (i + 1) * L.pitch, L.capT, true); });
+  // Top: the arrow points to the north and stands there, with its letter on its left.
+  const mid = R + fw / 2, side = (o.frameNorth ? 9 : 2) / mid / rad, most = ARC.high * rad * mid;
+  if (o.frameNorth) { const h = capName + 1.6, w = h * 0.55, y = mid - h / 2; items.push([[0, y + h], [-w / 2, y], [0, y + h * 0.28], [w / 2, y]]); const n = textLine('N', 0, 0, capSmall); bend(n.contours, n.width, 90 + (w / 2 + 1 + n.width / 2) / mid / rad, mid - capSmall / 2, capSmall, false); }
+  const small = mid - capSmall / 2, co = textLine(coordText(M.site), 0, 0, capSmall); if (co.width < most) bend(co.contours, co.width, 90 + side + ARC.high / 2, small, capSmall, false);
+  // The scale, the mark and a_tools are one line.
+  const line = [], put = t => line.push(...t.contours); let x = 0;
+  if (o.frameScale) { const t = textLine(scaleText(o.scale), 0, 0, 3); put(t); x = t.width + 4; }
+  const m = capSmall * 1.5, lw = 0.6, my = (capSmall - m) / 2, sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]], r = m * 0.16, dx = x + m - lw - 0.35 - r, dy = my + m - lw - 0.35 - r;
+  line.push(sq(x, my, x + m, my + lw), sq(x + m - lw, my, x + m, my + m), sq(x, my + m - lw, x + m, my + m), sq(x, my, x + lw, my + m), Array.from({ length: 16 }, (_, k) => [dx + r * Math.cos(k * Math.PI / 8), dy + r * Math.sin(k * Math.PI / 8)]));
+  const cr = textLine('a_tools', x + m + 1.2, 0, capSmall); put(cr); x += m + 1.2 + cr.width;
+  bend(line, x, 90 - side - ARC.high / 2, small, capSmall, false);
+  return { items, cut };
+}
 // B: the box of the block [west, east, south, north]; a drawn area fills it with its own outline (ring) as the opening.
 function printFrame(B, ez, zb, o, L, ring = null) {
-  const { fw, ft, fs } = L, { capName, capSmall } = FRAME, [W, E, So, No] = B, x0 = W - fw + 3, x1 = E + fw - 3, items = [];
-  const outer = [[W - fw, So - fs], [E + fw, So - fs], [E + fw, No + ft], [W - fw, No + ft]], inner = ring ? shapesOf([ring], -0.05)[0].outer.reverse() : [[W, So], [W, No], [E, No], [E, So]];
+  const { fw, ft, fs } = L, { capName, capSmall } = FRAME, [W, E, So, No] = B, x0 = W - fw + 3, x1 = E + fw - 3, items = [], R = (E - W) / 2;
+  const outer = L.round ? Array.from({ length: 192 }, (_, i) => [(R + fw) * Math.cos(i * Math.PI / 96), (R + fw) * Math.sin(i * Math.PI / 96)]) : [[W - fw, So - fs], [E + fw, So - fs], [E + fw, No + ft], [W - fw, No + ft]], inner = ring ? shapesOf([ring], -0.05)[0].outer.reverse() : [[W, So], [W, No], [E, No], [E, So]];
   let cut = L.cut;
-  if (PFONT) {
+  if (PFONT && L.round) { const t = ringItems(R, o, L); items.push(...t.items); cut = t.cut; }
+  else if (PFONT) {
     const add = t => { items.push(...t.contours); return t.width; };
     // Bottom band, right: the north arrow, the scale to its left.
     const row = So - 2 - capName; let right = x1;

@@ -45,14 +45,14 @@ module.exports = async browser => {
     ok(r.play[0] === 'Stop' && r.play[1] && r.stop[0] === 'Play the day' && r.stop[1] && new Set(r.rose).size === 3 && dirOf(r.cut[0]) !== '?' && dirOf(r.cut[0]) === dirOf(r.cut[1]) && JSON.stringify(r.cut[0]) !== JSON.stringify(r.cut[1]) && dirOf(r.cut[2]) !== '?' && dirOf(r.cut[2]) !== dirOf(r.cut[1]) && r.flow,
       `Site Model: the day plays and stops, the wind rose has its seasons, the section moves and turns, flow lines show ${JSON.stringify(r)}`);
   }
-  // 10d. Export: paper upright, contour lines flat, .kml, the pictures, the isometric drawing.
+  // 10d. Export: paper upright, contour lines flat, .kml, the pictures.
   {
     const get = async kind => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(k => document.querySelector(`[data-x="${k}"]`).click(), kind)]); return fs.readFileSync(await d.path()); };
     const x = await p.evaluate(() => { TM.job('export'); TM.setProg('plan'); const $ = id => document.getElementById(id), size = () => (TM.planSvg().match(/<svg[^>]*width="([\d.]+)mm" height="([\d.]+)mm"/) || []).slice(1).map(Number), z = () => { const X = TM.exportScene(); return X.lines.filter(l => /Contours/.test(l.layer)).some(l => l.pts.some(q => Math.abs(q[2]) > 0.01)); };
-      const out = { land: size() }; document.querySelector('[data-for="pOrient"] [data-v="portrait"]').click(); out.up = size(); document.querySelector('[data-for="pOrient"] [data-v="landscape"]').click(); out.drape = z(); $('xVec').value = 'flat'; out.flat = z(); $('xVec').value = 'drape'; out.iso = $('isoLink').href; return out; });
+      const out = { land: size() }; document.querySelector('[data-for="pOrient"] [data-v="portrait"]').click(); out.up = size(); document.querySelector('[data-for="pOrient"] [data-v="landscape"]').click(); out.drape = z(); $('xVec').value = 'flat'; out.flat = z(); $('xVec').value = 'drape'; return out; });
     const kml = (await get('kml')).toString(), png = await get('png'), plan = await get('pngplan'), isPng = b => b.slice(1, 4).toString() === 'PNG' && b.length > 20000;
-    ok(x.land[0] > x.land[1] && x.up[0] === x.land[1] && x.up[1] === x.land[0] && x.drape && !x.flat && /iso-map\/index\.html/.test(x.iso) && /<kml/.test(kml) && /<coordinates>/.test(kml) && isPng(png) && isPng(plan),
-      `Site Model export: paper upright (${x.up}), contour lines flat, .kml (${kml.length} bytes), the picture of the view and of the plan (${png.length}, ${plan.length} bytes), a link to the isometric drawing ${JSON.stringify(x)}`);
+    ok(x.land[0] > x.land[1] && x.up[0] === x.land[1] && x.up[1] === x.land[0] && x.drape && !x.flat && /<kml/.test(kml) && /<coordinates>/.test(kml) && isPng(png) && isPng(plan),
+      `Site Model export: paper upright (${x.up}), contour lines flat, .kml (${kml.length} bytes), the picture of the view and of the plan (${png.length}, ${plan.length} bytes) ${JSON.stringify(x)}`);
   }
   // 10e. The coordinates stand by the name of the place and are copied; Iso is a true isometric view, and is called Parallel once it is turned.
   {

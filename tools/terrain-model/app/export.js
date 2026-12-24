@@ -13,6 +13,7 @@ import { ha } from './report.js';
 import { print3mf, printFont, printName, printOpts, printStl, thinTrees } from './print3d.js';
 import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, shapeZip } from './geodata.js';
 import { printPlan, sheetSvg } from './drawing.js';
+import { viewSvg } from './viewdraw.js';
 import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
 
 // ---------- Export scene ----------
@@ -257,7 +258,22 @@ export function offsetLine(pts, d) {
 
 // ---------- Downloads ----------
 export const base = () => `terrain-${ATools.slug(M.site.name || `${M.site.lat.toFixed(4)}-${M.site.lng.toFixed(4)}`)}-${M.area ? { circle: 'circle-', poly: 'polygon-', rect: '' }[M.area.t] + (M.area.t === 'rect' ? M.area.w + 'x' + M.area.h : MS()) : MS()}m`;
-export function saveBlob(name, data, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); ATools.track('download/' + name.split('.').pop()); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+// The next file goes to another app (e-mail, Drive, messages) in place of the downloads: the system's own share window.
+// Browsers hand over pictures, .pdf, .svg and .csv, and refuse most other kinds; then the file is downloaded and the note
+// says to attach it.
+let sending = false;
+export async function sendNext(run) { sending = true; try { await run(); } finally { sending = false; } }
+async function sendFile(name, data, type) {
+  const file = new File([data], name, { type }), ext = name.slice(name.lastIndexOf('.')), attach = () => { saveBlob(name, data, type); msg('The file is downloaded. Please attach it.', `This browser cannot hand a ${ext} file to another app. Open your e-mail or Drive and add ${name} from your downloads.`, { ic: 'info', id: 'send' }); };
+  let can = false; try { can = !!navigator.canShare && navigator.canShare({ files: [file] }); } catch (e) { /* no share window */ } if (!can) return attach();
+  const share = again => navigator.share({ files: [file], title: name }).then(() => { ATools.track('send/' + ext.slice(1)); }, e => {
+    if (e.name === 'AbortError') return;   // closed by the person
+    // A file that took long to make: the browser wants a fresh click.
+    if (e.name === 'NotAllowedError' && !again) msg('The file is ready to send.', name, { id: 'send', links: [['Choose an app', () => share(true)]] }); else attach();
+  });
+  await share(false);
+}
+export function saveBlob(name, data, type) { if (sending) { sending = false; return sendFile(name, data, type); } const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); ATools.track('download/' + name.split('.').pop()); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
 // About how large a 3D file will be, in megabytes, from the points of the ground, the triangles of the buildings and the
 // trees (bytes for each, measured on files of this tool); 0 when it is not known.
 const BYTES = { '3dm': [33, 133, 380], nurbs: [4.3, 80, 380], dae: [32, 238, 3460], dxf: [100, 486, 180], ifc: [32.5, 126, 1290], glb: [26, 221, 3250], obj: [35, 231, 3950], tif: [4, 0, 0], tifslope: [4, 0, 0], tifhand: [4, 0, 0] };
@@ -283,9 +299,10 @@ async function download(kind, btn) {
     if (kind === 'ifc') saveBlob(base() + '.ifc', ATExport.writeIfc(exportScene(), { file: base() + '.ifc' }), 'application/x-step');
     const cut = $('pWhat').value === 'section';
     if (kind === 'svg') saveBlob(base() + (cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
-    if (kind === 'pdf') printPlan();
+    if (kind === 'pdf') { if (sending) msg('Save the drawing first, then attach it.', 'Choose “Save as PDF” in the print window. Then add that file to your e-mail or to Drive.', { ic: 'info', id: 'send' }); printPlan(); }
     if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: cut ? 'Section' : 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
-    if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
+    if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
+    if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
@@ -309,6 +326,7 @@ async function download(kind, btn) {
   btn.textContent = label; btn.disabled = false;
 }
 document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => download(b.dataset.x, b)));
+export const sendKind = kind => sendNext(() => download(kind, document.querySelector(`[data-x="${kind}"]`)));
 
 // The plan PNG carries its credit line at the foot, the imagery's when one is shown.
 function creditStrip(c) {
@@ -336,6 +354,8 @@ export function planPng(px = 4096) {
   }
   return c;
 }
+// The file of the view is named after what it shows.
+const viewName = () => (segVal('view') === 'iso' ? '-isometric' : '-view');
 const viewPr = (w, h) => Math.min(4, 3000 / Math.max(w, h) + 1);
 export const viewPx = () => { const w = stage.clientWidth, h = stage.clientHeight, r = viewPr(w, h); return [Math.floor(w * r), Math.floor(h * r)]; };
 async function viewPng() {

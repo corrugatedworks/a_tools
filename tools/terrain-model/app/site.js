@@ -8,7 +8,20 @@ import { buildState, buildSum } from './layout.js';
 
 export const $ = id => document.getElementById(id);
 export const rad = Math.PI / 180;
-export let site = ATools.getSite() || { lat: 40.1467, lng: 26.4086, name: 'Çanakkale' };
+// Where the map stands at first: the place seen last, else one of these, by chance, and the same one until another place
+// is chosen. A shared link comes before both (layout.js). The model is built only when it is asked for.
+export const PLACES = [['Tatlıca Waterfalls', 41.8407, 34.7802], ['Étretat, Falaise d’Aval', 49.7036, 0.1947], ['Lac Pavin', 45.4958, 2.8878], ['Puy de Pariou', 45.7964, 2.9716], ['Eixample, Barcelona', 41.3917, 2.1649], ['Bryant Park, Manhattan', 40.7536, -73.9832],
+  ['Venice', 45.4346, 12.3323], ['Verdon Gorge', 43.7844, 6.3935], ['Beemster', 52.5480, 4.9180], ['Xiaozhai Tiankeng', 30.7510, 109.4690], ['Mitte, Berlin', 52.5194, 13.3981], ['Battersea Power Station', 51.4818, -0.1446],
+  ['Sinop Castle', 42.0259, 35.1463], ['Kars Castle', 40.6135, 43.0900], ['Sultanahmet, Istanbul', 41.0072, 28.9783], ['Naarden', 52.2953, 5.1625], ['Giza Pyramids', 29.9758, 31.1317], ['Mont-Saint-Michel', 48.6361, -1.5115]].map(([name, lat, lng]) => ({ lat, lng, name }));
+function firstSite() {
+  const saved = ATools.getSite(); if (saved) return saved; const KEY = 'atools.firstPlace';
+  let name = null; try { name = localStorage.getItem(KEY); } catch (e) { /* no storage */ }
+  const p = PLACES.find(q => q.name === name) || PLACES[Math.floor(Math.random() * PLACES.length)]; if (location.hash.length < 2) try { localStorage.setItem(KEY, p.name); } catch (e) { /* no storage */ }
+  return p;
+}
+export let site = firstSite();
+// The search box shows the name of the place in grey until something is typed, then what can be typed.
+let typed = false; const hint = () => { $('q').placeholder = !typed && site.name || 'Search a place or paste lat, lng'; };
 export let SIZE = 1000, DETAIL = 801, AREA = null;   // AREA: a drawn shape (area.js); null for a square of SIZE metres
 export let M = null;   // the built model
 export const MS = () => (M ? 2 * M.half : SIZE);   // the side of the square around the model, or of the one to build
@@ -23,7 +36,7 @@ pick.zoomControl.setPosition('bottomright');
 { const wait = $('mapWait'), ready = () => { if (wait) wait.hidden = true; };
   pick.eachLayer(l => { if (l instanceof L.TileLayer) { l.once('load', ready); l.once('tileerror', () => setTimeout(ready, 2000)); } });
   setTimeout(ready, 12000);
-  $('q').disabled = false; $('go').disabled = false; $('q').placeholder = 'Place name or coordinates'; }
+  $('q').disabled = false; $('go').disabled = false; hint(); }
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#b8452c', fillOpacity: 1 }).addTo(pick);
 // The area that will be built: a dashed outline in the accent colour with a light fill.
 const areaInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#e07a5c' : '#b8452c';
@@ -46,7 +59,7 @@ function drawSquare() {
 export function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
   ['where', 'topCo'].forEach(id => coords($(id), s)); $('placeName').textContent = s.name || 'Chosen on the map';
-  if (save) { ATools.setSite(s); queueHash(); buildState(); }
+  if (save) { ATools.setSite(s); queueHash(); buildState(); } hint();
   nationalUi();
 }
 // Data one country publishes (assets/lib/opendata.js): its switches and buttons show only where the site lies in it.
@@ -74,7 +87,7 @@ $('go').onclick = async () => {
   catch { msg('The search did not answer.', 'Try again in a minute, or click the map.', { warn: 1 }); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
-$('q').addEventListener('input', () => { $('found').hidden = true; });
+$('q').addEventListener('input', () => { $('found').hidden = true; typed = true; hint(); });
 
 export function seg(id, fn) {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
@@ -85,11 +98,9 @@ export const segVal = id => (document.querySelector(`#${id} button.on`) || {}).d
 // The side of the square, at most 5 km (ATools.MAX_HALF is half of it); the one place where the area is set.
 const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2); };
 // A drawn shape, or null for a square of v metres.
-export function setArea(a, v = SIZE) { AREA = a; setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); drawSquare(); scaleOptions(); isoLink(); queueHash(); buildState(); buildSum(); }
+export function setArea(a, v = SIZE) { AREA = a; setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); drawSquare(); scaleOptions(); queueHash(); buildState(); buildSum(); }
 seg('size', v => { if (v !== 'more') { setArea(null, v); fitMap(); } });   // More: draw.js
-// The isometric drawing (tools/iso-map) of the same site and about the same size.
-function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/index.html?size=${[300, 500, 700, 1000].find(v => v >= Math.min(SIZE, 1000)) || 1000}`; }
-isoLink();
+
 seg('detail', v => { DETAIL = +v; });
 seg('ground', () => {});
 // The blocks of the Export page; which program is chosen is set in layout.js (setProg).

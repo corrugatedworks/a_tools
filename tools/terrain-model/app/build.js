@@ -53,6 +53,7 @@ export const dataKey = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toF
 // opts.redo: a Set of step keys to fetch again (the others are taken from DATA); opts.late: the OpenStreetMap answer that
 // came after a stand-in build (used instead of asking again).
 export async function build(opts = {}) {
+  if (!ATools.getSite()) ATools.setSite(site);   // the first place, by chance: once it is built it is the site for the other tools too
   const myId = ++BUILD_ID, key0 = dataKey(), reuse = (opts.redo || opts.late) && DATA && DATA.key === dataKey() ? DATA.v : null, redo = opts.redo || new Set(), store = {};
   const run = (k, fn, keys = [k]) => {
     const old = reuse && reuse[k];

@@ -4,7 +4,7 @@
 //   browser-shared.js        the mocked network, page() and runBtn(), ok() and the count of failures
 //   browser-tools.js         every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, Walkability,
 //                            shared layout, Climate
-//   browser-drawings.js      Site Section, Isometric, Urban Analysis
+//   browser-drawings.js      Site Section, Urban Analysis
 //   browser-site-model.js    Site Model: build, layout, your files, laser, the downloads
 //   browser-site-exports.js  the same page: NURBS, the 3D files read back, 3D print, maps, results card, imagery
 //   browser-site-view.js     the same page: mouse, view cube, place names, land cover, sun and wind, project file,
@@ -17,6 +17,8 @@
 //                            Undo, notes and measuring; the Report page
 //   browser-site-controls.js Site Model, controls no other part uses: what to load, shaping the ground, mouse, section
 //   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
+//   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
+//                            sending a file
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
 //                            hand; Precedents
 const { chromium, failed } = require('./browser-shared.js');
@@ -33,6 +35,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-explore.js')(browser);
   await require('./browser-site-controls.js')(browser);
   await require('./browser-site-making.js')(browser);
+  await require('./browser-site-start.js')(browser);
   await require('./browser-late.js')(browser);
 
   await browser.close();

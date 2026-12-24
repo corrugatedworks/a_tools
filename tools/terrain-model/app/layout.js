@@ -10,7 +10,7 @@ import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
 import { ED, editable, editedCount, infoAt, pickLayer, resetEdits, sameSite, SEL, select, setHeight, undoEdit } from './inspect.js';
-import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, planPng, wallShell } from './export.js';
+import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, planPng, sendKind, wallShell } from './export.js';
 import { print3mf, printBodies, printFont, printNote, printOpts, printParts, printPreview, printStl } from './print3d.js';
 import { geoJson, geoTiff } from './geodata.js';
 import { planSvg, scaleOptions } from './drawing.js';
@@ -53,9 +53,9 @@ export function job(j) {
 export function setTab(t) { TAB = t; modes(); panel(); }
 // ---------- Export: the program, and the file it takes ----------
 const PROGS = { rhino: ['3dm'], sketchup: ['dae'], autocad: ['dxf'], bim: ['ifc'], blender: ['glb'], other: ['obj'], plan: ['pdf', 'draw'], gis: ['geojson', 'gis'], print: ['3mf'], laser: ['ldxf', 'laser'] };
-const EXT = { ldxf: '.dxf', lbrn: '.lbrn2', lpdf: '.pdf', lsvg: '.svg', pngplan: '.png', shp: '.zip', tifslope: '.tif', tifhand: '.tif', tifmap: '.tif' };
+const EXT = { ldxf: '.dxf', lbrn: '.lbrn2', lpdf: '.pdf', lsvg: '.svg', pngplan: '.png', svgview: '.svg', shp: '.zip', tifslope: '.tif', tifhand: '.tif', tifmap: '.tif' };
 const FMT = { other: 'obj', gis: 'geojson', print: '3mf', laser: 'ldxf' };
-const planKind = () => ($('pWhat').value === 'view' ? 'png' : $('pFile').value === 'png' && $('pWhat').value === 'plan' ? 'pngplan' : $('pFile').value === 'svg' ? 'svg' : 'pdf');
+const planKind = () => ($('pWhat').value === 'view' ? ($('pFile').value === 'svg' ? 'svgview' : 'png') : $('pFile').value === 'png' && $('pWhat').value === 'plan' ? 'pngplan' : $('pFile').value === 'svg' ? 'svg' : 'pdf');
 const fileKind = () => (PROG === 'plan' ? planKind() : FMT[PROG]) || (PROG && PROGS[PROG][0]);
 export function setProg(p) {
   if (picking) pickMode(false);
@@ -121,18 +121,22 @@ function fileUi() {
   const k = fileKind(), x = document.querySelector(`[data-x="${k}"]`); all('[data-fmt]').forEach(g => all('[data-v]', g).forEach(b => { const on = b.dataset.v === FMT[g.dataset.fmt]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }));
   all('[data-res]').forEach(e => { e.hidden = !e.dataset.res.split(' ').includes(PROG); }); const zip = PROG === 'laser' && $('lInfo').dataset.zip;
   if (!$('dlGo').dataset.busy) { $('dlGo').querySelector('span').textContent = 'Download ' + (zip ? '.zip' : EXT[k] || '.' + k); $('dlGo').disabled = !x || x.disabled; }
-  const mb = fileMb(k); $('dlMb').textContent = !mb || $('dlGo').disabled ? '' : mb < 1 ? 'under 1 MB' : `about ${Math.round(mb)} MB`;
+  $('dlSend').disabled = $('dlGo').disabled; const mb = fileMb(k); $('dlMb').textContent = !mb || $('dlGo').disabled ? '' : mb < 1 ? 'under 1 MB' : `about ${Math.round(mb)} MB`;
   $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs'); $('dlInfo').hidden = !MORE[PROG];
   if (M && PROGS[PROG][1] == null && PROG !== 'print') result('modelNote', { nums: [[MS() < 1000 ? `${spans(M.half).map(Math.round).join(' × ')} m` : `${spans(M.half).map(v => +(v / 1000).toFixed(2)).join(' × ')} km`, 'area'], [new Set(M.buildings.map(b => b.grp || b)).size.toLocaleString('en-US'), 'buildings'], ...($('xTree').value === 'off' ? [] : [[M.trees.length.toLocaleString('en-US'), 'trees']])] });
   if (PROG === 'gis') result('gisNote', { warn: k === 'tifmap' && !$('mapOn').value ? ['There is no map on the model. Choose one under View, Layers.'] : [] });
   const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = !cut; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
-  f.lastElementChild.hidden = cut; if (cut && $('pFile').value === 'png') $('pFile').value = 'pdf';
+  // The view is a picture (.png) or a drawing in lines (.svg); the cut model has its drawing under Section.
+  const see = what === 'view', cutView = see && segVal('view') === 'section', off = { pdf: see, svg: cutView, png: cut }; all('[data-v]', f).forEach(b => { b.hidden = !!off[b.dataset.v]; });
+  if (off[$('pFile').value]) { $('pFile').value = see ? 'png' : 'pdf'; syncSoon(); } $('isoRow').hidden = !see || segVal('view') === 'iso'; $('viewSvgNote').hidden = !see || $('pFile').value !== 'svg';
 }
 const info = () => { const r = all('#dlSum .res').find(e => !e.hidden); dlg(`<h2>${{ print: 'About the print', laser: 'How the files are made', plan: 'About the drawings' }[PROG]}</h2>${phone() && r ? all('p', r).map(e => e.outerHTML).join('') : ''}<ul class="facts">${MORE[PROG]().filter(Boolean).map(t => `<li>${t}</li>`).join('')}</ul><button type="button" class="btn qt wide" data-close>Close</button>`); };
 // A section is drawn where the cut stands, so the view shows it.
 $('pWhat').addEventListener('change', () => { if ($('pWhat').value === 'section' && segVal('view') !== 'section') press('view', 'section'); });
+$('isoTurn').addEventListener('click', () => { press('view', 'iso'); syncSoon(); });
 $('dlInfo').addEventListener('click', info); $('dlSum').addEventListener('click', e => { if (e.target.closest('[data-do=info]')) info(); });
 $('dlGo').addEventListener('click', () => { const x = document.querySelector(`[data-x="${fileKind()}"]`); if (x) x.click(); });
+$('dlSend').addEventListener('click', () => sendKind(fileKind()));
 
 // ---------- Layers: the maps by group ----------
 // 'img:' rows are the satellite and aerial pictures; the picture of a row is img/<name>.jpg.

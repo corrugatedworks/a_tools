@@ -2,8 +2,10 @@
 // (.lbrn2) and a vector PDF for Trotec / Epilog print drivers. Numbers are drawn with a single-stroke font, so they
 // engrave as lines and need no font on the laser computer.
 // Sheets come from ATExport.pack: [{ items: [{ p: piece, dx, dy }], over }]; a piece is
-//   { outer, holes, score: [rings], lines: [open polylines], cut: [rings], label, labelAt, nums: [{ text, at, h }] }
-// in millimetres, y up.
+//   { outer, holes, score: [rings], lines: [open polylines], cut: [rings], label, labelAt, nums: [{ text, at, h }], kind }
+// in millimetres, y up. kind (also on a ring of score or cut, as a property of the list) is the name of a group, such as
+// MOSQUES, whose lines get their own layers in the DXF. A sheet may hold notes: [{ x, y, w, h, text }], rectangles with a
+// name around such a group, which are never cut.
 (function () {
 // ---------- Single-stroke font (4 × 6 units, baseline 0) ----------
 const G = {
@@ -55,12 +57,40 @@ const G = {
   ')': [[[1, 6.5], [2.5, 5], [2.5, 1], [1, -0.5]]],
   '+': [[[2, 1], [2, 5]], [[0, 3], [4, 3]]],
   'ş': [[[4, 4], [1, 4], [0, 3.2], [1, 2.2], [3, 1.8], [4, 0.8], [3, 0], [0, 0]], [[2, 0], [2, -0.8], [1.2, -1.6]]],
+  "'": [[[2, 6], [2, 4.6]]],
+  '&': [[[4, 0], [0.8, 4.6], [1.2, 5.8], [2.2, 6], [2.8, 5.2], [2.4, 4.2], [0.4, 2.4], [0, 1.2], [1, 0], [2.4, 0], [4, 2.2]]],
+  A: [[[0, 0], [2, 6], [4, 0]], [[0.7, 2], [3.3, 2]]],
+  B: [[[0, 3.2], [3, 3.2], [4, 2.4], [4, 0.9], [3, 0], [0, 0], [0, 6], [2.7, 6], [3.6, 5.2], [3.6, 4], [2.7, 3.2]]],
+  D: [[[0, 0], [0, 6], [2.5, 6], [4, 4.5], [4, 1.5], [2.5, 0], [0, 0]]],
+  E: [[[4, 6], [0, 6], [0, 0], [4, 0]], [[0, 3.2], [3, 3.2]]],
+  F: [[[4, 6], [0, 6], [0, 0]], [[0, 3.2], [3, 3.2]]],
+  G: [[[4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0], [3, 0], [4, 1], [4, 2.8], [2.4, 2.8]]],
+  H: [[[0, 0], [0, 6]], [[4, 0], [4, 6]], [[0, 3.2], [4, 3.2]]],
+  I: [[[2, 0], [2, 6]]],
+  J: [[[3.5, 6], [3.5, 1], [2.5, 0], [1, 0], [0, 1]]],
+  K: [[[0, 0], [0, 6]], [[4, 6], [0, 2.4]], [[1.4, 3.7], [4, 0]]],
+  L: [[[0, 6], [0, 0], [4, 0]]],
+  M: [[[0, 0], [0, 6], [2, 2.6], [4, 6], [4, 0]]],
+  N: [[[0, 0], [0, 6], [4, 0], [4, 6]]],
+  O: [[[1, 0], [0, 1], [0, 5], [1, 6], [3, 6], [4, 5], [4, 1], [3, 0], [1, 0]]],
+  P: [[[0, 0], [0, 6], [3, 6], [4, 5.2], [4, 3.6], [3, 2.8], [0, 2.8]]],
+  Q: [[[1, 0], [0, 1], [0, 5], [1, 6], [3, 6], [4, 5], [4, 1], [3, 0], [1, 0]], [[2.6, 1.6], [4.2, -0.4]]],
+  R: [[[0, 0], [0, 6], [3, 6], [4, 5.2], [4, 3.8], [3, 3], [0, 3]], [[2, 3], [4, 0]]],
+  S: [[[4, 5.2], [3, 6], [1, 6], [0, 5.2], [0, 4], [1, 3.2], [3, 2.8], [4, 2], [4, 0.8], [3, 0], [1, 0], [0, 0.8]]],
+  T: [[[0, 6], [4, 6]], [[2, 6], [2, 0]]],
+  V: [[[0, 6], [2, 0], [4, 6]]],
+  W: [[[0, 6], [0.8, 0], [2, 4], [3.2, 0], [4, 6]]],
+  X: [[[0, 0], [4, 6]], [[0, 6], [4, 0]]],
+  Y: [[[0, 6], [2, 3], [4, 6]], [[2, 3], [2, 0]]],
+  Z: [[[0, 6], [4, 6], [0, 0], [4, 0]]],
   'U': [[[0, 6], [0, 1], [1, 0], [3, 0], [4, 1], [4, 6]]],
   'C': [[[4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0], [3, 0], [4, 1]]],
   '©': [[[1, 0.4], [3, 0.4], [4.4, 1.8], [4.4, 4.2], [3, 5.6], [1, 5.6], [-0.4, 4.2], [-0.4, 1.8], [1, 0.4]], [[3, 3.9], [2.5, 4.3], [1.5, 4.3], [1, 3.8], [1, 2.2], [1.5, 1.7], [2.5, 1.7], [3, 2.1]]],
 };
-// A letter the font has: itself, its small letter, or the letter without its accent (ö → o, ı → i; ş is drawn).
-const fold = c => (G[c] ? c : G[c.toLowerCase()] ? c.toLowerCase() : c === 'ı' || c === 'İ' ? 'i' : c.toLowerCase().normalize('NFD')[0]);
+// A letter the font has: itself, or the letter without its accent (ö → o, É → E, ı → i; ş is drawn), or its small letter.
+const fold = c => { if (G[c]) return c; const d = c === 'ı' ? 'i' : c === '’' ? "'" : c === '–' ? '-' : c.normalize('NFD')[0]; return G[d] ? d : d.toLowerCase(); };
+// Can the font write this text? Not when more than a letter in five is missing (other alphabets).
+const canWrite = t => { const l = [...String(t)]; return l.length > 0 && l.filter(c => G[fold(c)]).length >= l.length * 0.8; };
 // Polylines of a text of cap height h (digit height), anchored at x, y: align 'middle' centres it on (x, y). a: turned
 // by a radians about x, y.
 function strokeText(text, x, y, h, align = 'middle', a = 0) {
@@ -354,6 +384,8 @@ function waterTops(regions, next, water, keepOut = []) {
     return on.length && up.length ? clipOp('diff', regPaths(on), regPaths(up)) : on;
   });
 }
+// Outlines that touch or leave a gap under 2 d between them, as one shape: [{ outer, holes }] (metres).
+const merge = (rings, d) => asRegions(offset(offset(outlines(rings), d, 'polygon', true), -d, 'polygon', true));
 // Rings and strip paths as one list of paths for keepOut.
 const outlines = (rings, paths = []) => [...rings.filter(r => r.length >= 3).map(r => toPath(orient(r, 1))), ...paths];
 // Strip paths as regions.
@@ -449,7 +481,7 @@ function guides(p, eps = 0.12, step = 0.6, beside = 0.5) {
   [p.outer, ...(p.holes || []), ...(p.cut || [])].map(unclose).forEach(r => r.forEach((a, k) => put(red, a, r[(k + 1) % r.length])));
   const ox = p.outer.map(q => q[0]), oy = p.outer.map(q => q[1]), bx0 = Math.min(...ox), bx1 = Math.max(...ox), by0 = Math.min(...oy), by1 = Math.max(...oy);
   const solid = (x, y) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && inside([x, y], p.outer) && !(p.holes || []).some(h => inside([x, y], h));
-  const ring = r => { const u = unclose(r); return [...u, u[0]]; }, out = [];
+  const ring = r => { const u = unclose(r); return Object.assign([...u, u[0]], r.kind ? { kind: r.kind } : {}); }, out = [];
   [...(p.score || []).map(ring), ...(p.next || []).map(ring), ...(p.lines || [])].forEach(line => {
     const runs = []; let run = [];
     const flush = () => { if (run.length > 1) runs.push(run); run = []; };
@@ -469,10 +501,40 @@ function guides(p, eps = 0.12, step = 0.6, beside = 0.5) {
       if (was) run.push(b);
     }
     flush();
-    runs.filter(r => r.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - r[i - 1][0], q[1] - r[i - 1][1]) : 0), 0) > eps).forEach(r => { out.push(r); r.forEach((q, i) => { if (i) put(blue, r[i - 1], q); }); });
+    runs.filter(r => r.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - r[i - 1][0], q[1] - r[i - 1][1]) : 0), 0) > eps).forEach(r => { if (line.kind) r.kind = line.kind; out.push(r); r.forEach((q, i) => { if (i) put(blue, r[i - 1], q); }); });
   });
   p.next = [];
   p.lines = out; p.score = []; return p;
+}
+
+// ---------- Groups of pieces with a name ----------
+// The pieces of one landmark laid side by side in a rectangle with its name, as one or more pieces for the packing:
+// { outer, holes: [], parts: [{ p, dx, dy }], note: text, variants }. The two variants are a wide and a tall rectangle, so
+// nothing is turned and the name stays upright. A group that is larger than a sheet of W × H becomes several.
+const NOTE = { pad: 4, h: 3 };   // room between the rectangle and the pieces, height of the letters (mm)
+const textW = (t, h) => (0.8667 * [...String(t)].length - 0.2) * h;
+function cluster(pieces, text, W, H, gap) {
+  const T = window.ATExport, box = r => r.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]), { pad, h } = NOTE, top = h + 2.5;
+  const mw = W - 2 * gap - 2 * pad, mh = H - 2 * gap - 2 * pad - top;
+  const flat = pieces.map(p => { const b = box(p.outer); if (b[3] - b[1] <= b[2] - b[0]) return { p, b }; const q = T.turnPiece(p, Math.PI / 2); return { p: q, b: box(q.outer) }; }).map(o => ({ ...o, w: o.b[2] - o.b[0], t: o.b[3] - o.b[1] })).sort((a, b) => b.t - a.t || b.w - a.w);
+  const large = flat.filter(o => o.w > mw || o.t > mh).map(o => o.p), list = flat.filter(o => o.w <= mw && o.t <= mh), most = Math.max(0, ...list.map(o => o.w));
+  if (!list.length) return large;
+  // Rows of pieces no wider than wide; a group taller than high goes on in the next one.
+  const lay = (items, wide, high) => { const out = []; let g = null, x = 0, y = 0, row = 0;
+    items.forEach(o => { if (g && x > 0 && x + o.w > wide) { x = 0; y += row + gap; row = 0; } if (!g || y + o.t > high) { g = { parts: [], w: 0, h: 0, items: [] }; out.push(g); x = y = row = 0; }
+      g.parts.push({ p: o.p, dx: pad + x - o.b[0], dy: pad + y - o.b[1] }); g.items.push(o); x += o.w + gap; row = Math.max(row, o.t); g.w = Math.max(g.w, x - gap); g.h = Math.max(g.h, y + row); });
+    return out; };
+  const made = g => { const w = Math.max(g.w, Math.min(mw, textW(text, h * 0.6))) + 2 * pad, t = g.h + 2 * pad + top; return { outer: [[0, 0], [w, 0], [w, t], [0, t]], holes: [], parts: g.parts, note: text }; };
+  const side = Math.sqrt(list.reduce((a, o) => a + (o.w + gap) * (o.t + gap), 0)), clampW = v => Math.min(mw, Math.max(most, v));
+  return [...large, ...lay(list, clampW(side * 1.3), Math.min(mh, 250)).map(g => { const a = made(g), other = lay(g.items, clampW(Math.sqrt(g.w * g.h) * 0.7), mh); return { ...a, variants: other.length === 1 ? [a, made(other[0])] : [a] }; })];
+}
+// The sheets with such groups opened again: their pieces as items of their own, the rectangles as notes.
+const ungroup = sheets => sheets.map(s => ({ ...s, items: s.items.flatMap(it => (it.p.parts ? it.p.parts.map(q => ({ p: q.p, dx: it.dx + q.dx, dy: it.dy + q.dy })) : [it])),
+  notes: s.items.filter(it => it.p.parts).map(it => ({ x: it.dx, y: it.dy, w: it.p.outer[2][0], h: it.p.outer[2][1], text: it.p.note })) }));
+// A note as lines: the rectangle, and its name in its upper left corner, smaller or shortened when it is long.
+function noteLines({ x, y, w, h, text }) {
+  let t = String(text), s = NOTE.h; while (s > NOTE.h * 0.6 && textW(t, s) > w - 3) s -= 0.1; while (t.length > 1 && textW(t, s) > w - 3) t = t.slice(0, t.endsWith('.') ? -3 : -2) + '.';
+  return [{ pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], closed: true }, ...strokeText(t, x + 1.5, y + h - s - 1.5, s, 'left').map(pts => ({ pts, closed: false }))];
 }
 
 // ---------- Sheet layers ----------
@@ -482,24 +544,25 @@ function layers(sheet, { text = false } = {}) {
   const cut = [], score = [], num = [], txt = [];
   const put = (t, x, y, h, a = 0) => { if (text) txt.push({ text: String(t), x, y, h, a }); else strokeText(t, x, y, h, 'middle', a).forEach(l => num.push({ pts: l, closed: false })); };
   sheet.items.forEach(it => {
-    const p = it.p, mv = r => r.map(([x, y]) => [x + it.dx, y + it.dy]);
-    [p.outer, ...(p.holes || []), ...(p.cut || [])].forEach(r => cut.push({ pts: mv(r), closed: true }));
-    (p.score || []).forEach(r => score.push({ pts: mv(r), closed: true }));
-    (p.lines || []).forEach(l => score.push({ pts: mv(l), closed: false }));
+    const p = it.p, mv = r => r.map(([x, y]) => [x + it.dx, y + it.dy]), of = r => { const k = r.kind || p.kind; return k ? { kind: k } : {}; };
+    [p.outer, ...(p.holes || []), ...(p.cut || [])].forEach(r => cut.push({ pts: mv(r), closed: true, ...of(r) }));
+    (p.score || []).forEach(r => score.push({ pts: mv(r), closed: true, ...of(r) }));
+    (p.lines || []).forEach(l => score.push({ pts: mv(l), closed: false, ...of(l) }));
     if (p.labelAt) put(p.label, p.labelAt[0] + it.dx, p.labelAt[1] + it.dy, p.labelH || 4);
     (p.nums || []).forEach(t => put(t.text, t.at[0] + it.dx, t.at[1] + it.dy, t.h || 2, t.a || 0));
   });
-  return { cut, score, num, txt };
+  return { cut, score, num, txt, notes: (sheet.notes || []).flatMap(noteLines) };
 }
 const LAYERS = [['cut', 'Cut', '#ff0000', [255, 0, 0]], ['score', 'Score', '#0000ff', [0, 0, 255]], ['num', 'Numbers', '#000000', [0, 0, 0]]];
 const CREDIT = '© 2026 Utku Coşkuner';
 // The preview beside the sheets (never cut): { lines: [{ pts, closed }], w, h, title: [text lines] } in mm, its drawing
-// from 0, 0 to w, h; the title (and the credit) stand above it in single-stroke letters. → lines, width and height.
-function previewLines(pv) {
+// from 0, 0 to w, h; the title (and the credit) stand above it in single-stroke letters. → lines, width and height. Its
+// notes (the landmarks with their names) are drawn with it, or come back apart as notes.
+function previewLines(pv, apart = false) {
   if (!pv) return null;
-  const out = pv.lines.slice(), th = Math.max(4, Math.min(8, pv.w / 60));
+  const notes = (pv.notes || []).flatMap(noteLines), out = apart ? pv.lines.slice() : [...pv.lines, ...notes], th = Math.max(4, Math.min(8, pv.w / 60));
   [...(pv.title || []), CREDIT].forEach((t, i) => strokeText(t, 0, pv.h + th * 1.2 + (pv.title.length - i) * th * 1.7, th, 'left').forEach(l => out.push({ pts: l, closed: false })));
-  return { lines: out, w: pv.w, h: pv.h + th * 1.2 + (pv.title.length + 1) * th * 1.7 + th };
+  return { lines: out, notes, w: pv.w, h: pv.h + th * 1.2 + (pv.title.length + 1) * th * 1.7 + th };
 }
 const PGAP = 60;   // between the preview and the first sheet
 
@@ -525,23 +588,29 @@ function svg(sheets, W, H, title, { preview, text = false } = {}) {
 }
 
 // ---------- DXF (R12, millimetres; layers CUT, SCORE, NUMBERS, SHEET, PREVIEW) ----------
+// Landmarks have layers of their own (CUT_MOSQUES, SCORE_MOSQUES), in the colours of CUT and SCORE, so a laser that goes
+// by colour treats them alike. The names around them are on the white layer NOTES_LAYER, which is switched off before
+// cutting; a text on that layer says so.
+const NOTES_LAYER = 'ANNOTATION_DO_NOT_CUT';
 const f3 = v => (Math.round(v * 1000) / 1000).toString();
 function dxf(sheets, W, H, { preview, text = false } = {}) {
-  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0, view = window.ATExport.dxfView();
-  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave), PREVIEW grey (all plates stacked: do not cut). ' + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '4', ...view.header, '0', 'ENDSEC',
-    '0', 'SECTION', '2', 'TABLES', ...view.table, '0', 'TABLE', '2', 'LAYER', '70', '5',
+  const P = previewLines(preview, true), x0 = P ? P.w + PGAP : 0, view = window.ATExport.dxfView(), LS = sheets.map(sh => layers(sh, { text })), used = k => [...new Set(LS.flatMap(L => L[k].map(l => l.kind)).filter(Boolean))].sort();
+  const own = [...used('cut').map(k => ['CUT_' + k, '1']), ...used('score').map(k => ['SCORE_' + k, '5'])], noted = LS.some(L => L.notes.length) || !!(P && P.notes.length); if (noted) own.push([NOTES_LAYER, '255']);
+  const gap = 30, o = ['999', 'a_tools laser plates, millimetres. CUT red, SCORE blue, NUMBERS black (engrave), PREVIEW grey (all plates stacked: do not cut). ' + (noted ? `Landmarks are on layers of their own (CUT_..., SCORE_...). ${NOTES_LAYER} is white and names them: switch this layer off before cutting. ` : '') + CREDIT.replace('©', '(c)').replace('ş', 's'), '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '4', ...view.header, '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'TABLES', ...view.table, '0', 'TABLE', '2', 'LAYER', '70', String(5 + own.length),
     '0', 'LAYER', '2', 'CUT', '70', '0', '62', '1', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SCORE', '70', '0', '62', '5', '6', 'CONTINUOUS',
     '0', 'LAYER', '2', 'NUMBERS', '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'SHEET', '70', '0', '62', '8', '6', 'CONTINUOUS',
-    '0', 'LAYER', '2', 'PREVIEW', '70', '0', '62', '8', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC',
+    '0', 'LAYER', '2', 'PREVIEW', '70', '0', '62', '8', '6', 'CONTINUOUS', ...own.flatMap(([n, c]) => ['0', 'LAYER', '2', n, '70', '0', '62', c, '6', 'CONTINUOUS']), '0', 'ENDTAB', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES'];
   const poly = (L, l, ox) => { o.push('0', 'POLYLINE', '8', L, '66', '1', '10', '0', '20', '0', '30', '0', '70', l.closed ? '1' : '0'); l.pts.forEach(([x, y]) => { view.grow(x + ox, y, 0); o.push('0', 'VERTEX', '8', L, '10', f3(x + ox), '20', f3(y), '30', '0'); }); o.push('0', 'SEQEND', '8', L); };
-  if (P) P.lines.forEach(l => poly('PREVIEW', l, 0));
+  if (P) { P.lines.forEach(l => poly('PREVIEW', l, 0)); P.notes.forEach(l => poly(NOTES_LAYER, l, 0)); }
+  if (noted) strokeText('Switch this layer off before cutting.', x0, -14, 6, 'left').forEach(pts => poly(NOTES_LAYER, { pts, closed: false }, 0));
   sheets.forEach((sh, k) => {
-    const ox = x0 + k * (W + gap), L = layers(sh, { text });
+    const ox = x0 + k * (W + gap), L = LS[k], on = (n, l) => (l.kind ? n + '_' + l.kind : n);
     poly('SHEET', { pts: [[0, 0], [W, 0], [W, H], [0, H]], closed: true }, ox);
     L.num.forEach(l => poly('NUMBERS', l, ox));
     L.txt.forEach(t => o.push('0', 'TEXT', '8', 'NUMBERS', '10', f3(t.x + ox), '20', f3(t.y), '30', '0', '40', f3(t.h), '1', t.text.replace(/×/g, 'x').replace(/[^\x20-\x7e]/g, '?'), '50', String(deg(t.a)), '72', '1', '73', '2', '11', f3(t.x + ox), '21', f3(t.y), '31', '0'));
-    L.score.forEach(l => poly('SCORE', l, ox)); L.cut.forEach(l => poly('CUT', l, ox));
+    L.score.forEach(l => poly(on('SCORE', l), l, ox)); L.cut.forEach(l => poly(on('CUT', l), l, ox)); L.notes.forEach(l => poly(NOTES_LAYER, l, ox));
   });
   o.push('0', 'ENDSEC', '0', 'EOF');
   view.fill(o);
@@ -551,9 +620,9 @@ function dxf(sheets, W, H, { preview, text = false } = {}) {
 // ---------- LightBurn (.lbrn2) ----------
 // Three layers: 00 Cut (red, cut through), 01 Score (blue, light line), 02 Numbers (black, light line). Power and
 // speed are placeholders to set for the material; the sheets sit side by side in the workspace. The preview is on the
-// tool layer T1 (index 30), which LightBurn never sends to the laser.
+// tool layer T1 (index 30) and the names of the landmarks on T2 (index 31), which LightBurn never sends to the laser.
 function lbrn2(sheets, W, H, { title = '', preview } = {}) {
-  const P = previewLines(preview), x0 = P ? P.w + PGAP : 0;
+  const P = previewLines(preview, true), x0 = P ? P.w + PGAP : 0;
   const gap = 30, f = v => v.toFixed(3), esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const setting = (i, name, power, speed, pri) => `    <CutSetting type="Cut">\n        <index Value="${i}"/>\n        <name Value="${name}"/>\n        <minPower Value="${power}"/>\n        <maxPower Value="${power}"/>\n        <speed Value="${speed}"/>\n        <priority Value="${pri}"/>\n    </CutSetting>\n`;
   let s = `<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject AppVersion="1.4.03" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">\n    <Notes ShowOnLoad="0" Notes="${esc(title + '. a_tools laser plates in mm. Set power and speed for your material: Cut goes through, Score and Numbers only mark. Numbers and Score run before Cut. The preview on the left (all plates stacked) is on the tool layer T1 and is not cut. ' + CREDIT)}"/>\n`;
@@ -563,10 +632,10 @@ function lbrn2(sheets, W, H, { title = '', preview } = {}) {
     const prims = [...Array(l.closed ? n : n - 1)].map((_, i) => `L${i} ${(i + 1) % n}`).join('');
     return `    <Shape Type="Path" CutIndex="${idx}">\n        <XForm>1 0 0 1 0 0</XForm>\n        <VertList>${v}</VertList>\n        <PrimList>${prims}</PrimList>\n    </Shape>\n`;
   };
-  if (P) P.lines.forEach(l => { if (l.pts.length > 1) s += shape(l, 30, 0); });
+  if (P) { P.lines.forEach(l => { if (l.pts.length > 1) s += shape(l, 30, 0); }); P.notes.forEach(l => { s += shape(l, 31, 0); }); }
   sheets.forEach((sh, k) => {
     const ox = x0 + k * (W + gap), L = layers(sh);
-    L.num.forEach(l => { s += shape(l, 2, ox); }); L.score.forEach(l => { s += shape(l, 1, ox); }); L.cut.forEach(l => { s += shape(l, 0, ox); });
+    L.num.forEach(l => { s += shape(l, 2, ox); }); L.score.forEach(l => { s += shape(l, 1, ox); }); L.cut.forEach(l => { s += shape(l, 0, ox); }); L.notes.forEach(l => { s += shape(l, 31, ox); });
   });
   return s + '</LightBurnProject>\n';
 }
@@ -623,5 +692,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle };
+window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, canWrite, NOTES_LAYER };
 })();

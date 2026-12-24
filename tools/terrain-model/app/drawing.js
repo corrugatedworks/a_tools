@@ -43,11 +43,12 @@ export function scaleOptions(built = false) {   // built: another place was buil
 }
 $('pPaper').addEventListener('change', () => scaleOptions());
 $('pOrient').addEventListener('change', () => scaleOptions());
+$('pFile').addEventListener('change', () => planNote());
 $('pScale').addEventListener('change', () => { auto.pScale = 0; planNote(); });
 $('lScale').addEventListener('change', () => { auto.lScale = 0; });
 function planNote() {
   const what = $('pWhat').value; previewSoon();
-  if (what === 'view') { const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
+  if (what === 'view') { if ($('pFile').value === 'svg') return result('planNote', { nums: [['A3 or smaller', 'size']] }); const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
   const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(), over = !inPaper(s);
   result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [`The ${what} is larger than the paper. Choose a smaller scale or larger paper.`] : [] });
 }
