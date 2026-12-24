@@ -8,7 +8,6 @@ import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, MAPS,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
 import { buildScene, DIR8, disposeGroup, dress, drawRose, groundTexture, nameHouses, parts, refit, requestRender, scene, shadows, stage, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH } from './inspect.js';
-import { printNote } from './print3d.js';
 import { isOwn, OWN, PARCEL } from './files.js';
 import { dqPill, notes, setMapNote } from './layout.js';
 
@@ -37,7 +36,7 @@ $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = $('sGrid').checked; requestRender(); } });
 $('sShadow').addEventListener('change', () => { shadows(); requestRender(); });
 let vxT = null;
-$('vx').addEventListener('input', () => { printNote(); clearTimeout(vxT); vxT = setTimeout(() => { if (M) { buildScene(); refit(); } }, 150); });
+$('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (M) { buildScene(); refit(); } }, 150); });
 
 // ---------- Legend and report ----------
 export function legend() {
@@ -132,7 +131,7 @@ function numbers() {
   const r = M.rep, b = realB(), n = b.length, cell = ([v, t]) => `<div class="stat"><b>${cap(String(v))}</b><span>${t}</span></div>`, main = [], more = [], put = (v, t) => main.push([v, t]), add = (v, t) => more.push([v, t]);
   const roadKm = M.lay.roads.filter(x => x.car).reduce((s, x) => s + x.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - x.pts[i - 1][0], p[1] - x.pts[i - 1][1]) : 0, 0), 0) / 1000;
   const lc = M.lc, N = lc && (lc.total || lc.n * lc.n), c = lc && lc.count, sea = risen(), w = windFrom(), P = M.people;
-  put(`${fmt(r.min)}–${fmt(r.max)} m`, 'Ground, lowest to highest'); put(`${Math.round(r.relief)} m`, 'Difference in height');
+  put(`${fmt(Math.round(r.min) || 0)}–${fmt(Math.round(r.max) || 0)} m`, 'Ground, lowest to highest'); put(`${Math.round(r.relief)} m`, 'Difference in height');
   put(fmt(n), 'Buildings'); put(fmt(M.trees.length), 'Trees and shrubs'); put(roadKm.toFixed(1) + ' km', 'Streets and roads');
   if (lc) put(pc(c[7] + c[8], N), 'Roofs and paving');
   if (M.parcel && M.parcel.area) put(ha(M.parcel.area), 'Your parcel');

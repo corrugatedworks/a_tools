@@ -16,6 +16,7 @@
 //   browser-site-explore.js  Site Model, the Explore page: light, styles, layers, contour lines, the card of a building,
 //                            Undo, notes and measuring; the Report page
 //   browser-site-controls.js Site Model, controls no other part uses: what to load, shaping the ground, mouse, section
+//   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
 //                            hand; Precedents
 const { chromium, failed } = require('./browser-shared.js');
@@ -31,6 +32,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-area.js')(browser);
   await require('./browser-site-explore.js')(browser);
   await require('./browser-site-controls.js')(browser);
+  await require('./browser-site-making.js')(browser);
   await require('./browser-late.js')(browser);
 
   await browser.close();

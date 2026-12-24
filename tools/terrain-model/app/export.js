@@ -12,8 +12,8 @@ import { fmtH, section } from './inspect.js';
 import { ha } from './report.js';
 import { print3mf, printFont, printName, printOpts, printStl, thinTrees } from './print3d.js';
 import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, shapeZip } from './geodata.js';
-import { planSvg, printPlan } from './drawing.js';
-import { blockCsv, blockStl, LASER_TYPE, laserFiles } from './laser.js';
+import { printPlan, sheetSvg } from './drawing.js';
+import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
 
 // ---------- Export scene ----------
 // Which entries of the building list make one object in the 3D files (lists of indices). A merlon belongs to the wall
@@ -281,9 +281,10 @@ async function download(kind, btn) {
     if (kind === 'glb') saveBlob(base() + '.glb', ATExport.writeGlb(exportScene()), 'model/gltf-binary');
     if (kind === 'dae') saveBlob(base() + '.dae', ATExport.writeDae(exportScene()), 'model/vnd.collada+xml');
     if (kind === 'ifc') saveBlob(base() + '.ifc', ATExport.writeIfc(exportScene(), { file: base() + '.ifc' }), 'application/x-step');
-    if (kind === 'svg') saveBlob(base() + '-plan.svg', planSvg(), 'image/svg+xml');
+    const cut = $('pWhat').value === 'section';
+    if (kind === 'svg') saveBlob(base() + (cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
     if (kind === 'pdf') printPlan();
-    if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg('The plan is on the Site Board.', 'Open the Site Board to place it on a sheet.'); }
+    if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: cut ? 'Section' : 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
     if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
@@ -297,8 +298,8 @@ async function download(kind, btn) {
     if (kind === 'geojson') saveBlob(base() + '.geojson', geoJson(), 'application/geo+json');
     if (kind === 'kml') saveBlob(base() + '.kml', kml(), 'application/vnd.google-earth.kml+xml');
     const lx = { lsvg: 'svg', ldxf: 'dxf', lbrn: 'lbrn2', lpdf: 'pdf' }[kind];
-    if (lx) {   // one file per material; several go in one zip
-      const F = await laserFiles(lx, f => { btn.textContent = f < 1 ? `Fitting the pieces on the sheets: ${Math.round(f * 100)} %` : 'Writing the file…'; });
+    if (lx) {   // one file per material, the list of the buildings and the ones to 3D print; several go in one zip
+      const F = await laserPack(lx, f => { btn.textContent = f < 1 ? `Fitting the pieces on the sheets: ${Math.round(f * 100)} %` : 'Writing the file…'; });
       if (F.length === 1) saveBlob(F[0].name, F[0].data, LASER_TYPE[lx]);
       else saveBlob(base() + `-laser-1to${$('lScale').value}-${lx}.zip`, await ATGis.zip(F), 'application/zip');
     }
@@ -335,11 +336,13 @@ export function planPng(px = 4096) {
   }
   return c;
 }
+const viewPr = (w, h) => Math.min(4, 3000 / Math.max(w, h) + 1);
+export const viewPx = () => { const w = stage.clientWidth, h = stage.clientHeight, r = viewPr(w, h); return [Math.floor(w * r), Math.floor(h * r)]; };
 async function viewPng() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
   const again = isDark(), look = () => { parts.ground.material.map.dispose(); parts.ground.material.map = groundTexture(); dress(); nameHouses(); if (segVal('view') === 'section') section(); };
   if (again) { setLight(true); look(); } scene.background = new THREE.Color(viewSty().bg);   // drawings stay light in the dark theme
-  renderer.setPixelRatio(Math.min(4, 3000 / Math.max(w, h) * 1.0 + 1)); renderer.setSize(w, h, true); renderer.render(scene, camera);
+  renderer.setPixelRatio(viewPr(w, h)); renderer.setSize(w, h, true); renderer.render(scene, camera);
   const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
   const g = c.getContext('2d'); g.drawImage(src, 0, 0);
   const names = viewNames(w, h), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, names, 1, false);   // light, like the picture

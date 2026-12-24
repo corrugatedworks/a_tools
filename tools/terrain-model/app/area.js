@@ -36,6 +36,8 @@ export function problem(a) {
 
 // ---------- The outline of the model that is being built or shown ----------
 export let CUT = null;   // its corners, anticlockwise, in metres around the site; null for a square
+// The box around the model: west, east, south, north, and its two sides.
+export const extents = half => (CUT ? boundsOf(CUT) : [-half, half, -half, half]), spans = half => { const [w, e, s, n] = extents(half); return [e - w, n - s]; };
 let box = null, boxes = null;
 const G = 64;   // the outline's sides in a grid of boxes, so that a point is only tested against the sides near it
 export function setCut(a, half) {

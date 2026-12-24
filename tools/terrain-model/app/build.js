@@ -312,7 +312,7 @@ export function renderNote() {
   if (LATE && !lateHidden) card(ic('info'), 'The data from OpenStreetMap has arrived.', 'The model still uses the stand-in data.', link('data-late="use"', 'Use the OpenStreetMap data'), 'data-late="hide" title="You can still take the data from the report"');
   if (n.msg) card(ic('info'), escH(n.msg), '', '', 'data-note="msg"');
   if (n.cover) card(ic('info'), 'Buildings are incomplete here.', escH(n.cover.replace(/^Buildings are incomplete here: o/, 'O')) + ' Buildings that you add to OpenStreetMap appear the next time you build.', (M && M.outlineCover && M.outlineCover.gap.length && !$('sGap').checked ? link('data-gap="show"', 'Show where') : '') +
-    (M ? `<a class="link" href="https://www.openstreetmap.org/edit#map=18/${M.site.lat.toFixed(5)}/${M.site.lng.toFixed(5)}" target="_blank" rel="noopener">Add them</a>` : ''), 'data-gap="dismiss"', 'w');
+    (M ? `<a class="link" href="https://www.openstreetmap.org/edit#map=18/${M.site.lat.toFixed(5)}/${M.site.lng.toFixed(5)}" target="_blank" rel="noopener">Add them</a>` : ''), 'data-gap="dismiss"', 'w slim');
   const f = n.failed, one = k => `<p>${escH(failText(k))} ${link(`data-retry="${k}"`, 'Retry', 'quiet')}</p>`;
   if (f.length && failHidden !== f.join()) card(ic('info'), f.length === 1 ? 'One source did not answer.' : `${f.length} sources did not answer.`, 'The model has less detail.', `<details id="noteWhich"${whichOpen || f.length === 1 ? ' open' : ''}><summary>What is missing${ic('chev')}</summary>${f.map(one).join('')}</details>` + (f.length > 1 ? link(`data-retry="${f.join()}"`, 'Try all again') : ''), 'data-note="failed"', 'w');
   el.innerHTML = rows.join(''); el.hidden = !rows.length;

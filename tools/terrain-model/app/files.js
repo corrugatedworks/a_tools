@@ -10,6 +10,7 @@ import { ED, fmtH } from './inspect.js';
 import { ha, repaint, report } from './report.js';
 import { base, saveBlob } from './export.js';
 import { laserInfo } from './laser.js';
+import { scaleOptions } from './drawing.js';
 import { buildSum, filesStep, foldSums, glDraw, sizeText } from './layout.js';
 import { dlg, msg } from './frame.js';
 
@@ -219,7 +220,7 @@ addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.r
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'under', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pPaper', 'pOrient', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xVx', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pWhat', 'pFile', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'secKind', 'sunDay', 'dlTab'];
@@ -266,7 +267,7 @@ function stateFromHash(h) {
   if (q.get('n')) P.site.name = q.get('n'); if (q.get('area')) P.area = q.get('area');
   if (q.get('view') === 'section') P.segs.secKind = 'ortho';   // sections had no perspective before the link carried their kind
   SEGS.forEach(id => { if (q.has(id)) P.segs[id] = q.get(id); });
-  SETTINGS.forEach(id => { if (FILE_ONLY.test(id)) return; const d = DEFAULTS.settings[id], v = q.has(id) ? q.get(id) : d; P.settings[id] = typeof d === 'boolean' ? v === true || v === '1' : v; });
+  SETTINGS.forEach(id => { if (FILE_ONLY.test(id)) return; const d = DEFAULTS.settings[id], v = q.has(id) ? q.get(id) : id === 'xVx' && q.has('vx') ? q.get('vx') : d; P.settings[id] = typeof d === 'boolean' ? v === true || v === '1' : v; });
   const c = (q.get('cam') || '').split(',').map(Number);
   if (c.length === 7 && c.every(Number.isFinite)) P.camera = { position: c.slice(0, 3), target: c.slice(3, 6), zoom: c[6] };
   const pin = (q.get('pin') || '').split('~');
@@ -285,6 +286,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     const g = decode(P.area), sq = document.querySelector(`#size button[data-v="${P.segs.size}"]`);   // 2 and 3 km squares had their own buttons before
     if (g) setArea(g); else if (sq) press('size', P.segs.size); else if (+P.segs.size) { const v = Math.max(50, Math.min(5000, +P.segs.size)); setArea({ t: 'rect', w: v, h: v }); }
     fitMap(); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
+    if (P.settings && P.settings.xVx == null && P.settings.vx != null) P.settings.xVx = P.settings.vx;   // before the print had its own heights it took those of the view
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
     $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
     if (files) {
@@ -309,7 +311,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
 // After the build: the look, the view, the camera, the sun and the laser scale as saved.
 export function afterState(P, files = true) {
   const st = P.settings || {}, press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
-  ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; });
+  ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; }); scaleOptions();
   press('style', P.segs.style); if (P.segs.sunDay) setDay(P.segs.sunDay); useSun(+$('sunTime').value !== 10 || segVal('sunDay') !== '06-21'); press('secDir', P.segs.secDir); press('secKind', P.segs.secKind || (P.segs.view === 'section' ? 'ortho' : 'persp')); press('view', P.segs.view === 'axo' ? 'iso' : P.segs.view); press('dlTab', P.segs.dlTab);
   $('satBox').hidden = segVal('style') !== 'sat';
   ensureExtra($('mapOn').value);

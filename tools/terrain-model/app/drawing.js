@@ -1,7 +1,9 @@
 // Site Model: the plan drawn to scale. The list of parts is in ../app.js.
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, rad, segVal, MS } from './site.js';
-import { contours, CUT } from './area.js';
+import { contours, CUT, spans } from './area.js';
+import { dlg, result } from './frame.js';
+import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
 import { sunTz } from './view.js';
@@ -11,30 +13,55 @@ import { seasonText } from './report.js';
 import { analysisPolys, lcPolys, slrPolys } from './geodata.js';
 import { laserInfo, laserUi, sheetWH } from './laser.js';
 import { PARCEL, UNDER } from './files.js';
+import { sectionSize, sectionSvg } from './sectiondraw.js';
+import { PROG } from './layout.js';
 
 // ---------- Plan drawing to scale ----------
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
-const SCALES = [200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2, 5 in every decade
+const SCALES = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2, 5 in every decade
+const MORE = [100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];   // for models, where 1:2500 is usual too
 const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
-let autoScale = 0;   // the scale chosen here, not by the person: the largest one that fits the paper
-export function scaleOptions(keepLaser = false) {
-  const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph, { legend: true }), room = Math.min(A.w, A.h);
-  const fit = SCALES.filter(s => MS() * 1000 / s <= room), cur = +$('pScale').value;
-  $('pScale').innerHTML = fit.map(s => `<option value="${s}">1:${s}</option>`).join('');
-  if (fit.includes(cur) && cur !== autoScale) $('pScale').value = cur; else $('pScale').value = autoScale = fit[0];
+const cutting = () => $('pWhat').value === 'section' && !!M, drawn = () => (cutting() ? sectionSize() : [MS(), MS()]);   // metres
+const inPaper = s => { const [pw, ph] = paperWH(), A = ATSheet.area(pw, ph, { legend: true }), [w, h] = drawn(), side = cutting() ? 12 : 0; return w * 1000 / s + side <= A.w + 0.01 && h * 1000 / s + side <= A.h + 0.01; };
+// The scales are three buttons and a number: the buttons are the largest scale that fits, one larger and one smaller. A
+// typed scale stays, also when it does not fit: the page says so. auto: the scales chosen here and not by the person.
+const auto = {}, model = () => (M ? spans(M.half) : [MS(), MS()]);
+function scales(id, list, fits, built, el = $(id), larger = 1) {
+  let k = list.findIndex(fits); if (k < 0) k = list.length - 1;
+  const from = Math.max(0, Math.min(list.length - 3, k - larger)), three = list.slice(from, from + 3), box = document.querySelector(`[data-scales="${id}"]`), key = three.join();
+  if (box.dataset.k !== key) { box.dataset.k = key; box.dataset.for = id; box.innerHTML = three.map(s => `<button type="button" data-v="${s}">1:${s}</button>`).join(''); }
+  if (!el.value || el.value === String(auto[id]) || (built && !fits(+el.value))) { auto[id] = list[k]; el.value = list[k]; }
+}
+export function scaleOptions(built = false) {   // built: another place was built, so a scale that no longer fits is chosen again
+  const mm = s => model().map(v => v * 1000 / s), [W, H] = sheetWH('lSheet');
+  scales('pScale', SCALES, inPaper, built);
+  scales('lScale', MORE, s => { const [w, h] = mm(s); return (w <= W - 10 && h <= H - 10) || (h <= W - 10 && w <= H - 10); }, built);
+  // The print keeps its scale when another place is built; only the buttons follow the size of the model.
+  const x = $('xStl'), was = x.value; scales('xStl', MORE, s => Math.max(...mm(s)) <= 256, false, x, 0); x.value = was;
   planNote();
-  // Laser: scales that give a 80–1000 mm model; by default the largest model that fits the sheet in one piece.
-  const lf = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000], lc = +$('lScale').value || 0, [W, H] = sheetWH('lSheet');
-  const ok = lf.filter(s => MS() * 1000 / s <= 1000 && MS() * 1000 / s >= 80);
-  $('lScale').innerHTML = ok.map(s => `<option value="${s}">1:${s} · ${Math.round(MS() * 1000 / s)} mm</option>`).join('');
-  const fitSheet = ok.find(s => MS() * 1000 / s <= Math.min(W, H) - 10) || ok[ok.length - 1];
-  $('lScale').value = keepLaser && ok.includes(lc) ? lc : fitSheet;
   if (document.querySelector('.dl[data-tab="laser"]').hidden) laserUi(); else laserInfo();   // the plates take seconds on a dense site: they wait for their tab
 }
-$('pPaper').addEventListener('change', () => scaleOptions(true));
-$('pOrient').addEventListener('change', () => scaleOptions(true));
-$('pScale').addEventListener('change', () => { autoScale = 0; planNote(); });
-function planNote() { const cm = +(MS() * 100 / +$('pScale').value).toFixed(1); $('planNote').innerHTML = `<b>${cm} × ${cm} cm on ${$('pPaper').value}</b><p class="soft">The plan fits on the paper at 1:${$('pScale').value}.</p>`; }
+$('pPaper').addEventListener('change', () => scaleOptions());
+$('pOrient').addEventListener('change', () => scaleOptions());
+$('pScale').addEventListener('change', () => { auto.pScale = 0; planNote(); });
+$('lScale').addEventListener('change', () => { auto.lScale = 0; });
+function planNote() {
+  const what = $('pWhat').value; previewSoon();
+  if (what === 'view') { const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
+  const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(), over = !inPaper(s);
+  result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [`The ${what} is larger than the paper. Choose a smaller scale or larger paper.`] : [] });
+}
+export const sheetSvg = () => (cutting() ? sectionSvg() : planSvg());
+// The sheet as it will be saved, small, on the page; it follows the paper, the scale and the cut.
+let prevT = 0, prevUrl = '';
+export function previewSoon() { clearTimeout(prevT); prevT = setTimeout(preview, 350); }
+function preview() {
+  if (!M || PROG !== 'plan' || $('pWhat').value === 'view') return;
+  try { const url = URL.createObjectURL(new Blob([sheetSvg()], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
+}
+$('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img class="sheet" src="${$('sheetImg').src}" alt="The sheet"><button type="button" class="btn qt wide" data-close>Close</button>`); });
+$('pWhat').addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); });
+['secPos', 'secDir'].forEach(id => $(id).addEventListener(id === 'secPos' ? 'input' : 'click', () => { if (cutting()) setTimeout(planNote); }));
 scaleOptions();
 export function planSvg() {
   const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = MS() * mm, half = M.half, st = segVal('style') === 'sat' ? STYLE.atlas : sty();
@@ -134,4 +161,4 @@ function mapImage(kind) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const col = mc((n - 1 - j) * n + i); if (!col) continue; const [r, gg, b] = hex(col); im.data.set([r, gg, b, 255], 4 * (j * n + i)); }
   g.putImageData(im, 0, 0); return c.toDataURL('image/png');
 }
-export function printPlan() { ATSheet.print(planSvg().replace(/^<\?xml[^>]*>\s*/, ''), paperWH()); }
+export function printPlan() { ATSheet.print(sheetSvg().replace(/^<\?xml[^>]*>\s*/, ''), paperWH()); }

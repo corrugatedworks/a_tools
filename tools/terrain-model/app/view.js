@@ -142,17 +142,43 @@ export function dress() {
   const st = viewSty(), ln = lineLook(), face = isDark() ? 0x1b1c1e : 0xffffff, cl = { clippingPlanes: [clip] };
   const put = (o, color, more = {}) => { const old = o.material; o.material = ln ? new THREE.MeshBasicMaterial({ color: more.map ? 0xffffff : face, map: more.map || null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5, ...cl }) : new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, clipShadows: true, ...cl, ...more }); old.dispose(); };
   put(parts.ground, 0xffffff, { map: parts.ground.material.map }); put(parts.base, st.base, { side: THREE.DoubleSide }); put(parts.buildings, st.house, { vertexColors: segVal('style') === 'wood' });
-  if (ln) parts.trees.children.forEach(o => put(o, 0));
+  parts.trees.children.filter(o => o.userData.hull).forEach(o => { parts.trees.remove(o); o.geometry.dispose(); o.material.dispose(); });
+  if (ln) [...parts.trees.children].forEach(o => { put(o, 0); parts.trees.add(hull(o)); });
   edges(); shadows();
 }
 export function shadows() { const on = $('sShadow').checked && !lineLook(); $('sShadow').disabled = lineLook(); syncSoon(); if (renderer.shadowMap.enabled === on) return; renderer.shadowMap.enabled = on; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); }
+// The outline of a tree in the line drawing: the shape once more behind itself, wider by the width of a line on the
+// screen, so that only its outer contour is seen, and none of its faces.
+function hull(o) {
+  const g = o.geometry.clone(), c = new THREE.Vector3(); g.computeBoundingBox(); g.boundingBox.getCenter(c);
+  const mat = new THREE.MeshBasicMaterial({ color: isDark() ? 0xa9a7a1 : 0x77756f, side: THREE.BackSide, clippingPlanes: [clip] });
+  mat.onBeforeCompile = s => {
+    s.uniforms.mid = { value: c }; s.uniforms.px = PX;
+    s.vertexShader = 'uniform vec3 mid; uniform vec2 px;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 q = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(mid, 1.0); vec2 away = (gl_Position.xy / gl_Position.w - q.xy / q.w) / px;
+      if (length(away) > 0.001) gl_Position.xy += normalize(away) * px * gl_Position.w;`);
+  };
+  const m = new THREE.InstancedMesh(g, mat, o.count); m.instanceMatrix.copy(o.instanceMatrix); m.userData.hull = true;
+  m.onBeforeRender = () => { renderer.getDrawingBufferSize(PX.value); PX.value.set(2 / PX.value.x, 2 / PX.value.y).multiplyScalar(0.55 * renderer.getPixelRatio() ** 0.5 + 0.25); };
+  return m;
+}
+const PX = { value: new THREE.Vector2(0.002, 0.002) };   // the width of that line, in the units of the screen
+// The line where a building meets the ground: its outline laid on the ground.
+function groundLine() {
+  const T = M.T, vx = VX(), P = [], st = Math.max(1, T.step), at = (x, y) => (ATTerrain.at(T, x, y) - M.zRef) * vx + 0.06;
+  M.buildings.forEach(b => { if (b.lift != null) return; [b.outer, ...b.holes].forEach(r => r.forEach((p, i) => {
+    const q = r[(i + 1) % r.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / st)); let x = p[0], y = p[1], z = at(x, y);
+    for (let k = 1; k <= n; k++) { const u = p[0] + (q[0] - p[0]) * k / n, v = p[1] + (q[1] - p[1]) * k / n, w = at(u, v); P.push(x, y, z, u, v, w); x = u; y = v; z = w; }
+  })); });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); return g;
+}
 export function edges() {   // the edges of the buildings and of the base, for the line drawing only
   const L = parts.lines; L.visible = lineLook(); if (!L.visible) return;
   if (L.userData.of !== parts.buildings.geometry) {
-    disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.62, clippingPlanes: [clip] });
-    L.add(new THREE.LineSegments(new THREE.EdgesGeometry(parts.buildings.geometry, 25), m), new THREE.LineSegments(new THREE.EdgesGeometry(parts.base.geometry, 25), m));
+    disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.45, clippingPlanes: [clip] });
+    L.add(new THREE.LineSegments(new THREE.EdgesGeometry(parts.buildings.geometry, 25), m), new THREE.LineSegments(new THREE.EdgesGeometry(parts.base.geometry, 25), m), new THREE.LineSegments(groundLine(), m));
   }
-  L.children[0].visible = parts.buildings.visible; L.children[0].material.color.set(isDark() ? 0xe9e7e2 : 0x1b1b19);
+  L.children[0].visible = L.children[2].visible = parts.buildings.visible; L.children[0].material.color.set(isDark() ? 0xe9e7e2 : 0x1b1b19);
 }
 // Unit tree shapes: height 1, crown radius 1 (scaled per tree to r, r, h).
 function unitShapes() {
@@ -186,7 +212,10 @@ function label(text, ink) {
 function sizeMarks() {
   if (!parts.frame || !parts.frame.visible) return;
   const h = renderer.domElement.clientHeight || 600, k = MARK_PX * 1.5 / h * (camera.isPerspectiveCamera ? 2 * Math.tan(camera.fov * rad / 2) : (camera.top - camera.bottom) / camera.zoom), hide = segVal('view') === 'section' && faceOn();
-  parts.frame.children.forEach(o => { o.visible = !hide; if (o.isSprite) o.scale.set(k * o.userData.aspect, k, 1); });
+  // The sides nearest to the eye carry the metres, so that no number stands on the model; the heights stand at the corner
+  // furthest to the left, and are left out when the model is seen from above. Where two numbers would meet, one goes.
+  const v = camera.position.clone().sub(controls.target).normalize(), [rx, ry] = [-v.y, v.x], flat = v.z > 0.97, ns = flat || v.y < 0.05 ? 'S' : 'N', ew = flat || v.x < 0.05 ? 'W' : 'E', left = ['NW', 'NE', 'SE', 'SW'].reduce((a, b) => { const f = c => (c[1] === 'E' ? rx : -rx) + (c[0] === 'N' ? ry : -ry); return f(b) < f(a) - 1e-3 ? b : a; }), on = new Set([ns, ew, flat ? '' : left]);
+  parts.frame.children.forEach(o => { const { at, on: s } = o.userData; o.visible = !hide && on.has(s) && !(at && ((at === left && !flat && phone()) || (at === ns + ew && s === ew))); if (o.isSprite) o.scale.set(k * o.userData.aspect, k, 1); });
 }
 // ---------- Sun ----------
 export const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);
@@ -277,16 +306,17 @@ const frameInk = () => document.documentElement.getAttribute('data-theme') === '
 function frame() {
   const gr = new THREE.Group(), [W, E, S, N] = M.box, side = Math.max(E - W, N - S), zb = -M.plinth, P = [], d = side * 0.03, ink = frameInk();
   const every = side <= 120 ? 20 : side <= 300 ? 50 : side <= 600 ? 100 : side <= 1400 ? 250 : side <= 2600 ? 500 : 1000, few = phone(), fmt = v => v >= 1000 ? +(v / 1000).toFixed(2) + ' km' : Math.round(v) + ' m';
-  const put = (t, x, y, z) => { const s = label(t, ink); s.position.set(x, y, z); gr.add(s); }, shown = (v, len) => !few || v === 0 || v + every > len + 1e-6;
-  for (let v = 0; v <= E - W + 1e-6; v += every) { P.push(W + v, S - d * 0.3, zb, W + v, S - d, zb); if (shown(v, E - W)) put(fmt(v), W + v, S - d * 2, zb); }
-  for (let v = 0; v <= N - S + 1e-6; v += every) { P.push(E + d * 0.3, S + v, zb, E + d, S + v, zb); if (v > 0 && shown(v, N - S)) put(fmt(v), E + d * 2.2, S + v, zb); }
-  P.push(W, S - d * 0.6, zb, E, S - d * 0.6, zb, E + d * 0.6, S, zb, E + d * 0.6, N, zb);
-  // Height axis at the north-west corner, in metres above sea level.
+  // Marks along the four sides and up the four corners; sizeMarks shows the two sides in front and one corner.
+  const shown = (v, len) => !few || v === 0 || v + every > len + 1e-6;
+  const part = (on, draw) => { const P = [], put = (t, x, y, z, at = '') => { const s = label(t, ink); s.position.set(x, y, z); s.userData.on = on; s.userData.at = at; gr.add(s); }; draw(P, put); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: ink })); l.userData.on = on; gr.add(l); };
+  for (const [on, y, o] of [['S', S, -d], ['N', N, d]]) part(on, (P, put) => { for (let v = 0; v <= E - W + 1e-6; v += every) { P.push(W + v, y + o * 0.3, zb, W + v, y + o, zb); if (shown(v, E - W)) put(fmt(v), W + v, y + o * 2, zb, v + every > E - W + 1e-6 ? on + 'E' : v ? '' : on + 'W'); } P.push(W, y + o * 0.6, zb, E, y + o * 0.6, zb); });
+  for (const [on, x, o] of [['W', W, -d], ['E', E, d]]) part(on, (P, put) => { for (let v = 0; v <= N - S + 1e-6; v += every) { P.push(x + o * 0.3, S + v, zb, x + o, S + v, zb); if (v > 0 && shown(v, N - S)) put(fmt(v), x + o * 2.2, S + v, zb, v + every > N - S + 1e-6 ? 'N' + on : ''); } P.push(x + o * 0.6, S, zb, x + o * 0.6, N, zb); });
+  // The heights, in metres above the sea.
   const vx = VX(), T = M.T, minGap = side * 0.035 / vx, hs = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000].find(s => (T.max - T.min) / s <= (few ? 3 : 6) && s >= minGap) || 5000, top = T.max + hs * 0.5;
-  P.push(W - d * 0.6, N, zb, W - d * 0.6, N, (top - M.zRef) * vx);
-  for (let h = Math.ceil(T.min / hs) * hs; h <= top; h += hs) { const z = (h - M.zRef) * vx; P.push(W - d * 0.6, N, z, W - d, N, z); put(Math.round(h * 10) / 10 + ' m', W - d * 2.4, N, z); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: ink })));
+  for (const [on, x, y, ox, oy] of [['NW', W, N, -d, d], ['NE', E, N, d, d], ['SE', E, S, d, -d], ['SW', W, S, -d, -d]]) part(on, (P, put) => {
+    const X = x + ox * 0.6, Y = y + oy * 0.6; P.push(X, Y, zb, X, Y, (top - M.zRef) * vx);
+    for (let h = Math.ceil(T.min / hs) * hs; h <= top; h += hs) { const z = (h - M.zRef) * vx; P.push(X, Y, z, x + ox, y + oy, z); put(Math.round(h * 10) / 10 + ' m', x + ox * 1.1, y + oy * 1.1, z); gr.children[gr.children.length - 1].center.set(0.96, 0.5); }
+  });
   return gr;
 }
 

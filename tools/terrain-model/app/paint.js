@@ -284,7 +284,7 @@ export function paint(px, { trees = false, buildings = true, view = false } = {}
     g.lineCap = 'round'; g.lineJoin = 'round';
     const rs = L.roads.filter(r => !r.tunnel && !r.area).sort((a, b) => a.width - b.width);
     const edge = Math.max(1, 1.2 * px / 4096 * 2);
-    rs.forEach(r => { g.beginPath(); path(r.pts); g.strokeStyle = r.car ? st.roadEdge : st.path; g.lineWidth = Math.max(r.car ? 1.6 : 0.8, r.width * k + (r.car ? 2 * edge : 0)); if (!r.car) g.setLineDash([Math.max(2, 3 * px / 4096 * 2), Math.max(2, 2 * px / 4096 * 2)]); g.stroke(); g.setLineDash([]); });
+    rs.forEach(r => { g.beginPath(); path(r.pts); g.strokeStyle = r.car ? st.roadEdge : st.path; g.lineWidth = !r.car && st === LINES ? Math.max(1, 0.25 * k) : Math.max(r.car ? 1.6 : 0.8, r.width * k + (r.car ? 2 * edge : 0)); if (!r.car) g.setLineDash([Math.max(2, 3 * px / 4096 * 2), Math.max(2, 2 * px / 4096 * 2)]); g.stroke(); g.setLineDash([]); });
     rs.filter(r => r.car).forEach(r => { g.beginPath(); path(r.pts); g.strokeStyle = st.road; g.lineWidth = Math.max(1, r.width * k); g.stroke(); });
     L.rails.filter(r => !r.tunnel).forEach(r => { g.beginPath(); path(r.pts); g.strokeStyle = st.rail; g.lineWidth = Math.max(1, 1.4 * k + 0.5); g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]); });
   }

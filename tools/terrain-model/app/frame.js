@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id), all = (q, r = document) => [...r.qu
 const IC = { place: 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', layers: 'M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5', rep: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7', exp: 'M12 3v12M7 10l5 5 5-5M4 20h16',
   meas: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2', share: 'M12 15V3M8 7l4-4 4 4M5 12v8h14v-8', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', srch: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5', go: 'M5 12h14M13 6l6 6-6 6', chev: 'M7 10l5 5 5-5', x: 'M6 6l12 12M18 6L6 18',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.1', moon: 'M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z', more: 'M5 12h.1M12 12h.1M19 12h.1', ok: 'M5 12l5 5L19 7', back: 'M15 5l-7 7 7 7', undo: 'M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3', home: 'M4 11.5L12 4.5l8 7M6.5 9.5V19.5h11V9.5',
-  copy: 'M9 9h11v11H9zM15 9V4H4v11h5', reset: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5', talk: 'M4 5h16v11H10l-5 4v-4H4z', add: 'M12 5v14M5 12h14', play: 'M8 5l11 7-11 7z', stop: 'M7 6h3v12H7zM14 6h3v12h-3z' };
+  warn: 'M12 4L2.5 20h19zM12 10v4.5M12 17v.1', copy: 'M9 9h11v11H9zM15 9V4H4v11h5', reset: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5', talk: 'M4 5h16v11H10l-5 4v-4H4z', add: 'M12 5v14M5 12h14', play: 'M8 5l11 7-11 7z', stop: 'M7 6h3v12H7zM14 6h3v12h-3z' };
 export const ic = n => `<svg class="i i-${n}" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
 export function setIcon(svg, n) { svg.dataset.i = n; svg.setAttribute('class', 'i i-' + n); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.innerHTML = `<path d="${IC[n]}"/>`; }
 all('svg[data-i]').forEach(s => setIcon(s, s.dataset.i));
@@ -30,6 +30,13 @@ export function msg(title, text = '', o = {}) {
   return m;
 }
 export const clearMsg = id => all('#msg>.m').filter(m => !id || m.dataset.id === id).forEach(m => m.remove());
+// The result of an export page, by the download button: a few numbers with their names, what to act on, and what the .zip
+// holds. ABOUT[page]() gives the details behind the round i, as sentences.
+export const ABOUT = {};   // on a phone there is room for one warning; more of them are behind the i, with the list of files
+export function result(id, { nums = [], warn = [], files = [] }) {
+  $(id).innerHTML = `<div class="nums">${nums.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('')}</div>` + warn.map(w => `<p class="warnt">${ic('warn')}<span>${w}</span></p>`).join('') + (warn.length > 1 ? `<button type="button" class="warnt all" data-do="info">${ic('warn')}<span>${warn.length} things to check</span></button>` : '') + (files.length > 1 ? `<p class="soft sm">In the .zip: ${files.join(', ')}.</p>` : '');
+  $(id).dataset.zip = files.length > 1 ? 1 : '';
+}
 // A longer text as a message: its first sentence is the title.
 export const say = (text, o = {}) => { const k = String(text).search(/[.!?]\s/); return k < 0 ? msg(text, '', o) : msg(text.slice(0, k + 1), text.slice(k + 2), o); };
 export function dlg(html) { const d = $('dlg'); d.innerHTML = html; if (!d.open) d.showModal(); return d; }
@@ -46,8 +53,9 @@ export function sync() {
   all('[data-for]').forEach(m => {
     const src = $(m.dataset.for); if (!src) return;
     if (m.type === 'checkbox') { m.checked = src.checked; m.disabled = src.disabled; return; }
-    if (m.dataset.list || !m.children.length) { const o = [...src.options].map(x => [x.value, x.textContent]), k = JSON.stringify(o); if (m.dataset.list !== k) { m.dataset.list = k; m.innerHTML = o.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join(''); } }
-    all('[data-v]', m).forEach(b => { const on = same(b.dataset.v, src.value), op = src.options && [...src.options].find(x => x.value === b.dataset.v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (op) b.disabled = op.disabled; });
+    if (m.type === 'number') { if (document.activeElement !== m) m.value = +src.value || ''; return; }
+    if (src.options && (m.dataset.list || !m.children.length)) { const o = [...src.options].map(x => [x.value, x.textContent]), k = JSON.stringify(o); if (m.dataset.list !== k) { m.dataset.list = k; m.innerHTML = o.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join(''); } }
+    all('[data-v]', m).forEach(b => { const on = same(b.dataset.v, src.value) || b.dataset.also === src.value, op = src.options && [...src.options].find(x => x.value === b.dataset.v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (op) b.disabled = op.disabled; });
   });
   all('.sg:not([data-for])>button,#style>button').forEach(b => b.setAttribute('aria-pressed', b.classList.contains('on')));
   all('.rw>input[type=checkbox]').forEach(i => i.parentElement.classList.toggle('off', i.disabled));
@@ -58,7 +66,7 @@ let soon = 0;
 export const syncSoon = () => { if (!soon) soon = setTimeout(() => { soon = 0; sync(); }); };
 for (const t of ['click', 'change', 'input']) document.addEventListener(t, syncSoon, true);
 document.addEventListener('click', e => { const b = e.target.closest('[data-for] [data-v]'); if (b) put(b.closest('[data-for]').dataset.for, b.dataset.v); });
-document.addEventListener('change', e => { const f = e.target.dataset && e.target.dataset.for; if (f && e.target.type === 'checkbox') put(f, e.target.checked); });
+document.addEventListener('change', e => { const f = e.target.dataset && e.target.dataset.for; if (f && e.target.type === 'checkbox') put(f, e.target.checked); else if (f && +e.target.value > 0) put(f, e.target.value); });
 
 // ---------- The panel: its width on a wide screen, its height on a phone; it opens and closes ----------
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -89,9 +97,11 @@ export function tipFor(e) {   // [element, text] for what is under the pointer
   if (o.matches('input,select')) { const l = o.closest('.fld,.rw'), s = l && l.querySelector('span'), n = s ? s.textContent : ''; return [o, TIPS[o.getAttribute('aria-label')] || TIPS[n] || '']; }
   if (o.matches('label')) { const t = o.querySelector('span').textContent, i = o.querySelector('input'); return [o, (i.disabled && TIPS[t + '|off']) || TIPS[(o.closest('#gData') ? 'Load|' : '') + t] || TIPS[t] || '']; }
   const set = o.closest('[data-g]'), f = o.closest('.fld'), s = f && f.querySelector(':scope>span'), g = set ? set.dataset.g : s ? s.textContent : '', t = o.matches('summary') ? o.firstChild.textContent : labelOf(o);
+  if (o.matches('summary') && o.closest('.dl')) return [o, TIPS['Make|' + t] || TIPS[t] || ''];
   if (/^1:\d/.test(t)) return [o, `1 cm on the paper is ${+t.slice(2).replace(',', '') / 100} m in the real world.`];
   if (g === 'Paper') return [o, `${{ A4: '297 × 210', A3: '420 × 297', A2: '594 × 420', A1: '841 × 594', A0: '1189 × 841' }[t]} mm.`];
   if (g === 'Base') return [o, `${t} of solid material under the lowest point.`];
+  if (/^\d+$/.test(t) && /^(Material thickness|Thickness of)/.test(g)) return [o, `For sheets that are ${t} mm thick.${g === 'Material thickness' ? ' Thin sheets give finer steps and more plates.' : ''}`];
   if (g === 'Material thickness') return [o, `For sheets that are ${t} thick. Thin sheets give finer steps and more plates.`];
   return [o, TIPS[g + '|' + t] || TIPS[t] || TIPS[o.getAttribute('aria-label')] || ''];
 }

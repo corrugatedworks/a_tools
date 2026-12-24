@@ -231,14 +231,14 @@ function widen(X, gap, keep, free, within, soft = []) {
 // narrower than gap itself does the contour pass in front, and the building then stands on this plate.
 //   plates: the contour plates [regions] (0 = the base), blocks: [{ ring, k }] (k: the plate at the height of the
 //   building's foot), roads: strip paths cut one plate down, gap: the least distance between two cut lines, half: half
-//   the side of the square, holes: the buildings are cut out of the plate they stand on. Metres. →
+//   the side of the square, area: its outline when it is not a square, holes: the buildings are cut out of the plate they stand on. Metres. →
 //   { plates (before the streets), board (after them), seat: [plate of each block], open: per plate [{ outer, holes, of }]
 //   (the openings, of: indices of blocks), scored: blocks that got no opening, front: how many contours pass in front }
 // Openings nearer than gap to each other become one. An opening nearer than gap to the plate's edge or to a street cut
 // joins it as a notch (the building then stands one plate lower), or the edge moves away from it, by the same rule; where
 // neither works, and where the notch towards a street does not, the outline is scored instead.
-function seatPlates({ plates, blocks, roads = [], gap, half, holes = false }) {
-  const r = gap / 2, g2 = gap * gap, h = Math.round(half * SC), S = rectP(-h, -h, h, h), T = Math.round(gap * 8 * SC), M = gap * 4 * SC;
+function seatPlates({ plates, blocks, roads = [], gap, half, holes = false, area = null }) {
+  const r = gap / 2, g2 = gap * gap, h = Math.round(half * SC), S = area ? [toPath(area)] : rectP(-h, -h, h, h), T = Math.round(gap * 8 * SC), M = gap * 4 * SC;
   const B = blocks.map((b, i) => { const p = I(U([toPath(orient(b.ring, 1))]), S); return { i, p, k: b.k, flat: b.flat, area: areaP(p), box: boxP(p), s: -1 }; });
   let todo = B.filter(b => b.area > 0), up = [], front = 0;
   const out = { plates: [], board: [], open: [], seat: B.map(() => 0), scored: [], front: 0 };

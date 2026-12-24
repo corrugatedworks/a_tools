@@ -1,11 +1,11 @@
 // Site Model: the four steps (Place, Explore, Report, Export), the layers, the default view, and the start. The list of parts is in ../app.js.
 import './draw.js';   // first, so that the parts run in the order of ../app.js
-import { areaText, CUT, encode } from './area.js';
-import { $, AREA, setArea, DETAIL, fitMap, M, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
-import { app, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
+import { areaText, CUT, encode, spans } from './area.js';
+import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
+import { ABOUT as MORE, app, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
 import { paint } from './paint.js';
-import { buildScene, camera, controls, DIR0, dirty, dayText, fit, go, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
+import { buildScene, camera, controls, DIR0, dirty, dayText, dress, fit, go, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
@@ -13,7 +13,8 @@ import { ED, editable, editedCount, infoAt, pickLayer, resetEdits, sameSite, SEL
 import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, planPng, wallShell } from './export.js';
 import { print3mf, printBodies, printFont, printNote, printOpts, printParts, printPreview, printStl } from './print3d.js';
 import { geoJson, geoTiff } from './geodata.js';
-import { planSvg } from './drawing.js';
+import { planSvg, scaleOptions } from './drawing.js';
+import { sectionSvg } from './sectiondraw.js';
 import { blockCsv, blockSheets, blockStl, explode, laser, laserBlocks, laserFiles, pickMode, togglePrint } from './laser.js';
 import { AFTER, afterState, applying, clearOwn, copyLink, copyText, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
   REF, removeFile, setAfter, takeFile, unsaved, setApplying, UNDER } from './files.js';
@@ -53,11 +54,13 @@ export function setTab(t) { TAB = t; modes(); panel(); }
 // ---------- Export: the program, and the file it takes ----------
 const PROGS = { rhino: ['3dm'], sketchup: ['dae'], autocad: ['dxf'], bim: ['ifc'], blender: ['glb'], other: ['obj'], plan: ['pdf', 'draw'], gis: ['geojson', 'gis'], print: ['3mf'], laser: ['ldxf', 'laser'] };
 const EXT = { ldxf: '.dxf', lbrn: '.lbrn2', lpdf: '.pdf', lsvg: '.svg', pngplan: '.png', shp: '.zip', tifslope: '.tif', tifhand: '.tif', tifmap: '.tif' };
-const FMT = { other: 'obj', plan: 'pdf', gis: 'geojson', print: '3mf', laser: 'ldxf' };
-const fileKind = () => FMT[PROG] || (PROG && PROGS[PROG][0]);
+const FMT = { other: 'obj', gis: 'geojson', print: '3mf', laser: 'ldxf' };
+const planKind = () => ($('pWhat').value === 'view' ? 'png' : $('pFile').value === 'png' && $('pWhat').value === 'plan' ? 'pngplan' : $('pFile').value === 'svg' ? 'svg' : 'pdf');
+const fileKind = () => (PROG === 'plan' ? planKind() : FMT[PROG]) || (PROG && PROGS[PROG][0]);
 export function setProg(p) {
   if (picking) pickMode(false);
   PROG = p; if (p) { $('progName').textContent = document.querySelector(`[data-prog="${p}"]`).firstChild.textContent; all('[data-prog-for]').forEach(e => { e.hidden = !e.dataset.progFor.split(' ').includes(p); }); press('dlTab', PROGS[p][1] || 'model'); }
+  if (p === 'plan') { if ($('pWhat').value === 'section' && segVal('view') !== 'section') press('view', 'section'); scaleOptions(); }
   modes(); panel(); refit(p === 'laser' || p === 'print'); sync();
 }
 // The print and the laser plates show in the view while their page is open.
@@ -116,12 +119,19 @@ function fileUi() {
   const ed = M ? editedCount() : 0; $('expNote').hidden = !ed; $('expNote').textContent = ed ? `Every file has the height you changed on ${ed === 1 ? '1 building' : ed + ' buildings'}.` : '';
   if (!PROG) return;
   const k = fileKind(), x = document.querySelector(`[data-x="${k}"]`); all('[data-fmt]').forEach(g => all('[data-v]', g).forEach(b => { const on = b.dataset.v === FMT[g.dataset.fmt]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }));
-  if (!$('dlGo').dataset.busy) { $('dlGo').querySelector('span').textContent = 'Download ' + (EXT[k] || '.' + k); $('dlGo').disabled = !x || x.disabled; }
+  all('[data-res]').forEach(e => { e.hidden = !e.dataset.res.split(' ').includes(PROG); }); const zip = PROG === 'laser' && $('lInfo').dataset.zip;
+  if (!$('dlGo').dataset.busy) { $('dlGo').querySelector('span').textContent = 'Download ' + (zip ? '.zip' : EXT[k] || '.' + k); $('dlGo').disabled = !x || x.disabled; }
   const mb = fileMb(k); $('dlMb').textContent = !mb || $('dlGo').disabled ? '' : mb < 1 ? 'under 1 MB' : `about ${Math.round(mb)} MB`;
-  $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs');
-  const s = phone() && all('#progPage .res').find(e => e.offsetParent && e.querySelector('b')); $('dlSum').innerHTML = !s ? '' : [...s.children].filter((e, i) => !i || e.matches('.warnt')).map(e => `<p class="${e.className}">${e.matches('b') ? e.outerHTML : e.innerHTML}</p>`).join('');
-  $('planSet').hidden = PROG === 'plan' && FMT.plan === 'png'; $('viewNote').hidden = !(PROG === 'plan' && FMT.plan === 'png');
+  $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs'); $('dlInfo').hidden = !MORE[PROG];
+  if (M && PROGS[PROG][1] == null && PROG !== 'print') result('modelNote', { nums: [[MS() < 1000 ? `${spans(M.half).map(Math.round).join(' × ')} m` : `${spans(M.half).map(v => +(v / 1000).toFixed(2)).join(' × ')} km`, 'area'], [new Set(M.buildings.map(b => b.grp || b)).size.toLocaleString('en-US'), 'buildings'], ...($('xTree').value === 'off' ? [] : [[M.trees.length.toLocaleString('en-US'), 'trees']])] });
+  if (PROG === 'gis') result('gisNote', { warn: k === 'tifmap' && !$('mapOn').value ? ['There is no map on the model. Choose one under View, Layers.'] : [] });
+  const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = !cut; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
+  f.lastElementChild.hidden = cut; if (cut && $('pFile').value === 'png') $('pFile').value = 'pdf';
 }
+const info = () => { const r = all('#dlSum .res').find(e => !e.hidden); dlg(`<h2>${{ print: 'About the print', laser: 'How the files are made', plan: 'About the drawings' }[PROG]}</h2>${phone() && r ? all('p', r).map(e => e.outerHTML).join('') : ''}<ul class="facts">${MORE[PROG]().filter(Boolean).map(t => `<li>${t}</li>`).join('')}</ul><button type="button" class="btn qt wide" data-close>Close</button>`); };
+// A section is drawn where the cut stands, so the view shows it.
+$('pWhat').addEventListener('change', () => { if ($('pWhat').value === 'section' && segVal('view') !== 'section') press('view', 'section'); });
+$('dlInfo').addEventListener('click', info); $('dlSum').addEventListener('click', e => { if (e.target.closest('[data-do=info]')) info(); });
 $('dlGo').addEventListener('click', () => { const x = document.querySelector(`[data-x="${fileKind()}"]`); if (x) x.click(); });
 
 // ---------- Layers: the maps by group ----------
@@ -195,6 +205,13 @@ export function foldSums() {
   const off = (box, ids) => all(ids, $(box)).some(i => i.type === 'checkbox' ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
   $('gDataS').textContent = off('gData', 'input') ? 'changed' : 'everything'; const other = off('gAdv', 'input') || segVal('detail') !== '801' || $('osmBusy').value !== 'standin'; $('gAdvS').textContent = [segVal('ground') === 'bare' && 'bare ground', other && 'changed'].filter(Boolean).join(', ') || 'standard';
 }
+// On the closed parts of the export pages: what is set in them.
+onSync(() => {
+  const on = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.options ? e.selectedOptions[0].textContent : e.value; }, put = (id, t) => { $(id + 'S').textContent = t; };
+  put('gWT', [$('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', ')); put('gLet', on('xFrame') ? 'on' : 'none');
+  put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLS', on('lRoad').toLowerCase()); put('gLW', on('lHatch') ? 'fine lines' : 'plain');
+  put('gLN', on('lNum') ? 'on' : 'none'); put('gLM', [on('lHollow') && 'hollow', on('lBase') && 'bottom plate'].filter(Boolean).join(', '));
+});
 onSync(foldSums); glDraw(); foldSums();
 // Roofs: three choices for two switches.
 $('roofSel').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('dRoofs').checked = b.dataset.v !== 'flat'; $('dRoofGuess').checked = b.dataset.v === 'guess'; syncSoon(); } });
@@ -281,7 +298,7 @@ const doBuild = async () => {
 };
 $('build').onclick = () => { if (M && builtSig != null && buildSig() === builtSig && !AFTER) job('explore'); else doBuild(); };
 $('buildAgain').onclick = doBuild;
-window.TM = { clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { sectionSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 panel(); sync(); fitMap();
 addEventListener('resize', () => { if (!M) fitMap(); });
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.

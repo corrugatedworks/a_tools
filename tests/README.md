@@ -22,6 +22,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-site-area.js` | Site Model, the Place page: areas drawn on the map, search, your own files, leaving the page |
 | `browser-site-explore.js` | Site Model, the Explore page: light, styles, layers, contour lines, the card of a building, Undo, measuring; the Report page |
 | `browser-site-controls.js` | Site Model, controls no other part uses: what to load, shaping the ground, mouse and keyboard, section, paper, .kml |
+| `browser-site-making.js` | Site Model, where something is made: 3D print, laser cutter, plan and section to scale, the Linework look |
 | `browser-late.js` | OpenStreetMap busy, Sun Study by hand, Precedents |
 
 They guard bugs that were found and fixed:

@@ -43,7 +43,7 @@ module.exports = async ({ p, satlasHits }) => {
       return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.woods, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note, cutOpen, cutText: pe.text.length, stlCut: se.text.length, letters: pp.letters, frameNote,
         dq: document.querySelectorAll('#dq .dq-row').length, pills: (() => { let n = 0; for (const c of ['terrain', 'water', 'veg']) { document.querySelector(`#glCats [data-cat="${c}"]`).click(); for (const k of [...document.querySelectorAll('#glList [data-k]')].map(b => b.dataset.k)) { TM.layer(k); n += document.querySelectorAll('#glAbout .dq-pill').length; } } TM.layer(''); document.querySelector('#glCats [data-cat="terrain"]').click(); return n; })() };
     });
-    ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.letters && pr.text > 20 && pr.cutOpen === 0 && pr.cutText === pr.text && pr.stlCut === 0 && /characters fit/.test(pr.frameNote) && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
+    ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.letters && pr.text > 20 && pr.cutOpen === 0 && pr.cutText === pr.text && pr.stlCut === 0 && /characters fit/.test(pr.frameNote) && pr.objs >= 4 && /mm.*1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
       `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm) lettered in the frame's font (${pr.text} letter shells raised; cut in: frame closed, ${pr.cutText} fillings in the .3mf, none in the .stl), "${pr.frameNote}", every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
     // 3D print, trees, recesses and grooves: trees (four made up here) are closed solids in their own body and in the .stl,
     // left out when too small at 1:25000 or with Trees off; roads are empty recesses cut along their outlines (no road
@@ -65,7 +65,7 @@ module.exports = async ({ p, satlasHits }) => {
       out.bodies = TM.printBodies(pp).filter(b => b.shells.length).map(b => b.name);
       const stl = TM.printStl(o.scale, o); out.stlTris = new DataView(stl.buffer || stl, stl.byteOffset || 0).getUint32(80, true);
       out.recessed = pp.recessed; out.need = [ps.ground, ps.woods, ps.frame, ...ps.buildings, ...ps.trees, ...ps.text].reduce((s, t) => s + t.length, 0); out.expLeft = M.trees.filter(t => 2 * t.r * pp.mm < 0.8).length;
-      set('xStl', '25000'); o = TM.printOpts(); out.small = TM.printParts(o.scale, o).trees.length; out.note = document.getElementById('printNote').textContent;
+      set('xStl', '25000'); o = TM.printOpts(); out.small = TM.printParts(o.scale, o).trees.length; out.note = document.getElementById('printNote').textContent + TM.about('print');
       set('xStl', 'fit:150'); set('xTree', 'off'); o = TM.printOpts(); out.off = TM.printParts(o.scale, o).trees.length; set('xTree', 'mesh');
       // The preview.
       set('xPreview', true); out.prev = { shown: !!(TM.parts.print && TM.parts.print.visible), model: TM.parts.ground.visible, note: document.getElementById('printPrevNote').textContent };

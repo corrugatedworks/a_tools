@@ -2,17 +2,21 @@
 import './export.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, M } from './site.js';
+import { CUT, extents, spans } from './area.js';
+import { ABOUT, result } from './frame.js';
 import { disposeGroup, parts, requestRender, VX, world } from './view.js';
 import { wallShell } from './export.js';
 import { explode } from './laser.js';
 
 // ---------- 3D print ----------
-// Print settings from the Export card: the scale (or a width to fit, "fit:200"), the base, the frame (your text, the
+// Print settings from the Export page: the scale (or the longest side to fit, "fit:200"), its own heights (xVx), one
+// material (.stl) or several (.3mf), the base, the frame (your text, the
 // scale and north arrow each optional, letters raised or cut in), the water lowered 1 mm, grooves in the water, and the
 // trees (the Trees setting of the 3D files).
+const printVx = () => +$('xVx').value || 1, oneColour = () => { const b = document.querySelector('[data-fmt="print"] .on'); return !!b && b.dataset.v === 'stl'; };
 export function printOpts() {
   const v = $('xStl').value, fit = /^fit:/.test(v) ? +v.slice(4) : 0;
-  return { scale: fit ? 2 * M.half * 1000 / fit : +v, fit, base: +$('xBase').value || 3, frame: $('xFrame').checked, water: $('xWaterIn').checked, hatch: $('xHatch').checked, trees: $('xTree').value !== 'off',
+  return { scale: fit ? Math.max(...spans(M.half)) * 1000 / fit : Math.max(10, +v || 5000), fit, vx: printVx(), base: +$('xBase').value || 3, frame: $('xFrame').checked, water: $('xWaterIn').checked, hatch: $('xHatch').checked, trees: $('xTree').value !== 'off',
     frameText: $('xFrameText').value.trim().slice(0, 100), frameScale: $('xFrameScale').checked, frameNorth: $('xFrameNorth').checked, letters: $('xLetters').value };
 }
 export const printName = o => o.fit ? `${o.fit}mm` : `1to${Math.round(o.scale)}`;
@@ -86,8 +90,8 @@ const scaleText = sc => `1:${Math.round(sc).toLocaleString('en-US').replace(/,/g
 // and the a_tools mark. Letters raised 0.8 mm (their own shells) or cut 0.6 mm into the frame (then
 // filled by the lettering body of the .3mf, empty in the .stl). Capitals at least 2.5 mm tall.
 const FRAME = { fw: 5, ft: 7, capName: 4, capText: 3, capSmall: 2.5, raise: 0.8, cut: 0.6 };
-function frameLayout(S, o) {
-  const { fw, capName, capText, capSmall } = FRAME, inner = 2 * S + 2 * fw - 6;
+function frameLayout(wide, o) {   // wide: the width of the block
+  const { fw, capName, capText, capSmall } = FRAME, inner = wide + 2 * fw - 6;
   if (!PFONT) return { fw, ft: FRAME.ft, fs: 9, lines: [], cut: false, capT: capText, fits: 0 };
   // With no site name your text takes the name's row, beside the scale and north arrow (so its lines are shorter).
   const named = !!(M && M.site.name), nw = textLine('N', 0, 0, capSmall, false).width;
@@ -99,14 +103,15 @@ function frameLayout(S, o) {
   const per = textLine('abcdefghijklmnopqrstuvwxyz ', 0, 0, capSmall, false).width / 27;
   return { fw, ft: FRAME.ft, fs: Math.max(9, fs), lines, cut: !!(w && w.cut), capT, pitch, named, fits: Math.floor(2 * width / per) };
 }
-function printFrame(S, ez, zb, o, L) {
-  const { fw, ft, fs } = L, { capName, capSmall } = FRAME, x0 = -S - fw + 3, x1 = S + fw - 3, items = [];
-  const outer = [[-S - fw, -S - fs], [S + fw, -S - fs], [S + fw, S + ft], [-S - fw, S + ft]], inner = [[-S, -S], [-S, S], [S, S], [S, -S]];
+// B: the box of the block [west, east, south, north]; a drawn area fills it with its own outline (ring) as the opening.
+function printFrame(B, ez, zb, o, L, ring = null) {
+  const { fw, ft, fs } = L, { capName, capSmall } = FRAME, [W, E, So, No] = B, x0 = W - fw + 3, x1 = E + fw - 3, items = [];
+  const outer = [[W - fw, So - fs], [E + fw, So - fs], [E + fw, No + ft], [W - fw, No + ft]], inner = ring ? shapesOf([ring], -0.05)[0].outer.reverse() : [[W, So], [W, No], [E, No], [E, So]];
   let cut = L.cut;
   if (PFONT) {
     const add = t => { items.push(...t.contours); return t.width; };
     // Bottom band, right: the north arrow, the scale to its left.
-    const row = -S - 2 - capName; let right = x1;
+    const row = So - 2 - capName; let right = x1;
     if (o.frameNorth) { const h = capName + 1.6, w = h * 0.55, cx = right - w / 2, yb = row - 0.6;
       items.push([[cx, yb + h], [cx - w / 2, yb], [cx, yb + h * 0.28], [cx + w / 2, yb]]);
       const n = textLine('N', 0, 0, capSmall, false).width; add(textLine('N', cx - w / 2 - 0.8 - n, row, capSmall)); right = cx - w / 2 - 0.8 - n - 3; }
@@ -118,8 +123,8 @@ function printFrame(S, ez, zb, o, L) {
     if (name) add(textLine(name, x0, row, cap));
     L.lines.forEach((ln, i) => add(textLine(ln, x0, L.named ? row - capName * 0.35 - 0.6 - (i + 1) * L.pitch + L.capT * 0.3 : row - i * L.pitch, L.capT)));
     // Top band: the coordinates left, the mark with a_tools and the credit right.
-    const tb = S + (ft - capSmall) / 2, credit = 'a_tools', cw = textLine(credit, 0, 0, capSmall, false).width, m = capSmall * 1.5, lw = 0.6;
-    const mx = x1 - cw - 1.2 - m, my = S + (ft - m) / 2, sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]];
+    const tb = No + (ft - capSmall) / 2, credit = 'a_tools', cw = textLine(credit, 0, 0, capSmall, false).width, m = capSmall * 1.5, lw = 0.6;
+    const mx = x1 - cw - 1.2 - m, my = No + (ft - m) / 2, sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]];
     items.push(sq(mx, my, mx + m, my + lw), sq(mx + m - lw, my, mx + m, my + m), sq(mx, my + m - lw, mx + m, my + m), sq(mx, my, mx + lw, my + m));
     const r = m * 0.16, dx = mx + m - lw - 0.35 - r, dy = my + m - lw - 0.35 - r; items.push(Array.from({ length: 16 }, (_, k) => [dx + r * Math.cos(k * Math.PI / 8), dy + r * Math.sin(k * Math.PI / 8)]));
     add(textLine(credit, x1 - cw, tb, capSmall));
@@ -184,11 +189,12 @@ function scanPolys(polys, xs, ys, span) {
     rows.forEach((c, k) => { c.sort((p, q) => p - q); for (let m = 0; m + 1 < c.length; m += 2) { const i0 = lowerBound(xs, c[m]), i1 = lowerBound(xs, c[m + 1]); if (i1 > i0) span(k, i0, i1); } });
   });
 }
-// Distance to the nearest edge of polygons (millimetres), up to R; edges lying on the square's edge (at ±E) are left out.
-function edgeDist(polys, E, B) {
+// Distance to the nearest edge of polygons (millimetres), up to R; edges lying on the square's edge (at ±E), or on the
+// edge of a drawn area (skip), are left out.
+function edgeDist(polys, E, B, skip = null) {
   const cells = new Map(), segs = [], key = (i, j) => (i + 50000) * 100000 + (j + 50000);
   const side = (a, b) => [0, 1].some(c => Math.abs(a[c]) === E && a[c] === b[c]);
-  polys.forEach(pg => [pg.outer, ...(pg.holes || [])].forEach(r => r.forEach((a, n) => { const b = r[(n + 1) % r.length]; if (side(a, b)) return;
+  polys.forEach(pg => [pg.outer, ...(pg.holes || [])].forEach(r => r.forEach((a, n) => { const b = r[(n + 1) % r.length]; if (side(a, b) || (skip && skip(a, b))) return;
     if (Math.max(a[0], b[0]) < -E - B || Math.min(a[0], b[0]) > E + B || Math.max(a[1], b[1]) < -E - B || Math.min(a[1], b[1]) > E + B) return;
     const m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / B));
     for (let s = 0; s < m; s++) { const x0 = a[0] + (b[0] - a[0]) * s / m, y0 = a[1] + (b[1] - a[1]) * s / m, x1 = a[0] + (b[0] - a[0]) * (s + 1) / m, y1 = a[1] + (b[1] - a[1]) * (s + 1) / m, kk = key(Math.floor((x0 + x1) / 2 / B), Math.floor((y0 + y1) / 2 / B));
@@ -196,6 +202,23 @@ function edgeDist(polys, E, B) {
   return (x, y, R) => { let d = R; const i0 = Math.floor((x - R) / B) - 1, i1 = Math.floor((x + R) / B) + 1, j0 = Math.floor((y - R) / B) - 1, j1 = Math.floor((y + R) / B) + 1;
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) (cells.get(key(i, j)) || []).forEach(s => { const g = segs[s]; d = Math.min(d, segDist(x, y, g[0], g[1], g[2], g[3])); });
     return d; };
+}
+// The foot of a drawn area as triangles facing down: its edges are walked into rings, and every point of a ring is used,
+// also those on a straight side, so that the foot fits the walls.
+function footOf(rim) {
+  const out = [];
+  for (const [id, l] of rim) while (l.length) {
+    const r = []; let [u, v] = l.pop(), ok = true; r.push(u);
+    while (v.id !== id) { r.push(v); const n = rim.get(v.id); if (!n || !n.length) { ok = false; break; } [u, v] = n.pop(); }
+    if (!ok || r.length < 3) continue;
+    const n = r.length, T = window.earcut(r.flatMap(p => [p.x, p.y])), used = new Uint8Array(n), Q = []; T.forEach(k => { used[k] = 1; });
+    for (let i = 0; i < T.length; i += 3) { let [a, b, c] = [T[i], T[i + 1], T[i + 2]]; if ((r[b].x - r[a].x) * (r[c].y - r[a].y) - (r[c].x - r[a].x) * (r[b].y - r[a].y) < 0) [b, c] = [c, b]; Q.push([a, b, c]); }
+    while (Q.length) { const t = Q.pop(); let cutAt = -1, k = 0;
+      for (; k < 3 && cutAt < 0; k++) { const a = t[k], b = t[(k + 1) % 3], m = (a + 1) % n; if (m !== b && !used[m]) { let j = m; while (!used[j]) j = (j + 1) % n; if (j === b) cutAt = m; } }
+      if (cutAt < 0) { out.push([r[t[0]], r[t[2]], r[t[1]]].map(p => [p.x, p.y])); continue; }
+      const a = t[k - 1], b = t[k % 3], c = t[(k + 1) % 3]; used[cutAt] = 1; Q.push([a, cutAt, c], [cutAt, b, c]); }
+  }
+  return out;
 }
 // Road recess depth (mm) from the road's width at print scale: a quarter of the width, at least 0.4 and at most 1 mm,
 // never deeper than half the width; roads narrower than 0.4 mm (one nozzle) are not cut.
@@ -208,8 +231,8 @@ const recessDepth = w => (w < 0.4 ? 0 : Math.round(10 * Math.min(1, Math.max(0.4
 // as tall as their trees (0.6 to 3 mm) when the trees themselves are not printed. The water carries shallow grooves
 // (GROOVE) when asked: in the ground of the .stl, on the water body of the .3mf. The frame with its lettering closes it.
 export function printParts(scale, o = printOpts()) {
-  const T = M.T, half = M.half, vx = VX(), mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), nx = Math.ceil((n0 - 1) / stepN) + 1;
-  const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, S = half * mm, dw = 1, C = ATLand.COVER, shells = [];
+  const T = M.T, half = M.half, vx = o.vx || printVx(), mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), nx = Math.ceil((n0 - 1) / stepN) + 1;
+  const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, S = half * mm, BX = extents(half).map(v => v * mm), dw = 1, C = ATLand.COVER, shells = [];
   const src = i => Math.min(n0 - 1, i * stepN), mmAt = s => (-half + s * T.step) * mm, srcAt = y => (y / mm + half) / T.step;
   const xs = Float64Array.from({ length: nx }, (_, i) => mmAt(src(i)));
   // Outlines in millimetres; a point on the square's edge is moved 1 mm out, so the nodes on the edge count as inside.
@@ -236,15 +259,30 @@ export function printParts(scale, o = printOpts()) {
       const i0 = lowerBound(xs, Math.min(ax, bx) - r), i1 = lowerBound(xs, Math.max(ax, bx) + r), k0 = lowerBound(ys, Math.min(ay, by) - r), k1 = lowerBound(ys, Math.max(ay, by) + r);
       for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { const v = segDist(xs[i], ys[k], ax, ay, bx, by) - hw, q = k * nx + i; if (v < f[q]) f[q] = v; } } });
     return f; };
+  // A drawn area: one more field, the outline itself; what lies outside is not made. The waters and greens were cut to that
+  // outline before, so the grid points just outside it are read at the nearest place inside: a shore then runs on to the
+  // edge, and does not follow it.
+  const cut = CUT && { ring: P(CUT), ins: new Uint8Array(N), near: new Map() };
+  if (cut) {
+    const R = cut.ring, dist = edgeDist([{ outer: R }], E, B), memo = new Map(); scanPolys([{ outer: R }], xs, ys, (k, i0, i1) => cut.ins.fill(1, k * nx + i0, k * nx + i1));
+    cut.val = q => { let v = memo.get(q); if (v === undefined) { const d = Math.max(1e-6, dist(xs[q % nx], ys[(q / nx) | 0], band)); memo.set(q, v = cut.ins[q] ? -d : d); } return v; };
+    cut.on = (a, b) => dist(a[0], a[1], 0.05) < 0.03 && dist(b[0], b[1], 0.05) < 0.03 && dist((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.05) < 0.03;
+    for (let q = 0; q < N; q++) { if (cut.ins[q]) continue; const i = q % nx, k = (q / nx) | 0; let by = false; for (let a = -1; a <= 1 && !by; a++) for (let b = -1; b <= 1; b++) if (i + a >= 0 && i + a < nx && k + b >= 0 && k + b < ny && cut.ins[q + b * nx + a]) { by = true; break; } if (!by) continue;
+      let d = Infinity, at = null; for (let n = 0; n < R.length; n++) { const [ax, ay] = R[n], [bx, by2] = R[(n + 1) % R.length], ex = bx - ax, ey = by2 - ay, L = ex * ex + ey * ey, t = L ? Math.max(0, Math.min(1, ((xs[i] - ax) * ex + (ys[k] - ay) * ey) / L)) : 0, X = ax + t * ex, Y = ay + t * ey, h = Math.hypot(xs[i] - X, ys[k] - Y), l = Math.sqrt(L) || 1; if (h < d) { d = h; at = [X - ey / l * 0.04, Y + ex / l * 0.04]; } }
+      cut.near.set(q, at); }
+  }
+  const atQ = q => (cut && cut.near.get(q)) || [xs[q % nx], ys[(q / nx) | 0]], holds = (pg, p) => ATTerrain.inside(p, pg.outer) && !pg.holes.some(h => ATTerrain.inside(p, h)), skip = cut && cut.on;
+  const boxed = polys => polys.map(pg => { const xx = pg.outer.map(p => p[0]), yy = pg.outer.map(p => p[1]), m = f => (l => l.reduce((a, v) => f(a, v))); return { pg, w: m(Math.min)(xx), e: m(Math.max)(xx), s: m(Math.min)(yy), n: m(Math.max)(yy) }; });
+  const patch = (polys, set) => { if (!cut) return; const L = boxed(polys); cut.near.forEach((p, q) => { let hit = null; for (const b of L) if (p[0] >= b.w && p[0] <= b.e && p[1] >= b.s && p[1] <= b.n && holds(b.pg, p)) hit = b.pg; set(q, hit); }); };
   const area = (polys, inPoly, dist, line) => { const ins = new Uint8Array(N), memo = new Float32Array(N).fill(NaN);
     for (let q = 0; q < N; q++) ins[q] = inPoly(q) || (line && line[q] < 0) ? 1 : 0;
     return { ins, val: q => { let v = memo[q]; if (v === v) return v; v = Infinity;
-      if (polys) { const d = Math.max(1e-6, dist(xs[q % nx], ys[(q / nx) | 0], band)); v = inPoly(q) ? -d : d; }
+      if (polys) { const d = Math.max(1e-6, dist(...atQ(q), band)); v = inPoly(q) ? -d : d; }
       if (line) v = Math.min(v, line[q]); return (memo[q] = v); } }; };
   const fields = [];
   if (wPolys.length || wLines.length) {
-    const inW = new Uint8Array(N); scanPolys(wPolys, xs, ys, (k, i0, i1) => inW.fill(1, k * nx + i0, k * nx + i1));
-    fields.push({ kind: 'water', ...area(wPolys.length ? wPolys : null, q => inW[q], edgeDist(wPolys, E, B), wLines.length ? strokes(wLines) : null) });
+    const inW = new Uint8Array(N); scanPolys(wPolys, xs, ys, (k, i0, i1) => inW.fill(1, k * nx + i0, k * nx + i1)); patch(wPolys, (q, pg) => { inW[q] = pg ? 1 : 0; });
+    fields.push({ kind: 'water', ...area(wPolys.length ? wPolys : null, q => inW[q], edgeDist(wPolys, E, B, skip), wLines.length ? strokes(wLines) : null) });
   }
   const byDepth = new Map();
   lay.roads.forEach(r => { if (r.tunnel || r.bridge) return; const d = recessDepth(r.width * mm); if (d) (byDepth.get(d) || byDepth.set(d, []).get(d)).push({ pts: P(r.pts), hw: r.width * mm / 2 }); });
@@ -253,15 +291,15 @@ export function printParts(scale, o = printOpts()) {
   // no tree is printed (Trees off, or every tree too small at this scale).
   const GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
   const cover = ATLand.paintOrder(lay.cover || []).map(pg => ({ ...PG(pg), c: C[pg.cls] })), cls = new Uint8Array(N);
-  cover.forEach(pg => scanPolys([pg], xs, ys, (k, i0, i1) => cls.fill(pg.c, k * nx + i0, k * nx + i1)));
+  cover.forEach(pg => scanPolys([pg], xs, ys, (k, i0, i1) => cls.fill(pg.c, k * nx + i0, k * nx + i1))); patch(cover, (q, pg) => { cls[q] = pg ? pg.c : 0; });
   const printable = o.trees ? M.trees.filter(t => Math.abs(t.x) < half && Math.abs(t.y) < half && 2 * t.r * mm >= TREE_MIN) : [];
-  const mass = !printable.length && cls.includes(C.wood), covDist = edgeDist(cover, E, B);
+  const mass = !printable.length && cls.includes(C.wood), covDist = edgeDist(cover, E, B, skip);
   const hs = M.trees.map(t => t.h).filter(h => h > 0).sort((a, b) => a - b), woodH = Math.min(3, Math.max(0.6, (hs.length ? hs[hs.length >> 1] : 12) * mm));
   if (mass) fields.push({ kind: 'wood', ...area(cover, q => cls[q] === C.wood, covDist) });
   if (cover.length) fields.push({ kind: 'green', ...area(cover, q => GREEN.has(cls[q]) && !(mass && cls[q] === C.wood), covDist) });
   // Grooves on the open water (not on a loaded sea floor), at nodes whose four neighbours are water too.
   for (let k = fields.length - 1; k >= 0; k--) if (!fields[k].ins.includes(1)) fields.splice(k, 1);
-  const F = fields.length, GR = F, wet = o.water ? dw : 0, W = fields.findIndex(f => f.kind === 'water'), deep = new Uint8Array(N);
+  const F = fields.length, GR = F, EDGE = 15, wet = o.water ? dw : 0, W = fields.findIndex(f => f.kind === 'water'), deep = new Uint8Array(N);
   const inGroove = y => { const g = -S + GROOVE.sp / 2 + Math.round((y + S - GROOVE.sp / 2) / GROOVE.sp) * GROOVE.sp; return Math.abs(y - g) < GROOVE.w / 2 - 1e-6; };
   if (grooved && W >= 0) { const wi = fields[W].ins, open = q => wi[q] && !floor[q];
     for (let k = 1; k < ny - 1; k++) if (inGroove(ys[k])) for (let i = 1; i < nx - 1; i++) { const q = k * nx + i; deep[q] = open(q) && open(q - 1) && open(q + 1) && open(q - nx) && open(q + nx) ? 1 : 0; } }
@@ -277,13 +315,13 @@ export function printParts(scale, o = printOpts()) {
   // Vertices: grid nodes and the points where an outline crosses an edge, each made once.
   const sideOf = q => { const i = q % nx, k = (q / nx) | 0; return (i === 0 ? 1 : 0) | (i === nx - 1 ? 2 : 0) | (k === 0 ? 4 : 0) | (k === ny - 1 ? 8 : 0); };
   const NV = new Map(), node = q => NV.get(q) || (NV.set(q, { id: q, q, x: xs[q % nx], y: ys[(q / nx) | 0], z: zg[q], g: deep[q], side: sideOf(q), v: [] }), NV.get(q));
-  const val = (u, k) => { let v = u.v[k]; if (v === undefined) v = u.v[k] = u.q !== undefined ? fields[k].val(u.q) : val(u.pa, k) + u.t * (val(u.pb, k) - val(u.pa, k)); return v; };
+  const val = (u, k) => { let v = u.v[k]; if (v === undefined) v = u.v[k] = u.q !== undefined ? (k === EDGE ? cut : fields[k]).val(u.q) : val(u.pa, k) + u.t * (val(u.pb, k) - val(u.pa, k)); return v; };
   const XC = new Map(); let nid = N;
   const cross = (a, b, k) => { const lo = a.id < b.id ? a : b, hi = lo === a ? b : a, key = (lo.id * 4194304 + hi.id) * 16 + k; let X = XC.get(key); if (X) return X;
     const fl = val(lo, k), t = fl / (fl - val(hi, k)), L = (p, q) => p + t * (q - p);
-    X = { id: nid++, x: L(lo.x, hi.x), y: L(lo.y, hi.y), z: L(lo.z, hi.z), g: L(lo.g, hi.g), side: lo.side & hi.side, pa: lo, pb: hi, t, v: [] }; X.v[k] = 0; XC.set(key, X); return X; };
+    X = { id: nid++, x: L(lo.x, hi.x), y: L(lo.y, hi.y), z: L(lo.z, hi.z), g: L(lo.g, hi.g), side: (lo.side & hi.side) | (k === EDGE ? 16 : 0), pa: lo, pb: hi, t, v: [] }; X.v[k] = 0; XC.set(key, X); return X; };
   const topAt = (u, L) => { const c = u.tp || (u.tp = []); return c[L] || (c[L] = [u.x, u.y, u.z + dz[L] - (gq[L] ? u.g * gd : 0)]); };
-  const base = u => [u.x, u.y, zb], tris = [];
+  const base = u => [u.x, u.y, zb], tris = [], rim = new Map();   // rim: the edge of the foot of a drawn area, point after point
   let edgeTop = -Infinity;
   // A wall standing on the edge u→v between the top of a piece (Pu, Pv) and a lower or higher face (Qu, Qv); its sides
   // pass through every other height met at u and at v, so the walls around a point fit edge to edge.
@@ -296,7 +334,7 @@ export function printParts(scale, o = printOpts()) {
     }
   };
   const C0 = [0, 0, zb], onSide = (u, v) => u.side & v.side;
-  const sideWall = (u, v, L, lv) => { const a = topAt(u, L), b = topAt(v, L); edgeTop = Math.max(edgeTop, a[2], b[2]); wall(tris, u, v, a, b, base(u), base(v), lv); tris.push([C0, base(v), base(u)]); };
+  const sideWall = (u, v, L, lv) => { const a = topAt(u, L), b = topAt(v, L); edgeTop = Math.max(edgeTop, a[2], b[2]); wall(tris, u, v, a, b, base(u), base(v), lv); if (cut) (rim.get(u.id) || rim.set(u.id, []).get(u.id)).push([u, v]); else tris.push([C0, base(v), base(u)]); };
   const slab = (bd, poly, walls) => { const t = poly.map(bd.top), b = poly.map(bd.bot), P3 = (u, z) => [u.x, u.y, z];
     for (let m = 1; m + 1 < poly.length; m++) { bd.tris.push([P3(poly[0], t[0]), P3(poly[m], t[m]), P3(poly[m + 1], t[m + 1])], [P3(poly[0], b[0]), P3(poly[m + 1], b[m + 1]), P3(poly[m], b[m])]); }
     poly.forEach((u, m) => { const n = (m + 1) % poly.length, v = poly[n]; if (walls(u, v)) bd.tris.push([P3(v, t[n]), P3(u, t[m]), P3(u, b[m])], [P3(v, t[n]), P3(u, b[m]), P3(v, b[n])]); }); };
@@ -306,9 +344,10 @@ export function printParts(scale, o = printOpts()) {
     return [{ p: a, m: pc.m | 1 << k }, { p: b, m: pc.m }]; };
   const firstBit = m => { for (let k = 0; k < F; k++) if (m >> k & 1) return k; return GR; };
   const tri = (qa, qb, qc) => {
+    const inn = cut ? cut.ins[qa] + cut.ins[qb] + cut.ins[qc] : 3; if (!inn) return;
     let act = 0, cin = 0;
     for (let k = 0; k < F; k++) { const s = fields[k].ins[qa] + fields[k].ins[qb] + fields[k].ins[qc]; if (s === 3) cin |= 1 << k; else if (s) act |= 1 << k; }
-    if (!act) {
+    if (!act && inn === 3) {
       const L = firstBit(cin), bd = bodyOf.get(L), sd = [sideOf(qa), sideOf(qb), sideOf(qc)], qs = [qa, qb, qc];
       const pt = q => [xs[q % nx], ys[(q / nx) | 0], zg[q] + dz[L] - (gq[L] ? deep[q] * gd : 0)];
       tris.push([pt(qa), pt(qb), pt(qc)]);
@@ -317,6 +356,7 @@ export function printParts(scale, o = printOpts()) {
       return;
     }
     let pcs = [{ p: [node(qa), node(qb), node(qc)], m: 0 }];
+    if (inn < 3) { pcs = [split(pcs[0], EDGE)[0]].filter(x => x && x.p.length >= 3); if (!pcs.length) return; }
     for (let k = 0; k < F; k++) if (act >> k & 1) { const nx2 = []; pcs.forEach(pc => split(pc, k).forEach(x => { if (x && x.p.length >= 3) nx2.push(x); })); pcs = nx2; }
     // Pieces in this triangle: their labels, the edges they share (the cuts) and the heights met at each point.
     const lab = pcs.map(pc => firstBit(cin | pc.m)), own = new Map(), lv = new Map(), key = (u, v) => u.id * 4194304 + v.id;
@@ -330,6 +370,7 @@ export function printParts(scale, o = printOpts()) {
     });
   };
   for (let k = 0; k + 1 < ny; k++) for (let i = 0; i + 1 < nx; i++) { const a = k * nx + i, b = a + 1, c = a + nx + 1, d = a + nx; tri(a, b, c); tri(a, c, d); }
+  if (cut) footOf(rim).forEach(t => tris.push(t.map(([x, y]) => [x, y, zb])));
   let top = -Infinity;
   const joined = new Set(), flatten = t => t.map(p => [p[0] * mm, p[1] * mm, p[2]]);
   (M.groups || []).forEach(g => { const bs = g.map(k => M.buildings[k]), s = wallShell(bs, b => Z(b.z0) - 0.4, b => Z(b.z0) + (b.z1 - b.z0) * mm); if (!s) return;
@@ -354,10 +395,10 @@ export function printParts(scale, o = printOpts()) {
   // The frame: a rim around the block, 1 mm over its highest edge, with its lettering.
   let frame = [], text = [], fw = 0, fs = 0, ft = 0, frameCut = false;
   if (o.frame) {
-    const L = frameLayout(S, o), fr = printFrame(S, edgeTop + 1, zb, o, L);
+    const L = frameLayout(BX[1] - BX[0], o), fr = printFrame(BX, edgeTop + 1, zb, o, L, cut && cut.ring.map(p => p.map(v => Math.max(-S, Math.min(S, v)))));
     ({ fw, fs, ft } = L); frame = fr.frame; text = fr.text; frameCut = fr.cut; top = Math.max(top, fr.top);
   }
-  return { ground: tris, buildings: shells, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [2 * S + 2 * fw, 2 * S + ft + fs, top - zb], scale: o.scale, mm };
+  return { ground: tris, buildings: shells, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
 }
 export function printStl(scale, o = printOpts()) {
   const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);
@@ -374,24 +415,34 @@ export function print3mf(scale, o = printOpts()) {
   const pp = printParts(scale || o.scale, o);
   return ATExport.write3mf(printBodies(pp), { title: `${M.site.name || 'Site'} 1:${Math.round(pp.scale)}` });
 }
-// The size of the print, under the settings (without building the meshes).
+// The size of the print and what to look out for, by the download button (without building the meshes).
 export function printNote() {
   const el = $('printNote'); if (!el) return;
   $('xFrameOpts').hidden = !$('xFrame').checked;
   if ($('xFrame').checked && !PFONT && !pfontWait && !pfontFail) printFont().then(printNote, () => printNote());
   if (!M) { el.textContent = ''; return; }
-  const o = printOpts(), mm = 1000 / o.scale, S = 2 * M.half * mm, FL = frameLayout(S / 2, o), top = Math.max(M.T.max - M.T.min, ...M.buildings.map(b => b.z1 - M.T.min)) * VX() * mm + 0.6 + o.base;
+  const o = printOpts(), mm = 1000 / o.scale, [W, D] = spans(M.half).map(v => v * mm), FL = frameLayout(W, o), top = Math.max((M.T.max - M.T.min) * o.vx, M.buildings.reduce((a, b) => Math.max(a, (b.z0 - M.T.min) * o.vx + b.z1 - b.z0), 0)) * mm + 0.6 + o.base;
   const small = o.trees ? M.trees.filter(t => 2 * t.r * mm < TREE_MIN).length : 0;
-  el.textContent = `${Math.round(S + (o.frame ? 2 * FL.fw : 0))} × ${Math.round(S + (o.frame ? FL.ft + FL.fs : 0))} × ${Math.round(top)} mm · 1:${Math.round(o.scale).toLocaleString('en-US')} · heights × ${VX()} · base ${o.base} mm` + (S > 256 ? ' · larger than most print beds' : '')
-    + (!small ? '' : small === M.trees.length ? ' · the trees are too small to print at this scale and are left out' : ` · ${small.toLocaleString('en-US')} trees too small to print at this scale are left out`);
+  const X = W + (o.frame ? 2 * FL.fw : 0), Y = D + (o.frame ? FL.ft + FL.fs : 0), n = v => v.toLocaleString('en-US'), warn = [];
+  if (Math.max(X, Y) > 256) warn.push('Most printers hold 256 mm. Choose a smaller scale.'); else if (top > 256) warn.push('It is taller than most printers can print.');
+  if (small && small === M.trees.length) warn.push('The trees are too small to print at this scale.');
+  if (o.frame && FL.cut) warn.push('Your text on the frame is too long.');
+  document.querySelector('[data-for="xStl"][type=number]').placeholder = o.fit ? Math.round(o.scale) : '';
+  result('printNote', { nums: [[`${Math.round(X)} × ${Math.round(Y)} × ${Math.round(top)} mm`, 'size'], ['1:' + Math.round(o.scale), 'scale']], warn });
+  SMALL = small === M.trees.length ? 0 : small;
   const fn = $('frameNote');
   if (fn) fn.textContent = !o.frame ? '' : !PFONT ? (pfontWait ? 'The letters of the frame are loading.' : 'The letters of the frame could not be loaded, so the frame has no lettering. Turn the frame off and on again to try once more.')
     : FL.cut ? `Your text is longer than the frame holds at this size: about ${FL.fits} characters fit on two lines, and the words after them are left out.`
     : `At this size about ${FL.fits} characters fit on two lines${o.frameText ? `; your text has ${o.frameText.length}` : ''}.`;
 }
-// Print preview: the bodies of the .3mf in the 3D view in their filament colours, in place of the model.
+let SMALL = 0;   // trees too small for the scale, when others are printed
+const ONE = [214, 210, 202];   // the print in one material
+ABOUT.print = () => [$('printPrevNote').textContent, SMALL ? `${SMALL.toLocaleString('en-US')} trees are too small to print at this scale and are left out.` : '',
+  'The model is a closed solid in millimetres, ready for the program of your printer.', 'Each building is a solid of its own that reaches a little into the ground.', 'Roads are shallow grooves. Roads narrower than 0.4 mm are left out.', 'With several materials, water, green areas, woods, trees and the frame are separate parts, so that each can have its own colour.'];
+// Print preview: in the 3D view in place of the model, in the colours of the .3mf, or in one colour for one material.
 export function modelShow() { return { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked }; }
 export function dropPrintPreview() { if (parts.print) { world.remove(parts.print); disposeGroup(parts.print); parts.print = null; } }
+document.querySelector('[data-fmt="print"]').addEventListener('click', () => setTimeout(() => { if ($('xPreview').checked) printPreview(); }));
 export async function printPreview() {
   if (!M) return;
   if ($('xPreview').checked && $('xFrame').checked && !PFONT) await printFont().catch(() => {});
@@ -401,27 +452,27 @@ export async function printPreview() {
   Object.entries(modelShow()).forEach(([k, v]) => { if (parts[k]) parts[k].visible = on ? false : v; });
   if (on) {
     // Letters cut into the frame are shown open, so the cut can be seen; the .3mf fills them with the lettering body.
-    const o = printOpts(), pp = printParts(o.scale, o), gr = new THREE.Group(), cutIn = o.frame && o.letters === 'engraved', bodies = printBodies(pp).filter(b => b.shells.length && !(cutIn && b.name === 'Lettering'));
+    const o = { ...printOpts(), stl: oneColour() }, pp = printParts(o.scale, o), gr = new THREE.Group(), cutIn = o.frame && o.letters === 'engraved', bodies = printBodies(pp).filter(b => b.shells.length && !(cutIn && b.name === 'Lettering'));
     bodies.forEach(b => {
       let n = 0; b.shells.forEach(s => { n += s.length; });
       const a = new Float32Array(n * 9); let q = 0;
       b.shells.forEach(s => s.forEach(t => t.forEach(p => { a[q++] = p[0]; a[q++] = p[1]; a[q++] = p[2]; })));
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(`rgb(${b.color.join(',')})`), roughness: 1 })); m.castShadow = m.receiveShadow = true; gr.add(m);
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(`rgb(${(o.stl ? ONE : b.color).join(',')})`), roughness: 1 })); m.castShadow = m.receiveShadow = true; gr.add(m);
     });
     // Millimetres back to the metres of the view: the print's ground meets the model's ground.
     gr.scale.setScalar(1 / pp.mm); gr.position.z = (M.T.min - M.zRef) * VX() - 0.6 / pp.mm;
     parts.print = gr; world.add(gr);
     const f = v => Math.round(v).toLocaleString('en-US'), names = bodies.map(b => b.name.toLowerCase());
-    $('printPrevNote').textContent = `This is the .3mf as it will be written: ${f(pp.size[0])} × ${f(pp.size[1])} × ${f(pp.size[2])} mm at 1:${f(pp.scale)}, in ${bodies.length} bodies (${names.join(', ')}), with ${f(pp.buildings.length)} buildings`
-      + `${pp.trees.length ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''} The .stl has the same shape in one colour.${cutIn && pp.text.length ? ' The letters cut into the frame are shown open here; in the .3mf a dark lettering body fills them.' : ''}`;
+    $('printPrevNote').textContent = `The view shows the print as it will be written: ${f(pp.size[0])} × ${f(pp.size[1])} × ${f(pp.size[2])} mm at 1:${f(pp.scale)}, with ${f(new Set(M.buildings.map(b => b.grp || b)).size)} buildings`
+      + `${pp.trees.length ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${o.stl ? '' : ` Its parts are ${names.join(', ')}.`}${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''}${cutIn && !o.stl && pp.text.length ? ' The letters cut into the frame are shown open here. In the .3mf a dark body fills them.' : ''}`;
   }
   requestRender();
 }
-let prevT = null; const prevLater = () => { if (!$('xPreview').checked) return; clearTimeout(prevT); prevT = setTimeout(printPreview, 150); };
+let prevT = null; const prevLater = () => { if (!$('xPreview').checked) return; clearTimeout(prevT); prevT = setTimeout(() => { if ($('xPreview').checked) printPreview(); }, 150); };
 $('xPreview').addEventListener('change', printPreview);
 $('xFrame').addEventListener('change', () => { pfontFail = false; });   // turned on again: try the letters once more
-const PRINT_IN = ['xStl', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xTree', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters'];
+const PRINT_IN = ['xStl', 'xVx', 'xBase', 'xFrame', 'xWaterIn', 'xHatch', 'xTree', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters'];
 PRINT_IN.forEach(id => $(id).addEventListener('change', prevLater));
 PRINT_IN.forEach(id => $(id).addEventListener('change', printNote));
 $('xFrameText').addEventListener('input', printNote);
