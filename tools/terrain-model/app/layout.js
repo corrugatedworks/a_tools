@@ -77,7 +77,7 @@ export function barUi() {
   if (!M) return;
   $('bar').classList.toggle('tight', !phone() && $('stage').clientWidth < 720);
   const v = segVal('view'), la = laserOn(), sec = v === 'section' && !la && JOB !== 'place';
-  $('secBox').hidden = !sec; $('lExpBox').hidden = !la; $('extra').hidden = JOB === 'place' || (!sec && !la);
+  const pl = la && !!parts.plates; $('secBox').hidden = !sec; $('lExpBox').hidden = !pl; $('extra').hidden = JOB === 'place' || (!sec && !pl);
   const pj = $('proj'), kind = $('secKind'); (phone() ? pj : $('secBox')).append(kind); pj.hidden = !(phone() && sec);
   all('#secDir button').forEach(b => { b.textContent = { ew: phone() ? 'N–S' : 'North–south', ns: phone() ? 'E–W' : 'East–west' }[b.dataset.v]; });
   $('barMore').classList.toggle('on', phone() && (v === 'section' || $('measureBtn').classList.contains('on')));

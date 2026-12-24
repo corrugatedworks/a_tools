@@ -267,7 +267,7 @@ function widen(X, gap, keep, free, within, soft = []) {
 // Openings nearer than gap to each other become one. An opening nearer than gap to the plate's edge or to a street cut
 // joins it as a notch (the building then stands one plate lower), or the edge moves away from it, by the same rule; where
 // neither works, and where the notch towards a street does not, the outline is scored instead.
-function seatPlates({ plates, blocks, roads = [], gap, half, holes = false, area = null }) {
+function seatPlates({ plates, blocks, roads = [], gap, half, holes = false, area = null, tell = null }) {
   const r = gap / 2, g2 = gap * gap, h = Math.round(half * SC), S = area ? [toPath(area)] : rectP(-h, -h, h, h), T = Math.round(gap * 8 * SC), M = gap * 4 * SC;
   const B = blocks.map((b, i) => { const p = I(U([toPath(orient(b.ring, 1))]), S); return { i, p, k: b.k, flat: b.flat, area: areaP(p), box: boxP(p), s: -1 }; });
   let todo = B.filter(b => b.area > 0), up = [], front = 0;
@@ -364,9 +364,43 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false, area
     const reg = p => (p.length ? clipOp('union', p, [], { subjFill: 'nonzero' }) : []);
     out.plates[k] = reg(X); out.board[k] = board === X ? out.plates[k] : reg(board);
     out.open[k] = open.map(g => ({ outer: g.outer, holes: [], of: g.of.map(b => b.i) }));
-    up = X;
+    up = X; if (tell) tell(1 - k / plates.length);
   }
   out.front = front; return out;
+}
+// Douglas–Peucker for closed rings.
+function simplify(r, tol) {
+  if (r.length < 8) return r;
+  const keep = new Uint8Array(r.length); keep[0] = keep[r.length - 1] = 1;
+  const st = [[0, r.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let md = 0, mi = -1;
+    const [ax, ay] = r[a], [bx, by] = r[b], dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1e-9;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((r[i][0] - ax) * dy - (r[i][1] - ay) * dx) / l; if (d > md) { md = d; mi = i; } }
+    if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  const out = r.filter((_, i) => keep[i]); return out.length >= 3 ? out : r;
+}
+// All the ground plates of a model, from plain data to plain data (metres), so that it runs in a worker too.
+// T: { n, half, step, min, z }, the ground; base, stepM, nPl: the height of plate 0, the height of a plate, how many;
+// area: the outline of an area that is not the square; sea: 1 where the sea is, seaMode: 'off' ends the plates at the
+// shore, 'surface' gives the outline of the sea; fine: detail smaller than this is left out; gap: as in seatPlates;
+// beds, cuts: the lines of the streets drawn and of those cut; blocks, holes: as in seatPlates; hollow: { rim, ribs }.
+// tell(share done).
+function plates({ T, base, stepM, nPl, half, area, sea, seaMode, fine, gap, beds, cuts, blocks, holes, hollow: hs }, tell = null) {
+  const at = window.ATTerrain.plateRegions, say = f => tell && tell(f), thin = rg => rg.map(g => ({ outer: simplify(g.outer, fine), holes: g.holes.map(h => simplify(h, fine)) }));
+  const inArea = rg => (area ? intersect(rg, [{ outer: area, holes: [] }]) : rg), regions = [];
+  for (let k = 0; k < nPl; k++) { regions.push(k === 0 ? [{ outer: area || [[-half, -half], [half, -half], [half, half], [-half, half]], holes: [] }] : inArea(thin(at(T, base + k * stepM)))); say(0.06 * (k + 1) / nPl); }
+  // The sea left out: every plate, the base too, ends at the shore. Kept flat: its outline, for the hatch.
+  if (seaMode === 'off') { const land = thin(at(T, 0.5, sea.map(v => 1 - v))); for (let k = 0; k < nPl; k++) regions[k] = intersect(regions[k], land); }
+  const water = seaMode === 'surface' ? inArea(at(T, 0.5, sea)) : [];
+  let note = '', roads = [], cut = [];
+  if (beds) try { roads = strips(beds); cut = strips(cuts); } catch (e) { console.warn(e); roads = []; cut = []; note = 'The streets could not be cut down a plate here, so they are scored.'; }
+  const Z = seatPlates({ plates: regions, blocks, roads: cut, gap, half, holes, area, tell: f => say(0.06 + 0.9 * f) });
+  let final = Z.board;
+  // Blocks in building openings stand on the plate below: keep it whole under them.
+  if (hs) try { final = hollow(Z.board, hs.rim, Z.open.map(l => l.map(g => g.outer)), hs.ribs, gap); } catch (e) { console.warn(e); }
+  say(1); return { regions: final, stacked: Z.board, note, sea: water, roads, seat: Z.seat, open: Z.open, front: Z.front, scored: Z.scored.length };
 }
 // Is the ring nowhere as wide as gap? Its own cut lines then lie nearer than gap to each other, whatever is around it.
 const slim = (ring, gap) => !grow([toPath(orient(ring, 1))], -gap / 2).length;
@@ -692,5 +726,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, canWrite, NOTES_LAYER };
+window.ATLaser = { plates, simplify, strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, canWrite, NOTES_LAYER };
 })();
