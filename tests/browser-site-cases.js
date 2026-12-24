@@ -34,7 +34,7 @@ module.exports = async browser => {
     // A building whose roof is clear on the screen (left of the card), and the click lands on it. The made-up buildings
     // change from run to run and may overlap, and a notice may cover some: such places are passed over.
     const pick = skip => p.evaluate(skip => {
-      const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = document.getElementById('results').getBoundingClientRect(), vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
+      const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = { left: innerWidth }, vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
       const list = M.buildings.filter(b => TM.editable(b) && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
       for (const b of list) {
         const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], s = new V(c[0], c[1], (b.z0 - M.zRef) * vx + (b.z1 - b.z0)).project(TM.camera);
@@ -44,19 +44,19 @@ module.exports = async browser => {
       }
       return null;
     }, skip);
-    // Laser, some buildings 3D printed: Pick buildings to print, a click puts one in (a blue outline, the count), the
+    // Laser, some buildings 3D printed: Choose the buildings, a click puts one in (a blue outline, the count), the
     // .stl holds it, the building sheets leave it out, the project keeps it; Esc ends picking (then back to plain laser-cut layers).
     await p.evaluate(() => { const s = document.getElementById('lMake'); s.value = 'mixed'; s.dispatchEvent(new Event('change')); document.getElementById('lPick').click(); });
     const pc = await pick([]); if (pc) { await p.mouse.click(pc.x, pc.y); await p.waitForTimeout(400); }
     const pk = await p.evaluate(async () => {
       const B = TM.blockSheets(), stl = TM.blockStl(), F = await TM.laserFiles('svg');
-      return { pr: TM.print.length, n: document.getElementById('lPickN').textContent, outline: TM.pickLayer.children.length, sel: !!TM.SEL, hint: document.getElementById('viewHint').textContent,
+      return { pr: TM.print.length, n: document.getElementById('lPickN').textContent, outline: TM.pickLayer.children.length, sel: !!TM.SEL, hint: document.getElementById('msg').textContent,
         pieces: B.sheets.reduce((a, s) => a + s.items.length, 0), want: B.blocks.filter(x => !x.print).reduce((a, x) => a + x.layers, 0), printed: new Set(B.blocks.filter(x => x.print).map(x => x.b.gid)).size,
         stl: stl.byteLength || stl.length, files: F.length, proj: (JSON.parse(TM.projectJson()).print || []).length, stlBtn: !document.querySelector('[data-x="bstl"]').hidden };
     });
     await p.keyboard.press('Escape'); await p.waitForTimeout(100);
-    const after = await p.evaluate(() => ({ btn: document.getElementById('lPick').textContent, hint: document.getElementById('viewHint').textContent }));
-    ok(pc && pk.pr === 1 && /^1 to print/.test(pk.n) && pk.outline === 1 && !pk.sel && /3D print/.test(pk.hint) && pk.pieces === pk.want && pk.printed === 1 && pk.stl > 84 && pk.files === 1 && pk.proj === 1 && pk.stlBtn && /^Pick/.test(after.btn) && !/3D print/.test(after.hint) && !errs.length,
+    const after = await p.evaluate(() => ({ btn: document.getElementById('lPick').textContent, hint: document.getElementById('msg').textContent }));
+    ok(pc && pk.pr === 1 && /^1 to print/.test(pk.n) && pk.outline === 1 && !pk.sel && /3D print/.test(pk.hint) && pk.pieces === pk.want && pk.printed === 1 && pk.stl > 84 && pk.files === 1 && pk.proj === 1 && pk.stlBtn && /^Choose/.test(after.btn) && !/3D print/.test(after.hint) && !errs.length,
       `Site Model laser: a building picked for 3D printing by a click (${pk.n}), in the .stl (${pk.stl} bytes), left out of the ${pk.pieces} building pieces, kept in the project; Esc ends picking ${JSON.stringify(Object.assign({}, pk, after))} ${errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => { document.getElementById('lPickClear').click(); const s = document.getElementById('lMake'); s.value = 'layers'; s.dispatchEvent(new Event('change')); });
     const sel = () => p.evaluate(() => TM.SEL && { gid: TM.SEL.gid, h: TM.SEL.height, z: TM.SEL.z1 - TM.SEL.z0, info: document.getElementById('vInfo').innerText, field: !!document.getElementById('beM'), arrow: !document.getElementById('bArrow').hidden });
@@ -91,10 +91,10 @@ module.exports = async browser => {
     ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height edited by hand/.test(files.stats) && files.stl,
       `Site Model heights: the edits reach the GeoJSON (${files.gj.join(', ')} m, edited: true), the OBJ (${edObj.map(e => e.join(' ')).join('; ')}), the NURBS .3dm (${files.ext.join(', ')}), the plan SVG, the 3D print and the site report`);
     // Project file and shared link: both carry the edits; reset all and undo; the project opened again brings them back.
-    // Saved from the results card (Export), which stays in reach while the setup is folded to its strip.
-    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave2').click())]);
+    // Saved from Place, where Save or open a project is.
+    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave').click())]);
     const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
-    await p.evaluate(() => document.getElementById('share').click()); await p.waitForTimeout(300);
+    await p.evaluate(() => { document.querySelector('[data-do=share]').click(); document.querySelector('[data-do=link]').click(); }); await p.waitForTimeout(300);
     const url = await p.evaluate(() => location.href);
     const R = await p.evaluate(async text => {
       const out = {}, hOf = id => TM.M.buildings.find(b => b.gid === id), ids = Object.keys(TM.edits);
@@ -184,9 +184,9 @@ module.exports = async browser => {
     ok(tk.vis && tk.lod && /parsel\/40\.990000\/29\.028000\/$/.test(tkgmAsked) && /TKGM parcel Test 7\/3, Kadıköy, İstanbul, 2,535 m² \(Arsa\)/.test(tk.note) && tk.area > 2500 && tk.area < 3600 && tk.gj === 1 && tk.attr && tk.project,
       `Site Model in Türkiye: + TKGM takes the parcel at the site centre (mocked), shown, in the GeoJSON with its credit and in the project; no 3DBAG switch or row ${JSON.stringify(tk)}`);
     const bg = await p.evaluate(() => { const T = TM.M.T, N = TM.M.T0 || T, w = N.z[100 * T.n + 20], e = N.z[100 * T.n + 180];
-      return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('buildSum').textContent, link: TM.linkHash() }; });
+      return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('gAdvS').textContent, link: TM.linkHash() }; });
     ok(bg.ground === 'bare' && bg.src === 'GEM-15 DTM · bare ground (15 m)' && gemHits > 0 && Math.abs(bg.rise - 0.05 * 400 / (kx0 / 7200)) < 0.1 && /GEM-15 DTM · bare ground · 201×201/.test(bg.step) && /Elevation: GEM-15 DTM · bare ground \(15 m\)/.test(bg.rep) && /bare ground/.test(bg.sum) && /(^|&)ground=bare(&|$)/.test(bg.link),
-      `Site Model: Ground › Bare ground builds on GEM-15 (made up, ${gemHits} range requests), named in the build progress and the report, in the button summary and the link ${JSON.stringify(bg)}`);
+      `Site Model: Ground › Bare ground builds on GEM-15 (made up, ${gemHits} range requests), named in the build progress and the report, in the line of the advanced settings and the link ${JSON.stringify(bg)}`);
     const ch = await p.evaluate(async () => {
       const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));
       const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');

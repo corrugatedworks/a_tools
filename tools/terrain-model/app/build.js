@@ -10,7 +10,8 @@ import { printNote } from './print3d.js';
 import { scaleOptions } from './drawing.js';
 import { pickMode, pickOutline } from './laser.js';
 import { isOwn, OWN, ownNoteText, parcelLocal, withOwnBuildings } from './files.js';
-import { buildSig, buildState, builtSig, layoutAfterBuild, setBuiltSig, strip } from './layout.js';
+import { buildSig, buildState, builtSig, eta, layoutAfterBuild, panel, setBuiltSig } from './layout.js';
+import { ic, msg } from './frame.js';
 
 // ---------- Water history (JRC Global Surface Water occurrence tiles, z13) ----------
 async function waterHistory(o, half, size = 512) {
@@ -37,6 +38,11 @@ async function waterHistory(o, half, size = 512) {
 }
 
 // ---------- Build ----------
+function endWait() { $('build').disabled = false; $('progress').hidden = $('load').hidden = true; panel(); }
+export function stopBuild() {
+  if (!$('build').disabled) return;
+  BUILD_ID++; endWait(); msg('Stopped.', M ? 'Your last model is still here.' : 'Nothing was built. Change the place or try again.', { ic: 'info' });
+}
 const lineInBox = (pts, h) => pts.some(([x, y]) => Math.abs(x) <= h && Math.abs(y) <= h);
 // The answers of the last build, step by step: a retry or the update with a late OpenStreetMap answer builds again
 // from these and asks only for the steps being redone (DATA.v[step] = { v: the value, state, note }).
@@ -56,7 +62,7 @@ export async function build(opts = {}) {
   const sig = buildSig(), o = { ...site }, half = ATools.clampHalf(SIZE / 2), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
-  progress(`Building model · ${SIZE >= 1000 ? +(SIZE * SIZE / 1e6).toFixed(2) + ' km²' : +(SIZE * SIZE / 1e4).toFixed(2) + ' ha'}`);
+  progress('Building the model', eta()[1]); panel();
   const n = SIZE <= 500 && DETAIL > 401 ? 401 : DETAIL;
   step('dem', 'run');
   const dem = run('dem', () => ATTerrain.load(o, half, { n, ground: segVal('ground') || 'surface', onStep: s => step('dem', 'run', s) }).then(T => { step('dem', 'ok', `${T.src.split(' (')[0]} · ${n}×${n}`); return T; }, e => { step('dem', 'fail', e.why || e.message); throw e; }));
@@ -110,7 +116,8 @@ export async function build(opts = {}) {
   const hist = want.h ? run('hist', () => waterHistory(o, half).then(r => { step('hist', 'ok', r.any ? 'water found' : 'no water recorded'); return r; }, () => { step('hist', 'fail', 'not reached'); return null; })) : Promise.resolve(null);
 
   let T0;
-  try { T0 = await dem; } catch (e) { $('status').textContent = 'Could not load the elevation. ' + (e.why || 'Try again in a minute.'); $('build').disabled = false; $('progress').hidden = true; if (!M) $('empty').hidden = false; return; }
+  try { T0 = await dem; } catch (e) { $('status').textContent = 'Could not load the elevation. ' + (e.why || 'Try again in a minute.'); if (myId !== BUILD_ID) return; endWait(); msg('The ground could not be loaded.', e.why || 'Try again in a minute.', { warn: 1, links: [['Try again', () => build()]] }); return; }
+  if (myId !== BUILD_ID) return;   // stopped
   // Roof shapes from a national LoD2 model (3DBAG in the Netherlands), up to 1 km squares; the row shows only there.
   const lodA = ATOpen.national(o).find(a => a.buildings3d), wantLod = !!(lodA && want.b && $('dLod2').checked);
   if ($('p-lod2')) $('p-lod2').hidden = !lodA;
@@ -118,6 +125,7 @@ export async function build(opts = {}) {
   else if (wantLod) step('lod2', 'run'); else step('lod2', 'skip', 'off');
   const lod = wantLod && SIZE <= 1000 ? run('lod2', () => lodA.buildings3d(o, half, { onStep: s => step('lod2', 'run', s) }).then(r => { step('lod2', 'ok', `${r.buildings.length.toLocaleString('en-US')} buildings${r.failed ? ` · ${r.failed} pages not read` : ''}`); return r; }, e => { step('lod2', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   const [jo, OV, G, S2, H, W, BA, WD, WI, CH, LB, SRF] = await Promise.all([osm, ovt, ghsl, s2, hist, s2w, bathy, wd, wind, chm, lod, srf]);
+  if (myId !== BUILD_ID) return;
   const j = want.b ? withOwnBuildings(mergeSources(jo, OV, o, half), o, half) : mergeSources(jo, OV, o, half);
   await tick();
 
@@ -217,18 +225,15 @@ export async function build(opts = {}) {
   try { layoutAfterBuild(); } catch (e) { console.error(e); }   // never leave the progress card up
   document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true; $('xPreview').disabled = false; $('xPreview').checked = false; $('printPrevNote').hidden = true;
   pickOutline(); if (picking) pickMode(false);
-  $('build').disabled = false;
   const osmGone = needOsm && (!jo || jo.failed.length), miss = [j || !needOsm ? '' : 'OpenStreetMap and Overture', S2 || !want.s ? '' : 'Sentinel-2'].filter(Boolean);
   $('status').textContent = `Model ready.` + (osmGone && OV ? ' OpenStreetMap did not answer, so roads, water and land cover come from Overture Maps.' : '') +
     (miss.length ? ` ${miss.join(' and ')} could not be loaded, so the model has less detail. Press "Rebuild" to try again.` : '') +
     (jo && jo.fallback ? ` OpenStreetMap was busy, so roads, water and land cover come from ${jo.fallback === 'overture' ? 'Overture' : 'OpenFreeMap'}${jo.forts === 'missing' ? '; castle walls, towers and bridges need OpenStreetMap itself and are missing: press "Rebuild" in a minute' : ''}.` : '');
-  setTimeout(() => { $('progress').hidden = true; }, miss.length || osmGone ? 2500 : 700);
+  endWait();
   if (OWN) $('ownNote').textContent = ownNoteText();
   setBuiltSig(sig); buildState();
   DATA = { key: key0, v: store };
   if (myId === BUILD_ID) watchOsm(myId, jo, key0);
-  strip.fold(true);   // the setup folds to its strip; the notes of the build would be hidden with it
-  if (strip.folded() && $('status').textContent !== 'Model ready.') ATools.toast($('status').textContent, 9000);
   ATools.track('terrain-model/build/' + SIZE);
 }
 export const tick = () => new Promise(r => setTimeout(r, 0));
@@ -285,15 +290,19 @@ function failedSteps(store, jo) {
 export let LATE = null, lateHidden = false;
 let noteTimer = 0, noteState = { osmT0: 0, msg: '', failed: [], cover: '' };
 function hideNote() { clearInterval(noteTimer); noteState = { osmT0: 0, msg: '', failed: [], cover: '' }; $('dataNote').hidden = true; }
+let whichOpen = false, failHidden = '';
 export function renderNote() {
-  const el = $('dataNote'), n = noteState, rows = [];
-  if (n.osmT0) { const t = Math.round((Date.now() - n.osmT0) / 1000); rows.push(`<div class="row"><i class="spin"></i><span>Waiting for OpenStreetMap… ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span></div>`); }
-  if (LATE && !lateHidden) rows.push(`<div class="row late"><span>The data from OpenStreetMap has arrived, but the model still uses the stand-in data.</span><button type="button" class="btn" data-late="use">Use the OpenStreetMap data</button><button type="button" class="quiet" data-late="hide" title="You can still take the data from the Report tab">Hide</button></div>`);
-  if (n.msg) rows.push(`<div class="row"><span>${escH(n.msg)}</span></div>`);
-  if (n.cover) rows.push(`<div class="row"><span>${escH(n.cover)}</span>${M && M.outlineCover && M.outlineCover.gap.length && !$('sGap').checked ? '<button type="button" class="btn" data-gap="show">Show where</button>' : ''}<button type="button" class="btn" data-gap="dismiss">Dismiss</button></div>` +
-    (M ? `<div class="row"><span>You can add the missing buildings to <a href="https://www.openstreetmap.org/edit#map=18/${M.site.lat.toFixed(5)}/${M.site.lng.toFixed(5)}" target="_blank" rel="noopener">OpenStreetMap</a>. Buildings you add there appear in the model the next time it is built.</span></div>` : ''));
-  n.failed.forEach(k => rows.push(`<div class="row"><span>${escH(failText(k))}</span><button type="button" class="quiet" data-retry="${k}">Retry</button></div>`));
+  const el = $('dataNote'), n = noteState, rows = [], link = (attr, t, c = 'link') => `<button type="button" class="${c}" ${attr}>${t}</button>`;
+  const card = (icon, title, text, links = '', close = '', cls = '') => rows.push(`<div class="m ${cls}">${icon}<div><b>${title}</b><p>${text}</p>${links}</div>${close ? `<button type="button" class="ib" ${close} aria-label="Close">${ic('x')}</button>` : ''}</div>`);
+  if (n.osmT0) { const t = Math.round((Date.now() - n.osmT0) / 1000); card('<i class="spin"></i>', 'Waiting for OpenStreetMap', `The model uses stand-in data until it answers. ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); }
+  if (LATE && !lateHidden) card(ic('info'), 'The data from OpenStreetMap has arrived.', 'The model still uses the stand-in data.', link('data-late="use"', 'Use the OpenStreetMap data'), 'data-late="hide" title="You can still take the data from the report"');
+  if (n.msg) card(ic('info'), escH(n.msg), '', '', 'data-note="msg"');
+  if (n.cover) card(ic('info'), 'Buildings are incomplete here.', escH(n.cover.replace(/^Buildings are incomplete here: o/, 'O')) + ' Buildings that you add to OpenStreetMap appear the next time you build.', (M && M.outlineCover && M.outlineCover.gap.length && !$('sGap').checked ? link('data-gap="show"', 'Show where') : '') +
+    (M ? `<a class="link" href="https://www.openstreetmap.org/edit#map=18/${M.site.lat.toFixed(5)}/${M.site.lng.toFixed(5)}" target="_blank" rel="noopener">Add them</a>` : ''), 'data-gap="dismiss"', 'w');
+  const f = n.failed, one = k => `<p>${escH(failText(k))} ${link(`data-retry="${k}"`, 'Retry', 'quiet')}</p>`;
+  if (f.length && failHidden !== f.join()) card(ic('info'), f.length === 1 ? 'One source did not answer.' : `${f.length} sources did not answer.`, 'The model has less detail.', `<details id="noteWhich"${whichOpen || f.length === 1 ? ' open' : ''}><summary>What is missing${ic('chev')}</summary>${f.map(one).join('')}</details>` + (f.length > 1 ? link(`data-retry="${f.join()}"`, 'Try all again') : ''), 'data-note="failed"', 'w');
   el.innerHTML = rows.join(''); el.hidden = !rows.length;
+  if ($('noteWhich')) $('noteWhich').addEventListener('toggle', e => { whichOpen = e.target.open; });
   if (!n.osmT0) clearInterval(noteTimer);
 }
 function retrySteps(keys) {
@@ -302,15 +311,17 @@ function retrySteps(keys) {
 }
 function useLate() {
   if (!LATE || $('build').disabled) return;
-  if (dataKey() !== LATE.key) { ATools.toast('You changed the site or the data settings after this model was built. Press Rebuild, and OpenStreetMap is asked again.', 9000); return; }
+  if (dataKey() !== LATE.key) { msg('You changed the place or the settings after this model was built.', 'Build again, and OpenStreetMap is asked again.', { ic: 'info', ms: 9000 }); return; }
   const j = LATE.j; LATE = null; build({ late: j });
 }
-document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-gap]'), l = e.target.closest && e.target.closest('[data-late]');
+document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-gap]'), l = e.target.closest && e.target.closest('[data-late]'), x = e.target.closest && e.target.closest('[data-note]');
+  if (x) { if (x.dataset.note === 'msg') noteState.msg = ''; else failHidden = noteState.failed.join(); renderNote(); return; }
   if (l) { if (l.dataset.late === 'use') useLate(); else { lateHidden = true; renderNote(); } return; }
   if (g) { if (g.dataset.gap === 'show') { $('sGap').checked = true; repaint(); } else noteState.cover = ''; renderNote(); return; }
   const b = e.target.closest && e.target.closest('[data-retry]'); if (b) retrySteps(b.dataset.retry.split(',')); });
 // After a build: show what did not answer, and follow the stand-in's OpenStreetMap request until it answers or gives up.
 function watchOsm(id, jo, key0) {
+  failHidden = ''; whichOpen = false;
   noteState = { osmT0: 0, msg: '', failed: (M && M.failed) || [], cover: coverNote() };
   const late = jo && jo.late && jo.late.parts.length ? jo.late : null;
   if (LATE && !(late && LATE.key === key0)) { LATE = null; dataQuality(); }   // a retry of another step keeps the answer on offer
@@ -331,7 +342,7 @@ function watchOsm(id, jo, key0) {
 function osmArrived() { noteState.failed = noteState.failed.filter(k => k !== 'osm'); M.failed = (M.failed || []).filter(k => k !== 'osm'); dataQuality(); }
 // OpenStreetMap answered after the model was built from the stand-in: never replace the model without asking.
 export function askRebuild(id, j, key0) {
-  if (dataKey() !== key0) { ATools.toast('OpenStreetMap answered for the earlier site or settings. Build again to use it.', 8000); hideNote(); return; }
+  if (dataKey() !== key0) { msg('OpenStreetMap answered for the earlier place or settings.', 'Build again to use it.', { ic: 'info', ms: 8000 }); hideNote(); return; }
   const changed = builtSig != null && buildSig() !== builtSig;
   const d = document.createElement('dialog'); d.className = 'tm-ask'; d.id = 'osmAsk';
   d.innerHTML = `<p><b>OpenStreetMap answered.</b> Rebuild the model with it?</p><p class="hint">${changed ? 'You changed settings since this model was built, so the rebuild uses the new settings. ' : ''}The ground and the other data already loaded are kept, so this is quick. The model stays as it is until you say yes. If you keep it, you can still take the new data later, from the note on the model or from the Report tab.</p><div class="row"><button type="button" class="btn" data-a="no">Keep this model</button><button type="button" class="btn primary" data-a="yes">Rebuild with OpenStreetMap</button></div>`;

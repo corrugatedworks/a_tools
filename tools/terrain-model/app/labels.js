@@ -68,7 +68,7 @@ export function viewNames(w, h) {
     if (v.z < -1 || v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return;
     items.push({ p, sx: (v.x + 1) / 2 * w, sy: (1 - v.y) / 2 * h });
   });
-  const sr = stage.getBoundingClientRect(), blocked = ['results', 'viewTools', 'cube', 'viewHint', 'scaleNote', 'vInfo'].map($).filter(e => e && !e.hidden && e.offsetParent)
+  const sr = stage.getBoundingClientRect(), blocked = ['cube', 'bar', 'extra', 'proj', 'legBox', 'chips', 'vInfo'].map($).filter(e => e && !e.hidden && e.offsetParent)
     .map(e => { const r = e.getBoundingClientRect(); return { x0: r.left - sr.left, y0: r.top - sr.top, x1: r.right - sr.left, y1: r.bottom - sr.top }; }).filter(b => b.x1 > b.x0 && b.y1 > b.y0);
   const open = w * h - blocked.reduce((a, b) => a + Math.max(0, Math.min(w, b.x1) - Math.max(0, b.x0)) * Math.max(0, Math.min(h, b.y1) - Math.max(0, b.y0)), 0);
   return layoutNames(items, { W: w, H: h, blocked, most: Math.max(5, Math.min(16, Math.round(open / 55000))) });

@@ -1,12 +1,15 @@
 // Site Model: builds a 3D site model from open data and exports it. See ../../README.md for data sources.
 //
 // The code is in app/, one file per topic. The parts run as one program, in this order:
+//   tips.js     the explanation of every option, shown on hover, on focus and with a long press
+//   frame.js    icons, messages, windows, tooltips, buttons that stand for a list, the panel's size, undo
 //   site.js     shared state (site, SIZE, DETAIL, M = the built model), site picker, progress card
 //   build.js    Build model: loads every source, puts the model together (M); water history; sources that did not
 //               answer, Retry and the late OpenStreetMap answer; coverage of the building outlines
 //   paint.js    looks (Clay, Atlas, Ink, Satellite) and map colours, 3DBAG buildings, the plan painted on the
 //               ground
-//   view.js     3D scene, sun, views and sections, mouse and trackpad, view cube
+//   view.js     3D scene, sun, views and sections, mouse and trackpad, how the model is fitted
+//   cube.js     the view cube (faces, edges, corners)
 //   labels.js   place names in the view, the plan PNG and the plan SVG
 //   inspect.js  click: what is there; Measure; building heights by hand
 //   report.js   look controls, legend, report and data quality
@@ -16,16 +19,20 @@
 //   drawing.js  plan drawing to scale (.svg, .pdf, print)
 //   laser.js    laser plates, sheets and files; buildings picked for 3D printing
 //   files.js    your files (parcel, reference model, underlay, building outlines), project file, shared link
-//   layout.js   setup steps, results card, ground layer picker; opens a shared link at the start
+//   layout.js   the four steps (Place, Explore, Report, Export) and their panel, the layers, the export pages, the
+//               default view; opens a shared link at the start
 // Each part names what it takes from the others in its import lines, and what it gives them with "export". The order
 // holds because the first import of every part is the part before it: keep that line first. A name from another part
 // can be read but not assigned; the few that are set from elsewhere have a function for it (setM, setPin…).
 import './app/layout.js';
 // The same files once more, so that the browser fetches them all at once and not one after another.
+import './app/tips.js';
+import './app/frame.js';
 import './app/site.js';
 import './app/build.js';
 import './app/paint.js';
 import './app/view.js';
+import './app/cube.js';
 import './app/labels.js';
 import './app/inspect.js';
 import './app/report.js';

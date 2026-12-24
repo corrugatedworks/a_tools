@@ -4,12 +4,13 @@ import * as THREE from 'three';
 import { $, M, pick, PRINT, rad, segVal, setSite, site, SIZE, square } from './site.js';
 import { build, setPin } from './build.js';
 import { ensureExtra } from './paint.js';
-import { camera, controls, disposeGroup, drawRose, requestRender, scene, updateSun, VX } from './view.js';
+import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, updateSun, VX } from './view.js';
 import { ED, fmtH } from './inspect.js';
 import { ha, repaint, report } from './report.js';
 import { base, saveBlob } from './export.js';
 import { laserInfo } from './laser.js';
 import { buildSum, filesStep, foldSums, glDraw, sizeText } from './layout.js';
+import { msg } from './frame.js';
 
 // ---------- Your files: parcel boundary, reference model, underlay (read in the browser, never uploaded) ----------
 export let PARCEL = null, REF = null, UNDER = null;
@@ -90,7 +91,7 @@ async function loadOwn(f) {
     const r = await ATImport.buildings(f, M ? M.site : site, { crs: $('ownCrs').value });
     const r7 = v => Math.round(v * 1e7) / 1e7;
     OWN = { name: f.name, crs: r.crs, items: r.items.map(it => ({ ...it, rings: it.rings.map(q => q.map(([a, b]) => [r7(a), r7(b)])) })) }; OWN_FILE = f;
-    ATools.toast(`${r.items.length.toLocaleString('en-US')} building outlines read from ${f.name}.`, 4000);
+    msg(`${r.items.length.toLocaleString('en-US')} building outlines were read.`, f.name);
   } catch (err) { OWN = null; OWN_FILE = null; $('ownNote').textContent = err.why || 'The file could not be read: ' + err.message; filesUi(); return; }
   $('ownNote').textContent = ownNoteText(); filesUi(); ownChanged();
 }
@@ -99,7 +100,7 @@ function ownChanged() { if (M && !$('build').disabled) build({ redo: new Set() }
 $('fOwn').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadOwn(f); });
 $('ownCrs').addEventListener('change', () => { if (OWN_FILE) loadOwn(OWN_FILE); });
 $('ownOnly').addEventListener('change', () => { if (OWN) ownChanged(); });
-$('ownClear').addEventListener('click', () => { OWN = null; OWN_FILE = null; $('fOwn').value = ''; $('ownOnly').checked = false; $('ownNote').textContent = 'Your own building outlines replace the map\'s buildings under them. Heights are read from height, levels or floors when the file has them.'; filesUi(); ownChanged(); });
+export function clearOwn() { OWN = null; OWN_FILE = null; $('fOwn').value = ''; $('ownOnly').checked = false; $('ownNote').textContent = 'Your own building outlines replace the map\'s buildings under them. Heights are read from height, levels or floors when the file has them.'; filesUi(); ownChanged(); }
 // The cadastral parcel at the site centre from the national parcel service (TKGM in Türkiye), read live on request.
 $('tkgmBtn').addEventListener('click', async () => {
   const a = ATOpen.national(site).find(n => n.parcel); if (!a) return;
@@ -173,7 +174,7 @@ $('refUp').addEventListener('change', placeRef);
 $('fUnder').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   try { UNDER = await ATImport.underlay(f); $('undW').value = M ? 2 * M.half : SIZE; $('undX').value = 0; $('undY').value = 0; $('undR').value = 0; repaint(); }
-  catch (err) { UNDER = null; alert(err.why || 'The file could not be read: ' + err.message); }
+  catch (err) { UNDER = null; msg('The file could not be read.', err.why || err.message, { warn: 1 }); }
   filesUi();
 });
 $('undOp').addEventListener('input', () => { $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%'; repaint(); });
@@ -193,7 +194,7 @@ const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
-const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'sunDay', 'dlTab'];
+const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'secKind', 'sunDay', 'dlTab'];
 const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference model: not in the link
 function stateOf() {
   const P = { format: 'atools-terrain', version: 1, saved: new Date().toISOString(), site: { ...site }, settings: {}, segs: {} };
@@ -221,7 +222,7 @@ export function projectJson() {
 export function linkHash(P = stateOf()) {
   const q = new URLSearchParams(), r = v => +(+v).toFixed(1);
   q.set('at', `${(+P.site.lat).toFixed(5)},${(+P.site.lng).toFixed(5)}`); if (P.site.name) q.set('n', P.site.name);
-  SEGS.forEach(id => { if (P.segs[id] != null && (P.segs[id] !== DEFAULTS.segs[id] || id === 'size' || id === 'detail')) q.set(id, P.segs[id]); });
+  SEGS.forEach(id => { if (P.segs[id] != null && (P.segs[id] !== DEFAULTS.segs[id] || id === 'size' || id === 'detail' || (id === 'secKind' && P.segs.view === 'section'))) q.set(id, P.segs[id]); });
   SETTINGS.forEach(id => { const v = P.settings[id]; if (!FILE_ONLY.test(id) && v != null && v !== DEFAULTS.settings[id]) q.set(id, typeof v === 'boolean' ? +v : v); });
   if (P.camera) q.set('cam', [...P.camera.position.map(r), ...P.camera.target.map(r), +(+P.camera.zoom || 1).toFixed(3)].join(','));
   if (P.edits && Object.keys(P.edits).length) q.set('bh', Object.entries(P.edits).map(([k, v]) => k + '-' + fmtH(+v)).join('_'));
@@ -234,6 +235,7 @@ function stateFromHash(h) {
   const P = { site: { lat: at[0], lng: at[1] }, segs: { ...DEFAULTS.segs }, settings: {} };
   P.segs.detail = '401';   // a link without a detail level was made when Standard was the default
   if (q.get('n')) P.site.name = q.get('n');
+  if (q.get('view') === 'section') P.segs.secKind = 'ortho';   // sections had no perspective before the link carried their kind
   SEGS.forEach(id => { if (q.has(id)) P.segs[id] = q.get(id); });
   SETTINGS.forEach(id => { if (FILE_ONLY.test(id)) return; const d = DEFAULTS.settings[id], v = q.has(id) ? q.get(id) : d; P.settings[id] = typeof d === 'boolean' ? v === true || v === '1' : v; });
   const c = (q.get('cam') || '').split(',').map(Number);
@@ -253,7 +255,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
     press('size', P.segs.size); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
-    $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
+    $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
     if (files) {
       PARCEL = P.parcel || null;
       OWN = P.ownBuildings && P.ownBuildings.items ? P.ownBuildings : null; OWN_FILE = null; $('ownNote').textContent = OWN ? `${ownNoteText()} (from the project)` : '';
@@ -266,7 +268,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     PRINT.clear(); (P.print || []).forEach(id => PRINT.add(String(id))); laserInfo();
     setPin(P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null);
     buildSum();
-    if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; ATools.toast(`Shared link: ${P.site.name || 'a site'}, ${sizeText()}. Press Build model to build it.`, 9000); return; }
+    if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; msg(`This link opens ${P.site.name || 'a site'}, ${sizeText()}.`, 'It is a large area. Press Build model when you want to build it.', { ic: 'info', ms: 12000 }); return; }
     $('projNote').textContent = `${note} Building it again from the live data${P.data && P.data.s2 ? `, with the same Sentinel-2 scenes (${P.data.s2.split('_')[2] || P.data.s2})` : ''}…`;
     await build();
     afterState(P, files);
@@ -277,10 +279,10 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
 export function afterState(P, files = true) {
   const st = P.settings || {}, press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
   ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; });
-  press('style', P.segs.style); press('sunDay', P.segs.sunDay); press('secDir', P.segs.secDir); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
+  press('style', P.segs.style); press('sunDay', P.segs.sunDay); press('secDir', P.segs.secDir); press('secKind', P.segs.secKind || (P.segs.view === 'section' ? 'ortho' : 'persp')); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
   $('satBox').hidden = segVal('style') !== 'sat';
   ensureExtra($('mapOn').value);
-  if (P.camera && M) { camera.position.fromArray(P.camera.position); controls.target.fromArray(P.camera.target); if (P.camera.zoom) { camera.zoom = P.camera.zoom; camera.updateProjectionMatrix(); } controls.update(); }
+  if (P.camera && M) { stopMove(); touched(); camera.position.fromArray(P.camera.position); controls.target.fromArray(P.camera.target); if (P.camera.zoom) { camera.zoom = P.camera.zoom; camera.updateProjectionMatrix(); } controls.update(); }
   if ($('sFlow').checked || $('sShade').checked || $('mapOn').value || UNDER || PARCEL) repaint();
   if (M && files) { M.parcel = parcelLocal(M.site); report(); }
   updateSun(); drawRose(); requestRender(); glDraw(); foldSums(); buildSum();
@@ -295,9 +297,6 @@ $('projSave').addEventListener('click', () => {
   saveBlob(name + '.atools-terrain', projectJson(), 'application/json');
 });
 $('projOpen').addEventListener('click', () => $('projFile').click());
-// The same two on the results card (Export), where they stay in reach while the setup is folded to its strip.
-$('projSave2').addEventListener('click', () => $('projSave').click());
-$('projOpen2').addEventListener('click', () => $('projFile').click());
 $('projFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
   try { await openProject(await f.text()); } catch (err) { console.error(err); $('projNote').textContent = err.why || 'The project could not be opened: ' + err.message; }
@@ -306,7 +305,7 @@ $('projFile').addEventListener('change', async e => {
 let hashT = 0;
 function writeHash() { if (applying || AFTER) return; const h = '#' + linkHash(); if (h !== location.hash) history.replaceState(history.state, '', h); }
 export function queueHash() { clearTimeout(hashT); hashT = setTimeout(writeHash, 400); }
-['click', 'change', 'input'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('#atToast, #q')) queueHash(); }, true));
+['click', 'change', 'input'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('#q')) queueHash(); }, true));
 export async function openLink(h) {
   const P = stateFromHash(h); if (!P) return false;
   const big = +P.segs.size >= 3000, note = `Opened a shared link to ${P.site.name || 'a site'}. Your own files (parcel, underlay, reference model) are not in links.`;
@@ -314,7 +313,7 @@ export async function openLink(h) {
   return true;
 }
 window.addEventListener('hashchange', () => { if (location.hash.slice(1) !== linkHash()) openLink(location.hash); });
-$('share').addEventListener('click', async () => {
+export async function copyLink() {
   clearTimeout(hashT); writeHash();
   const url = location.href;
   let done = false;
@@ -322,9 +321,9 @@ $('share').addEventListener('click', async () => {
     const t = document.createElement('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
     try { done = document.execCommand('copy'); } catch {} t.remove();
   }
-  ATools.toast((done ? 'Link copied.' : 'Copy the address in the address bar.') + ' It opens this site, size, layer and view. Your parcel, underlay and reference model are not in the link: use Save project (top of Export) for those.', 9000);
+  msg(done ? 'The link is copied.' : 'Copy the address in the address bar.', 'It opens the same place, size and view. Your own files are not in the link. Save a project to keep them.', { ms: 9000 });
   ATools.track('terrain-model/share');
-});
+}
 
 // For the other parts: an imported name can be read there but not assigned.
 export function setApplying(v) { applying = v; }

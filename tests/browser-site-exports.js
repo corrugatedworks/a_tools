@@ -41,7 +41,7 @@ module.exports = async ({ p, satlasHits }) => {
       const note = document.getElementById('printNote').textContent;
       set('xStl', '5000'); set('xFrame', false);
       return { w: pp.size[0], open: [pp.ground, pp.frame, pp.water, pp.green, pp.woods, ...pp.text, ...pp.buildings].reduce((s, t) => s + open(t), 0), text: pp.text.length, objs, note, cutOpen, cutText: pe.text.length, stlCut: se.text.length, letters: pp.letters, frameNote,
-        dq: document.querySelectorAll('#dq .dq-row').length, pills: document.querySelectorAll('#glList .dq-pill').length };
+        dq: document.querySelectorAll('#dq .dq-row').length, pills: (() => { let n = 0; for (const c of ['terrain', 'water', 'veg']) { document.querySelector(`#glCats [data-cat="${c}"]`).click(); for (const k of [...document.querySelectorAll('#glList [data-k]')].map(b => b.dataset.k)) { TM.layer(k); n += document.querySelectorAll('#glAbout .dq-pill').length; } } TM.layer(''); document.querySelector('#glCats [data-cat="terrain"]').click(); return n; })() };
     });
     ok(Math.abs(pr.w - 160) < 0.01 && pr.open === 0 && pr.letters && pr.text > 20 && pr.cutOpen === 0 && pr.cutText === pr.text && pr.stlCut === 0 && /characters fit/.test(pr.frameNote) && pr.objs >= 4 && /mm · 1:/.test(pr.note) && pr.dq >= 5 && pr.pills >= 3,
       `Site Model: 3D print 150 mm wide with a frame (${pr.w} mm) lettered in the frame's font (${pr.text} letter shells raised; cut in: frame closed, ${pr.cutText} fillings in the .3mf, none in the .stl), "${pr.frameNote}", every body closed, .3mf with ${pr.objs} coloured bodies, "${pr.note}"; data quality ${pr.dq} rows, ${pr.pills} layer pills`);
@@ -100,22 +100,21 @@ module.exports = async ({ p, satlasHits }) => {
       && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.main.every(Boolean) && pt.fixed.length === 5 && pt.fixed.every(Boolean) && pt.waterMeshes.some(t => /^sea \d+ triangles at 0\.05 m$/.test(t)) && pt.nos.some(n => /^\d+a$/.test(n) && pt.nos.includes(n.slice(0, -1) + 'b')) && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
       `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}, a click selects the main body ${pt.main.join()}, heights of several pieces fixed ${pt.fixed.join()}, laser numbers ${pt.nos.join(' ')}; water surfaces ${pt.waterMeshes.join(', ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
     // Analysis maps: every one paints and has a legend; flood and catchments come from the flow analysis.
-    const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length; } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
+    const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length + (document.getElementById('legTitle').textContent ? 1 : 0); } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
     for (const v of ['axo', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
     for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
     ok(!p.errs.length, `Site Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
-    // New layout: the results card after the build, the ground layer picker, the viewer's mouse and the dark view.
+    // The frame after the build: the four steps, the layer pictures, the viewer's mouse and the dark view.
     const ui = await p.evaluate(async () => {
       const out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
-      out.card = !document.getElementById('results').hidden && /Kadıköy/.test(document.getElementById('rcTitle').textContent) && document.querySelectorAll('.rc-tabs button').length === 5;
-      out.tools = !document.getElementById('viewTools').hidden && document.querySelector('#view button.on').textContent === '3D';
-      out.ticks = ['gSite', 'gData', 'gShape', 'gFiles'].map(id => document.querySelector(`#${id} .step`).classList.contains('done')).join();
-      out.chips = [...document.querySelectorAll('#glCats .chip')].map(c => c.textContent).join('|');
+      TM.job('explore'); TM.setTab('layers'); out.card = !document.getElementById('app').classList.contains('start') && /Kadıköy/.test(document.getElementById('placeName').textContent) && document.querySelectorAll('#jobs button').length === 4 && !document.querySelector('[data-page=explore]').hidden;
+      out.tools = !document.getElementById('bar').hidden && document.querySelector('#view button.on').textContent === '3D';
+      out.chips = [...document.querySelectorAll('#glCats [data-cat]')].map(c => c.textContent).join('|');
       document.querySelector('#glCats [data-cat="water"]').click(); document.querySelector('#glList [data-k="flood"]').click(); await wait(150);
-      out.flood = [document.getElementById('mapOn').value, document.querySelector('#fGround .fold-sum').textContent, !!document.querySelector('#glList .gl-row.on + .gl-legend #legend'), document.querySelector('#glList .gl-row.on svg') !== null];
+      out.flood = [document.getElementById('mapOn').value, document.querySelector('#legTitle').textContent, !document.getElementById('legBox').hidden && document.querySelectorAll('#legend i').length > 1, (await fetch(document.querySelector('#glList .gl-row.on img').src)).ok];
       document.querySelector('#glCats [data-cat="img"]').click(); document.querySelector('#glList [data-k="img:eox"]').click(); await wait(100);
-      out.img = [document.querySelector('#style button.on').dataset.v, document.getElementById('satSrc').value, document.querySelector('#fGround .fold-sum').textContent];
+      out.img = [document.querySelector('#style button.on').dataset.v, document.getElementById('satSrc').value, document.querySelector('#legTitle').textContent];
       document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k=""]').click(); await wait(100);
       out.plain = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
       // Pressed again, a layer turns off; "Maps over the imagery" keeps both; the legend survives every redraw.
@@ -125,27 +124,27 @@ module.exports = async ({ p, satlasHits }) => {
       document.getElementById('glOver').checked = true; cat('img'); row('img:s2').click(); await wait(100);
       out.over = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
       row('img:s2').click(); document.getElementById('glOver').checked = false; await wait(200);
-      out.after = [document.querySelector('#style button.on').dataset.v, !!document.getElementById('legend') && document.getElementById('legend').isConnected, !!document.getElementById('slrBox'), /null/.test(document.getElementById('fGround').textContent)];
+      out.after = [document.querySelector('#style button.on').dataset.v, !!document.getElementById('legend') && document.getElementById('legend').isConnected, !!document.getElementById('slrBox'), /null|undefined/.test(document.getElementById('panel').textContent)];
       cat('terrain'); row('').click(); await wait(100);
       const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor]; out.shadowMap = TM.sun.shadow.map && TM.sun.shadow.map.width;
-      ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
-      ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('.tm-view')).backgroundColor;
+      ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('#stage')).backgroundColor;
+      ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('#stage')).backgroundColor;
       return out;
     });
-    ok(ui.card && ui.tools && ui.ticks === 'true,true,true,true' && /Terrain7.*Vegetation8.*Imagery4/.test(ui.chips), `Site Model layout: the results card with the site and five tabs, the view tools, every step ticked, the layer categories (${ui.chips}) ${ui.ticks}`);
-    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,EOX cloudless' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend under the row, a water section as the icon), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
+    ok(ui.card && ui.tools && /Terrain7.*Vegetation8.*Imagery4/.test(ui.chips), `Site Model layout: the site, the four steps, the view bar and the layer groups (${ui.chips})`);
+    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,Satellite 2016' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend over the view, its picture in the list), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
     // Satlas 2.5 m imagery: the first imagery row, read from its tiles (mocked), credited in the exports that use it.
     const sl = await p.evaluate(async () => {
       const wait = ms => new Promise(r => setTimeout(r, ms)), row = k => document.querySelector(`#glList [data-k="${k}"]`);
       document.querySelector('#glCats [data-cat="img"]').click(); const rows = [...document.querySelectorAll('#glList .gl-row')].map(b => b.dataset.k).join();
       row('img:satlas').click(); for (let i = 0; i < 100 && !(TM.M.satlas && (TM.M.satlas.rgb || TM.M.satlas.error)); i++) await wait(100);
-      const s = TM.M.satlas || {}, out = { rows, src: document.getElementById('satSrc').value, rgb: !!s.rgb, err: s.error || '', cover: s.cover, year: s.year, sum: document.querySelector('#fGround .fold-sum').textContent,
-        attr: JSON.parse(TM.geoJson()).attribution, desc: row('img:satlas').textContent || '' };
+      const s = TM.M.satlas || {}, out = { rows, src: document.getElementById('satSrc').value, rgb: !!s.rgb, err: s.error || '', cover: s.cover, year: s.year, sum: document.querySelector('#legTitle').textContent,
+        attr: JSON.parse(TM.geoJson()).attribution, desc: document.getElementById('legBox').innerText };
       row('img:satlas').click(); await wait(100); out.after = document.getElementById('satSrc').value + ',' + document.querySelector('#style button.on').dataset.v;
       return out;
     });
-    ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits() > 0 && /Satlas 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
+    ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits() > 0 && /Satellite 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
       `Site Model: Satlas 2.5 m is the first imagery row (above Sentinel-2, said to be sharpened by AI), read from its tiles (${satlasHits()}), credited in the GeoJSON; pressed again it goes back ${JSON.stringify(sl)}`);
-    ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(51, 49, 45)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
+    ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(36, 35, 31)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
   }
 };

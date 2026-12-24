@@ -5,11 +5,11 @@ import { $, M, rad, seg, SIZE } from './site.js';
 import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
 import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, MAPS, paint, SLR, slrClasses, sty,
   styleRamps, tpiClass, viewBg, wcGrid } from './paint.js';
-import { buildScene, DIR8, disposeGroup, drawRose, parts, renderer, requestRender, scene, stage, treeMeshes, world } from './view.js';
+import { buildScene, DIR8, disposeGroup, drawRose, parts, refit, renderer, requestRender, scene, stage, treeMeshes, world } from './view.js';
 import { editedCount, escH } from './inspect.js';
 import { printNote } from './print3d.js';
 import { isOwn, OWN, PARCEL } from './files.js';
-import { dqPill } from './layout.js';
+import { dqPill, setMapNote } from './layout.js';
 
 // ---------- Look controls ----------
 let repaintT = null;
@@ -17,7 +17,7 @@ export function repaint() {
   if (!M || !parts.ground) return;
   clearTimeout(repaintT);
   repaintT = setTimeout(() => {
-    const st = sty(); scene.background = new THREE.Color(viewBg()); stage.parentElement.style.background = viewBg();
+    const st = sty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
     const m = parts.ground.material; m.map.dispose(); m.map = new THREE.CanvasTexture(paint(Math.min(4096, renderer.capabilities.maxTextureSize)));
     m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = renderer.capabilities.getMaxAnisotropy(); m.needsUpdate = true;
     parts.buildings.material.color.set(st.house); parts.base.material.color.set(st.base);
@@ -36,14 +36,13 @@ $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = $('sGrid').checked; requestRender(); } });
 $('sShadow').addEventListener('change', () => { renderer.shadowMap.enabled = $('sShadow').checked; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); requestRender(); });
 let vxT = null;
-$('vx').addEventListener('input', () => { printNote(); $('vxV').textContent = '×' + (+$('vx').value).toFixed(2).replace(/0$/, ''); $('vxBtn').textContent = 'Exaggeration ×' + +$('vx').value; clearTimeout(vxT); vxT = setTimeout(() => M && buildScene(), 150); });
+$('vx').addEventListener('input', () => { printNote(); clearTimeout(vxT); vxT = setTimeout(() => { if (M) { buildScene(); refit(); } }, 150); });
 
 // ---------- Legend and report ----------
 export function legend() {
   if (!M) return;
   const kind = $('mapOn').value, el = $('legend'), N = M.T.n * M.T.n, T = M.T, A = M.A;
-  $('slrBox').hidden = kind !== 'slr';
-  if (!kind) { el.innerHTML = ''; return; }
+  setMapNote(''); if (!kind) { el.innerHTML = ''; return; }
   const m = MAPS[kind]; let rows = [];
   const share = fn => { const c = new Array(m.ramp.length).fill(0); for (let k = 0; k < N; k++) c[fn(k)]++; return c.map(v => Math.round(100 * v / N) + '%'); };
   if (kind === 'elev') { const b = elevBreaks(), e = [T.min, ...b, T.max], s = share(k => classOf(T.z[k], b)); rows = m.ramp.map((col, i) => [col, `${Math.round(e[i])}–${Math.round(e[i + 1])}`, s[i]]); }
@@ -61,25 +60,25 @@ export function legend() {
   if (kind === 'basins') rows = A.basins.slice(0, 12).map(b => [m.ramp[(b.id - 1) % m.ramp.length], `Catchment ${b.id}`, ha(b.area)]);
   if (kind === 'slr') {
     const r = slrClasses();
-    if (!r) { el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="font-weight:400">There is no sea in this square.</span>`; return; }
+    if (!r) { el.innerHTML = `<p class="say">There is no sea in this square.</p>`; return; }
     const ramp = r.levels.length > 1 ? m.ramp : [m.ramp[1]];
     rows = r.levels.map((l, i) => [ramp[i], `${l.name} · +${l.rise.toFixed(2)} m`, ha(r.area[i])]);
   }
   if (GRID_KINDS.includes(kind)) {
     const gm = gridMap(kind);
-    if (!gm || gm.loading || gm.error) { el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="font-weight:400">${!gm && kind === 'chm' ? ($('dChm').checked && $('dTrees').checked ? 'The tree height tiles were not read: build again to retry. Trees keep rule-of-thumb heights.' : 'Turn on Data › Measured tree heights (and Trees) and build again.') : !gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</span>`; return; }
+    if (!gm || gm.loading || gm.error) { el.innerHTML = `<p class="say">${!gm && kind === 'chm' ? ($('dChm').checked && $('dTrees').checked ? 'The tree height tiles were not read: build again to retry. Trees keep rule-of-thumb heights.' : 'Turn on Data › Measured tree heights (and Trees) and build again.') : !gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</p>`; return; }
     const c = new Array(gm.ramp.length).fill(0), N2 = gm.n * gm.n; for (let q = 0; q < N2; q++) { const k = gm.cls(q); if (k >= 0 && k < c.length) c[k]++; }
     rows = gm.ramp.map((col, i) => [col, gm.labels[i], (Math.round(1000 * c[i] / N2) / 10) + '%']);
     if (kind === 'lc' || kind === 'wc' || kind === 'change' || kind === 'burn') rows = rows.map((r, i) => [...r, c[i] * (gm.n === M.s2.n ? M.s2.step ** 2 : 1)]).map(r => [r[0], r[1], ha(r[3])]);
   }
   if (kind === 'hist') {
     const src = M.hist && M.hist.occ;
-    if (!src) { el.innerHTML = `<span class="lt">${m.title}: not loaded</span>`; return; }
+    if (!src) { el.innerHTML = '<p class="say">The water history was not loaded with this model.</p>'; return; }
     const c = new Array(m.ramp.length).fill(0); for (const v of src) { if (!v) continue; c[classOf(v, m.breaks)]++; }
     rows = m.ramp.map((col, i) => [col, m.labels[i], (Math.round(100 * c[i] / src.length * 10) / 10) + '%']);
   }
-  el.innerHTML = `<span class="lt">${m.title}</span><span class="lt" style="display:none"></span>` + rows.map(([c, t, v]) => `<i style="background:${c}"></i><span>${t}</span><span>${v}</span>`).join('') +
-    `<span class="lt" style="font-weight:400">${{ tri: 'Mean height difference to the ground 10 m around. Under 1 m is smooth; over 4 m is broken, rocky or terraced ground.',
+  el.innerHTML = rows.map(([c, t, v]) => `<p><i style="background:${c}"></i><span>${t}</span><span>${v}</span></p>`).join('');
+  setMapNote({ tri: 'Mean height difference to the ground 10 m around. Under 1 m is smooth; over 4 m is broken, rocky or terraced ground.',
       tpi: `The ground against its surroundings within ${Math.round(A.tpiRadius)} m. Valleys gather water and cold air; ridges get the wind and the views.`,
       curv: 'Hollows gather water and soil; crests shed them.',
       flood: `How high the ground stands above the nearest stream, lake, sea or flow line draining over ${Math.round(Math.max(25e4, SIZE * SIZE / 16) / 1e4)} ha. Ground under 2 m beside a stream is likely flood plain. A screening map from the elevation model, not an official flood map.`,
@@ -97,7 +96,7 @@ export function legend() {
       wc: (w => w ? `ESA WorldCover 2021 (10 m, CC BY 4.0), as the simplified land cover polygons of Overture Maps; water is not in it. It agrees with the land cover of this tool on ${Math.round(100 * w.agree)}% of the land${w.top.length ? '. Most differences: ' + w.top.join('; ') : ''}.` : 'Overture had no WorldCover polygons here, or Sentinel-2 is off.')(wcGrid()),
       leaf: M.s2w ? `Trees and maquis that stay green in winter (Sentinel-2 ${M.s2w.date}) against those that drop their leaves. Evergreen ones are drawn as conifers in 3D.` : 'No clear winter scene was found, so the leaf type is not known.',
       change: (r => r && r.from ? `Sentinel-2 ${r.from} against ${r.to}, both summer scenes. NDVI change over 0.22, with roofs, roads or a rise in NDBI for new building. Crops and dry years also change NDVI.` : '')(M.extra.change),
-      burn: (r => r && r.to ? (r.single ? `Normalised burn ratio of ${r.to} alone (no earlier clear scene): only fresh, dark burnt ground shows.` : `dNBR: burn ratio of ${r.from} minus ${r.to} (near against short-wave infrared, USGS classes). Fires of the last year or two show; harvests and clearings can read as burnt.`) : '')(M.extra.burn), hist: 'Share of months the ground was under water, 1984–2021 (Landsat).' }[kind]}</span>`;
+      burn: (r => r && r.to ? (r.single ? `Normalised burn ratio of ${r.to} alone (no earlier clear scene): only fresh, dark burnt ground shows.` : `dNBR: burn ratio of ${r.from} minus ${r.to} (near against short-wave infrared, USGS classes). Fires of the last year or two show; harvests and clearings can read as burnt.`) : '')(M.extra.burn), hist: 'Share of months the ground was under water, 1984–2021 (Landsat).' }[kind]);
 }
 export const seasonText = (wind = false) => ({ summer: wind ? 'June to August' : '21 June', winter: wind ? 'December to February' : '21 December', equinox: wind ? 'spring and autumn' : 'the equinox', year: wind ? 'the whole year' : 'an average day of the year (21 June, the equinoxes and 21 December)' })[$('season').value];
 export const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');

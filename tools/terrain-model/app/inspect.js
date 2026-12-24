@@ -1,10 +1,11 @@
 // Site Model: a click in the view: what is there, measuring, building heights by hand. The list of parts is in ../app.js.
 import './labels.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { $, M, picking, rad, seg, segVal } from './site.js';
+import { $, M, picking, rad, segVal } from './site.js';
+import { clearMsg, msg, phone } from './frame.js';
 import { GRID_KINDS, gridMap, sty } from './paint.js';
 import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, hitAt, parts, renderer, requestRender,
-  scene, setView, stage, VX } from './view.js';
+  scene, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
 import { mapValues } from './geodata.js';
@@ -63,18 +64,16 @@ export function clearPins() { pinLayer.traverse(o => { if (o.geometry) o.geometr
 function popup(html, ev) {
   const el = $('vInfo'), r = $('stage').getBoundingClientRect();
   el.innerHTML = html; el.hidden = false;
-  // beside the click, on the side away from the results card
-  const card = $('results'), right = card.hidden ? r.width : card.getBoundingClientRect().left - r.left - 8, x = ev.clientX - r.left;
+  const right = r.width - 8, x = ev.clientX - r.left;
   const w = el.offsetWidth || 250, gap = el.classList.contains('edit') ? 20 : 12;   // clear of the arrow on a selected roof
   el.style.left = (x + gap + w > right ? Math.max(8, x - gap - w) : x + gap) + 'px'; el.style.top = Math.min(r.height - 120, Math.max(8, ev.clientY - r.top - 12)) + 'px';
 }
 let measuring = false, mA = null, clickT = 0;
 $('measureBtn').addEventListener('click', () => {
   measuring = !measuring; mA = null; clearPins(); select(null);
-  $('measureBtn').classList.toggle('on', measuring); $('viewHint').textContent = measuring ? 'Measure: click a first point, then a second · click Measure again to stop' : HINT;
+  $('measureBtn').classList.toggle('on', measuring); if (measuring) msg(phone() ? 'Tap two points on the model.' : 'Click two points on the model.', phone() ? '' : 'You get the distance, the height and the slope between them.', { ic: 'meas', id: 'measure' }); else clearMsg('measure');
   requestRender();
 });
-export const HINT = $('viewHint').textContent;
 // A click is a press and release that hardly moved; a double-click (focus) cancels the info of its first click.
 let down = null;
 // (on the stage, in the capture phase: the orbit handler on the canvas stops the event for others)
@@ -234,7 +233,6 @@ $('bArrow').addEventListener('pointerdown', e => {
   const up = () => { a.removeEventListener('pointermove', move); a.removeEventListener('pointerup', up); a.removeEventListener('pointercancel', up); a.classList.remove('on'); if (moved) edited(); };
   a.addEventListener('pointermove', move); a.addEventListener('pointerup', up); a.addEventListener('pointercancel', up);
 });
-seg('secDir', () => setView('section'));
 $('secPos').addEventListener('input', () => { section(); requestRender(); });
 // Cut the model with a vertical plane and close the cut with a section face (ground and buildings).
 export function section() {

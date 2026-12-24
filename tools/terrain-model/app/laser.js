@@ -3,7 +3,8 @@ import './drawing.js';   // first, so that the parts run in the order of ../app.
 import * as THREE from 'three';
 import { $, M, picking, PRINT, setPicking, SIZE } from './site.js';
 import { buildingTris, disposeGroup, parts, requestRender, VX, world } from './view.js';
-import { HINT, pickLayer, select, selectable } from './inspect.js';
+import { clearMsg, msg, phone, say } from './frame.js';
+import { pickLayer, select, selectable } from './inspect.js';
 import { base, clipLine, offsetLine, pieceOf } from './export.js';
 import { dropPrintPreview, modelShow } from './print3d.js';
 import { scaleOptions } from './drawing.js';
@@ -274,7 +275,7 @@ export function explode() {
   const show = modelShow();
   Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = on ? false : v; });
   if (on) {
-    let L; try { L = laser(); } catch (e) { $('lExplode').checked = false; $('lExpBox').hidden = true; Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); alert(e.why || e.message); return; }
+    let L; try { L = laser(); } catch (e) { $('lExplode').checked = false; $('lExpBox').hidden = true; Object.entries(show).forEach(([k, v]) => { if (parts[k]) parts[k].visible = v; }); msg('The plates could not be made.', e.why || e.message, { warn: 1 }); return; }
     const p = laserParams(), vx = VX(), gap = +$('lGap').value * M.half * 0.9 / Math.max(1, L.regions.length), gr = new THREE.Group(), P = [], C = [], col = new THREE.Color();
     const tone = k => col.set(k === 0 && p.base ? TONE.base[0] : TONE.plates[k % 2]);
     // Buildings cut as holes: the plates are drawn with their openings, whether or not the buildings are shown.
@@ -393,7 +394,7 @@ export async function laserFiles(ext, onProgress = null) {
     const nm = `${base()}-${g.id}${g.t ? '-' + g.t + 'mm' : ''}-1to${p.scale}.${ext}`, o = { title: g.title, preview: g.preview, text };
     files.push({ name: nm, data: ext === 'svg' ? ATLaser.svg(g.sheets, g.W, g.H, g.title, o) : ext === 'dxf' ? ATLaser.dxf(g.sheets, g.W, g.H, o) : ext === 'lbrn2' ? ATLaser.lbrn2(g.sheets, g.W, g.H, o) : new Uint8Array(await (await ATLaser.pdf(g.sheets, g.W, g.H, o)).arrayBuffer()) });
   }
-  if (L.note) ATools.toast(L.note, 7000);
+  if (L.note) say(L.note, { ic: 'info' });
   return files;
 }
 export const LASER_TYPE = { svg: 'image/svg+xml', dxf: 'application/dxf', lbrn2: 'application/xml', pdf: 'application/pdf' };
@@ -415,8 +416,8 @@ function pickCount() {
   $('lPickN').textContent = n ? `${n} to print` : 'none picked'; $('lPickClear').disabled = !n;
 }
 export function pickMode(on) {
-  setPicking(!!on && !!M); $('lPick').textContent = picking ? 'Done picking' : 'Pick buildings to print'; $('lPick').classList.toggle('on', picking);
-  $('viewHint').textContent = picking ? 'Click the buildings to 3D print; click one again to take it out. Esc ends.' : HINT;
+  setPicking(!!on && !!M); $('lPick').textContent = picking ? 'Done' : 'Choose the buildings'; $('lPick').classList.toggle('on', picking);
+  if (picking) msg(phone() ? 'Tap the buildings you want to 3D print.' : 'Click the buildings you want to 3D print.', 'Choose one again to leave it out.', { ic: 'info', id: 'pick' }); else clearMsg('pick');
   if (picking) { select(null); if ($('lExplode').checked) { $('lExplode').checked = false; explode(); } }
 }
 export function togglePrint(b) {   // the whole group of the piece clicked

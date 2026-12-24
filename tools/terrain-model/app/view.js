@@ -8,7 +8,10 @@ import { lodTris, paint, sty, viewBg } from './paint.js';
 import { drawNames } from './labels.js';
 import { clearPins, placeArrow, section, select, selOutline } from './inspect.js';
 import { seasonText } from './report.js';
-import { placeRef, queueHash } from './files.js';
+import { applying, placeRef, queueHash } from './files.js';
+import { drawCube } from './cube.js';
+import { barUi, laserOn, printOn } from './layout.js';
+import { phone } from './frame.js';
 
 // ---------- 3D scene ----------
 export const stage = $('stage');
@@ -17,8 +20,8 @@ renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-stage.prepend(renderer.domElement);
-export const namesCv = document.createElement('canvas'); namesCv.className = 'tm-names'; renderer.domElement.after(namesCv);   // place names, drawn over the view
+renderer.domElement.className = 'gl'; stage.prepend(renderer.domElement);
+export const namesCv = document.createElement('canvas'); namesCv.className = 'nmcv'; renderer.domElement.after(namesCv);   // place names, drawn over the view
 export const scene = new THREE.Scene();
 const persp = new THREE.PerspectiveCamera(32, 1, 1, 100000), ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100000, 100000);
 persp.up.set(0, 0, 1); ortho.up.set(0, 0, 1);
@@ -29,7 +32,8 @@ export let controls = newControls();
 function newControls() {
   const c = new OrbitControls(camera, renderer.domElement);
   c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
-  c.zoomToCursor = true; c.enableDamping = false;
+  c.zoomToCursor = true; c.enableDamping = false; c.maxPolarAngle = Math.PI * 0.497;
+  let held = false; c.addEventListener('start', () => { stopMove(); held = true; }); c.addEventListener('end', () => { held = false; }); c.addEventListener('change', () => { if (held) touched(); });   // a click alone does not count as turning
   c.addEventListener('change', () => { requestRender(); if (M) queueHash(); });   // the shared link follows the camera
   return c;
 }
@@ -39,12 +43,14 @@ export const world = new THREE.Group(); scene.add(world);
 export const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 export const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (!need) return; need = false; renderer.render(scene, camera); if (M) drawNames(); updateCube(); placeArrow(); }
-loop();
+function loop() { requestAnimationFrame(loop); if (mv) glide(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); if (M) { drawNames(); drawCube(); } placeArrow(); }
+requestAnimationFrame(loop);   // (not at once: the parts after this one are still loading)
+let lastW = 0, lastH = 0;
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h, true); persp.aspect = w / h; persp.updateProjectionMatrix();
   const s = ortho.top; ortho.left = -s * w / h; ortho.right = s * w / h; ortho.updateProjectionMatrix(); requestRender();
+  if (M && !dirty && (w !== lastW || h !== lastH)) fit(dirNow(), 0); lastW = w; lastH = h;   // the whole model stays in view while the panel or the window changes
 }
 new ResizeObserver(resize).observe(stage);
 
@@ -54,7 +60,7 @@ export function disposeGroup(gr) { gr.traverse(o => { if (o.geometry) o.geometry
 
 export function buildScene() {
   disposeGroup(world); parts = {};
-  const st = sty(); scene.background = new THREE.Color(viewBg()); stage.parentElement.style.background = viewBg();
+  const st = sty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
   const T = M.T, half = M.half, n = T.n, vx = VX();
   M.zRef = T.min; M.plinth = Math.max(3, SIZE * 0.025);
   const zr = v => (v - M.zRef) * vx;
@@ -92,9 +98,8 @@ export function buildScene() {
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = SIZE / 2000;
   if (sun.shadow.map && sun.shadow.map.width !== 4096) { sun.shadow.map.dispose(); sun.shadow.map = null; }   // made at 512 px before the first model: make it again at the new size
   renderer.shadowMap.enabled = $('sShadow').checked;
-  $('cube').hidden = false; $('scaleNote').hidden = false; clearPins(); select(null);
-  $('scaleNote').textContent = `${SIZE >= 1000 ? SIZE / 1000 + ' km' : SIZE + ' m'} square · ${M.T.src} · contours ${contourInterval() || 'off'}${contourInterval() ? ' m' : ''}${vx > 1 ? ' · heights ×' + vx : ''}`;
-  setView(segVal('view') || 'persp', !M.viewSet); M.viewSet = true;
+  clearPins(); select(null);
+  setView(segVal('view') || 'persp', !M.viewSet, applying ? 0 : 900); M.viewSet = true;
   updateSun(); placeRef();
   requestRender();
 }
@@ -140,12 +145,18 @@ export function treeMeshes(st) {
   add(U.crown, groups.broad, st.tree); add(U.trunk, groups.broad, st.base); add(U.cone, groups.conifer, st.conifer); add(U.ctrunk, groups.conifer, st.base); add(U.shrub, groups.shrub, st.shrub);
   return gr;
 }
-// ink: the frame's ticks stand on the view, so they follow the theme; names on the ground stay dark.
-function label(text, size, ink = '#4a4945') {
-  const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 44; g.font = `500 ${fs}px Inter, sans-serif`;
-  const w = Math.ceil(g.measureText(text).width) + 8; c.width = w; c.height = fs + 12; g.font = `500 ${fs}px Inter, sans-serif`; g.fillStyle = ink; g.textBaseline = 'middle'; g.fillText(text, 4, c.height / 2);
+// The marks around the model keep one size on the screen (13 px), whatever the zoom.
+const MARK_PX = 13;
+function label(text, ink) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), f = '600 44px "Public Sans", Inter, sans-serif'; g.font = f;
+  c.width = Math.ceil(g.measureText(text).width) + 24; c.height = 64; g.font = f; g.fillStyle = ink; g.fillText(text, 12, 47);
   const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true })); s.scale.set(size * w / c.height, size, 1); s.renderOrder = 10; s.userData.aspect = w / c.height; return s;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true, sizeAttenuation: false })); s.renderOrder = 10; s.userData.aspect = c.width / c.height; return s;
+}
+function sizeMarks() {
+  if (!parts.frame || !parts.frame.visible) return;
+  const h = renderer.domElement.clientHeight || 600, k = MARK_PX * 1.5 / h * (camera.isPerspectiveCamera ? 2 * Math.tan(camera.fov * rad / 2) : (camera.top - camera.bottom) / camera.zoom), hide = segVal('view') === 'section' && faceOn();
+  parts.frame.children.forEach(o => { o.visible = !hide; if (o.isSprite) o.scale.set(k * o.userData.aspect, k, 1); });
 }
 // ---------- Sun ----------
 export const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);
@@ -211,58 +222,94 @@ export function drawRose() {
 }
 // The names' anchors: the ground under each place, read again on every draw (the list can change).
 function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }
-const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#bdbbb4' : '#4a4945';
+const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#c9c4b9' : '#55524c';
 function frame() {
-  const gr = new THREE.Group(), half = M.half, zb = -M.plinth, P = [], d = SIZE * 0.04;
-  const tickEvery = SIZE <= 500 ? 100 : SIZE <= 1000 ? 250 : SIZE <= 2000 ? 500 : 1000;
-  const lab = SIZE * 0.022, fmt = v => v >= 1000 ? (v / 1000) + ' km' : v + ' m';
-  for (let v = 0; v <= SIZE + 1e-6; v += tickEvery) {
-    const x = -half + v; P.push(x, -half - d * 0.3, zb, x, -half - d, zb); const s = label(fmt(v), lab, frameInk()); s.position.set(x, -half - d * 1.8, zb); gr.add(s);
-    const y = -half + v; P.push(half + d * 0.3, y, zb, half + d, y, zb); if (v > 0) { const s2 = label(fmt(v), lab, frameInk()); s2.position.set(half + d * 2.4, y, zb); gr.add(s2); }
+  const gr = new THREE.Group(), half = M.half, zb = -M.plinth, P = [], d = SIZE * 0.03, ink = frameInk();
+  const every = SIZE <= 300 ? 50 : SIZE <= 600 ? 100 : SIZE <= 1400 ? 250 : SIZE <= 2600 ? 500 : 1000, few = phone(), fmt = v => v >= 1000 ? +(v / 1000).toFixed(2) + ' km' : Math.round(v) + ' m';
+  const put = (t, x, y, z) => { const s = label(t, ink); s.position.set(x, y, z); gr.add(s); }, shown = v => !few || v === 0 || v + every > SIZE + 1e-6;
+  for (let v = 0; v <= SIZE + 1e-6; v += every) {
+    const q = -half + v; P.push(q, -half - d * 0.3, zb, q, -half - d, zb, half + d * 0.3, q, zb, half + d, q, zb);
+    if (shown(v)) { put(fmt(v), q, -half - d * 2, zb); if (v > 0) put(fmt(v), half + d * 2.2, q, zb); }
   }
   P.push(-half, -half - d * 0.6, zb, half, -half - d * 0.6, zb, half + d * 0.6, -half, zb, half + d * 0.6, half, zb);
   // Height axis at the north-west corner, in metres above sea level.
-  const vx = VX(), T = M.T, minGap = lab * 1.6 / vx, hs = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000].find(s => (T.max - T.min) / s <= 6 && s >= minGap) || 5000;
-  const top = T.max + hs * 0.5;
+  const vx = VX(), T = M.T, minGap = SIZE * 0.035 / vx, hs = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000].find(s => (T.max - T.min) / s <= (few ? 3 : 6) && s >= minGap) || 5000, top = T.max + hs * 0.5;
   P.push(-half - d * 0.6, half, zb, -half - d * 0.6, half, (top - M.zRef) * vx);
-  for (let h = Math.ceil(T.min / hs) * hs; h <= top; h += hs) { const z = (h - M.zRef) * vx; P.push(-half - d * 0.6, half, z, -half - d, half, z); const s = label(Math.round(h) + ' m', lab * 0.9, frameInk()); s.position.set(-half - d * 2.6, half, z); gr.add(s); }
+  for (let h = Math.ceil(T.min / hs) * hs; h <= top; h += hs) { const z = (h - M.zRef) * vx; P.push(-half - d * 0.6, half, z, -half - d, half, z); put(Math.round(h * 10) / 10 + ' m', -half - d * 2.4, half, z); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: document.documentElement.getAttribute('data-theme') === 'dark' ? 0xa9a69e : 0x77736b })));
+  gr.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: ink })));
   return gr;
 }
 
 // ---------- Views ----------
-export function setView(v, reset = true) {
+// dirty: the view was turned or moved by hand. Until then the whole model is fitted into the free part of the view again
+// whenever the panel, the window or the model changes size.
+export let dirty = false;
+export const touched = () => { dirty = true; };
+let mv = null;   // the move that is running
+export const stopMove = () => { mv = null; };
+export function go(pos, tgt, zoom = camera.zoom, ms = 550) { mv = { a: camera.position.clone(), b: pos, c: controls.target.clone(), d: tgt, z0: camera.zoom, z1: zoom, t: performance.now(), ms }; if (!ms) glide(); requestRender(); }
+function glide() {
+  const m = mv, k = m.ms ? Math.min(1, (performance.now() - m.t) / m.ms) : 1, e = 1 - Math.pow(1 - k, 3), da = m.a.clone().sub(m.c), db = m.b.clone().sub(m.d), t = m.c.clone().lerp(m.d, e), sa = da.length(), sb = db.length();
+  camera.position.copy(t).addScaledVector(k < 1 ? da.normalize().lerp(db.normalize(), e).normalize() : db.normalize(), sa + (sb - sa) * e); camera.zoom = m.z0 + (m.z1 - m.z0) * e; camera.updateProjectionMatrix();
+  controls.target.copy(t); if (k >= 1) mv = null; controls.update(); requestRender();
+}
+export const DIR0 = new THREE.Vector3(-0.55, -0.83, 0.72), dirNow = () => (mv ? mv.b.clone().sub(mv.d) : camera.position.clone().sub(controls.target)).normalize();
+export const faceOn = () => { const d = dirNow(); return Math.abs(d.z) < 0.03 && (Math.abs(d.x) < 0.03 || Math.abs(d.y) < 0.03); };
+// The corners of what has to be seen: the model with its base, its marks, the frame of a print, the plates pulled apart.
+function corners() {
+  const H = M.half, la = laserOn(), pr = printOn(), vx = la ? +$('lVx').value || 1 : VX(), rel = (M.T.max - M.T.min) * vx, up = la ? +$('lGap').value * 2.2 * H : 0, m = pr ? ($('xFrame').checked ? H * 0.14 : 0) : la || !$('sGrid').checked ? 0 : H * 0.13, z1 = rel + H * 0.08 + up, out = [];
+  for (const x of [-H - m, H + m]) for (const y of [-H - m, H + m]) for (const z of [-M.plinth, x < 0 && y < 0 ? z1 * 0.75 : z1]) out.push(new THREE.Vector3(x, y, z));
+  return { pts: out, mid: new THREE.Vector3(0, 0, rel / 2 + up / 2) };
+}
+// Looks from a direction, as near as shows the whole model, clear of the bar under the view.
+export function fit(dir, ms = 550) {
   if (!M) return;
-  const half = M.half, zc = (M.T.max - M.T.min) * VX() / 2, w = stage.clientWidth || 800, h = stage.clientHeight || 600;
-  $('secBox').hidden = v !== 'section';
-  const ortho3 = v !== 'persp';
-  const next = ortho3 ? ortho : persp;
-  if (next !== camera || reset) {
-    const tgt = new THREE.Vector3(0, 0, zc);
-    camera = next; controls.dispose(); controls = newControls();
-    controls.target.copy(tgt);
-    const D = half * 3.2;
-    if (v === 'persp') camera.position.set(-half * 2.2, -half * 3.3, half * 2.6);
-    if (v === 'axo') camera.position.set(-D, -D, D * 0.8165);
-    if (v === 'plan') camera.position.set(0, 0, D * 2);
-    if (v === 'section') { const ns = segVal('secDir') !== 'ew', E = half * 2.6; camera.position.set(ns ? -E * 0.25 : -E, ns ? -E : -E * 0.25, E * 0.42); }
-    if (ortho3) { const s = half * 1.25; ortho.top = s; ortho.bottom = -s; ortho.left = -s * w / h; ortho.right = s * w / h; ortho.zoom = 1; ortho.updateProjectionMatrix(); }
-    camera.lookAt(tgt);
+  const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; dirty = false;
+  const d = dir.clone().normalize(), side = new THREE.Vector3(0, 0, 1).cross(d); if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize();
+  const up = d.clone().cross(side), { pts, mid: c } = corners(), H = M.half, padB = (phone() ? 72 : 76) + ($('extra').hidden ? 0 : phone() ? 44 : 62), padT = $('proj').hidden ? 18 : 58, mx = 0.94, my = Math.max(0.2, (h - padB - padT) / h);
+  if (camera === persp) {
+    const tv = Math.tan(camera.fov * rad / 2), th = tv * w / h, need = o => Math.max(...pts.map(p => { const q = p.clone().sub(c); return Math.max(Math.abs(q.dot(side)) / (th * mx), Math.abs(q.dot(up) - o) / (tv * my)) + q.dot(d); }));
+    const ups = pts.map(p => p.clone().sub(c).dot(up)), mid = (Math.min(...ups) + Math.max(...ups)) / 2; let best = 1e9, off = 0, cost = 1e9;
+    for (let o = mid - H * 0.6; o <= mid + H * 0.6; o += H * 0.024) { const n = need(o), k = n + 0.15 * Math.abs(o - mid); if (k < cost) { cost = k; best = n; off = o; } }
+    const t = c.clone().addScaledVector(up, off - (padB - padT) / h * tv * best); go(t.clone().addScaledVector(d, best), t, 1, ms);
+  } else {
+    let l = 1e9, r = -1e9, b = 1e9, t = -1e9; pts.forEach(p => { const q = p.clone().sub(c), x = q.dot(side), y = q.dot(up); l = Math.min(l, x); r = Math.max(r, x); b = Math.min(b, y); t = Math.max(t, y); });
+    const mpp = Math.max((r - l) / (w * mx), (t - b) / (h * my)), g = c.clone().addScaledVector(side, (l + r) / 2).addScaledVector(up, (b + t) / 2 - (padB - padT) / 2 * mpp); go(g.clone().addScaledVector(d, H * 6), g, (camera.top - camera.bottom) / (h * mpp), ms);
   }
-  controls.enableRotate = v !== 'plan';
-  controls.mouseButtons.LEFT = v === 'plan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;   // the plan pans with a plain drag
-  if (v === 'plan') { controls.screenSpacePanning = true; }
+}
+export const refit = (force = false) => { if (M && (force || !dirty)) fit(dirNow()); };
+// Changes between the two cameras and keeps the size of what is seen.
+function setCam(next) {
+  const was = camera; if (was === next && controls.object === next) return;
+  const h = stage.clientHeight || 600, tgt = controls.target.clone(), pos = was.position.clone(), s = M.half * 1.25, w = stage.clientWidth || 800;
+  if (next === ortho) { const D = pos.distanceTo(tgt); ortho.top = s; ortho.bottom = -s; ortho.left = -s * w / h; ortho.right = s * w / h; if (was !== next) ortho.zoom = s / (D * Math.tan(persp.fov * rad / 2)); }
+  else if (was !== next) { pos.sub(tgt).setLength(s / was.zoom / Math.tan(persp.fov * rad / 2)).add(tgt); persp.zoom = 1; }
+  next.position.copy(pos); camera = next; camera.updateProjectionMatrix(); controls.dispose(); controls = newControls(); controls.target.copy(tgt); camera.lookAt(tgt);
+}
+// Where a section is seen from: across the cut and a little from above, or straight on when it was seen so before.
+const cutDir = f => { const ew = segVal('secDir') === 'ew'; return f ? (ew ? new THREE.Vector3(-1, 0, 0.012) : new THREE.Vector3(0, -1, 0.012)) : ew ? new THREE.Vector3(-1, -0.25, 0.3) : new THREE.Vector3(-0.25, -1, 0.3); };
+export function setView(v, reset = true, ms = 550) {
+  if (!M) return;
+  const face = v === 'section' && !!parts.cut && parts.cut.children.length > 0 && faceOn();
+  if (reset && !mv && camera.position.lengthSq() < 1) camera.position.copy(DIR0).multiplyScalar(M.half * 10);
+  setCam(v === 'axo' || v === 'plan' || (v === 'section' && segVal('secKind') === 'ortho') ? ortho : persp);
+  const top = v === 'plan'; controls.enableRotate = !top; controls.mouseButtons.LEFT = top ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; controls.touches.ONE = top ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;   // the plan moves with a plain drag
+  controls.screenSpacePanning = top;
   clip.constant = 1e9; clip.normal.set(0, 1, 0);
   if (parts.cut) disposeGroup(parts.cut);
   if (v === 'section') section();
   if (parts.paths) parts.paths.visible = $('sPaths').checked && v !== 'plan';   // the dome reads in 3D, not from above
-  controls.update(); requestRender();
+  barUi();
+  if (reset) fit(top ? new THREE.Vector3(0, -0.0002, 1) : v === 'axo' ? new THREE.Vector3(-1, -1, 0.82) : v === 'section' ? cutDir(face) : DIR0, ms); else controls.update();
+  requestRender();
 }
 seg('view', v => setView(v));
-$('viewReset').addEventListener('click', () => setView(segVal('view') || 'persp', true));
-const VXS = [1, 1.5, 2, 3];
-$('vxBtn').addEventListener('click', () => { const e = $('vx'), i = VXS.findIndex(x => x >= +e.value + 0.01); e.value = VXS[i < 0 ? 0 : i]; e.dispatchEvent(new Event('input')); });
+seg('secDir', () => setView('section'));
+seg('secKind', () => { const keep = dirty; setView('section', false); if (!keep) fit(dirNow(), 0); });
+$('viewAll').addEventListener('click', () => fit(dirNow()));
+// The plan cannot be turned: the cube goes back to 3D first.
+export function unlock() { if (segVal('view') !== 'plan') return; document.querySelectorAll('#view button').forEach(b => b.classList.toggle('on', b.dataset.v === 'persp')); setView('persp', false); }
 
 // ---------- Viewer: orbit around the point clicked, focus on double-click, two fingers pan on a trackpad ----------
 const ray = new THREE.Raycaster();
@@ -281,15 +328,15 @@ function turnAbout(p, axis, ang) {
 // Left-drag: orbit around the ground or roof under the cursor (OrbitControls alone turns around the middle of the square).
 renderer.domElement.addEventListener('pointerdown', e => {
   if (!M || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.pointerType === 'touch' || segVal('view') === 'plan') return;
-  e.stopImmediatePropagation(); e.preventDefault();
+  e.stopImmediatePropagation(); e.preventDefault(); stopMove();
   const el = renderer.domElement, pivot = hitAt(e) || controls.target.clone();
   let x0 = e.clientX, y0 = e.clientY; el.setPointerCapture(e.pointerId);
   const move = ev => {
     const k = 2 * Math.PI / (el.clientHeight || 600), dx = ev.clientX - x0, dy = ev.clientY - y0; x0 = ev.clientX; y0 = ev.clientY;
-    turnAbout(pivot, Z, -dx * k);
+    touched(); turnAbout(pivot, Z, -dx * k);
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setZ(0).normalize();
     const next = camera.position.clone().sub(controls.target).angleTo(Z) - dy * k;
-    if (right.lengthSq() > 0.5 && next > 0.03 && next < Math.PI / 2 + 0.35) turnAbout(pivot, right, -dy * k);
+    if (right.lengthSq() > 0.5 && next > 0.03 && next < Math.PI * 0.497) turnAbout(pivot, right, -dy * k);
     camera.lookAt(controls.target); controls.update(); requestRender();
   };
   const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
@@ -297,22 +344,15 @@ renderer.domElement.addEventListener('pointerdown', e => {
 }, { capture: true });
 // Double-click: glide to the point and come a little closer.
 renderer.domElement.addEventListener('dblclick', e => {
-  const p = hitAt(e); if (!p) return;
-  const t0 = controls.target.clone(), c0 = camera.position.clone(), c1 = p.clone().add(c0.clone().sub(t0).multiplyScalar(camera.isPerspectiveCamera ? 0.6 : 1));
-  const z0 = camera.zoom, z1 = camera.isPerspectiveCamera ? z0 : z0 * 1.6, start = performance.now();
-  const glide = now => {
-    const u = Math.min(1, (now - start) / 320), s = u * u * (3 - 2 * u);
-    controls.target.lerpVectors(t0, p, s); camera.position.lerpVectors(c0, c1, s);
-    if (!camera.isPerspectiveCamera) { camera.zoom = z0 + (z1 - z0) * s; camera.updateProjectionMatrix(); }
-    controls.update(); requestRender(); if (u < 1) requestAnimationFrame(glide);
-  };
-  requestAnimationFrame(glide);
+  const p = hitAt(e); if (!p) return; touched();
+  go(p.clone().add(camera.position.clone().sub(controls.target).multiplyScalar(camera.isPerspectiveCamera ? 0.6 : 1)), p, camera.isPerspectiveCamera ? camera.zoom : camera.zoom * 1.6, 320);
 });
+stage.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // no scroll cursor on the middle button
 // A trackpad scrolls in small steps (and sideways), a mouse wheel in notches: two fingers pan, the wheel zooms.
 // A pinch comes as a wheel with Ctrl and zooms.
 renderer.domElement.addEventListener('wheel', e => {
   if (!M || e.ctrlKey || e.deltaMode !== 0 || !(e.deltaX !== 0 || Math.abs(e.deltaY) < 40)) return;
-  e.preventDefault(); e.stopImmediatePropagation();
+  e.preventDefault(); e.stopImmediatePropagation(); stopMove(); touched();
   const el = renderer.domElement, d = camera.position.distanceTo(controls.target);
   const s = camera.isPerspectiveCamera ? 2 * d * Math.tan(camera.fov * rad / 2) / el.clientHeight : (camera.top - camera.bottom) / camera.zoom / el.clientHeight;
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), upv = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
@@ -321,24 +361,6 @@ renderer.domElement.addEventListener('wheel', e => {
 }, { capture: true, passive: false });
 window.addEventListener('atools:theme', () => {
   if (!M || !parts.frame) return;
-  scene.background = new THREE.Color(viewBg()); stage.parentElement.style.background = viewBg();
+  scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
   world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame); selOutline(); requestRender();
-});
-
-// ---------- View cube: turns with the camera; a face turns the view to look from that side ----------
-const CUBE = { top: [0, 0, 1], n: [0, 1, 0], s: [0, -1, 0], e: [1, 0, 0], w: [-1, 0, 0] };
-function updateCube() {
-  const el = $('cubeBox'); if (!el) return;
-  // world (x east, y north, z up) to the screen: the camera's rotation, with y flipped for CSS (y down)
-  const e = camera.matrixWorldInverse.elements, m = [];
-  for (let c = 0; c < 3; c++) m.push(e[c * 4], -e[c * 4 + 1], e[c * 4 + 2], 0);
-  m.push(0, 0, 0, 1);
-  el.style.transform = `matrix3d(${m.map(v => +v.toFixed(5)).join(',')})`;
-}
-$('cube').addEventListener('click', e => {
-  const f = e.target.closest('[data-face]'); if (!f || !M) return;
-  if (segVal('view') !== 'persp') document.querySelector('#view button[data-v="persp"]').click();
-  const [x, y, z] = CUBE[f.dataset.face], t = controls.target, d = camera.position.distanceTo(t);
-  camera.position.set(t.x + x * d + (z ? 0 : 0), t.y + y * d - (z ? d * 1e-3 : 0), t.z + z * d);   // from the top: north up
-  camera.lookAt(t); controls.update(); requestRender();
 });
