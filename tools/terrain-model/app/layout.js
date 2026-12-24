@@ -3,9 +3,9 @@ import './draw.js';   // first, so that the parts run in the order of ../app.js
 import { areaText, CUT, encode } from './area.js';
 import { $, AREA, setArea, DETAIL, fitMap, M, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { app, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
-import { askRebuild, build, BUILD_ID, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
+import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
 import { paint } from './paint.js';
-import { buildScene, camera, controls, DIR0, dirty, fit, go, hitAt, parts, refit, renderer, requestRender, scene, setView, stopMove, sun, touched, updateSun } from './view.js';
+import { buildScene, camera, controls, DIR0, dirty, dayText, fit, go, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
@@ -39,7 +39,7 @@ export function panel() {
   const map = $('map'), was = map.hidden; map.hidden = !first && JOB !== 'place'; if (was && !map.hidden) { pick.invalidateSize(); fitMap(); }
   ['bar', 'cube'].forEach(id => { $(id).hidden = first || JOB === 'place'; });
   if (shown !== key) { body.scrollTop = PAGE_AT[key] || 0; shown = key; }
-  barUi(); notes(); requestRender();
+  updateSun(); barUi(); notes(); requestRender();
 }
 export function job(j) {
   if (!M) return;
@@ -71,6 +71,7 @@ $('xPreview').addEventListener('change', () => { wantPrint = $('xPreview').check
 let moved = 0;
 export function barUi() {
   if (!M) return;
+  $('bar').classList.toggle('tight', !phone() && $('stage').clientWidth < 720);
   const v = segVal('view'), la = laserOn(), sec = v === 'section' && !la && JOB !== 'place';
   $('secBox').hidden = !sec; $('lExpBox').hidden = !la; $('extra').hidden = JOB === 'place' || (!sec && !la);
   const pj = $('proj'), kind = $('secKind'); (phone() ? pj : $('secBox')).append(kind); pj.hidden = !(phone() && sec);
@@ -82,12 +83,13 @@ export function barUi() {
 $('stage').addEventListener('pointerdown', e => { if (e.target.matches('canvas.gl') && ++moved > 2) $('hint').hidden = true; }, true);
 let legOpen = false;
 export function notes() {
-  const k = $('mapOn').value, sat = segVal('style') === 'sat', src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
-  const ai = on && (sat ? src === 'satlas' : segVal('style') === 'atlas' && !k && M.satlas && M.satlas.rgb);
+  const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
+  const ai = on && (sat ? src === 'satlas' : (under || segVal('style') === 'atlas' && !k) && M.satlas && M.satlas.rgb);
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
   $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = GL_ROWS[k || (sat ? 'img:' + src : '')].name;
   $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
   const c = [], chip = (t, a, n) => c.push(`<div class="chip"><span>${t}</span><button type="button" class="cx" data-do="${a}" data-name="${n}" aria-label="${n}">${ic('x')}</button></div>`);
+  if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
   if (on && +$('vx').value !== 1) chip(`${phone() ? 'Ground' : 'Ground raised'} × ${+$('vx').value}`, 'exoff', 'Back to the true heights');
   $('chips').innerHTML = c.join('');
 }
@@ -164,7 +166,7 @@ export function glDraw() {
   // What the chosen map shows and how sure it is, under the pictures of its own group.
   const k = cur && GL_ROWS[cur].cat === glCat ? cur : img && glCat === 'img' ? img : '', about = $('glAbout'); about.hidden = !k;
   about.innerHTML = k ? `<b>${GL_ROWS[k].name}</b>${dqPill(glKind(k) || 'derived')}<p class="soft">${GL_ROWS[k].desc}</p><p class="soft" id="glMore"></p>` : '';
-  $('slrBox').hidden = !(k === 'slr'); $('underBox').hidden = !(k && k === cur);
+  $('slrBox').hidden = !(k === 'slr'); $('underBox').hidden = !(k && k === cur) || sat; $('underV').textContent = $('under').value + ' %';
   if (k && k === cur) $('glMore').textContent = mapNote; notes();
 }
 let mapNote = '';
@@ -192,23 +194,39 @@ onSync(foldSums); glDraw(); foldSums();
 // Roofs: three choices for two switches.
 $('roofSel').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('dRoofs').checked = b.dataset.v !== 'flat'; $('dRoofGuess').checked = b.dataset.v === 'guess'; syncSoon(); } });
 onSync(() => { const v = !$('dRoofs').checked ? 'flat' : $('dRoofGuess').checked ? 'guess' : 'data'; all('#roofSel button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); }); });
+// Contour lines: the usual steps as buttons, all of them in the list behind More. Until one is chosen the step fits the
+// height of the ground (Auto).
+let ciMore = false;
+$('ciSel').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; ciMore = b.dataset.v === 'more'; if (!ciMore) { $('cInt').value = b.dataset.v; $('cInt').dispatchEvent(new Event('change', { bubbles: true })); } syncSoon(); });
+onSync(() => { const v = M ? contourInterval() : -1, more = ciMore || !!M && ![0, 2, 5, 10].includes(v); all('#ciSel button').forEach(b => { const on = b.dataset.v === (more ? 'more' : String(v)); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $('cInt').hidden = !more; const a = $('cInt').options[0]; a.textContent = M ? `Auto (${M.interval} m)` : 'Auto'; });
+// What the model does not have cannot be switched on.
+function having() {
+  const L = M.lay, off = { sBuild: !M.buildings.length, sRoads: !(L.roads.length + L.rails.length), sTrees: !M.trees.length, sWater: !(L.water.length + L.waterways.length + L.sea.length + L.cover.length), sLabels: !(M.places || []).length };
+  Object.entries(off).forEach(([id, v]) => { $(id).disabled = v; });
+}
+$('sMetro').addEventListener('change', e => {
+  if (!M || !$('sMetro').checked || (M.lay.metro || []).length) return;
+  setTimeout(() => { $('sMetro').checked = false; repaint(); sync(); }, 350); if (e.isTrusted) msg('There is no metro here.', 'Metro lines show in cities that have one.', { ic: 'info', id: 'nometro' });
+});
+onSync(() => { const n = M ? editedCount() : 0; $('nh').hidden = !n; if (n) $('nh').querySelector('small').textContent = `You changed the height of ${n === 1 ? '1 building' : n + ' buildings'}.`; });
+$('nhReset').addEventListener('click', resetEdits);
 export function filesStep() { foldSums(); }
 // After a build: the model is there, so the panel opens at Explore.
 export function layoutAfterBuild(stay = false) {   // stay: only your own file changed
   builtPlace = placeSig(); if (JOB === 'place' && !stay) JOB = 'explore';
-  forget(); modes(); glDraw(); foldSums(); queueHash();
+  forget(); having(); modes(); glDraw(); foldSums(); sync(); queueHash();
 }
 
 // ---------- Default view: everything that is only about looking, as it is after the first build ----------
 // Changed heights stay. It can be undone like any other step.
 const VIEW_IDS = ['mapOn', 'under', 'glOver', 'satSrc', 'slrSel', 'cInt', 'vx', 'season', 'sunTime', 'secPos', 'sBuild', 'sRoads', 'sTrees', 'sWater', 'sFlow', 'sMetro', 'sLabels', 'sGap', 'sShade', 'sShadow', 'sGrid', 'sPaths'], VIEW_SEGS = ['style', 'sunDay', 'secDir', 'secKind', 'view'];
-const snap = () => ({ ids: Object.fromEntries(VIEW_IDS.map(id => { const e = $(id); return [id, e.type === 'checkbox' ? e.checked : e.value]; })), segs: Object.fromEntries(VIEW_SEGS.map(id => [id, segVal(id)])) });
+const snap = () => ({ ids: Object.fromEntries(VIEW_IDS.map(id => { const e = $(id); return [id, e.type === 'checkbox' ? e.checked : e.value]; })), segs: Object.fromEntries(VIEW_SEGS.map(id => [id, segVal(id)])), sun: sunUsed, ci: ciMore });
 const DEFAULT_VIEW = snap();
 const camAt = () => ({ p: camera.position.clone(), t: controls.target.clone(), z: camera.zoom, dirty });
 function restore(s, cam) {
   if ($('measureBtn').classList.contains('on')) $('measureBtn').click(); select(null);
-  const vx = $('vx').value !== s.ids.vx; VIEW_IDS.forEach(id => { const e = $(id); if (e.disabled) return; if (e.type === 'checkbox') { if (e.checked !== s.ids[id]) { e.checked = s.ids[id]; e.dispatchEvent(new Event('change', { bubbles: true })); } } else e.value = s.ids[id]; });
-  VIEW_SEGS.forEach(id => press(id, s.segs[id]));
+  const vx = $('vx').value !== s.ids.vx; VIEW_IDS.forEach(id => { const e = $(id); if (e.disabled && id !== 'sShadow') return; if (e.type === 'checkbox') { if (e.checked !== s.ids[id]) { e.checked = s.ids[id]; e.dispatchEvent(new Event('change', { bubbles: true })); } } else e.value = s.ids[id]; });
+  VIEW_SEGS.forEach(id => id === 'sunDay' ? setDay(s.segs[id]) : press(id, s.segs[id])); useSun(s.sun); ciMore = s.ci;
   if (vx) buildScene(); repaint(); updateSun(); glDraw();
   if (cam) { go(cam.p, cam.t, cam.z); if (cam.dirty) touched(); } else fit(DIR0);
   sync(); queueHash();
@@ -227,7 +245,8 @@ const ACT = {
   feedback: () => ATools.feedback(), theme: () => ATools.setTheme(ATools.theme() === 'dark' ? 'light' : 'dark'), about: () => dlg(ABOUT), progs: () => setProg(null), stop: stopBuild,
   menu: () => menu([['about', 'info', 'About the data'], ['feedback', 'talk', 'Feedback'], ['theme', 'moon', 'Dark or light']].map(([a, i, t]) => `<button type="button" data-do="${a}">${ic(i)}${t}</button>`)),
   section: () => press('view', 'section'), measure: () => $('measureBtn').click(),
-  layoff: () => { layer($('mapOn').value || 'img:' + $('satSrc').value); }, exoff: () => { $('vx').value = 1; $('vx').dispatchEvent(new Event('input', { bubbles: true })); },
+  sunoff: () => { $('sunTime').value = DEFAULT_VIEW.ids.sunTime; setDay(DEFAULT_VIEW.segs.sunDay); useSun(false); updateSun(); sync(); queueHash(); },
+  layoff: () => { $('under').value = 0; layer($('mapOn').value || 'img:' + $('satSrc').value); }, exoff: () => { $('vx').value = 1; $('vx').dispatchEvent(new Event('input', { bubbles: true })); },
 };
 function menu(rows, css = '') { const m = $('menu'), open = !m.hidden && m.dataset.k === css; m.hidden = open; m.dataset.k = css; m.style.cssText = css; m.innerHTML = rows.join(''); }
 $('barMore').addEventListener('click', () => menu([`<button type="button" data-do="section">${ic('layers')}Section</button>`, `<button type="button" data-do="measure">${ic('meas')}Measure</button>`], `top:auto;right:50%;transform:translateX(50%);bottom:${innerHeight - $('bar').getBoundingClientRect().top + 8}px`));

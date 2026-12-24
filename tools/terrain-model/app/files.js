@@ -5,7 +5,7 @@ import { $, AREA, fitMap, M, PRINT, rad, segVal, setArea, setSite, site, SIZE } 
 import { decode, encode, inCut } from './area.js';
 import { build, setPin } from './build.js';
 import { ensureExtra } from './paint.js';
-import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, updateSun, VX } from './view.js';
+import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, setDay, updateSun, useSun, VX } from './view.js';
 import { ED, fmtH } from './inspect.js';
 import { ha, repaint, report } from './report.js';
 import { base, saveBlob } from './export.js';
@@ -218,7 +218,7 @@ addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.r
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
-const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'cInt', 'slrSel', 'vx', 'satSrc',
+const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'under', 'cInt', 'slrSel', 'vx', 'satSrc',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pPaper', 'pOrient', 'pScale',
   'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
@@ -310,7 +310,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
 export function afterState(P, files = true) {
   const st = P.settings || {}, press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
   ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; });
-  press('style', P.segs.style); press('sunDay', P.segs.sunDay); press('secDir', P.segs.secDir); press('secKind', P.segs.secKind || (P.segs.view === 'section' ? 'ortho' : 'persp')); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
+  press('style', P.segs.style); if (P.segs.sunDay) setDay(P.segs.sunDay); useSun(+$('sunTime').value !== 10 || segVal('sunDay') !== '06-21'); press('secDir', P.segs.secDir); press('secKind', P.segs.secKind || (P.segs.view === 'section' ? 'ortho' : 'persp')); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
   $('satBox').hidden = segVal('style') !== 'sat';
   ensureExtra($('mapOn').value);
   if (P.camera && M) { stopMove(); touched(); camera.position.fromArray(P.camera.position); controls.target.fromArray(P.camera.target); if (P.camera.zoom) { camera.zoom = P.camera.zoom; camera.updateProjectionMatrix(); } controls.update(); }

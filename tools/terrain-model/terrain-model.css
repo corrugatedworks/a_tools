@@ -117,7 +117,7 @@ svg.i-more{stroke-width:3.4}.m b{margin-right:12px}.m p:empty{display:none}@medi
 .atools-tiles{filter:grayscale(1) brightness(1.06) contrast(.88)}:root[data-theme="dark"] .atools-tiles{filter:invert(.9) hue-rotate(180deg) grayscale(.7) brightness(.95)}
 #pick .leaflet-bar{border:0;border-radius:10px;overflow:hidden;box-shadow:var(--sh)}#pick .leaflet-bar a{width:44px;height:44px;line-height:44px;font-size:22px;background:var(--sf);color:var(--ink);border-color:var(--ln)}#pick .leaflet-bar a:hover{background:var(--s2)}#pick .leaflet-control-attribution{background:var(--sf);color:var(--i2);font-size:13px;padding:2px 8px}#pick .leaflet-control-attribution a{color:inherit}#pick .leaflet-control-scale-line{background:color-mix(in srgb,var(--sf) 75%,transparent);color:var(--ink);border-color:var(--i2)}
 .map-wait{position:absolute;inset:0;z-index:800;display:grid;place-items:center;background:var(--bg);color:var(--i2);pointer-events:none}
-#app.start #map .leaflet-bottom.leaflet-left{left:auto;right:0;bottom:96px}
+#app.start #map .leaflet-bottom.leaflet-left{left:auto;right:0;bottom:136px}
 @media (max-width:820px){#app.start #map .leaflet-bottom{bottom:var(--card,0px)}#app.start #map .leaflet-bottom.leaflet-left,#app.start #map .leaflet-control-zoom{display:none}}
 #load[hidden]{display:none!important}#load details{border:0}#load details li{grid-template-columns:14px 1fr auto;font-size:14px;gap:8px}#load details em{font-style:normal;color:var(--i2);text-align:right;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load details ol{list-style:none;padding:0;display:grid;gap:4px;max-height:30dvh;overflow:auto}#load details li .el{display:none}#load details li:before{content:"";width:8px;height:8px;border-radius:8px;border:1.5px solid var(--ln);background:none;margin:0}#load details li.run:before{border-color:var(--ac)}#load details li.ok:before{background:var(--ink);border-color:var(--ink)}#load details li.fail:before{background:#b8452c;border-color:#b8452c}
 #msg #dataNote{display:grid;gap:8px}#msg #dataNote[hidden]{display:none}.m .spin{width:12px;height:12px;border-radius:12px;border:2px solid var(--ac);margin-top:5px;flex:none;animation:sp 1s ease-in-out infinite}@keyframes sp{50%{background:var(--ac)}}.m a{color:var(--ac)}
@@ -138,3 +138,7 @@ body.resizing{user-select:none}body.resizing .leaflet-container,body.resizing ca
 @media (max-width:820px){.m #noteWhich p{display:block}}
 /* The model stays in sight: one note at a time, the next one when it is closed, and a short message takes the place of both. */
 #dataNote>.m~.m,#msg:has(>.m)>#dataNote{display:none!important}
+/* a switch for something the model does not have looks off */
+.rw.off input[type=checkbox]:checked{background:#a29d93}.rw.off input[type=checkbox]:checked:after{left:3px}
+#bar.tight>button span{display:none}
+.lnt{flex-wrap:wrap}.lnt #cInt{margin-left:auto}#cInt[hidden]{display:none}

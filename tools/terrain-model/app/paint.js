@@ -5,6 +5,7 @@ import { contours, nodes } from './area.js';
 import { contourInterval, tick } from './build.js';
 import { repaint, report } from './report.js';
 import { clipSquare } from './export.js';
+import { msg } from './frame.js';
 import { UNDER } from './files.js';
 
 // ---------- Styles ----------
@@ -20,9 +21,20 @@ export const STYLE = {
     house: '#ffffff', tree: '#ffffff', conifer: '#ffffff', shrub: '#ffffff', base: '#ffffff', section: '#1b1b19' },
 };
 STYLE.sat = { ...STYLE.atlas, contour: 'rgba(255,255,255,0.35)', index: 'rgba(255,255,255,0.7)', road: 'rgba(255,255,255,0.85)', roadEdge: 'rgba(0,0,0,0.25)', tree: '#56704a', conifer: '#45603f', shrub: '#6f8656', house: '#ebe9e4', base: '#cfcabf' };
+// Wood: one colour of timber, everything else a tone of it.
+const TIMBER = '#c0935d';
+STYLE.wood = { bg: '#efe9df', ground: '#c79a63', cover: Object.fromEntries(Object.keys(STYLE.clay.cover).map(k => [k, TIMBER])), water: '#b2844f', waterLine: '#8a5a25', road: '#dcb987', roadEdge: '#a87b48', path: '#dcb987', rail: '#a87b48', contour: 'rgba(107,71,31,0.4)', index: 'rgba(107,71,31,0.7)', build: '#b98c57',
+  house: '#e9c998', tree: '#8c6237', conifer: '#8c6237', shrub: '#8c6237', base: '#a87b48', section: '#6b471f' };
+// On the model itself: the satellite picture under Atlas, and thinner lines for the line drawing. Files keep the drawn colours.
+const PHOTO = { ...STYLE.atlas, road: 'rgba(255,255,255,0.82)', roadEdge: 'rgba(0,0,0,0)', path: 'rgba(255,255,255,0.55)', contour: 'rgba(255,255,255,0.4)', index: 'rgba(255,255,255,0.7)' };
+const LINES = { ...STYLE.ink, bg: '#ffffff', ground: '#ffffff', cover: null, water: '#eef1f3', roadEdge: 'rgba(27,27,25,0.42)', path: 'rgba(27,27,25,0.35)', rail: 'rgba(27,27,25,0.5)', contour: 'rgba(27,27,25,0.25)', index: 'rgba(27,27,25,0.42)', build: '#ffffff', tree: '#ffffff' };
 export const sty = () => STYLE[segVal('style')] || STYLE.clay;
+let asLight = false;   // a picture for a file is drawn in the light colours
+export const setLight = on => { asLight = on; };
+export const isDark = () => !asLight && document.documentElement.getAttribute('data-theme') === 'dark', lineLook = () => segVal('style') === 'ink';
+export const viewSty = () => lineLook() ? LINES : segVal('style') === 'atlas' ? { ...STYLE.atlas, tree: '#6f8a4c', conifer: '#58733f', shrub: '#8a9f63' } : sty();
 // The view behind the model: the style's paper in the light theme, the dark view colour in the dark one.
-export const viewBg = () => document.documentElement.getAttribute('data-theme') === 'dark' ? getComputedStyle(document.documentElement).getPropertyValue('--map-bg').trim() || '#33312d' : sty().bg;
+export const viewBg = () => isDark() ? (lineLook() ? '#1b1c1e' : getComputedStyle(document.documentElement).getPropertyValue('--map-bg').trim() || '#33312d') : viewSty().bg;
 
 // Analysis maps: class breaks and muted ramps; dominant classes stay pale.
 export const MAPS = {
@@ -55,7 +67,7 @@ export const MAPS = {
 // maps sit quietly on the model; Ink in greys by lightness (with the class order kept).
 Object.values(MAPS).forEach(m => { if (m.ramp) m.base = m.ramp.slice(); });
 function toneHex(h, style) {
-  if (!h || style === 'atlas' || style === 'sat') return h;
+  if (!h || style === 'atlas' || style === 'sat' || style === 'wood') return h;
   const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), L = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
   const out = style === 'ink' ? c.map(() => Math.round(L * 0.92 + 18)) : c.map((v, i) => Math.round(v * 0.55 + [233, 229, 220][i] * 0.2 + L * 0.25));
   return '#' + out.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
@@ -212,15 +224,17 @@ export function lodTris(b, low, base) {
 }
 
 // ---------- Plan painting (texture for the 3D ground and the plan PNG) ----------
-export function paint(px, { trees = false, buildings = true } = {}) {
-  const st = sty(), half = M.half, k = px / (2 * half), T = M.T, A = M.A;
+// view: for the model on the screen (the satellite picture under Atlas, the fine lines of the line drawing).
+export function paint(px, { trees = false, buildings = true, view = false } = {}) {
+  const kind = $('mapOn').value, style = segVal('style'), under = kind && style !== 'sat' ? +$('under').value / 100 : 0;
+  const photo = view && style === 'atlas' && !kind ? satImage('satlas', false) : under ? satImage('satlas') : null;
+  const st = view && lineLook() ? LINES : photo && !kind ? PHOTO : sty(), half = M.half, k = px / (2 * half), T = M.T, A = M.A;
   const c = document.createElement('canvas'); c.width = c.height = px;
   const g = c.getContext('2d');
   const X = x => (x + half) * k, Y = y => (half - y) * k;
   const path = (r) => { r.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); };
   const poly = (pg, fill) => { g.beginPath(); [pg.outer, ...(pg.holes || [])].forEach(r => { path(r); g.closePath(); }); g.fillStyle = fill; g.fill('evenodd'); };
-  const kind = $('mapOn').value, style = segVal('style');
-  g.fillStyle = st.ground; g.fillRect(0, 0, px, px);
+  g.fillStyle = st.ground; g.fillRect(0, 0, px, px); if (style === 'wood') grain(g, px);
   const L = M.lay;
   // Base: satellite image, analysis map or land cover.
   const grid = (fn, n, cell, flipY) => {   // draw an n × n colour grid; flipY: rows from the south
@@ -229,15 +243,15 @@ export function paint(px, { trees = false, buildings = true } = {}) {
     cg.putImageData(im, 0, 0); g.imageSmoothingEnabled = cell; g.drawImage(cv, 0, 0, px, px);
   };
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const sat = style === 'sat' ? satImage() : null;
+  const sat = style === 'sat' ? satImage() : photo;
   if (sat) { const s = sat; grid((i, j) => { const q = 4 * (j * s.n + i); return [s.rgb[q], s.rgb[q + 1], s.rgb[q + 2], s.rgb[q + 3]]; }, s.n, true); }
-  else {
+  else if (st.cover && style !== 'wood') {
     ATLand.paintOrder(L.cover).forEach(p => poly(p, st.cover[p.cls]));
   }
   const mc = mapColor(kind);
-  if (mc) { const cache = {}, a = ['basins', 'slr', 'flood'].includes(kind) ? 200 : 235; grid((i, j) => { const col = mc(j * T.n + i); return col ? cache[col] || (cache[col] = [...hex(col), a]) : null; }, T.n, true, true); }
+  if (mc) { const cache = {}, a = (under ? 255 : ['basins', 'slr', 'flood'].includes(kind) ? 200 : 235) * (1 - under); grid((i, j) => { const col = mc(j * T.n + i); return col ? cache[col] || (cache[col] = [...hex(col), a]) : null; }, T.n, true, true); }
   const gm = GRID_KINDS.includes(kind) ? gridMap(kind) : null;
-  if (gm && gm.cls) { const cache = {}, a = kind === 'change' || kind === 'burn' ? 215 : 235; grid((i, j) => { const c = gm.cls(j * gm.n + i), col = c >= 0 ? gm.ramp[c] : null; return col ? cache[col] || (cache[col] = [...hex(col), a]) : null; }, gm.n, true, false); }
+  if (gm && gm.cls) { const cache = {}, a = (under ? 255 : kind === 'change' || kind === 'burn' ? 215 : 235) * (1 - under); grid((i, j) => { const c = gm.cls(j * gm.n + i), col = c >= 0 ? gm.ramp[c] : null; return col ? cache[col] || (cache[col] = [...hex(col), a]) : null; }, gm.n, true, false); }
   if ($('sShade').checked) {
     g.globalCompositeOperation = 'multiply';
     grid((i, j) => { const v = Math.round(255 * Math.min(1, 0.55 + 0.5 * A.shade[j * T.n + i])); return [v, v, v, 255]; }, T.n, true, true);
@@ -247,8 +261,9 @@ export function paint(px, { trees = false, buildings = true } = {}) {
   if (UNDER) { const u = UNDER, w = +$('undW').value * k, h = w * u.h / u.w; g.save(); g.globalAlpha = +$('undOp').value; g.translate(X(+$('undX').value), Y(+$('undY').value)); g.rotate(-(+$('undR').value) * rad); g.drawImage(u.canvas, -w / 2, -h / 2, w, h); g.restore(); }
   // Water.
   if ($('sWater').checked) {
-    L.sea.forEach(p => poly(p, st.water)); L.water.forEach(p => poly(p, st.water));
-    if (kind === 'hist' && M.hist) { const h = M.hist, m = MAPS.hist; grid((i, j) => { const v = h.occ[j * h.size + i]; return v ? [...hex(m.ramp[classOf(v, m.breaks)]), 230] : null; }, h.size, false); }
+    if (photo) g.globalAlpha = 0.45;   // the picture shows the water too
+    L.sea.forEach(p => poly(p, st.water)); L.water.forEach(p => poly(p, st.water)); g.globalAlpha = 1;
+    if (kind === 'hist' && M.hist) { const h = M.hist, m = MAPS.hist; grid((i, j) => { const v = h.occ[j * h.size + i]; return v ? [...hex(m.ramp[classOf(v, m.breaks)]), 230 * (1 - under)] : null; }, h.size, false); }
     g.lineCap = 'round'; g.lineJoin = 'round';
     L.waterways.filter(w => !w.tunnel).forEach(w => { g.beginPath(); path(w.pts); g.strokeStyle = st.water; g.lineWidth = Math.max(1, w.width * k); g.stroke(); if (style === 'ink') { g.strokeStyle = st.waterLine; g.lineWidth = 1; g.stroke(); } });
     if (style === 'ink') { g.strokeStyle = st.waterLine; g.lineWidth = 1.2; L.coast.forEach(cl => { g.beginPath(); path(cl); g.stroke(); }); }
@@ -262,7 +277,7 @@ export function paint(px, { trees = false, buildings = true } = {}) {
   const ci = contourInterval();
   if (ci > 0) {
     const lines = contours(T, ci); M.contours = lines;
-    lines.forEach(l => { const idx = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; g.beginPath(); path(l.pts); g.strokeStyle = idx ? st.index : st.contour; g.lineWidth = (idx ? 1.6 : 0.9) * Math.max(1, px / 3000); g.stroke(); });
+    lines.forEach(l => { const idx = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; g.beginPath(); path(l.pts); g.strokeStyle = idx ? st.index : st.contour; g.lineWidth = (idx ? 1.6 : 0.9) * (st === LINES ? 0.7 : 1) * Math.max(1, px / 3000); g.stroke(); });
   } else M.contours = [];
   // Roads and rails.
   if ($('sRoads').checked) {
@@ -280,26 +295,33 @@ export function paint(px, { trees = false, buildings = true } = {}) {
   if (buildings && $('sBuild').checked) M.buildings.forEach(b => !b.bridge && poly(b, st.build));
   if (M.parcel) { g.save(); g.strokeStyle = '#c8553d'; g.lineWidth = Math.max(2, 3 * px / 2048); g.setLineDash([10 * px / 2048, 6 * px / 2048]); g.lineJoin = 'round'; M.parcel.rings.forEach(r => { g.beginPath(); path(r); if (r.closed) g.closePath(); g.stroke(); }); g.restore(); }
   if (trees && $('sTrees').checked) { g.fillStyle = style === 'ink' ? 'rgba(27,27,25,0.12)' : 'rgba(80,100,60,0.35)'; M.trees.forEach(t => { g.beginPath(); g.arc(X(t.x), Y(t.y), Math.max(0.8, t.r * k), 0, 7); g.fill(); }); }
+  if (st === LINES && isDark()) { g.globalCompositeOperation = 'difference'; g.fillStyle = '#e4e3e1'; g.fillRect(0, 0, px, px); g.globalCompositeOperation = 'source-over'; }   // light lines on dark
   return c;
 }
 
+// The grain of the wood model: long soft lines along the board.
+function grain(g, W) {
+  for (let i = 0; i < 260; i++) { const y = (i * 61.7 % 260) / 260 * W; g.strokeStyle = i % 3 ? 'rgba(138,90,37,0.08)' : 'rgba(255,242,214,0.11)'; g.lineWidth = (1 + i % 4) * W / 2048; g.beginPath(); for (let x = 0; x <= W; x += W / 24) g.lineTo(x, y + Math.sin(x / W * 5 + i) * W / 260); g.stroke(); }
+}
+const noPic = (name, e) => msg(`${name} could not be loaded.`, (e.why ? e.why + ' ' : '') + 'The picture of 10 m is shown instead, where there is one.', { warn: 1, id: 'nopic' });
 // Satellite image for the Satellite style: the Sentinel-2 scene, or the EOX cloudless 2016 mosaic (read on first use).
-function satImage() {
-  if ($('satSrc').value === 'oam') {
+// coarse: take the 10 m picture while the sharper one is missing.
+function satImage(src = $('satSrc').value, coarse = true) {
+  if (src === 'oam') {
     if (M.oam && M.oam.rgb) return M.oam;
     if (!M.oam) { const m0 = M; m0.oam = { loading: true }; $('status').textContent = 'Looking for an open drone or aerial image on OpenAerialMap…';
-      ATOpen.aerial(m0.site, m0.half, { px: MS() <= 1000 ? 2048 : 1536 }).then(r => { m0.oam = r; $('status').textContent = `Aerial image: ${r.credit}.`; }, e => { m0.oam = { error: e.why }; $('status').textContent = (e.why || 'OpenAerialMap could not be reached from this browser.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
+      ATOpen.aerial(m0.site, m0.half, { px: MS() <= 1000 ? 2048 : 1536 }).then(r => { m0.oam = r; $('status').textContent = `Aerial image: ${r.credit}.`; }, e => { m0.oam = { error: e.why }; $('status').textContent = (e.why || 'OpenAerialMap could not be reached from this browser.') + ' Showing Sentinel-2 instead.'; noPic('An aerial picture', e); }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
-  if ($('satSrc').value === 'satlas') {
+  if (src === 'satlas') {
     if (M.satlas && M.satlas.rgb) return M.satlas;
     if (!M.satlas) { const m0 = M; m0.satlas = { loading: true }; $('status').textContent = 'Loading the Satlas 2.5 m image…';
-      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'Satlas 2023: Sentinel-2 sharpened by AI to about 2.5 m. Small details can be invented; check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; }).then(() => { if (M === m0) { repaint(); report(); } }); }
+      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'Satlas 2023: Sentinel-2 sharpened by AI to about 2.5 m. Small details can be invented; check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; if (coarse) noPic('The satellite picture of 2.5 m', e); else msg('The satellite picture could not be loaded.', 'Atlas shows its map colours instead.', { warn: 1, id: 'nopic' }); }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
-  if ($('satSrc').value === 'eox') {
+  if (src === 'eox') {
     if (M.eox && M.eox.rgb) return M.eox;
-    if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(MS() / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; }).then(() => { if (M === m0) repaint(); }); }
+    if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(MS() / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; noPic('The satellite picture of 2016', e); }).then(() => { if (M === m0) repaint(); }); }
   }
-  return M.s2 && M.s2.rgb ? M.s2 : null;
+  return coarse && M.s2 && M.s2.rgb ? M.s2 : null;
 }
 
 // Credit of the bare-ground models the ground came from ('' for the surface tiles, credited as before).
@@ -309,7 +331,7 @@ export function demCredit() {
 }
 // Credit line of the image under the ground layer, when one is shown ('' otherwise).
 export function imgCredit() {
-  if (!M || segVal('style') !== 'sat') return '';
-  const s = satImage();
+  const under = $('mapOn').value && +$('under').value > 0; if (!M || (segVal('style') !== 'sat' && !under)) return '';
+  const s = segVal('style') === 'sat' ? satImage() : satImage('satlas');
   return !s ? '' : s === M.satlas ? ATSentinel.satlasCredit : s === M.eox ? ATSentinel.eoxCredit : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2 && M.s2.date ? ', ' + M.s2.date : '');
 }

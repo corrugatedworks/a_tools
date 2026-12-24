@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import { cutLine } from './area.js';
 import { $, M, picking, rad, segVal } from './site.js';
 import { clearMsg, msg, phone } from './frame.js';
-import { GRID_KINDS, gridMap, sty } from './paint.js';
-import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, hitAt, parts, renderer, requestRender,
+import { GRID_KINDS, gridMap, isDark, sty } from './paint.js';
+import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, nameHouses, parts, renderer, requestRender,
   scene, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
+import { houseOf, nameAt, spotOf } from './labels.js';
 import { mapValues } from './geodata.js';
 import { pickMode, pickOutline, togglePrint } from './laser.js';
 import { isOwn, queueHash } from './files.js';
@@ -81,7 +82,9 @@ let down = null;
 stage.addEventListener('pointerdown', e => { down = e.button === 0 && e.target === renderer.domElement ? [e.clientX, e.clientY] : null; }, true);
 stage.addEventListener('pointerup', e => {
   if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-  const p = hitAt(e); clearTimeout(clickT);
+  const n = !picking && !measuring && nameAt(e); clearTimeout(clickT);
+  if (n && houseOf(n.p)) { const b = houseOf(n.p), [x, y] = spotOf(n.p); clickT = setTimeout(() => { const at = new THREE.Vector3(x, y, 0); select(selectable(b) ? b : null, at); popup(infoAt(at), e); }, 260); return; }
+  const p = hitAt(e);
   if (picking) { if (p) togglePrint(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); return; }
   if (!p) { if (!measuring) select(null); return; }
   if (measuring) {
@@ -182,7 +185,7 @@ export function placeArrow() {
 function edited(light = false) {
   if (!M) return;
   applyEdits();
-  if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); }
+  if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); edges(); if (!light) nameHouses(); }
   selOutline();
   if (!light) {
     M.sw = {};   // the sun and wind maps see the new heights
@@ -264,6 +267,6 @@ export function section() {
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   const off = ns ? [0, 0.02, 0] : [0.02, 0, 0];
-  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: st.section, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: isDark() ? 0xd8d3c8 : st.section, side: THREE.DoubleSide }));
   mesh.position.set(...off); parts.cut.add(mesh);
 }

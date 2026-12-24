@@ -5,14 +5,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { boundsOf, CUT, cutMesh } from './area.js';
 import { $, M, rad, seg, segVal, site, MS } from './site.js';
 import { contourInterval } from './build.js';
-import { lodTris, paint, sty, viewBg } from './paint.js';
-import { drawNames } from './labels.js';
+import { isDark, lineLook, lodTris, paint, sty, viewBg, viewSty } from './paint.js';
+import { drawNames, namedPieces } from './labels.js';
 import { clearPins, placeArrow, section, select, selOutline } from './inspect.js';
 import { seasonText } from './report.js';
 import { applying, placeRef, queueHash } from './files.js';
 import { drawCube } from './cube.js';
-import { barUi, laserOn, printOn } from './layout.js';
-import { phone } from './frame.js';
+import { barUi, JOB, laserOn, notes, printOn, TAB } from './layout.js';
+import { ic, phone, syncSoon } from './frame.js';
 
 // ---------- 3D scene ----------
 export const stage = $('stage');
@@ -61,7 +61,7 @@ export function disposeGroup(gr) { gr.traverse(o => { if (o.geometry) o.geometry
 
 export function buildScene() {
   disposeGroup(world); parts = {};
-  const st = sty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
+  const st = viewSty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
   const T = M.T, half = M.half, n = T.n, vx = VX();
   M.box = CUT ? boundsOf(CUT) : [-half, half, -half, half]; M.zRef = T.min; M.plinth = Math.max(3, MS() * 0.025);
   const zr = v => (v - M.zRef) * vx;
@@ -72,15 +72,13 @@ export function buildScene() {
   if (CUT) { const c = M.cache.ground || (M.cache.ground = cutMesh({ pos, idx })); pos = Float32Array.from(c.pos); idx = c.idx; uv = new Float32Array(pos.length / 3 * 2); for (let k = 0; k < uv.length / 2; k++) { uv[2 * k] = (pos[3 * k] + half) / (2 * half); uv[2 * k + 1] = (pos[3 * k + 1] + half) / (2 * half); } }
   for (let k = 2; k < pos.length; k += 3) pos[k] = zr(pos[k]);
   const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); gg.setIndex(new THREE.BufferAttribute(idx, 1)); gg.computeVertexNormals();
-  const tex = new THREE.CanvasTexture(paint(Math.min(4096, renderer.capabilities.maxTextureSize)));
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); tex.generateMipmaps = true;
-  parts.ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0, clippingPlanes: [clip], clipShadows: true }));
+  parts.ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ map: groundTexture() }));   // (the materials: dress)
   parts.ground.receiveShadow = true; parts.ground.castShadow = true; world.add(parts.ground);
   // Plinth: walls along the four edges and a bottom.
-  parts.base = new THREE.Mesh(plinthGeometry(), new THREE.MeshStandardMaterial({ color: st.base, roughness: 1, clippingPlanes: [clip], side: THREE.DoubleSide }));
+  parts.base = new THREE.Mesh(plinthGeometry(), new THREE.MeshStandardMaterial());
   parts.base.receiveShadow = true; world.add(parts.base);
   // Buildings.
-  parts.buildings = new THREE.Mesh(buildingGeometry(), new THREE.MeshStandardMaterial({ color: st.house, roughness: 0.95, clippingPlanes: [clip], clipShadows: true }));
+  parts.buildings = new THREE.Mesh(buildingGeometry(), new THREE.MeshStandardMaterial());
   parts.buildings.castShadow = parts.buildings.receiveShadow = true; parts.buildings.visible = $('sBuild').checked; world.add(parts.buildings);
   // Trees.
   parts.trees = treeMeshes(st); parts.trees.visible = $('sTrees').checked; world.add(parts.trees);
@@ -89,18 +87,18 @@ export function buildScene() {
   parts.cut = new THREE.Group(); world.add(parts.cut);
   // Place names, and a pale sea surface over the sea floor.
   parts.labels = placeLabels(); parts.labels.visible = $('sLabels').checked; world.add(parts.labels);
+  parts.lines = new THREE.Group(); world.add(parts.lines); dress(); nameHouses();
   if (M.bathy) {
     const sg = CUT ? new THREE.ShapeGeometry(new THREE.Shape(CUT.map(p => new THREE.Vector2(p[0], p[1])))) : new THREE.PlaneGeometry(2 * half, 2 * half); sg.translate(0, 0, (0 - M.zRef) * vx);
     parts.sea = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: st.water, transparent: true, opacity: 0.45, roughness: 0.3, depthWrite: false, clippingPlanes: [clip] }));
     parts.sea.renderOrder = 2; world.add(parts.sea);
   }
   // Sun paths; light and shadow camera cover the site, the sun stands where it is on the chosen day and time.
-  parts.paths = sunPaths(); parts.paths.visible = $('sPaths').checked; world.add(parts.paths);
+  parts.paths = sunPaths(); world.add(parts.paths);
   sun.target.position.set(0, 0, 0);
   const sc = sun.shadow.camera, r = half * 1.6; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = half * 10; sc.updateProjectionMatrix();
   sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = MS() / 2000;
   if (sun.shadow.map && sun.shadow.map.width !== 4096) { sun.shadow.map.dispose(); sun.shadow.map = null; }   // made at 512 px before the first model: make it again at the new size
-  renderer.shadowMap.enabled = $('sShadow').checked;
   clearPins(); select(null);
   setView(segVal('view') || 'persp', !M.viewSet, applying ? 0 : 900); M.viewSet = true;
   updateSun(); placeRef();
@@ -128,9 +126,31 @@ export function buildingTris(b, vx) {
   return [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true)];
 }
 export function buildingGeometry() {
-  const vx = VX(), P = [];
-  M.buildings.forEach(b => { try { buildingTris(b, vx).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
+  const vx = VX(), P = [], C = [];
+  M.buildings.forEach((b, i) => { try { buildingTris(b, vx).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} const tone = 0.86 + 0.14 * ((i * 0.618) % 1); while (C.length < P.length) C.push(tone); });   // the tone: each wood block a little different
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); return g;
+}
+export function groundTexture() {
+  const tex = new THREE.CanvasTexture(paint(Math.min(4096, renderer.capabilities.maxTextureSize), { view: true }));
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); return tex;
+}
+// The materials of the chosen style. The line drawing has flat faces and thin edges, and no shadows.
+export function dress() {
+  if (!parts.ground) return;
+  const st = viewSty(), ln = lineLook(), face = isDark() ? 0x1b1c1e : 0xffffff, cl = { clippingPlanes: [clip] };
+  const put = (o, color, more = {}) => { const old = o.material; o.material = ln ? new THREE.MeshBasicMaterial({ color: more.map ? 0xffffff : face, map: more.map || null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5, ...cl }) : new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, clipShadows: true, ...cl, ...more }); old.dispose(); };
+  put(parts.ground, 0xffffff, { map: parts.ground.material.map }); put(parts.base, st.base, { side: THREE.DoubleSide }); put(parts.buildings, st.house, { vertexColors: segVal('style') === 'wood' });
+  if (ln) parts.trees.children.forEach(o => put(o, 0));
+  edges(); shadows();
+}
+export function shadows() { const on = $('sShadow').checked && !lineLook(); $('sShadow').disabled = lineLook(); syncSoon(); if (renderer.shadowMap.enabled === on) return; renderer.shadowMap.enabled = on; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); }
+export function edges() {   // the edges of the buildings and of the base, for the line drawing only
+  const L = parts.lines; L.visible = lineLook(); if (!L.visible) return;
+  if (L.userData.of !== parts.buildings.geometry) {
+    disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.62, clippingPlanes: [clip] });
+    L.add(new THREE.LineSegments(new THREE.EdgesGeometry(parts.buildings.geometry, 25), m), new THREE.LineSegments(new THREE.EdgesGeometry(parts.base.geometry, 25), m));
+  }
+  L.children[0].visible = parts.buildings.visible; L.children[0].material.color.set(isDark() ? 0xe9e7e2 : 0x1b1b19);
 }
 // Unit tree shapes: height 1, crown radius 1 (scaled per tree to r, r, h).
 function unitShapes() {
@@ -191,45 +211,66 @@ function sunPaths() {
   now.name = 'sunNow'; gr.add(now);
   return gr;
 }
+// The model stands in a plain light until a day or an hour is chosen, or while the Sun page is open.
+export let sunUsed = false;
+export function useSun(on) { sunUsed = on; }
+const USUAL = { az: Math.atan2(-0.55, -0.35), alt: Math.asin(0.76 / Math.hypot(0.55, 0.35, 0.76)) };
+const sunPage = () => JOB === 'explore' && TAB === 'sun';
+export const dayText = (month = 'long') => { const d = sunDate(); return new Date(Date.UTC(d.Y, d.M - 1, d.D)).toLocaleDateString('en-GB', { day: 'numeric', month, timeZone: 'UTC' }); }, hourText = () => hhmm(+$('sunTime').value);
+export function riseSet() { let a = null, b = null; for (let t = 0; t <= 24; t += 1 / 30) if (sunAt(t).alt > -0.0145) { if (a == null) a = t; b = t; } return a == null ? null : [a, b]; }   // -0.0145: the upper edge of the sun, with refraction
 export function updateSun(tAt = null) {
   const t = tAt == null ? +$('sunTime').value : tAt; $('sunTimeV').textContent = hhmm(t);
+  const dd = sunDate(), two = v => String(v).padStart(2, '0'); $('sunDate').value = `${dd.Y}-${two(dd.M)}-${two(dd.D)}`;
   if (!M) return;
-  const p = sunAt(t), d = sunDate(), half = M.half, dayTxt = new Date(Date.UTC(d.Y, d.M - 1, d.D)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const chosen = sunAt(t), own = (sunPage() || sunUsed) && !laserOn() && !printOn(), p = own ? chosen : USUAL, half = M.half, dayTxt = dayText('short');
+  if (parts.paths) parts.paths.visible = $('sPaths').checked && sunPage() && segVal('view') !== 'plan';   // the dome reads in 3D, not from above
   if (p.alt > 0) {
     const R = half * 4; sun.position.set(R * Math.sin(p.az) * Math.cos(p.alt), R * Math.cos(p.az) * Math.cos(p.alt), R * Math.sin(p.alt));
     sun.intensity = 0.5 + 1.6 * Math.min(1, Math.sin(p.alt) * 2.2); hemi.intensity = 1.35;
   } else { sun.intensity = 0; hemi.intensity = 0.8; }
   const dot = parts.paths && parts.paths.getObjectByName('sunNow');
-  if (dot) { dot.visible = p.alt > 0; dot.position.set(...domeAt(p, half * 1.25, 0)); }
-  const tz = sunTz();
-  $('sunNote').textContent = p.alt > 0 ? `${dayTxt}, ${hhmm(t)} (UTC${tz >= 0 ? '+' : ''}${tz}): the sun stands ${Math.round(p.alt / rad)}° high in the ${DIR8[Math.round(p.az / rad / 45) % 8]} (${Math.round(p.az / rad)}°). Shadows fall from the ground, buildings and trees.` : `${dayTxt}, ${hhmm(t)}: the sun is below the horizon.`;
+  if (dot) { dot.visible = chosen.alt > 0; dot.position.set(...domeAt(chosen, half * 1.25, 0)); }
+  const tz = sunTz(), rs = riseSet(); $('sunRise').textContent = !rs ? 'The sun does not rise on this day.' : rs[1] - rs[0] > 23.9 ? 'The sun does not set on this day.' : `${chosen.alt > 0 ? '' : 'The sun is down. '}Sunrise ${hhmm(rs[0])}, sunset ${hhmm(rs[1])}`;
+  $('sunNote').textContent = chosen.alt > 0 ? `${dayTxt}, ${hhmm(t)} (UTC${tz >= 0 ? '+' : ''}${tz}): the sun stands ${Math.round(chosen.alt / rad)}° high in the ${DIR8[Math.round(chosen.az / rad / 45) % 8]} (${Math.round(chosen.az / rad)}°).` : '';
   requestRender();
 }
-seg('sunDay', () => updateSun());
-$('sunTime').addEventListener('input', () => { stopPlay(); updateSun(); });
-$('sPaths').addEventListener('change', () => { if (parts.paths) { parts.paths.visible = $('sPaths').checked && segVal('view') !== 'plan'; requestRender(); } });
+seg('sunDay', () => { sunUsed = true; updateSun(); });
+$('sunTime').addEventListener('input', () => { stopPlay(); sunUsed = true; updateSun(); });
+$('sPaths').addEventListener('change', () => updateSun());
+// Any other day: a button of its own beside the four.
+export function setDay(v) { const o = $('sunOther'), b = document.querySelector(`#sunDay [data-v="${v}"]`); if (!v) return; if (!b || b === o) { o.dataset.v = v; o.hidden = false; o.textContent = new Date('2024-' + v + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); o.classList.remove('on'); o.click(); } else if (!b.classList.contains('on')) b.click(); }
+$('sunDate').addEventListener('change', () => { const v = $('sunDate').value; if (v) setDay(v.slice(5)); });
 let playing = 0;
-function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = 0; $('sunPlay').textContent = 'Play the day'; } }
+function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = 0; playUi(); } }
+function playUi() { $('sunPlay').innerHTML = ic(playing ? 'stop' : 'play') + `<span>${playing ? 'Stop' : 'Play the day'}</span>`; }
 $('sunPlay').addEventListener('click', () => {
   if (playing) return stopPlay();
-  let rise = 12, set = 12; for (let t = 0; t <= 24; t += 0.05) if (sunAt(t).alt > 0) { rise = Math.min(rise, t); set = Math.max(set, t); }
-  const t0 = performance.now(), dur = 12000; $('sunPlay').textContent = 'Stop';
-  const stepF = now => { const f = Math.min(1, (now - t0) / dur), t = rise + (set - rise) * f; $('sunTime').value = Math.max(4, Math.min(21, t)); updateSun(t); playing = f < 1 ? requestAnimationFrame(stepF) : 0; if (!playing) $('sunPlay').textContent = 'Play the day'; };
-  playing = requestAnimationFrame(stepF);
+  const [rise, set] = riseSet() || [12, 12], t0 = performance.now(), dur = 12000; sunUsed = true;
+  const stepF = now => { const f = Math.min(1, (now - t0) / dur), t = rise + (set - rise) * f; $('sunTime').value = Math.max(4, Math.min(21, t)); $('sunTime').style.setProperty('--v', ($('sunTime').value - 4) / 17 * 100 + '%'); updateSun(t); notes(); playing = f < 1 ? requestAnimationFrame(stepF) : 0; if (!playing) playUi(); };
+  playing = requestAnimationFrame(stepF); playUi();
 });
 // Wind rose of the chosen season: eight petals, length by frequency, colour by mean speed.
 export function drawRose() {
-  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<span></span><span>No wind record: Open-Meteo could not be reached.</span>' : ''; return; }
-  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ATClimate.BIN_COLORS[Math.min(4, Math.floor(v / 2))];
-  const wedge = (k, r) => { const a0 = (k * 45 - 20) * rad, a1 = (k * 45 + 20) * rad; return `M66 66 L${(66 + r * Math.sin(a0)).toFixed(1)} ${(66 - r * Math.cos(a0)).toFixed(1)} A${r} ${r} 0 0 1 ${(66 + r * Math.sin(a1)).toFixed(1)} ${(66 - r * Math.cos(a1)).toFixed(1)}Z`; };
-  let svg = `<svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" fill="none" stroke="#dcd8cf"/><circle cx="66" cy="66" r="27" fill="none" stroke="#ebe8e1"/>`;
-  R.freq.forEach((f, k) => { if (f > 0) svg += `<path d="${wedge(k, 6 + 48 * f / mx)}" fill="${col(R.speed[k])}" stroke="#fff" stroke-width="0.6"/>`; });
-  svg += ['N', 'E', 'S', 'W'].map((t, k) => `<text x="${66 + 62 * Math.sin(k * Math.PI / 2)}" y="${66 - 62 * Math.cos(k * Math.PI / 2) + 3}" font-size="8" text-anchor="middle" fill="#6d6a63">${t}</text>`).join('') + '</svg>';
-  const top = R.freq.indexOf(Math.max(...R.freq)), mean = R.freq.reduce((a, f, k) => a + f * R.speed[k], 0) / Math.max(1e-6, R.freq.reduce((a, f) => a + f, 0));
-  el.innerHTML = svg + `<span>Wind ${M.wind.year}, ${seasonText(true)}: mostly from the ${DIR8[top]} (${Math.round(100 * R.freq[top])}% of hours), ${mean.toFixed(1)} m/s on average; calm ${Math.round(100 * R.calm)}%. Petals: how often; colour: mean speed (pale under 2 m/s, dark over 8). ERA5 via Open-Meteo.</span>`;
+  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<p class="soft">The wind record could not be loaded. Build the model again to try once more.</p>' : ''; return; }
+  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ['#b7d3d6', '#8cb9be', '#5f9aa1', '#3a777f', '#1d525a'][Math.min(4, Math.floor(v / 1.5))], c = 80;
+  const at = (r, d) => `${(c + r * Math.sin(d * rad)).toFixed(1)} ${(c - r * Math.cos(d * rad)).toFixed(1)}`;
+  let svg = `<svg viewBox="0 0 160 160" role="img" aria-label="Wind rose"><circle cx="80" cy="80" r="62" fill="none" stroke="#dcd8cf"/><circle cx="80" cy="80" r="31" fill="none" stroke="#dcd8cf"/>`;
+  R.freq.forEach((f, k) => { if (f <= 0) return; const r = 5 + 57 * f / mx; svg += `<path d="M80 80L${at(r, k * 45 - 19)}A${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${at(r, k * 45 + 19)}Z" fill="${col(R.speed[k])}" stroke="#ffffff" stroke-width="0.8"/>`; });
+  svg += ['N', 'E', 'S', 'W'].map((t, k) => `<text x="${80 + 72 * Math.sin(k * Math.PI / 2)}" y="${85 - 72 * Math.cos(k * Math.PI / 2)}" font-size="13" text-anchor="middle" fill="#6d6a63">${t}</text>`).join('') + '</svg>';
+  const top = R.freq.indexOf(Math.max(...R.freq)), mean = R.freq.reduce((a, f, k) => a + f * R.speed[k], 0) / Math.max(1e-6, R.freq.reduce((a, f) => a + f, 0)), when = { summer: `in the summer of ${M.wind.year}`, equinox: `in the spring and autumn of ${M.wind.year}`, winter: `in the winter of ${M.wind.year}`, year: `of ${M.wind.year}` }[$('season').value];
+  el.innerHTML = svg + `<div><b>The wind comes mostly from the ${DIR8[top]}.</b><p class="soft">That is ${Math.round(100 * R.freq[top])} % of the hours ${when}. It blows ${mean.toFixed(1)} m/s on average and is calm for ${Math.round(100 * R.calm)} % of the time. The longer the petal, the more often. The darker, the stronger.</p></div>`;
 }
 // The names' anchors: the ground under each place, read again on every draw (the list can change).
 function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }
+// The buildings that have a name are coloured while the names show; a faint copy shows through what stands in front.
+export function nameHouses() {
+  const gr = parts.labels; if (!gr) return; disposeGroup(gr); if (!gr.visible) return;
+  const P = [], vx = VX(); namedPieces().forEach(b => { try { buildingTris(b, vx).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} }); if (!P.length) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  const o = { color: isDark() ? 0x4d9a9d : 0x8cc2c3, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, clippingPlanes: [clip] };
+  const m = new THREE.Mesh(g, lineLook() ? new THREE.MeshBasicMaterial(o) : new THREE.MeshStandardMaterial({ ...o, roughness: 1 })); m.receiveShadow = true;
+  const s = new THREE.Mesh(g.clone(), new THREE.MeshBasicMaterial({ color: o.color, transparent: true, opacity: 0.2, depthTest: false, depthWrite: false, clippingPlanes: [clip] })); s.renderOrder = 5; gr.add(m, s);
+}
 const frameInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#c9c4b9' : '#55524c';
 function frame() {
   const gr = new THREE.Group(), [W, E, S, N] = M.box, side = Math.max(E - W, N - S), zb = -M.plinth, P = [], d = side * 0.03, ink = frameInk();
@@ -274,7 +315,7 @@ export function fit(dir, ms = 550) {
   if (!M) return;
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; dirty = false;
   const d = dir.clone().normalize(), side = new THREE.Vector3(0, 0, 1).cross(d); if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize();
-  const up = d.clone().cross(side), { pts, mid: c } = corners(), H = M.half, padB = (phone() ? 72 : 76) + ($('extra').hidden ? 0 : phone() ? 44 : 62), padT = $('proj').hidden ? 18 : 58, mx = 0.94, my = Math.max(0.2, (h - padB - padT) / h);
+  const up = d.clone().cross(side), { pts, mid: c } = corners(), H = M.half, padB = (phone() ? 72 : 76) + ($('extra').hidden ? 0 : phone() ? 44 : 62), padT = $('proj').hidden ? 18 : 58, mx = Math.min(0.94, 1 - 88 / w), my = Math.max(0.2, (h - padB - padT) / h);
   if (camera === persp) {
     const tv = Math.tan(camera.fov * rad / 2), th = tv * w / h, need = o => Math.max(...pts.map(p => { const q = p.clone().sub(c); return Math.max(Math.abs(q.dot(side)) / (th * mx), Math.abs(q.dot(up) - o) / (tv * my)) + q.dot(d); }));
     const ups = pts.map(p => p.clone().sub(c).dot(up)), mid = (Math.min(...ups) + Math.max(...ups)) / 2; let best = 1e9, off = 0, cost = 1e9;
@@ -306,7 +347,7 @@ export function setView(v, reset = true, ms = 550) {
   clip.constant = 1e9; clip.normal.set(0, 1, 0);
   if (parts.cut) disposeGroup(parts.cut);
   if (v === 'section') section();
-  if (parts.paths) parts.paths.visible = $('sPaths').checked && v !== 'plan';   // the dome reads in 3D, not from above
+  updateSun();
   barUi();
   if (reset) fit(top ? new THREE.Vector3(0, -0.0002, 1) : v === 'axo' ? new THREE.Vector3(-1, -1, 0.82) : v === 'section' ? cutDir(face) : DIR0, ms); else controls.update();
   requestRender();

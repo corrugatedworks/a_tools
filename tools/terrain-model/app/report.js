@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import { $, M, rad, seg, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
-import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, MAPS, paint, SLR, slrClasses, sty,
-  styleRamps, tpiClass, viewBg, wcGrid } from './paint.js';
-import { buildScene, DIR8, disposeGroup, drawRose, parts, refit, renderer, requestRender, scene, stage, treeMeshes, world } from './view.js';
+import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, MAPS, SLR, slrClasses,
+  styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
+import { buildScene, DIR8, disposeGroup, dress, drawRose, groundTexture, nameHouses, parts, refit, requestRender, scene, shadows, stage, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH } from './inspect.js';
 import { printNote } from './print3d.js';
 import { isOwn, OWN, PARCEL } from './files.js';
-import { dqPill, setMapNote } from './layout.js';
+import { dqPill, notes, setMapNote } from './layout.js';
 
 // ---------- Look controls ----------
 let repaintT = null;
@@ -18,24 +18,24 @@ export function repaint() {
   if (!M || !parts.ground) return;
   clearTimeout(repaintT);
   repaintT = setTimeout(() => {
-    const st = sty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
-    const m = parts.ground.material; m.map.dispose(); m.map = new THREE.CanvasTexture(paint(Math.min(4096, renderer.capabilities.maxTextureSize)));
-    m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = renderer.capabilities.getMaxAnisotropy(); m.needsUpdate = true;
-    parts.buildings.material.color.set(st.house); parts.base.material.color.set(st.base);
+    const st = viewSty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
+    const m = parts.ground.material; m.map.dispose(); m.map = groundTexture();
     world.remove(parts.trees); disposeGroup(parts.trees); parts.trees = treeMeshes(st); parts.trees.visible = $('sTrees').checked; world.add(parts.trees);
-    legend(); requestRender();
+    dress(); updateSun();
+    legend(); notes(); requestRender();
   }, 60);
 }
 seg('style', v => { $('satBox').hidden = v !== 'sat'; styleRamps(v); repaint(); });
 $('mapOn').addEventListener('change', () => ensureExtra($('mapOn').value));
 $('season').addEventListener('change', () => { drawRose(); repaint(); });
+$('under').addEventListener('input', () => { $('underV').textContent = $('under').value + ' %'; repaint(); });
 ['satSrc', 'mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
 $('sGap').addEventListener('change', renderNote);
 $('sBuild').addEventListener('change', () => { if (parts.buildings) { parts.buildings.visible = $('sBuild').checked; repaint(); } });
 $('sTrees').addEventListener('change', () => { if (parts.trees) { parts.trees.visible = $('sTrees').checked; requestRender(); } });
-$('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels.visible = $('sLabels').checked; requestRender(); } });
+$('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels.visible = $('sLabels').checked; nameHouses(); requestRender(); } });
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = $('sGrid').checked; requestRender(); } });
-$('sShadow').addEventListener('change', () => { renderer.shadowMap.enabled = $('sShadow').checked; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); requestRender(); });
+$('sShadow').addEventListener('change', () => { shadows(); requestRender(); });
 let vxT = null;
 $('vx').addEventListener('input', () => { printNote(); clearTimeout(vxT); vxT = setTimeout(() => { if (M) { buildScene(); refit(); } }, 150); });
 

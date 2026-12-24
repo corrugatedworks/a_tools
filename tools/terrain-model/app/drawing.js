@@ -5,7 +5,7 @@ import { contours, CUT } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
 import { sunTz } from './view.js';
-import { layoutNames, NAME } from './labels.js';
+import { layoutNames, NAME, NAME_COLOR, named, namedPieces, spotOf } from './labels.js';
 import { fmtH } from './inspect.js';
 import { seasonText } from './report.js';
 import { analysisPolys, lcPolys, slrPolys } from './geodata.js';
@@ -67,7 +67,8 @@ export function planSvg() {
   if ($('sMetro').checked && L.metro) s += layerG('Metro (underground)', L.metro.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#b4552d" stroke-width="0.35" stroke-dasharray="3 1.5"/>`).join(''));
   if ($('sFlow').checked) s += layerG('Flow lines', M.A.streams.map(f => `<path d="${d(f.pts)}" fill="none" stroke="#5f8fb5" stroke-width="${Math.max(0.15, Math.log10(f.area / 1e4 + 1) * 0.35).toFixed(2)}" stroke-linecap="round"/>`).join(''));
   s += layerG('Trees', M.trees.filter(t => t.kind !== 'shrub' || t.r * mm > 0.3).map(t => `<circle cx="${X(t.x)}" cy="${Y(t.y)}" r="${Math.max(0.2, t.r * mm).toFixed(2)}"/>`).join(''), `fill="#7d9468" fill-opacity="0.35" stroke="#5d7350" stroke-width="0.06"`);
-  s += layerG('Buildings', M.buildings.map(b => `<path d="${dp(b)}" fill-rule="evenodd"/>`).join(''), `fill="#2b2a27"`);
+  const hot = new Set($('sLabels').checked ? namedPieces() : []);   // the buildings with a name are coloured, as in the view
+  s += layerG('Buildings', M.buildings.map(b => `<path d="${dp(b)}" fill-rule="evenodd"${hot.has(b) ? ` fill="${NAME_COLOR.house}"` : ''}/>`).join(''), `fill="#2b2a27"`);
   const eb = M.buildings.filter(b => b.edited);   // heights set by hand, written on the roofs
   if (eb.length) s += layerG('Heights edited by hand', eb.map(b => { const c = ATTerrain.interiorPoint(b.outer) || b.outer[0]; return `<text x="${X(c[0])}" y="${(+Y(c[1]) + 0.8).toFixed(2)}">${fmtH(b.z1 - b.z0)} m</text>`; }).join(''), `font-size="2.2" font-weight="600" fill="#c8553d" text-anchor="middle" stroke="#ffffff" stroke-width="0.5" paint-order="stroke"`);
   // Contour labels on index contours, upright, with a white halo.
@@ -96,16 +97,12 @@ export function planSvg() {
   s += layerG('Frame', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="none" stroke-width="${CUT ? 0.12 : 0.35}"/>` + tk.join(''), `stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"`);
   return s + '</svg>\n';
 }
-// Names on the plan in vector: dots, leaders and text with a white halo (0.22 mm a screen pixel), the same layout.
+// Names on the plan in vector: text with a white halo (0.22 mm a screen pixel), the same layout as in the view.
 function planNames(X, Y, ox, oy, side) {
   const s = 0.22, esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const items = (M.places || []).filter(p => Math.abs(p.x) <= M.half && Math.abs(p.y) <= M.half).map(p => ({ p: { ...p, _side: null }, sx: +X(p.x), sy: +Y(p.y) }));
-  return layoutNames(items, { W: side, H: side, x0: ox, y0: oy, s, most: 40 }).map(n => {
-    const st = NAME[n.t], f = v => v.toFixed(2), ux = Math.sign(n.ex - n.ax), uy = Math.sign(n.ey - n.ay), r = st.r * s, a = st.a, lead = `M${f(n.ax + ux * r * 0.7)},${f(n.ay + uy * r * 0.7)}L${f(n.ex)},${f(n.ey)}`;
-    return `<g inkscape:label="${esc(n.text)}"><path d="${lead}" fill="none" stroke="#ffffff" stroke-width="${f(3 * s)}"/><path d="${lead}" fill="none" stroke="#1b1b19" stroke-opacity="${(0.55 * a).toFixed(2)}" stroke-width="${f(s)}"/>` +
-      `<circle cx="${f(n.ax)}" cy="${f(n.ay)}" r="${f(r + 1.2 * s)}" fill="#ffffff"/><circle cx="${f(n.ax)}" cy="${f(n.ay)}" r="${f(r)}" fill="#1b1b19" fill-opacity="${a}"/>` +
-      `<text x="${f(n.tx)}" y="${f(n.ey + st.fs * s * 0.35)}" text-anchor="${n.anchor}" font-size="${f(st.fs * s)}" font-weight="${st.w}" fill="#1b1b19" fill-opacity="${a}" stroke="#ffffff" stroke-width="${f(3.2 * s)}" paint-order="stroke">${esc(n.text)}</text></g>`;
-  }).join('');
+  const items = named().map(p => { const [x, y] = spotOf(p); return { p: { ...p, _side: null }, sx: +X(x), sy: +Y(y) }; }), f = v => v.toFixed(2);
+  return layoutNames(items, { W: side, H: side, x0: ox, y0: oy, s, most: 40 }).map(n => `<g inkscape:label="${esc(n.text)}">` + n.rows.map((t, i) =>
+    `<text x="${f(n.x)}" y="${f(n.y + ((i + 0.5) * NAME.lh + 0.35) * NAME.fs * s)}" text-anchor="middle" font-size="${f(NAME.fs * s)}" font-weight="${NAME.w}" fill="${NAME_COLOR.light[0]}" stroke="#ffffff" stroke-width="${f(3.4 * s)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text>`).join('') + '</g>').join('');
 }
 // The a_tools sheet around the plan: title, site, legend (with the sun paths and the wind rose), notes and sources.
 function titleBlock(pw, ph, scale, ci, st) {
@@ -114,7 +111,7 @@ function titleBlock(pw, ph, scale, ci, st) {
   let lg = rows.map(([t, c], i) => `<rect x="0" y="${i * 5.4}" width="6" height="3.8" fill="${c}" stroke="#8d877b" stroke-width="0.1"/><text x="9" y="${i * 5.4 + 3}" font-size="2.7">${t}</text>`).join('');
   let lh = rows.length * 5.4 + 3;
   lg += `<g transform="translate(0 ${lh})"><g transform="scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g><text y="40" font-size="2.3" fill="#4a4945">Sun paths: 21 Jun, equinox, 21 Dec</text>`;
-  const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 132})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
+  const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 160})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
   lg += '</g>'; lh += 43;
   const src = [`Elevation: ${M.T.src}${demCredit() ? ', ' + demCredit() : ''}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : '', ownCredit(), coverClause()].filter(Boolean).join('; ');
   const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · site plan', title: M.site.name || 'Site', subtitle: `${M.area ? modelText() : (MS() >= 1000 ? MS() / 1000 + ' km' : MS() + ' m') + ' square'}. Contours every ${ci} m, every fifth labelled (m above sea level).`,

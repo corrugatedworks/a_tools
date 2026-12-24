@@ -2,13 +2,13 @@
 import './report.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { msg } from './frame.js';
-import { $, M, modelText, MS } from './site.js';
+import { $, M, modelText, MS, segVal } from './site.js';
 import { contours, CUT, cutMesh, ringOf } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { gridMap, imgCredit, lcRamp, lodTris, MAPS, paint, sty, viewBg } from './paint.js';
-import { camera, domeAt, footOf, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
-import { layoutNames, paintNames, viewNames } from './labels.js';
-import { fmtH } from './inspect.js';
+import { gridMap, imgCredit, isDark, lcRamp, lodTris, MAPS, paint, setLight, sty, viewBg, viewSty } from './paint.js';
+import { camera, domeAt, dress, footOf, groundTexture, nameHouses, parts, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
+import { layoutNames, NAME_COLOR, named, namedPieces, paintNames, spotOf, viewNames } from './labels.js';
+import { fmtH, section } from './inspect.js';
 import { ha } from './report.js';
 import { print3mf, printFont, printName, printOpts, printStl, thinTrees } from './print3d.js';
 import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, shapeZip } from './geodata.js';
@@ -318,20 +318,23 @@ export function planPng(px = 4096) {
   const c = paint(px, { trees: true });
   whiteOut(c);
   if ($('sLabels').checked && (M.places || []).length) {
-    const k = px / (2 * M.half), s = px / 1400, items = M.places.filter(p => Math.abs(p.x) <= M.half && Math.abs(p.y) <= M.half).map(p => ({ p: { ...p, _side: null }, sx: (p.x + M.half) * k, sy: (M.half - p.y) * k }));
+    const k = px / (2 * M.half), s = px / 1400, g = c.getContext('2d');
+    if ($('sBuild').checked) namedPieces().forEach(b => { g.beginPath(); [b.outer, ...b.holes].forEach(r => { r.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] + M.half) * k, (M.half - p[1]) * k)); g.closePath(); }); g.fillStyle = NAME_COLOR.house; g.fill('evenodd'); });
+    const items = named().map(p => { const [x, y] = spotOf(p); return { p: { ...p, _side: null }, sx: (x + M.half) * k, sy: (M.half - y) * k }; });
     paintNames(c.getContext('2d'), layoutNames(items, { W: px, H: px, s, most: 40 }), s, false);
   }
   return c;
 }
 async function viewPng() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
-  scene.background = new THREE.Color(sty().bg);   // drawings stay light in the dark theme
+  const again = isDark(), look = () => { parts.ground.material.map.dispose(); parts.ground.material.map = groundTexture(); dress(); nameHouses(); if (segVal('view') === 'section') section(); };
+  if (again) { setLight(true); look(); } scene.background = new THREE.Color(viewSty().bg);   // drawings stay light in the dark theme
   renderer.setPixelRatio(Math.min(4, 3000 / Math.max(w, h) * 1.0 + 1)); renderer.setSize(w, h, true); renderer.render(scene, camera);
   const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
   const g = c.getContext('2d'); g.drawImage(src, 0, 0);
   const names = viewNames(w, h), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, names, 1, false);   // light, like the picture
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  scene.background = new THREE.Color(viewBg());
+  if (again) { setLight(false); look(); } scene.background = new THREE.Color(viewBg());
   renderer.setPixelRatio(pr); renderer.setSize(w, h, true); requestRender();
   return blob;
 }
