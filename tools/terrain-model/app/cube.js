@@ -61,7 +61,7 @@ export function cubePoint(d) {
   c.addEventListener('pointerup', e => {
     const d = down; down = null; if (!d || d.m) return; const o = at(e); if (!o) return;
     const [x, y, z] = o.userData.d; if (z < 0) return;
-    unlock(); fit(new THREE.Vector3(x, y || (x ? 0 : -0.0002), z ? z * (x && y ? 0.82 : 1) : 0.012)); if (e.pointerType !== 'mouse') setTimeout(() => over(null), 350);
+    unlock(); fit(new THREE.Vector3(x, y || (x ? 0 : -0.0002), z ? z : 0.012)); if (e.pointerType !== 'mouse') setTimeout(() => over(null), 350);
   });
   c.addEventListener('pointercancel', () => { down = null; }); c.addEventListener('pointerleave', () => { if (!down) over(null); });
 }

@@ -44,7 +44,9 @@ export const world = new THREE.Group(); scene.add(world);
 export const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 export const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (mv) glide(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); if (M) { drawNames(); drawCube(); } placeArrow(); }
+function loop() { requestAnimationFrame(loop); if (mv) glide(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); if (M) { drawNames(); drawCube(); isoName(); } placeArrow(); }
+// The button says Iso while the view is isometric (the same angle to all three axes); once it is turned it is only parallel.
+function isoName() { const b = document.querySelector('#view [data-v="iso"]'), d = dirNow(), t = segVal('view') === 'iso' && Math.max(Math.abs(Math.abs(d.x) - Math.abs(d.y)), Math.abs(Math.abs(d.x) - d.z)) > 0.01 ? 'Parallel' : 'Iso'; if (b.textContent !== t) b.textContent = t; }
 requestAnimationFrame(loop);   // (not at once: the parts after this one are still loading)
 let lastW = 0, lastH = 0;
 function resize() {
@@ -341,7 +343,7 @@ export function setView(v, reset = true, ms = 550) {
   if (!M) return;
   const face = v === 'section' && !!parts.cut && parts.cut.children.length > 0 && faceOn();
   if (reset && !mv && camera.position.lengthSq() < 1) camera.position.copy(DIR0).multiplyScalar(M.half * 10);
-  setCam(v === 'axo' || v === 'plan' || (v === 'section' && segVal('secKind') === 'ortho') ? ortho : persp);
+  setCam(v === 'iso' || v === 'plan' || (v === 'section' && segVal('secKind') === 'ortho') ? ortho : persp);
   const top = v === 'plan'; controls.enableRotate = !top; controls.mouseButtons.LEFT = top ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; controls.touches.ONE = top ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;   // the plan moves with a plain drag
   controls.screenSpacePanning = top;
   clip.constant = 1e9; clip.normal.set(0, 1, 0);
@@ -349,7 +351,7 @@ export function setView(v, reset = true, ms = 550) {
   if (v === 'section') section();
   updateSun();
   barUi();
-  if (reset) fit(top ? new THREE.Vector3(0, -0.0002, 1) : v === 'axo' ? new THREE.Vector3(-1, -1, 0.82) : v === 'section' ? cutDir(face) : DIR0, ms); else controls.update();
+  if (reset) fit(top ? new THREE.Vector3(0, -0.0002, 1) : v === 'iso' ? new THREE.Vector3(-1, -1, 1) : v === 'section' ? cutDir(face) : DIR0, ms); else controls.update();
   requestRender();
 }
 seg('view', v => setView(v));

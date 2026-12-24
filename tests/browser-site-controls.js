@@ -54,6 +54,18 @@ module.exports = async browser => {
     ok(x.land[0] > x.land[1] && x.up[0] === x.land[1] && x.up[1] === x.land[0] && x.drape && !x.flat && /iso-map\/index\.html/.test(x.iso) && /<kml/.test(kml) && /<coordinates>/.test(kml) && isPng(png) && isPng(plan),
       `Site Model export: paper upright (${x.up}), contour lines flat, .kml (${kml.length} bytes), the picture of the view and of the plan (${png.length}, ${plan.length} bytes), a link to the isometric drawing ${JSON.stringify(x)}`);
   }
+  // 10e. The coordinates stand by the name of the place and are copied; Iso is a true isometric view, and is called Parallel once it is turned.
+  {
+    const r = await p.evaluate(async () => {
+      const $ = id => document.getElementById(id), W = ms => new Promise(q => setTimeout(q, ms)), out = {}, s = TM.M.site, iso = document.querySelector('#view [data-v="iso"]'), at = `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`;
+      out.co = ['topCo', 'where', 'repCo'].every(id => $(id).dataset.copy === at && $(id).textContent === at) && !$('topCo').hidden; navigator.clipboard.writeText = async t => { out.copied = t === at; }; $('topCo').click(); await W(50); out.said = /copied/.test($('msg').textContent);
+      const dir = () => TM.camera.position.clone().sub(TM.controls.target).normalize().toArray().map(v => +v.toFixed(3)); TM.job('explore'); iso.click(); await W(1100); out.dir = dir(); out.name = [iso.textContent];
+      const q = TM.camera.position.clone().sub(TM.controls.target); q.z *= 0.6; TM.camera.position.copy(TM.controls.target).add(q); TM.controls.update(); TM.requestRender(); await W(300); out.name.push(iso.textContent); iso.click(); await W(1100); out.name.push(iso.textContent);
+      const P = JSON.parse(TM.projectJson()); out.saved = P.segs.view; document.querySelector('#view [data-v="persp"]').click(); await W(300); P.segs.view = 'axo'; TM.openProject(JSON.stringify(P)); return out;
+    });
+    await wait(300); await built(p); await p.waitForFunction(() => !TM.applying); r.old = await p.evaluate(() => document.querySelector('#view .on').dataset.v);
+    ok(r.co && r.copied && r.said && r.dir.map(Math.abs).every(v => Math.abs(v - 0.577) < 0.002) && r.name.join() === 'Iso,Parallel,Iso' && r.saved === 'iso' && r.old === 'iso', `Site Model: the coordinates are shown and copied, Iso looks from a true isometric direction, a project saved before opens in it ${JSON.stringify(r)}`);
+  }
   ok(!errs.length, `Site Model controls: no errors ${errs.slice(0, 3).join(' | ')}`);
   await ctx.close();
 };

@@ -1,7 +1,7 @@
 // Site Model: look controls, the legend and the report. The list of parts is in ../app.js.
 import './inspect.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { $, M, rad, seg, MS } from './site.js';
+import { $, coords, M, modelText, rad, seg, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
 import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, MAPS, SLR, slrClasses,
@@ -189,6 +189,7 @@ export function dataQuality() {
 // Cells of the first class (new building or paving) inside the area.
 const inOne = r => { const ins = cells(r.n, M.half); return ins ? r.cls.reduce((a, v, q) => a + (v === 1 && ins[q]), 0) : r.count[1]; };
 export function report() {
+  $('repName').textContent = `${M.site.name || 'Chosen on the map'}, ${modelText()}`; coords($('repCo'), M.site);
   dataQuality(); gapSwitch(); if (!M.people) askPeople(); matters(); numbers();
   const c = M.rep.classes, top = Math.max(...c) || 1, names = ['0–5 % flat', '5–10 % gentle', '10–15 % moderate', '15–25 % steep', 'over 25 %'];
   $('slopeBars').innerHTML = c.map((v, i) => `<div><span>${names[i]}</span><i style="width:${Math.max(1, 100 * v / top)}%"></i><span>${Math.round(v * 100)} %</span></div>`).join('');

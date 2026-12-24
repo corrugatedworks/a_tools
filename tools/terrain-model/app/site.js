@@ -36,6 +36,8 @@ export function fitMap() {
   const c = $('start'), st = app.classList.contains('start') && !c.hidden, h = pick.getContainer().clientHeight; 
   pick.fitBounds(square.getBounds(), { animate: false, ...(!st ? { padding: [40, 40] } : narrow() ? { paddingTopLeft: [16, 16], paddingBottomRight: [16, Math.min(c.offsetHeight + 16, h - 90)] } : { paddingTopLeft: [c.offsetLeft + c.offsetWidth + 40, 40], paddingBottomRight: [60, 40] }) });
 }
+// The coordinates as they are read and copied: latitude, longitude.
+export function coords(el, s) { const a = s.lat.toFixed(5), b = s.lng.toFixed(5); el.dataset.copy = `${a}, ${b}`; el.innerHTML = `<span>${a}, </span><span>${b}</span>${ic('copy')}`; }
 function drawSquare() {
   const h = SIZE / 2, Lc = ATUtm.local(site);
   square.setLatLngs((ringOf(AREA) || [[-h, -h], [h, -h], [h, h], [-h, h]]).map(p => Lc.ll(p[0], p[1])));
@@ -43,7 +45,7 @@ function drawSquare() {
 }
 export function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
-  $('where').textContent = s.lat.toFixed(5) + ', ' + s.lng.toFixed(5); $('placeName').textContent = s.name || 'Chosen on the map';
+  ['where', 'topCo'].forEach(id => coords($(id), s)); $('placeName').textContent = s.name || 'Chosen on the map';
   if (save) { ATools.setSite(s); queueHash(); buildState(); }
   nationalUi();
 }

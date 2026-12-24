@@ -310,7 +310,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
 export function afterState(P, files = true) {
   const st = P.settings || {}, press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
   ['mapOn', 'pScale', 'lScale', 'season', 'sunTime', 'secPos'].forEach(id => { if (st[id] != null) $(id).value = st[id]; });
-  press('style', P.segs.style); if (P.segs.sunDay) setDay(P.segs.sunDay); useSun(+$('sunTime').value !== 10 || segVal('sunDay') !== '06-21'); press('secDir', P.segs.secDir); press('secKind', P.segs.secKind || (P.segs.view === 'section' ? 'ortho' : 'persp')); press('view', P.segs.view); press('dlTab', P.segs.dlTab);
+  press('style', P.segs.style); if (P.segs.sunDay) setDay(P.segs.sunDay); useSun(+$('sunTime').value !== 10 || segVal('sunDay') !== '06-21'); press('secDir', P.segs.secDir); press('secKind', P.segs.secKind || (P.segs.view === 'section' ? 'ortho' : 'persp')); press('view', P.segs.view === 'axo' ? 'iso' : P.segs.view); press('dlTab', P.segs.dlTab);
   $('satBox').hidden = segVal('style') !== 'sat';
   ensureExtra($('mapOn').value);
   if (P.camera && M) { stopMove(); touched(); camera.position.fromArray(P.camera.position); controls.target.fromArray(P.camera.target); if (P.camera.zoom) { camera.zoom = P.camera.zoom; camera.updateProjectionMatrix(); } controls.update(); }
@@ -344,14 +344,15 @@ export async function openLink(h) {
   return true;
 }
 window.addEventListener('hashchange', () => { if (location.hash.slice(1) !== linkHash()) openLink(location.hash); });
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
+    let done = false; try { done = document.execCommand('copy'); } catch {} t.remove(); return done;
+  }
+}
 export async function copyLink() {
   clearTimeout(hashT); writeHash();
-  const url = location.href;
-  let done = false;
-  try { await navigator.clipboard.writeText(url); done = true; } catch {
-    const t = document.createElement('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
-    try { done = document.execCommand('copy'); } catch {} t.remove();
-  }
+  const done = await copyText(location.href);
   if (done && !(OWN || UNDER || REF || PRINT.size)) saved();
   msg(done ? 'The link is copied.' : 'Copy the address in the address bar.', 'It opens the same place, size and view. Your own files are not in the link. Save a project to keep them.', { ms: 9000 });
   ATools.track('terrain-model/share');

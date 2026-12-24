@@ -497,6 +497,7 @@ function starCentre(r) {
 // The roof plan of a mass: { kind, roofH, wallH, guessed } or null (flat). total is its height from the middle
 // ground (z1 − zm). A height that comes from building:levels alone counts the walls, so the roof goes on top (OSM:
 // height runs to the top of the roof); a mapped or estimated height keeps its top and the walls get shorter.
+const DOME_PART = 0.72;   // the dome of a whole building against its width
 function roofPlan(m, floorH = 3, guess = false) {
   const t = m.tags || {}, r = m.outer;
   if (!r || r.length < 3 || (m.holes && m.holes.length) || m.wall || m.bridge || m.lod2) return null;
@@ -522,14 +523,17 @@ function roofPlan(m, floorH = 3, guess = false) {
   const span = kind === 'gabled' && across ? B.hl : B.hw;
   let roofH = num(t['roof:height']) || (num(t['roof:levels']) ? num(t['roof:levels']) * floorH : null), given = roofH != null;
   if (!given) roofH = kind === 'dome' ? Math.min(B.hw, B.hl) : kind === 'skillion' ? 2 * B.hw * Math.tan(pitch) : kind === 'pyramidal' ? Math.min(B.hw, B.hl) * Math.tan(pitch) : span * Math.tan(pitch);
-  // A rule dome's rise is about half its radius, at most 14 m. On a large hall (a mosque cut from its courtyard) the
+  // The dome of a mosque by rule. On a large hall (a mosque cut from its courtyard) the
   // dome is the central one, about 0.45 of the hall's width across and nearly a half sphere, set on top of the walls
   // unless the hall's height is the dome's top (a Wikidata height). A part that is the domed hall of a mosque carries a
   // dome over its whole footprint, nearly a half sphere too.
   let domeR = Math.min(B.hw, B.hl), wide = false;
   if (ruleDome && m.domeWide && B.hw > 10) { domeR = Math.max(0.45 * B.hw, 10); roofH = Math.min(0.8 * domeR, 20); wide = true; }
   else if (ruleDome && m.part) roofH = Math.min(0.8 * domeR, 20);
-  else if (ruleDome) roofH = Math.min(B.hw * 0.55, 14);
+  // Any other whole building (a small mosque, a bath) keeps a strip of flat roof around its dome, whose rise is less than
+  // a half sphere, so the dome never looks larger than the building. An outline that is round itself is all dome.
+  const whole = kind === 'dome' && !m.part && !wide && !t['building:part'], round = !ruleDome && r.length >= 8 && (d => Math.max(...d) < 1.12 * Math.min(...d))(r.map(q => Math.hypot(q[0] - B.c[0], q[1] - B.c[1])));
+  if (whole && !round) { domeR = given ? Math.min(domeR, Math.max(DOME_PART * domeR, roofH)) : DOME_PART * domeR; if (!given) roofH = 0.8 * domeR; }
   // A roof height from the data is kept (a spire's 60 m); only a height worked out here is held to 14 m (domes 30 m).
   if (!given || ruleDome) roofH = Math.min(roofH, kind === 'dome' ? 30 : 14);
   let total = m.z1 - m.zm, wallH;
@@ -537,6 +541,7 @@ function roofPlan(m, floorH = 3, guess = false) {
   // The walls keep at least 2.5 m, and on a part that starts high (min_height) they reach above its floor, so the roof
   // never turns the solid inside out.
   const low = Math.max(2.5, (num(t.min_height) || 0) + 0.5);
+  if (whole && !round && !given) roofH = Math.min(roofH, onTop ? Math.max(1.5, 0.9 * total) : 0.45 * total);   // the walls stay the larger part
   if (onTop) wallH = total; else { wallH = total - roofH; if (wallH < low) { roofH = total - low; wallH = low; } }
   if (roofH < 0.5) return null;
   return { kind, roofH, wallH, guessed, B, across, domeR, fan: fan || null };

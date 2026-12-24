@@ -65,6 +65,10 @@ const { open, vol } = require('./unit-mesh.js');
   const withRoofs = F.roofs(m2, { floorH: 3, guess: false });
   const cami = m2.find(b => b.tags.name === 'Plain Cami'), flatM = m2.find(b => b.tags['roof:shape'] === 'flat'), noRel = m2.find(b => b.tags.building === 'mosque' && !b.tags.religion);
   ok(cami && cami.roof && cami.roof.kind === 'dome' && cami.roof.guessed && cami.lod2 && !flatM.roof && !noRel.roof, `a plain square mosque gets a dome by rule (rise ${cami && cami.roof && cami.roof.h.toFixed(1)} m), flagged guessed; others stay as mapped`);
+  // The dome of a whole building is never as wide as the building, nor higher than its walls; a round outline is all dome.
+  const sqr = [[-10, -8], [10, -8], [10, 8], [-10, 8]], rnd = [...Array(16)].map((_, i) => [9 * Math.cos(i * Math.PI / 8), 9 * Math.sin(i * Math.PI / 8)]), plan = (outer, tags, h, more = {}) => F.roofPlan({ outer, holes: [], tags, zm: 0, z1: h, ...more }, 3);
+  const bath = plan(sqr, { building: 'yes', amenity: 'public_bath', 'roof:shape': 'dome', 'building:levels': '1' }, 3), low = plan(sqr, { building: 'mosque' }, 6, { domeRule: true }), tomb = plan(rnd, { building: 'yes', 'roof:shape': 'dome' }, 14);
+  ok(bath.domeR < 6 && bath.roofH < 3 && bath.wallH === 3 && low.domeR < 6 && low.roofH < low.wallH && tomb.domeR > 8.5 && tomb.roofH > 8, `domes fit their building: a bath of 3 m gets ${bath.roofH.toFixed(1)} m of dome, ${(2 * bath.domeR).toFixed(1)} m wide on 16 m, a low mosque ${low.roofH.toFixed(1)} m on walls of ${low.wallH.toFixed(1)} m, a round tomb is all dome`);
   // Monuments: a height in the data makes an obelisk, none a small marker; nothing on a footprint.
   const mon = LA.parse({ elements: [{ type: 'node', id: 5, lat: site.lat, lon: site.lng, tags: { historic: 'monument', height: '25', name: 'Test Anıtı' } }, { type: 'node', id: 6, lat: site.lat + 0.001, lon: site.lng, tags: { historic: 'memorial', memorial: 'plaque' } }, { type: 'node', id: 7, lat: site.lat + 0.002, lon: site.lng, tags: { historic: 'monument' } }] }, site, 400);
   const ms3 = LA.spireSolids(mon, [], [], flat);

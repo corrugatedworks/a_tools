@@ -15,7 +15,7 @@ import { print3mf, printBodies, printFont, printNote, printOpts, printParts, pri
 import { geoJson, geoTiff } from './geodata.js';
 import { planSvg } from './drawing.js';
 import { blockCsv, blockSheets, blockStl, explode, laser, laserBlocks, laserFiles, pickMode, togglePrint } from './laser.js';
-import { AFTER, afterState, applying, clearOwn, copyLink, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
+import { AFTER, afterState, applying, clearOwn, copyLink, copyText, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
   REF, removeFile, setAfter, takeFile, unsaved, setApplying, UNDER } from './files.js';
 
 const all = (q, r = document) => [...r.querySelectorAll(q)], press = (id, v) => { const b = document.querySelector(`#${id} [data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
@@ -33,6 +33,7 @@ export function panel() {
   if (shown !== key) PAGE_AT[shown] = body.scrollTop;
   all('[data-page]').forEach(p => { p.hidden = p.dataset.page !== JOB; });
   all('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== TAB; }); all('#xTabs [data-tab]').forEach(b => { const on = b.dataset.tab === TAB; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  $('topCo').hidden = first;
   if (!first) $('buildRow').hidden = JOB !== 'place';
   $('progList').hidden = !!PROG; $('progPage').hidden = !PROG; $('dlFoot').hidden = JOB !== 'export' || !PROG; $('foot').hidden = !first && $('buildRow').hidden && $('dlFoot').hidden;
   all('#jobs [data-job]').forEach(b => { b.classList.toggle('on', b.dataset.job === JOB); b.disabled = first; });
@@ -258,6 +259,7 @@ document.addEventListener('click', e => {
   const t = q => e.target.closest && e.target.closest(q); let b;
   if (!t('#menu,[data-do=menu],#barMore')) $('menu').hidden = true;
   if ((b = t('[data-do]'))) { if (t('#menu')) $('menu').hidden = true; const f = ACT[b.dataset.do]; if (f) f(); return; }
+  if ((b = t('[data-copy]'))) return copyText(b.dataset.copy).then(ok => ok && msg('The coordinates are copied.', b.dataset.copy, { ms: 4000, id: 'copy' }));
   if ((b = t('[data-rm]'))) return removeFile(b.dataset.rm);
   if ((b = t('[data-own]'))) return takeFile(b.dataset.own);
   if ((b = t('[data-job]'))) { const j = b.dataset.job; if (phone() && j === JOB && !app.classList.contains('shut') && !PROG) return shut(true); if (j === 'export' && JOB === 'export' && PROG) return setProg(null); return job(j); }
