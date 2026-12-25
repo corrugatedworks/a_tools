@@ -188,6 +188,8 @@ function landmarkArea(t) {
 // A rule height for a landmark area by its kind (metres), or null.
 const AREA_H = [[/caravanserai|^han$|^inn$/, () => 9], [/mosque/, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/church|chapel|cathedral|basilica|synagogue|monastery|temple/, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
   [/tomb|hammam|bath/, () => 7], [/madrasa/, () => 9], [/palace|mansion|manor/, a => Math.min(24, Math.max(10, 6 + Math.sqrt(a) * 0.25))], [/museum|building|house/, a => Math.min(18, Math.max(8, 5 + Math.sqrt(a) * 0.15))]];
+// Small things mapped as buildings that no landmark item can mean when it stands beside them (a palace behind a newsstand).
+const MINOR = /^(kiosk|roof|carport|garage|garages|shed|hut|bridge|toilets|container)$/;
 const CHURCH = /^(church|cathedral|basilica|chapel)$/;
 const areaHeight = (kind, a) => { const r = AREA_H.find(([re]) => re.test(kind)); return r ? r[1](a) : null; };
 
@@ -223,6 +225,18 @@ function uncovered(pg, parts) {
   const f = new C.Clipper(); f.AddPaths(grow(grow(left, -0.5), 0.5), C.PolyType.ptSubject, true); f.Execute(C.ClipType.ctUnion, res, 1, 1);
   return C.JS.PolyTreeToExPolygons(res).map(e => ({ outer: clean(ring(e.outer), true), holes: e.holes.map(h => clean(ring(h), false)).filter(h => h.length >= 3) }))
     .filter(e => e.outer.length >= 3 && Math.abs(signedArea(e.outer)) - e.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0) >= 10).sort((a, b) => Math.abs(signedArea(b.outer)) - Math.abs(signedArea(a.outer)));
+}
+
+// The forecourt of a church (an atrium, a cloister): the end of its outline around an open yard that the data draws as a hole,
+// when none of its parts stands there. Two large rectangles, { court, hall }, on the two sides of the yard's inner edge; null without one.
+function forecourt(pg, parts) {
+  const yard = pg.holes.reduce((b, h) => !b || Math.abs(signedArea(h)) > Math.abs(signedArea(b)) ? h : b, null), B = yard && obb(pg.outer);
+  if (!B || Math.abs(signedArea(yard)) < 50 || !parts.length) return null;
+  const mid = r => [r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length], mp = parts.map(q => mid(q.outer)), c = mid(mp), y = mid(yard);
+  const d = [B.u, B.v].map(a => [a, (y[0] - c[0]) * a[0] + (y[1] - c[1]) * a[1]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0], n = d[0].map(v => v * Math.sign(d[1] || 1)), at = p => p[0] * n[0] + p[1] * n[1];
+  const edge = Math.min(...yard.map(at)); if (mp.some(p => at(p) > edge)) return null;
+  const o = B.c.map((v, i) => v + n[i] * (edge - at(B.c))), L = 4 * B.hl, box = k => ({ outer: [[-L, 0], [L, 0], [L, k * L], [-L, k * L]].map(([a, b]) => [o[0] - n[1] * a + n[0] * b, o[1] + n[0] * a + n[1] * b]) });
+  return { court: box(1), hall: box(-1) };
 }
 
 // Overpass JSON → [{ gid, outer, holes, z0, z1, known, est, landmark }] in local metres; ground(x, y) gives the terrain height;
@@ -278,7 +292,10 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       const pg = polys[k], onIt = CHURCH.test(pg.t.building || '') ? parts.filter(q => !(num(q.t.min_height) > 3) && inside(mid(q.outer), pg.outer)) : null, left = (onIt && uncovered(pg, onIt)) || [];
       const areaOf = e => Math.abs(signedArea(e.outer)) - e.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0), body = left.reduce((s, e) => s + areaOf(e), 0) >= pg.a / 3 ? left : [];
       if (!body.length) gone.push(pg);
-      polys.splice(k, 1, ...body.map((e, i) => ({ ...pg, ...e, body: pg.outer, bodyA: pg.a, a: areaOf(e), gid: pg.gid + (i ? 'b' + i : '') })));
+      // The galleries around a forecourt are low (8 m, as at a mosque), not as high as the body.
+      const fc = body.length ? forecourt(pg, onIt) : null, piece = (e, i) => ({ ...pg, ...e, body: pg.outer, bodyA: pg.a, a: areaOf(e), gid: pg.gid + (i ? 'b' + i : ''), ...(fc ? { split: pg.gid } : {}) });
+      const main = (fc ? uncovered(pg, [...onIt, fc.court]) : body).map(piece), low = fc && main.length ? uncovered(pg, [...onIt, fc.hall]).map((e, i) => ({ ...piece(e, 0), gid: pg.gid + 'c' + (i || ''), court: true, hall: main[0] })) : [];
+      polys.splice(k, 1, ...(main.length ? [...main, ...low] : body.map(piece)));
     }
   }
   // A mosque with no roof shape and no volumes of its own in the data gets a central dome by rule (see roofPlan).
@@ -343,7 +360,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     pg.partTop = Math.max(...inn.map(q => { const o = osmHeight(q.t, defH, floorH); return o.known ? o.h : q.domeH || 0; }));
   });
   // Each landmark item belongs to one building: the one that names it (its wikidata tag), else the one it stands in, else
-  // the nearest within 15 m. That building takes the item's height only when it has none of its own; otherwise the item
+  // the nearest within 15 m that is not a kiosk, a shelter or the like. That building takes the item's height only when it has none of its own; otherwise the item
   // adds nothing, so a landmark never lands on the building next door (a tower mapped with its height and a hotel
   // beside it raised to the tower's height). A point in a courtyard belongs to its hall, one in a part to its outline. Of
   // several shapes with the item's tag (one outline in pieces, a cathedral and its free-standing pillars) the largest takes
@@ -358,7 +375,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     if (gone.some(pg => (w.id && pg.t.wikidata === w.id) || (!named.length && inside([wx, wy], pg.outer)))) return;
     if (named.length) best = pick(named.sort((p, q) => q.a - p.a));
     else if (at.length) best = pick(at);
-    else { let bd = 15; polys.forEach(pg => { if (pg.part) return; const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; } }); }
+    else { let bd = 15; polys.forEach(pg => { if (pg.part || MINOR.test(pg.t.building || '')) return; const d = Math.min(...pg.outer.map(q => Math.hypot(q[0] - wx, q[1] - wy))); if (d < bd) { bd = d; best = pg; } }); }
     if (best) best = base(best);
     if (best && free(best) && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
   });
@@ -369,7 +386,8 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     let h = oh.h, est = null, landmark = null, towerH = null;
     // A mapped height on a church drawn by its parts is often that of its highest tower: the body between them takes it
     // only when it stays well below that tower.
-    if (pg.body && oh.known && pg.partTop && h > 0.6 * pg.partTop) { h = Math.min(areaHeight('church', pg.bodyA), 0.6 * pg.partTop); est = 'landmark rule'; landmark = t.name || null; }
+    if (pg.body && pg.court && oh.known) { h = Math.min(h, 8); est = 'landmark rule'; landmark = t.name || null; }
+    else if (pg.body && oh.known && pg.partTop && h > 0.6 * pg.partTop) { h = Math.min(areaHeight('church', pg.bodyA), 0.6 * pg.partTop); est = 'landmark rule'; landmark = t.name || null; }
     const bin = ghsl && ghsl.cls ? ghsl.cls.of(outer) : null;
     if (!oh.known && pg.court) { h = 8; est = 'landmark rule'; landmark = t.name || null; }
     else if (!oh.known && pg.domeH) { h = pg.domeH; est = 'dome rule'; }

@@ -159,6 +159,14 @@ const { open, vol } = require('./unit-mesh.js');
   ok(tall.every(b => b.height <= 32 && !b.known) && low.every(b => b.height === 24 && b.known), 'a mapped height that is the tower\'s does not lift the body of the church; a lower one is its own and is kept');
   const full = run({}, [part(20, 0, 0, 70, 40, { height: '60' })]);
   ok(full.filter(b => !b.part).length === 1 && full.find(b => !b.part).height < 20, 'parts that cover most of the outline draw the church alone, and its Wikidata height goes nowhere else');
+  // A church outline with an open yard at one end (Hagia Irene): the galleries around it are 8 m, the body stays; a yard
+  // among its parts changes nothing. Parts cover 40 × 30 of the 100 × 40 m outline.
+  const yardAt = x => F.masses({ elements: [{ type: 'relation', id: 40, tags: { type: 'multipolygon', building: 'church', name: 'Avlulu Kilise' }, members: [{ type: 'way', role: 'outer', geometry: g(0, 0, 100, 40) }, { type: 'way', role: 'inner', geometry: g(x, 10, 25, 20) }] }, part(41, 0, 5, 40, 30, { height: '35' }), part(42, 5, 10, 20, 20, { height: '40', min_height: '35' })] }, site, 200).filter(b => !b.part);
+  const court = yardAt(65), cs = court.filter(b => b.court), hs = court.filter(b => !b.court), mid = yardAt(42.5);
+  ok(cs.length === 1 && cs[0].height === 8 && near(Math.min(...cs[0].outer.map(p => p[0])), 65, 0.6) && hs.length && hs.every(b => b.height > 15 && Math.max(...b.outer.map(p => p[0])) < 65.6) && court.every(b => b.split === cs[0].split) && mid.some(b => !b.court),
+    `a church with a forecourt: galleries ${cs[0] && cs[0].height} m around the open yard, body ${hs[0] && Math.round(hs[0].height)} m`);
+  const alone = F.masses({ elements: [{ type: 'way', id: 50, tags: { building: 'yes', name: 'Saray' }, geometry: g(0, 0, 40, 30) }, { type: 'way', id: 51, tags: { building: 'kiosk', height: '3' }, geometry: g(36, -10, 3, 2) }] }, site, 200, { heritage: [{ id: 'Q5', x: 38, y: -7, height: null, name: 'Otel', kind: 'palace' }] });
+  ok(alone.find(b => b.tags.name === 'Saray').est === 'landmark rule' && alone.find(b => b.tags.building === 'kiosk').height === 3, 'a landmark point beside a kiosk belongs to the building behind it');
   const no = F.masses({ elements: [{ type: 'way', id: 30, tags: { 'building:part': 'no', height: '310', 'roof:shape': 'pyramidal' }, geometry: g(0, 0, 60, 60) }, { type: 'way', id: 31, tags: { building: 'commercial', 'building:part': 'no', height: '20' }, geometry: g(80, 0, 20, 20) }, part(32, 0, 0, 30, 60, { height: '252' })] }, site, 200);
   ok(no.length === 2 && !no.some(b => b.height === 310), 'building:part=no adds no volume of its own; a building with that tag stays a building');
 }
