@@ -86,7 +86,7 @@ async function openfreemap(q) {
   const a = areaOf(q); if (!a) throw Object.assign(new Error('no area'), { why: 'The map server did not answer.' });
   await need('utm', 'ATUtm'); await need('pmtiles', 'ATPmtiles'); await need('overture', 'ATOverture');
   if (!ofmTiles) ofmTiles = ATools.fetchJson(OFM, {}, 15000).then(j => j.tiles[0]).catch(e => { ofmTiles = null; throw e; });
-  const tpl = await ofmTiles, L = ATUtm.local(a.o), h = ATools.clampHalf(a.half) + 30, sw = L.ll(-h, -h), ne = L.ll(h, h);
+  const tpl = await ofmTiles, L = ATUtm.local(a.o), h = ATools.clampHalf(a.half, ATools.MAX_DRAWN) + 30, sw = L.ll(-h, -h), ne = L.ll(h, h);
   const tiles = ATPmtiles.cover(sw.lng, sw.lat, ne.lng, ne.lat, 14);
   if (tiles.length > 64) throw Object.assign(new Error('too many tiles'), { why: 'The area is too big for the map tiles.' });
   const want = themesOf(q), layersOf = { buildings: ['building'], transportation: ['transportation'], base: ['water', 'waterway', 'landcover', 'landuse', 'park'], places: ['poi'] };
@@ -125,7 +125,7 @@ const seaEls = (sea, id0) => sea.map((pg, k) => ({ type: 'relation', id: id0 + k
 async function overture(q, { themes = null } = {}) {
   const a = areaOf(q); if (!a) throw Object.assign(new Error('no area'), { why: 'The map server did not answer.' });
   await deps();
-  const r = await ATOverture.load(a.o, ATools.clampHalf(a.half), { themes: themes || themesOf(q), allPlaces: true });
+  const r = await ATOverture.load(a.o, ATools.clampHalf(a.half, ATools.MAX_DRAWN), { themes: themes || themesOf(q), allPlaces: true });
   // Like Overpass: only what touches the queried area (the tiles reach well beyond it).
   const L = ATUtm.local(a.o), S = L.ll(-a.half, -a.half), N = L.ll(a.half, a.half), inBox = (lat, lon) => lat >= S.lat && lat <= N.lat && lon >= S.lng && lon <= N.lng;
   r.elements = r.elements.filter(e => e.type === 'node' ? inBox(e.lat, e.lon) : (e.geometry || (e.members || []).flatMap(m => m.geometry || [])).some(g => inBox(g.lat, g.lon)));
@@ -135,7 +135,7 @@ async function overture(q, { themes = null } = {}) {
 async function mergeBuildings(j, q) {
   const a = areaOf(q); if (!a || !/"building"/.test(q)) return j;
   await deps();
-  let ov; try { ov = await ATOverture.load(a.o, ATools.clampHalf(a.half), { themes: ['buildings'] }); } catch (e) { return j; }
+  let ov; try { ov = await ATOverture.load(a.o, ATools.clampHalf(a.half, ATools.MAX_DRAWN), { themes: ['buildings'] }); } catch (e) { return j; }
   const L = ATUtm.local(a.o), cell = 50, grid = new Map(), key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
   const inside = (p, r) => { let c = false; for (let i = 0, k = r.length - 1; i < r.length; k = i++) if ((r[i][1] > p[1]) !== (r[k][1] > p[1]) && p[0] < (r[k][0] - r[i][0]) * (p[1] - r[i][1]) / (r[k][1] - r[i][1]) + r[i][0]) c = !c; return c; };
   const rings = e => (e.type === 'way' ? [e.geometry] : (e.members || []).filter(m => m.role !== 'inner').map(m => m.geometry)).filter(g => g && g.length > 3).map(g => g.map(p => L.xy(p.lat, p.lon)));
