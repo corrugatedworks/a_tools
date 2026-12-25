@@ -114,6 +114,21 @@ module.exports = async browser => {
     ok(seen.every(r => new Set(r).size === 1) && seen[0][0] !== fit && seen[1][0] !== seen[0][0] && !errs.length, `Site Model, Map / Satellite and "Drawing on top" keep the place and the zoom of the map (${seen.map(r => [...new Set(r)].join(' > ')).join(' and ')}) ${errs.join(' ')}`);
     await p.close();
   }
+  // 8d3. Out as far as the map goes, by the buttons and by the wheel, on a wide screen and on a phone, at the equator and
+  //      far north: the scale bar never reads more than 2000 km. A search and the dice still bring their place close.
+  {
+    const p = await open(), bar = () => p.evaluate(() => { const t = document.querySelector('#pick .leaflet-control-scale-line').textContent, v = parseFloat(t); return / km$/.test(t) ? v : v / 1000; });
+    const reach = [], near = [];
+    for (const [w, h] of [[1440, 800], [390, 844]]) for (const where of ['0, 10', '60, 10']) {
+      await p.setViewportSize({ width: 1440, height: 800 }); await p.waitForTimeout(500); await p.fill('#q', where); await p.press('#q', 'Enter'); await p.waitForTimeout(600); near.push(await bar()); await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400);
+      for (let i = 0; i < 16 && !await p.$('#pick .leaflet-control-zoom-out.leaflet-disabled'); i++) { await p.evaluate(() => document.querySelector('#pick .leaflet-control-zoom-out').click()); await p.waitForTimeout(350); }
+      const button = await bar(); await p.mouse.move(w > 800 ? 900 : 200, 250); for (let i = 0; i < 3; i++) { await p.mouse.wheel(0, 600); await p.waitForTimeout(400); }
+      reach.push(button, await bar());
+    }
+    await p.setViewportSize({ width: 1440, height: 800 }); await p.waitForTimeout(300); await p.click('#roll'); await p.waitForTimeout(600); near.push(await bar());
+    ok(reach.every(v => v <= 2000) && reach[0] === 2000 && near.every(v => v < 2) && !errs.length, `Site Model, the map goes out until the scale bar reads 2000 km and no further (${reach.join(', ')} km), a searched or rolled place is close (${near.join(', ')} km) ${errs.join(' ')}`);
+    await p.close();
+  }
   // 8e. The dice beside the coordinates: another of the places of the first visit, never the same one twice in a row; nothing
   //     is built; on a phone it is in the sheet, which goes down so that the place is seen.
   {

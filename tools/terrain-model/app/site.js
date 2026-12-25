@@ -36,6 +36,10 @@ export let picking = false;
 // ---------- Site picker ----------
 export const pick = ATools.baseMap('pick', [site.lat, site.lng], 14);
 pick.zoomControl.setPosition('bottomright');
+// The map goes out no further than where the scale bar reads 2000 km. The bar holds at most 160 px and takes a round length
+// from below, so those pixels must stay under 3000 km: at the equator, where they are longest, that is zoom 3.07. The next
+// step in is a whole zoom again. A pinch does not go past it either, not even for a moment.
+pick.setMinZoom(3.07); pick.options.bounceAtZoomLimits = false;
 // The map and the search say "Loading…" until the first tiles are drawn (and the search box until this script runs).
 { const wait = $('mapWait'), ready = () => { if (wait) wait.hidden = true; };
   pick.eachLayer(l => { if (l instanceof L.TileLayer) { l.once('load', ready); l.once('tileerror', () => setTimeout(ready, 2000)); } });
