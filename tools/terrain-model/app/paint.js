@@ -13,9 +13,9 @@ export const STYLE = {
   clay: { bg: '#e9e7e1', ground: '#efece6', cover: { farmland: '#ebe8e0', grass: '#e9e9e1', park: '#e6e7dd', orchard: '#e8e8de', vineyard: '#ebe7df', scrub: '#e6e6dc', wood: '#e3e4d9', wetland: '#e4e8e6', sand: '#f2efe6', sport: '#e8e9df' },
     water: '#cdd8de', waterLine: '#b3c4cd', road: '#faf9f5', roadEdge: '#d6d2c8', path: '#dcd8cf', rail: '#9b978e', contour: 'rgba(70,66,58,0.28)', index: 'rgba(70,66,58,0.55)', build: '#d8d4ca',
     house: '#fbfaf7', tree: '#f4f3ee', conifer: '#efeee8', shrub: '#f1f0ea', base: '#d9d5cc', section: '#3b3934' },
-  atlas: { bg: '#e8e6df', ground: '#f0eee6', cover: { farmland: '#ebe5cf', grass: '#e0e6cf', park: '#d4dfc2', orchard: '#d8dfbd', vineyard: '#e3dbc3', scrub: '#d2dbbb', wood: '#c1cfac', wetland: '#d2e0da', sand: '#eee4c9', sport: '#d9e3c4' },
-    water: '#b3cad8', waterLine: '#8fb0c6', road: '#ffffff', roadEdge: '#cbc5b7', path: '#cfc8b8', rail: '#8a857a', contour: 'rgba(120,98,60,0.30)', index: 'rgba(120,98,60,0.60)', build: '#cfc9bb',
-    house: '#f3f0e9', tree: '#9db08a', conifer: '#7f9a78', shrub: '#b7c39c', base: '#cfcabf', section: '#4a4337' },
+  atlas: { bg: '#e9e7e1', ground: '#e2ddd2', cover: { farmland: '#dfd9c6', grass: '#d3d8c0', park: '#c9d2b4', orchard: '#cfd5b8', vineyard: '#d8d3b9', scrub: '#ccd3b8', wood: '#bfcaab', wetland: '#c9d8d3', sand: '#eae2cc', sport: '#cdd8bb' },
+    water: '#a9c3d1', waterLine: '#7f9fb0', road: '#f7f5f0', roadEdge: '#bcb6a8', path: '#cbc5b7', rail: '#85807a', contour: 'rgba(70,66,58,0.34)', index: 'rgba(70,66,58,0.65)', build: '#d8d4ca',
+    house: '#fffefb', tree: '#a9b894', conifer: '#8a9d7e', shrub: '#bcc7a6', base: '#cfc9bd', section: '#3b3934' },
   ink: { bg: '#f1f0ec', ground: '#fbfaf7', cover: { farmland: '#fbfaf7', grass: '#fbfaf7', park: '#f4f4f1', orchard: '#f4f4f1', vineyard: '#f4f4f1', scrub: '#f1f1ee', wood: '#ececea', wetland: '#f1f3f3', sand: '#fbfaf7', sport: '#f7f7f4' },
     water: '#e3e7ea', waterLine: '#1b1b19', road: '#ffffff', roadEdge: '#1b1b19', path: '#5c5b57', rail: '#1b1b19', contour: 'rgba(27,27,25,0.35)', index: 'rgba(27,27,25,0.75)', build: '#1b1b19',
     house: '#ffffff', tree: '#ffffff', conifer: '#ffffff', shrub: '#ffffff', base: '#ffffff', section: '#1b1b19' },
@@ -25,14 +25,13 @@ STYLE.sat = { ...STYLE.atlas, contour: 'rgba(255,255,255,0.35)', index: 'rgba(25
 const TIMBER = '#c0935d';
 STYLE.wood = { bg: '#efe9df', ground: '#c79a63', cover: Object.fromEntries(Object.keys(STYLE.clay.cover).map(k => [k, TIMBER])), water: '#b2844f', waterLine: '#8a5a25', road: '#dcb987', roadEdge: '#a87b48', path: '#dcb987', rail: '#a87b48', contour: 'rgba(107,71,31,0.4)', index: 'rgba(107,71,31,0.7)', build: '#b98c57',
   house: '#e9c998', tree: '#8c6237', conifer: '#8c6237', shrub: '#8c6237', base: '#a87b48', section: '#6b471f' };
-// On the model itself: the satellite picture under Atlas, and thinner lines for the line drawing. Files keep the drawn colours.
-const PHOTO = { ...STYLE.atlas, road: 'rgba(255,255,255,0.82)', roadEdge: 'rgba(0,0,0,0)', path: 'rgba(255,255,255,0.55)', contour: 'rgba(255,255,255,0.4)', index: 'rgba(255,255,255,0.7)' };
+// On the model itself: thinner lines for the line drawing. Files keep the drawn colours.
 const LINES = { ...STYLE.ink, bg: '#ffffff', ground: '#ffffff', cover: null, water: '#eef1f3', roadEdge: 'rgba(27,27,25,0.42)', path: 'rgba(27,27,25,0.35)', rail: 'rgba(27,27,25,0.5)', contour: 'rgba(27,27,25,0.25)', index: 'rgba(27,27,25,0.42)', build: '#ffffff', tree: '#ffffff' };
 export const sty = () => STYLE[segVal('style')] || STYLE.clay;
 let asLight = false;   // a picture for a file is drawn in the light colours
 export const setLight = on => { asLight = on; };
 export const isDark = () => !asLight && document.documentElement.getAttribute('data-theme') === 'dark', lineLook = () => segVal('style') === 'ink';
-export const viewSty = () => lineLook() ? LINES : segVal('style') === 'atlas' ? { ...STYLE.atlas, tree: '#6f8a4c', conifer: '#58733f', shrub: '#8a9f63' } : sty();
+export const viewSty = () => lineLook() ? LINES : sty();
 // The view behind the model: the style's paper in the light theme, the dark view colour in the dark one.
 export const viewBg = () => isDark() ? (lineLook() ? '#1b1c1e' : getComputedStyle(document.documentElement).getPropertyValue('--map-bg').trim() || '#33312d') : viewSty().bg;
 
@@ -63,13 +62,12 @@ export const MAPS = {
   change: { title: 'Change since 2017', labels: ['New building or paving', 'Vegetation lost', 'Vegetation gained', 'Became water', 'Water receded'], ramp: ['#b8664a', '#dca97a', '#8fae7a', '#5f93ba', '#cbbd9e'] },
   burn: { title: 'Burn scars', labels: ['Low severity (dNBR 0.10–0.27)', 'Moderate-low (0.27–0.44)', 'Moderate-high (0.44–0.66)', 'High severity (> 0.66)', 'Regrowth (dNBR < −0.25)'], ramp: ['#ecd29f', '#dfa36f', '#c46b46', '#8f3b2c', '#a3c48f'] },
 };
-// The analysis ramps follow the style: Atlas and Satellite as drawn above; Clay half way to its warm grey, so the
-// maps sit quietly on the model; Ink in greys by lightness (with the class order kept).
+// The analysis ramps are drawn as above in every style but one: Ink in greys by lightness (with the class order kept).
 Object.values(MAPS).forEach(m => { if (m.ramp) m.base = m.ramp.slice(); });
 function toneHex(h, style) {
-  if (!h || style === 'atlas' || style === 'sat' || style === 'wood') return h;
+  if (!h || style !== 'ink') return h;
   const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), L = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-  const out = style === 'ink' ? c.map(() => Math.round(L * 0.92 + 18)) : c.map((v, i) => Math.round(v * 0.55 + [233, 229, 220][i] * 0.2 + L * 0.25));
+  const out = c.map(() => Math.round(L * 0.92 + 18));
   return '#' + out.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
 }
 export function styleRamps(style = segVal('style')) { Object.values(MAPS).forEach(m => { if (m.base) m.ramp = m.base.map(h => toneHex(h, style)); }); }
@@ -202,11 +200,11 @@ export function lodTris(b, low, base) {
 }
 
 // ---------- Plan painting (texture for the 3D ground and the plan PNG) ----------
-// view: for the model on the screen (the satellite picture under Atlas, the fine lines of the line drawing).
+// view: for the model on the screen (the fine lines of the line drawing).
 export function paint(px, { trees = false, buildings = true, view = false } = {}) {
   const kind = $('mapOn').value, style = segVal('style'), under = kind && style !== 'sat' ? +$('under').value / 100 : 0;
-  const photo = view && style === 'atlas' && !kind ? satImage('satlas', false) : under ? satImage('satlas') : null;
-  const st = view && lineLook() ? LINES : photo && !kind ? PHOTO : sty(), half = M.half, k = px / (2 * half), T = M.T, A = M.A;
+  const photo = under ? satImage('satlas') : null;
+  const st = view && lineLook() ? LINES : sty(), half = M.half, k = px / (2 * half), T = M.T, A = M.A;
   const c = document.createElement('canvas'); c.width = c.height = px;
   const g = c.getContext('2d');
   const X = x => (x + half) * k, Y = y => (half - y) * k;
@@ -283,8 +281,7 @@ function grain(g, W) {
 }
 const noPic = (name, e) => msg(`${name} could not be loaded.`, (e.why ? e.why + ' ' : '') + 'The picture of 10 m is shown instead, where there is one.', { warn: 1, id: 'nopic' });
 // Satellite image for the Satellite style: the Sentinel-2 scene, or the EOX cloudless 2016 mosaic (read on first use).
-// coarse: take the 10 m picture while the sharper one is missing.
-function satImage(src = $('satSrc').value, coarse = true) {
+function satImage(src = $('satSrc').value) {
   if (src === 'oam') {
     if (M.oam && M.oam.rgb) return M.oam;
     if (!M.oam) { const m0 = M; m0.oam = { loading: true }; $('status').textContent = 'Looking for an open drone or aerial image on OpenAerialMap…';
@@ -299,7 +296,7 @@ function satImage(src = $('satSrc').value, coarse = true) {
     if (M.eox && M.eox.rgb) return M.eox;
     if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(MS() / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; noPic('The satellite picture of 2016', e); }).then(() => { if (M === m0) repaint(); }); }
   }
-  return coarse && M.s2 && M.s2.rgb ? M.s2 : null;
+  return M.s2 && M.s2.rgb ? M.s2 : null;
 }
 
 // Credit of the bare-ground models the ground came from ('' for the surface tiles, credited as before).

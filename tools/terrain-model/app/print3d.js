@@ -6,7 +6,7 @@ import { spans } from './area.js';
 import { ABOUT, busyWhile, msg, result } from './frame.js';
 import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
-import { disposeGroup, finish, heavy, parts, requestRender, VX, world } from './view.js';
+import { disposeGroup, edgeLook, finish, heavy, parts, requestRender, VX, world } from './view.js';
 import * as S from './solids.js';
 import { fontAgain, frameLayout, pfontFail, pfontWait, PFONT, printFont, TREE_MIN, use } from './solids.js';
 export { printBodies, printFont, thinTrees } from './solids.js';
@@ -56,7 +56,7 @@ const ONE = [214, 210, 202];   // the print in one material
 ABOUT.print = () => [$('printPrevNote').textContent, SMALL ? `${SMALL.toLocaleString('en-US')} trees are left out, because they are too small to print at this scale.` : '',
   'The model is a closed solid in millimetres and opens in the program of your printer.', 'Each building is a solid of its own that reaches a little into the ground.', 'Roads are shallow grooves. Roads narrower than 0.4 mm are left out.', 'With several materials, water, green areas, woods, trees and the frame are separate parts, so that each can have its own colour.'];
 // Print preview: in the 3D view in place of the model, in the colours of the .3mf, or in one colour for one material.
-export function modelShow() { return { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked }; }
+export function modelShow() { return { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked, lines: edgeLook() }; }
 export function dropPrintPreview() { if (parts.print) { world.remove(parts.print); disposeGroup(parts.print); parts.print = null; } }
 document.querySelector('[data-fmt="print"]').addEventListener('click', () => setTimeout(() => { if ($('xPreview').checked) printPreview(); }));
 let shown = 0;   // the preview asked for last

@@ -203,8 +203,9 @@ const PX = { value: new THREE.Vector2(0.002, 0.002) };   // the width of that li
 export const heavy = () => !!M && M.buildings.length + M.trees.length / 3 + M.T.n * M.T.n / 100 > 8000;
 let EDGING = null;   // the edges being worked out beside the page
 export const edged = () => (EDGING ? EDGING.done.catch(() => {}) : Promise.resolve());
-export function edges() {   // the edges of the buildings and of the base, for the line drawing only
-  const L = parts.lines; L.visible = lineLook(); if (!L.visible) return;
+export const edgeLook = () => lineLook() || ['clay', 'atlas'].includes(segVal('style'));
+export function edges() {   // the edges of the buildings and of the base: thin on Clay and Atlas, stronger in the line drawing
+  const L = parts.lines, ln = lineLook(); L.visible = edgeLook() && parts.ground.visible; if (!edgeLook()) return;
   if (L.userData.of !== parts.buildings.geometry) {
     disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.45, clippingPlanes: [clip] });
     const line = pos => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); return new THREE.LineSegments(g, m); };
@@ -219,7 +220,7 @@ export function edges() {   // the edges of the buildings and of the base, for t
     }
   }
   if (L.children.length < 3) return;
-  L.children[0].visible = L.children[2].visible = parts.buildings.visible; L.children[0].material.color.set(isDark() ? 0xe9e7e2 : 0x1b1b19);
+  L.children[0].visible = L.children[2].visible = parts.buildings.visible; const m = L.children[0].material; m.opacity = ln ? 0.45 : 0.3; m.color.set(ln && isDark() ? 0xe9e7e2 : 0x1b1b19);
 }
 // Unit tree shapes: height 1, crown radius 1 (scaled per tree to r, r, h).
 function unitShapes() {
