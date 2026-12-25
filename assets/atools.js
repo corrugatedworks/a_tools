@@ -336,7 +336,8 @@
         <label for="fbMsg">Your message</label>
         <textarea id="fbMsg" name="msg" rows="5" required placeholder="What did you try? What was missing or wrong?"></textarea>
         <label for="fbMail">E-mail <span class="unit">optional, if you want an answer</span></label>
-        <input id="fbMail" name="mail" type="email" autocomplete="email">
+        <input id="fbMail" name="mail" type="email" autocomplete="email" aria-describedby="fbMailNote">
+        <p class="fb-lead" id="fbMailNote">Your e-mail address is only used to answer you, never for anything else. Feedback is delivered by <a href="https://web3forms.com" target="_blank" rel="noopener">Web3Forms</a>.</p>
         <p class="fb-note" aria-live="polite"></p>
         <div class="fb-actions"><button class="btn" value="cancel" formnovalidate>Close</button><button class="btn primary" value="send">Send</button></div>
       </form>`;
