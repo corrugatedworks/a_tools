@@ -31,7 +31,7 @@ module.exports = async browser => {
 
   // 8a2. The three rules of the shapes. A circle: the sizes are its diameter, and it is never wider than 5 km, by the sizes, by
   //      the box, by a drag, in a link or a project. A polygon and a rectangle: no sizes, their area instead, which follows
-  //      the drawing, and a warning over 25 km² that does not stop anything. The point that was clicked stays the middle when
+  //      the drawing; over 25 km² the area is shown with the reason and cannot be built. The point that was clicked stays the middle when
   //      another shape is chosen; a later click moves it. A square works as before.
   {
     const p = await open(), move = (x, y) => p.mouse.move(x, y, { steps: 3 });
@@ -57,15 +57,17 @@ module.exports = async browser => {
     await zoomOut(1); await p.click('[data-again]'); await move(900, 450); await p.mouse.down(); await move(1250, 700); const d6 = await ui(); await p.mouse.up(); await p.waitForTimeout(200); const d7 = await ui(); await p.evaluate(() => TM.setArea({ t: 'circle', r: 7000 })); const d8 = await ui();
     ok([d1, d2, d3, d4, d5, d7].every(s => s.label === 'Diameter' && s.sizes === '250,500,1000,5000' && !s.now && !s.big) && d1.a.r === 125 && d1.on === '250' && d1.r === 250 && [d2, d3, d4, d5, d7, d8].every(s => s.a.r === 2500 && s.r === 5000) && d2.on === '5000' && edge.x < e.x + 5 && d6.bar === 'Diameter: 5 km' && !d7.msg,
       `Site Model, a circle: the label says "${d1.label}", the sizes are its diameter, and the box, the point on its edge and a new drawing stop at 5 km (${[d3, d4, d7, d8].map(s => 2 * s.a.r).join(', ')} m)`);
-    // Over 25 km²: a warning, and the area is taken; 25 km² itself has none; the largest side is 10 km.
+    // Over 25 km²: said beside the area, and Build model does not build it; 25 km² itself can be built; the largest side is 10 km.
     await p.click('[data-shape="rect"]'); const w0 = await ui(); await p.fill('[data-s="w"]', '6000'); const w1 = await ui(); await p.fill('[data-s="h"]', '4000'); await p.press('[data-s="h"]', 'Enter'); const w2 = await ui(); await p.fill('[data-s="h"]', '99999'); await p.press('[data-s="h"]', 'Enter'); const w3 = await ui();
-    ok(w0.a.w === 5000 && w0.now === '25.00 km²' && !w0.big && w1.now === '30.00 km²' && /larger than 25 km².*can still build/.test(w1.big) && w2.a.w === 6000 && w2.a.h === 4000 && !w2.big && w3.a.h === 10000 && w3.h === 10000 && w3.big && !w3.busy && !w3.msg, `Site Model, a rectangle of ${w1.now} is taken with a warning beside its area ("${w1.big}"), ${w0.now} and ${w2.now} without one`);
+    const off = () => p.evaluate(() => document.getElementById('build').getAttribute('aria-disabled')), no = await off(); await p.click('#build', { force: true }); await p.waitForTimeout(300); const tried = await ui();
+    await p.evaluate(() => TM.setArea({ t: 'rect', w: 5000, h: 5000 })); const free = await off();
+    ok(w0.a.w === 5000 && w0.now === '25.00 km²' && !w0.big && w1.now === '30.00 km²' && /This is 30.00 km².*at most 25 km²/.test(w1.big) && w2.a.w === 6000 && w2.a.h === 4000 && !w2.big && w3.a.h === 10000 && w3.h === 10000 && w3.big && no === 'true' && !tried.busy && /at most 25 km²/.test(tried.msg) && free === 'false', `Site Model, a rectangle of ${w1.now} is shown with the reason ("${w1.big}") and is not built; ${w0.now} and ${w2.now} can be`);
     // A link and a project with a circle that is too wide, and a large rectangle.
     const js = await p.evaluate(() => { TM.setArea({ t: 'circle', r: 150 }); return TM.projectJson(); }); await p.close();
     const q = await open(`#at=${lat0},${lng0}&size=5000&detail=201&area=c4000`), l1 = await q.evaluate(() => ({ r: TM.area.r })); await q.close();
-    const o = await open(`#at=${lat0},${lng0}&size=5000&detail=201&area=r6000x5000`), l2 = await o.evaluate(() => ({ a: TM.area, busy: document.getElementById('build').disabled, text: document.getElementById('placeSize').textContent })); await o.close();
+    const o = await open(`#at=${lat0},${lng0}&size=5000&detail=201&area=r6000x5000`), l2 = await o.evaluate(() => ({ a: TM.area, off: document.getElementById('build').getAttribute('aria-disabled'), model: !!TM.M, note: document.getElementById('projNote').textContent, text: document.getElementById('placeSize').textContent })); await o.close();
     const j = JSON.parse(js); j.area = 'c4000'; const u = await open(), l3 = await u.evaluate(t => { TM.openProject(t); return TM.area.r; }, JSON.stringify(j)); await u.close();
-    ok(l1.r === 2500 && l3 === 2500 && l2.a.w === 6000 && !l2.busy && !errs.length, `Site Model, a link and a project with an 8 km circle open one of 5 km; a link to a rectangle of ${l2.text} opens it and waits for Build model ${errs.slice(0, 2).join(' ')}`);
+    ok(l1.r === 2500 && l3 === 2500 && l2.a.w === 6000 && l2.off === 'true' && !l2.model && /at most 25 km²/.test(l2.note) && !errs.length, `Site Model, a link and a project with an 8 km circle open one of 5 km; a link to a rectangle of ${l2.text} opens it and it cannot be built ${errs.slice(0, 2).join(' ')}`);
     // On a phone the panel is away while a polygon is drawn: the area stands under the hint, and the panel keeps Build in sight.
     const t = await open(); await t.setViewportSize({ width: 393, height: 760 }); await t.waitForTimeout(400); await t.click('#size [data-v="more"]'); const fits = [], fit = () => t.evaluate(() => { const b = document.getElementById('build').getBoundingClientRect(), s = document.getElementById('start'); return [b.bottom <= innerHeight + 4, s.scrollWidth <= s.clientWidth, document.getElementById('sizeL').getBoundingClientRect().width > 20]; });
     for (const k of ['circle', 'rect']) { await t.click(`[data-shape="${k}"]`); await t.waitForTimeout(300); fits.push(await fit()); } await t.click('[data-shape="poly"]'); await t.waitForTimeout(400); for (const [x, y] of [[100, 250], [300, 250], [300, 450]]) { await t.mouse.click(x, y); await t.waitForTimeout(350); }

@@ -2,7 +2,7 @@
 import './laser.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, AREA, fitMap, M, PRINT, rad, segVal, setArea, setSite, site, SIZE } from './site.js';
-import { decode, encode, extentOf, inCut } from './area.js';
+import { decode, encode, extentOf, inCut, m2, sized, tooBig } from './area.js';
 import { build, setPin } from './build.js';
 import { ensureExtra } from './paint.js';
 import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, setDay, updateSun, useSun, VX } from './view.js';
@@ -272,6 +272,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     PRINT.clear(); (P.print || []).forEach(id => PRINT.add(String(id))); laserInfo();
     setPin(P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null);
     buildSum();
+    if (tooBig(AREA)) { $('projNote').textContent = `${note} Its area is ${sized(m2(AREA))} and a model can be at most 25 km², so make the area smaller to build it.`; msg(`This area is ${sized(m2(AREA))}.`, 'A model can be at most 25 km². Make the area smaller to build it.', { warn: 1, id: 'area' }); return; }
     if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; msg(`This link opens ${P.site.name || 'a site'} (${sizeText()}).`, 'The area is large, so it does not start by itself. Press "Build model" to start.', { ic: 'info', ms: 12000 }); return; }
     $('projNote').textContent = `${note} The model is being built again with today\'s data${P.data && P.data.s2 ? ` and the same satellite pictures (${P.data.s2.split('_')[2] || P.data.s2})` : ''}.`;
     await build();

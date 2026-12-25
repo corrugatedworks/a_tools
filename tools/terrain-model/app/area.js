@@ -1,9 +1,10 @@
 // Site Model: the area that is built when it is not a plain square: a circle, a polygon or a rectangle. The data is loaded
 // for the square around it, then everything in the model is cut to its outline. The list of parts is in ../app.js.
 // A shape is { t: 'circle', r }, { t: 'rect', w, h } or { t: 'poly', p: [[x, y], …] }, in metres around the site.
-// A circle is at most MAX metres across, like the square; a polygon or a rectangle may be larger (ATools.MAX_DRAWN is half of
-// it), and from BIG square metres on the page says what that means (draw.js).
+// A circle is at most MAX metres across, like the square; a polygon or a rectangle may be wider (ATools.MAX_DRAWN is half of
+// it), but none may hold more than BIG square metres: such a shape is shown with its area and is not built.
 export const MIN = 50, MAX = 5000, BIG = 25e6;
+export const tooBig = a => !!a && m2(a) >= BIG + 5000;   // from 25.01 km², as the page writes it
 export const capped = a => (a && a.t === 'circle' && a.r > MAX / 2 ? { ...a, r: MAX / 2 } : a);
 export const ringOf = a => !a ? null : a.t === 'circle' ? Array.from({ length: 96 }, (_, i) => [a.r * Math.cos(i * Math.PI / 48), a.r * Math.sin(i * Math.PI / 48)])
   : a.t === 'rect' ? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x * a.w / 2, y * a.h / 2]) : a.p;

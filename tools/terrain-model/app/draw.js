@@ -3,7 +3,7 @@
 // of a polygon are clicked. The shapes themselves are in area.js. The list of parts is in ../app.js.
 import './files.js';   // first, so that the parts run in the order of ../app.js
 import { app, clearMsg, ic, msg, phone, shut } from './frame.js';
-import { BIG, boundsOf, crosses, dist, extentOf, m2, MAX, MIN, problem, ringOf, sized } from './area.js';
+import { boundsOf, crosses, dist, extentOf, m2, MAX, MIN, problem, ringOf, sized, tooBig } from './area.js';
 import { $, AREA, centre, drawing, fitMap, M, marker, pick, setArea, setDrawing, setSite, SIZE, site, square } from './site.js';
 
 let pts = [], line = null, dots = [], handles = [], was = '', side = 1000;   // side: of the last square, for the way back to it
@@ -35,11 +35,11 @@ function shapeUi() {
 // g: the shape as it is drawn now.
 function live(g = drawing === 'poly' ? (pts.length > 2 ? { t: 'poly', p: pts } : null) : AREA) {
   const cur = kind(), free = cur === 'poly' || cur === 'rect'; if (g && g.t !== cur) g = null;
-  const cross = !!g && g.t === 'poly' && crosses(g.p), a = g && !cross ? m2(g) : 0, big = free && a > BIG;
+  const cross = !!g && g.t === 'poly' && crosses(g.p), a = g && !cross ? m2(g) : 0, big = free && !cross && tooBig(g);
   $('areaNow').hidden = !free; $('areaNow').textContent = cross ? 'The sides cross each other.' : g ? sized(a) : 'It shows here from the third corner on.'; $('areaNow').classList.toggle('none', cross || !g);
-  $('areaBig').hidden = !big; if (big && !$('areaBig').firstChild) $('areaBig').innerHTML = ic('warn') + '<span>This is larger than 25 km². You can still build it, but it takes longer and the files are large.</span>';
+  $('areaBig').hidden = !big; if (big) $('areaBig').innerHTML = ic('warn') + `<span>This is ${sized(a)}. A model can be at most 25 km², so make the area smaller to build it.</span>`;
   if (g) for (const i of $('shapeBox').querySelectorAll('[data-s]')) if (i !== document.activeElement) i.value = Math.round(i.dataset.s === 'r' ? 2 * g.r : g[i.dataset.s]);
-  const n = $('drawNow'); if (n) { n.textContent = cross ? 'The sides cross each other.' : !g ? '' : g.t === 'circle' ? `Diameter: ${dist(2 * g.r)}` : `Area: ${sized(a)}${big ? '. This is larger than 25 km², so it takes longer to build.' : ''}`; n.classList.toggle('warnt', big); }
+  const n = $('drawNow'); if (n) { n.textContent = cross ? 'The sides cross each other.' : !g ? '' : g.t === 'circle' ? `Diameter: ${dist(2 * g.r)}` : `Area: ${sized(a)}${big ? '. That is more than 25 km², so it cannot be built.' : ''}`; n.classList.toggle('warnt', big); }
 }
 // Another shape starts around the chosen point, as wide as the area is now. A polygon has no size of its own: its corners are
 // clicked, and the chosen point shows on the map meanwhile.

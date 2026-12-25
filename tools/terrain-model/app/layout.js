@@ -1,6 +1,6 @@
 // Site Model: the four steps (Place, Explore, Report, Export), the layers, the default view, and the start. The list of parts is in ../app.js.
 import './draw.js';   // first, so that the parts run in the order of ../app.js
-import { areaText, CUT, encode, spans } from './area.js';
+import { areaText, CUT, encode, spans, tooBig } from './area.js';
 import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
@@ -111,7 +111,8 @@ export const eta = () => SIZE > 3500 ? ['about 2 minutes', 120] : SIZE > 1400 ? 
 export function buildState() {
   const b = $('build'), done = !!M && builtSig != null, dirtySig = done && buildSig() !== builtSig, back = done && !dirtySig;
   $('buildLabel').textContent = !done ? 'Build model' : back ? 'Back to the model' : placeSig() === builtPlace ? 'Build again' : 'Build the new place';
-  $('buildSum').textContent = back ? '' : eta()[0]; $('buildAgain').hidden = !back;
+  const over = tooBig(AREA); b.setAttribute('aria-disabled', over);   // a press says why (build)
+  $('buildSum').textContent = back || over ? '' : eta()[0]; $('buildAgain').hidden = !back;
   const kept = done && ED.h.size && placeSig() !== builtPlace && !sameSite(ED.site, site); $('buildWarn').hidden = !kept; if (kept) $('buildWarn').textContent = `If you build the new place, you lose the ${ED.h.size === 1 ? 'height you changed on 1 building' : `heights you changed on ${ED.h.size} buildings`}.`;
   b.classList.toggle('pri', !back); b.classList.toggle('qt', back); b.classList.toggle('dirty', dirtySig);
 }
