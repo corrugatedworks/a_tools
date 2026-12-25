@@ -65,6 +65,10 @@ const { open, vol } = require('./unit-mesh.js');
   const withRoofs = F.roofs(m2, { floorH: 3, guess: false });
   const cami = m2.find(b => b.tags.name === 'Plain Cami'), flatM = m2.find(b => b.tags['roof:shape'] === 'flat'), noRel = m2.find(b => b.tags.building === 'mosque' && !b.tags.religion);
   ok(cami && cami.roof && cami.roof.kind === 'dome' && cami.roof.guessed && cami.lod2 && !flatM.roof && !noRel.roof, `a plain square mosque gets a dome by rule (rise ${cami && cami.roof && cami.roof.h.toFixed(1)} m), flagged guessed; others stay as mapped`);
+  // The dome of a whole building is never as wide as the building, nor higher than its walls; a round outline is all dome.
+  const sqr = [[-10, -8], [10, -8], [10, 8], [-10, 8]], rnd = [...Array(16)].map((_, i) => [9 * Math.cos(i * Math.PI / 8), 9 * Math.sin(i * Math.PI / 8)]), plan = (outer, tags, h, more = {}) => F.roofPlan({ outer, holes: [], tags, zm: 0, z1: h, ...more }, 3);
+  const bath = plan(sqr, { building: 'yes', amenity: 'public_bath', 'roof:shape': 'dome', 'building:levels': '1' }, 3), low = plan(sqr, { building: 'mosque' }, 6, { domeRule: true }), tomb = plan(rnd, { building: 'yes', 'roof:shape': 'dome' }, 14);
+  ok(bath.domeR < 6 && bath.roofH < 3 && bath.wallH === 3 && low.domeR < 6 && low.roofH < low.wallH && tomb.domeR > 8.5 && tomb.roofH > 8, `domes fit their building: a bath of 3 m gets ${bath.roofH.toFixed(1)} m of dome, ${(2 * bath.domeR).toFixed(1)} m wide on 16 m, a low mosque ${low.roofH.toFixed(1)} m on walls of ${low.wallH.toFixed(1)} m, a round tomb is all dome`);
   // Monuments: a height in the data makes an obelisk, none a small marker; nothing on a footprint.
   const mon = LA.parse({ elements: [{ type: 'node', id: 5, lat: site.lat, lon: site.lng, tags: { historic: 'monument', height: '25', name: 'Test Anıtı' } }, { type: 'node', id: 6, lat: site.lat + 0.001, lon: site.lng, tags: { historic: 'memorial', memorial: 'plaque' } }, { type: 'node', id: 7, lat: site.lat + 0.002, lon: site.lng, tags: { historic: 'monument' } }] }, site, 400);
   const ms3 = LA.spireSolids(mon, [], [], flat);
@@ -136,4 +140,33 @@ const { open, vol } = require('./unit-mesh.js');
   ok(kule.height === 62.6 && otel.est !== 'wikidata' && otel.height < 30 && han.est === 'wikidata' && han.height === 15 && next.est !== 'wikidata',
     `landmark twins: the tower keeps its own ${kule.height} m and the hotel beside it stays ${otel.height} m (${otel.est}); an item named by a wikidata tag goes to that building (${han.height} m), not to the one its point falls in`);
   ok(ch && ch.height <= 18 && ch.towerH === 60, `a church outline with a dome part keeps below it (${ch && Math.round(ch.height)} m), its 60 m Wikidata height goes to the towers`);
+}
+
+// Tall landmarks mapped by their parts. A church outline split into several open member ways (Sagrada Família) is one
+// outline, not a sliver for each way; its Wikidata height stays with its towers and never lands on a pillar of the same
+// relation; what the parts leave open stays as a low body. building:part=no (the Shard's outline) is no volume.
+{
+  const site = { lat: 41.4036, lng: 2.1744 }, P = ([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }), g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(P);
+  const ring = [[0, 0], [60, 0], [90, 0], [90, 40], [40, 40], [0, 40], [0, 0]].map(P), part = (id, x, y, w, h, tags) => ({ type: 'way', id, tags: { 'building:part': 'yes', ...tags }, geometry: g(x, y, w, h) });
+  const church = (tags, pillar) => ({ type: 'relation', id: 1, tags: { type: 'multipolygon', building: 'church', name: 'Bazilika', wikidata: 'Q1', ...tags }, members: [...(pillar ? [g(-8, 0, 2, 2)] : []), ring.slice(0, 3), ring.slice(4).reverse(), ring.slice(2, 5)].map(geometry => ({ type: 'way', role: 'outer', geometry })) });
+  const run = (tags, parts) => F.masses({ elements: [church(tags, true), ...parts] }, site, 200, { heritage: [{ id: 'Q1', x: 45, y: 20, height: 172.5, name: 'Bazilika', kind: 'church' }] });
+  // Stacked parts count more than once: 30 × 40 m five times over is 1.7 times the outline, and leaves two thirds of it open.
+  const stack = [170, 150, 130, 110, 100].map((h, i) => part(10 + i, 30, 0, 30, 40, { height: '' + h })), ms = run({}, stack), body = ms.filter(b => !b.part), ar = b => Math.abs(F.signedArea(b.outer));
+  const pillar = body.find(b => ar(b) < 5), rest = body.filter(b => b !== pillar);
+  ok(body.length === 3 && pillar.height < 20 && rest.every(b => near(ar(b), 1200, 20) && b.est === 'landmark rule' && b.height >= 20 && b.height <= 32) && new Set(ms.map(b => b.gid)).size > 2,
+    `a church outline in three ways: one body around its towers (${rest.map(b => Math.round(ar(b)) + ' m², ' + Math.round(b.height) + ' m').join('; ')}), its pillar ${pillar && pillar.height} m, nothing at the 172.5 m of its tower`);
+  const tall = run({ height: '172' }, stack).filter(b => !b.part && ar(b) > 5), low = run({ height: '24' }, stack).filter(b => !b.part && ar(b) > 5);
+  ok(tall.every(b => b.height <= 32 && !b.known) && low.every(b => b.height === 24 && b.known), 'a mapped height that is the tower\'s does not lift the body of the church; a lower one is its own and is kept');
+  const full = run({}, [part(20, 0, 0, 70, 40, { height: '60' })]);
+  ok(full.filter(b => !b.part).length === 1 && full.find(b => !b.part).height < 20, 'parts that cover most of the outline draw the church alone, and its Wikidata height goes nowhere else');
+  // A church outline with an open yard at one end (Hagia Irene): the galleries around it are 8 m, the body stays; a yard
+  // among its parts changes nothing. Parts cover 40 × 30 of the 100 × 40 m outline.
+  const yardAt = x => F.masses({ elements: [{ type: 'relation', id: 40, tags: { type: 'multipolygon', building: 'church', name: 'Avlulu Kilise' }, members: [{ type: 'way', role: 'outer', geometry: g(0, 0, 100, 40) }, { type: 'way', role: 'inner', geometry: g(x, 10, 25, 20) }] }, part(41, 0, 5, 40, 30, { height: '35' }), part(42, 5, 10, 20, 20, { height: '40', min_height: '35' })] }, site, 200).filter(b => !b.part);
+  const court = yardAt(65), cs = court.filter(b => b.court), hs = court.filter(b => !b.court), mid = yardAt(42.5);
+  ok(cs.length === 1 && cs[0].height === 8 && near(Math.min(...cs[0].outer.map(p => p[0])), 65, 0.6) && hs.length && hs.every(b => b.height > 15 && Math.max(...b.outer.map(p => p[0])) < 65.6) && court.every(b => b.split === cs[0].split) && mid.some(b => !b.court),
+    `a church with a forecourt: galleries ${cs[0] && cs[0].height} m around the open yard, body ${hs[0] && Math.round(hs[0].height)} m`);
+  const alone = F.masses({ elements: [{ type: 'way', id: 50, tags: { building: 'yes', name: 'Saray' }, geometry: g(0, 0, 40, 30) }, { type: 'way', id: 51, tags: { building: 'kiosk', height: '3' }, geometry: g(36, -10, 3, 2) }] }, site, 200, { heritage: [{ id: 'Q5', x: 38, y: -7, height: null, name: 'Otel', kind: 'palace' }] });
+  ok(alone.find(b => b.tags.name === 'Saray').est === 'landmark rule' && alone.find(b => b.tags.building === 'kiosk').height === 3, 'a landmark point beside a kiosk belongs to the building behind it');
+  const no = F.masses({ elements: [{ type: 'way', id: 30, tags: { 'building:part': 'no', height: '310', 'roof:shape': 'pyramidal' }, geometry: g(0, 0, 60, 60) }, { type: 'way', id: 31, tags: { building: 'commercial', 'building:part': 'no', height: '20' }, geometry: g(80, 0, 20, 20) }, part(32, 0, 0, 30, 60, { height: '252' })] }, site, 200);
+  ok(no.length === 2 && !no.some(b => b.height === 310), 'building:part=no adds no volume of its own; a building with that tag stays a building');
 }

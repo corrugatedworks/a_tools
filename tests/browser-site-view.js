@@ -17,11 +17,12 @@ module.exports = async ({ ctx, p }) => {
     // View cube, names at a fixed screen size, what is under a click, and measuring between two points.
     const vc = await p.evaluate(async () => {
       const out = {}, cube = document.getElementById('cube'), wait = ms => new Promise(r => setTimeout(r, ms));
-      cube.querySelector('[data-face="n"]').click(); await wait(150);
-      const o = TM.camera.position.clone().sub(TM.controls.target); out.n = o.y > 0 && Math.abs(o.x) < 1 && Math.abs(o.z) < 1;
-      cube.querySelector('[data-face="top"]').click(); await wait(150);
+      const press = async d => { const q = TM.cubePoint(d); for (const t of ['pointerdown', 'pointerup']) { const e = new PointerEvent(t, { clientX: q[0], clientY: q[1], pointerId: 1, bubbles: true, button: 0, pointerType: 'mouse' }); cube.setPointerCapture = () => {}; cube.dispatchEvent(e); } await wait(700); };
+      await press([0, 0, 1]);
       const o2 = TM.camera.position.clone().sub(TM.controls.target); out.top = o2.z > 0 && Math.hypot(o2.x, o2.y) < o2.z * 0.01;
-      document.getElementById('viewReset').click(); const l = document.getElementById('sLabels'); l.checked = true; l.dispatchEvent(new Event('change')); await wait(150);
+      await press([0, 1, 1]); const oe = TM.camera.position.clone().sub(TM.controls.target).normalize(); out.edge = oe.y > 0.6 && oe.z > 0.6; await press([0, 1, 0]);
+      const o = TM.camera.position.clone().sub(TM.controls.target); o.normalize(); out.n = o.y > 0 && Math.abs(o.x) < 0.01 && Math.abs(o.z) < 0.02;
+      document.getElementById('viewHome').click(); const l = document.getElementById('sLabels'); l.checked = true; l.dispatchEvent(new Event('change')); await wait(700);
       return out;
     });
     // Place names: 40 made-up places crowd the middle (and three stand outside the square); the names drawn never
@@ -35,23 +36,24 @@ module.exports = async ({ ctx, p }) => {
       const svg = TM.planSvg(), lay = (svg.match(/<g id="Labels"[^>]*>([\s\S]*?)<\/g>\n/) || [])[1] || '';
       return { n: N.length, lap, inside: N.every(n => Math.abs(n.x) <= half && Math.abs(n.y) <= half), out: N.some(n => /^Outside/.test(n.name)), t1: N.filter(n => n.t === 1).length, t3: N.filter(n => n.t === 3).length,
         h: N.length && Math.round((N[0].box[3] - N[0].box[1]) * 10) / 10, first: N.length && N[0].name,
-        svgHalo: /<text[^>]*stroke="#ffffff"[^>]*paint-order="stroke"[^>]*>Place/.test(lay), svgLeads: (lay.match(/<path d="M[^"]*L[^"]*" fill="none" stroke="#1b1b19"/g) || []).length, svgTexts: (lay.match(/<text/g) || []).length }; });
+        svgHalo: /<text[^>]*stroke="#ffffff"[^>]*paint-order="stroke"[^>]*>Place/.test(lay), svgLeads: (lay.match(/<path|<circle/g) || []).length, svgTexts: (lay.match(/<g /g) || []).length,
+        houses: TM.parts.labels.children.length ? TM.parts.labels.children[0].geometry.attributes.position.count : 0, svgHouses: (svg.match(/fill-rule="evenodd" fill="#8cc2c3"/g) || []).length }; });
     const labPx = () => p.evaluate(f => { const n = TM.names.find(m => m.name === f); return n ? Math.round((n.box[3] - n.box[1]) * 10) / 10 : 0; }, nm.first);
     const cv = await (await p.$('#stage canvas')).boundingBox(), px1 = await labPx();
     await p.mouse.move(cv.x + cv.width / 2, cv.y + cv.height / 2); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(120); }
     await p.waitForTimeout(300); const px2 = await labPx();
-    await p.evaluate(() => document.getElementById('viewReset').click()); await p.waitForTimeout(200);
+    await p.evaluate(() => document.getElementById('viewAll').click()); await p.waitForTimeout(700);
     await p.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6); await p.waitForTimeout(500);
     const info = await p.evaluate(() => !document.getElementById('vInfo').hidden && document.getElementById('vInfo').innerText);
     await p.click('#measureBtn'); await p.mouse.click(cv.x + cv.width * 0.4, cv.y + cv.height * 0.6); await p.waitForTimeout(150); await p.mouse.click(cv.x + cv.width * 0.6, cv.y + cv.height * 0.5); await p.waitForTimeout(300);
     await p.evaluate(() => { TM.M.places = TM.M.places.filter(q => !/^(Place|Outside) \d/.test(q.name)); TM.requestRender(); });
-    ok(nm.n >= 5 && nm.n <= 16 && !nm.lap && nm.inside && !nm.out && nm.t1 >= nm.t3 && nm.svgHalo && nm.svgLeads >= 5 && nm.svgLeads === nm.svgTexts && nm.svgTexts < 43,
-      `Site Model names: ${nm.n} of ${keepPlaces + 43} drawn (cap 16), none overlap (${!nm.lap}), only inside the square (${nm.inside}, ${!nm.out}), big ones first (${nm.t1} tier 1, ${nm.t3} tier 3); the plan SVG's Labels layer has ${nm.svgTexts} names with a white halo (${nm.svgHalo}) and ${nm.svgLeads} leaders`);
-    const ms = await p.evaluate(() => [TM.lastMeasure, document.getElementById('vInfo').innerText, (() => { const a = document.getElementById('vInfo').getBoundingClientRect(), c = document.getElementById('results').getBoundingClientRect(); return a.right <= c.left; })()]);
+    ok(nm.n >= 5 && nm.n <= 16 && !nm.lap && nm.inside && !nm.out && nm.t1 >= nm.t3 && nm.svgHalo && nm.svgLeads === 0 && nm.svgTexts >= 5 && nm.svgTexts < 43 && nm.houses > 0 && nm.svgHouses > 0,
+      `Site Model names: ${nm.n} of ${keepPlaces + 43} drawn (cap 16), none overlap (${!nm.lap}), only inside the square (${nm.inside}, ${!nm.out}), big ones first (${nm.t1} tier 1, ${nm.t3} tier 3); the plan SVG's Labels layer has ${nm.svgTexts} names with a white halo (${nm.svgHalo}), no line or dot; the named buildings are coloured in the view and in the plan (${nm.svgHouses})`);
+    const ms = await p.evaluate(() => [TM.lastMeasure, document.getElementById('vInfo').innerText, (() => { const a = document.getElementById('vInfo').getBoundingClientRect(), c = document.getElementById('stage').getBoundingClientRect(); return a.left >= c.left && a.right <= c.right; })()]);
     await p.click('#measureBtn');
-    ok(vc.n && vc.top && px1 >= 18 && px1 <= 26 && (px2 === 0 || Math.abs(px2 - px1) <= 0.5) && /m tall|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
-      `Site Model viewer: the view cube looks from the north and from the top, names stay ${px1} px tall when zooming in (${px2} px, 0 if gone from the view), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, beside the card ${p.errs.slice(0, 2).join(' ')}`);
-    await p.evaluate(() => document.getElementById('viewReset').click());
+    ok(vc.n && vc.top && vc.edge && px1 >= 14 && px1 <= 48 && (px2 === 0 || Math.abs(px2 - px1) <= 0.5) && /The height|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
+      `Site Model viewer: the view cube looks from the top, from an edge and from the north, names stay ${px1} px tall when zooming in (${px2} px, 0 if gone from the view), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, inside the view ${p.errs.slice(0, 2).join(' ')}`);
+    await p.evaluate(() => document.getElementById('viewHome').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
     // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.
     await p.evaluate(() => {
@@ -66,7 +68,7 @@ module.exports = async ({ ctx, p }) => {
         const rgb = new Uint8ClampedArray(N * 4).fill(140);
         return ATSentinel.indices({ id: 'fake', date: old ? '2017-07-01' : winter ? '2026-01-10' : '2026-07-01', cloud: 0, siteCloud: 0, n, step: 2 * half / n, half, b, scl: new Uint8Array(N).fill(4), rgb });
       };
-      document.getElementById('build').click();
+      document.getElementById('buildAgain').click();
     });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build 2: ' + e.message));
     const s2maps = await p.evaluate(async () => {
@@ -131,15 +133,15 @@ module.exports = async ({ ctx, p }) => {
       await TM.build();
       document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k="slope"]').click();
       const c = TM.camera, t = TM.controls.target; c.position.set(t.x + 900, t.y - 400, t.z + 600); TM.controls.update();
-      await wait(600); const auto = location.hash;
-      document.getElementById('share').click(); await wait(300);
-      return { url: location.href, auto, toast: document.getElementById('atToast').textContent, cam: c.position.toArray(), half: TM.M.half };
+      for (let i = 0; i < 60 && !(/mapOn=slope/.test(location.hash) && /cam=/.test(location.hash)); i++) await wait(100); const auto = location.hash;   // it follows by itself, before Share
+      document.querySelector('[data-do=share]').click(); await wait(100); document.querySelector('[data-do=link]').click(); for (let i = 0; i < 50 && !/not in the link/.test(document.getElementById('msg').textContent); i++) await wait(100);
+      return { url: location.href, auto, toast: document.getElementById('msg').textContent, cam: c.position.toArray(), half: TM.M.half };
     }, [lat0 + 0.002, lng0 + 0.002]);
     await p.goto(shared.url.replace('index.html#', 'index.html?link#'));   // a full load of the copied address
     await p.waitForFunction(() => window.TM && TM.M && !TM.applying, null, { timeout: 120000 }).catch(e => p.errs.push('link: ' + e.message));
     const opened = await p.evaluate(() => ({ lat: TM.M.site.lat, lng: TM.M.site.lng, size: 2 * TM.M.half, mapOn: document.getElementById('mapOn').value, row: (document.querySelector('#glList .gl-row.on') || {}).dataset?.k, cInt: document.getElementById('cInt').value, style: document.querySelector('#style button.on').dataset.v, cam: TM.camera.position.toArray(), hash: location.hash, note: document.getElementById('projNote').textContent }));
     const camOff = Math.max(...opened.cam.map((v, i) => Math.abs(v - shared.cam[i])));
-    ok(/mapOn=slope/.test(shared.auto) && /cam=/.test(shared.auto) && /Link copied|Copy the address/.test(shared.toast) && /not in the link/.test(shared.toast), `Site Model: the address follows the layer and the camera, and Share copies it (${shared.url.length} characters) "${shared.toast.slice(0, 40)}"`);
+    ok(/mapOn=slope/.test(shared.auto) && /cam=/.test(shared.auto) && /link is copied|Copy the address/.test(shared.toast) && /not in the link/.test(shared.toast), `Site Model: the address follows the layer and the camera, and Share copies it (${shared.url.length} characters) "${shared.toast.slice(0, 40)}"`);
     ok(Math.abs(opened.lat - (lat0 + 0.002)) < 1e-5 && Math.abs(opened.lng - (lng0 + 0.002)) < 1e-5 && opened.size === 1000 && opened.mapOn === 'slope' && opened.row === 'slope' && opened.cInt === '2' && opened.style === 'atlas' && camOff < 0.2 && /shared link/.test(opened.note), `Site Model: a shared link opens in a fresh load to the same site, size, layer, settings and view (camera within ${camOff.toFixed(2)} m) ${JSON.stringify({ ...opened, cam: undefined, hash: undefined })}`);
     // Links carry the detail level; one from before Fine was the default has none and keeps its Standard grid.
     await p.waitForTimeout(1000);   // the page writes its own address 0.4 s after the link has opened

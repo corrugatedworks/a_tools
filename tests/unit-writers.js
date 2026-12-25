@@ -56,6 +56,25 @@ ok(counts.length >= 2 && counts.every(c => c <= 32767) && /INSERT\n8\nVegetation
   const L8 = [[0, 0], [30, 0], [30, 8], [8, 8], [8, 30], [0, 30]], rp = LZ.roomPoint(L8), h8 = LZ.fitH('123', rp.d), strokes = LZ.strokeText('123', rp.at[0], rp.at[1], h8);
   const turned = EX.turnPiece({ outer: L8, holes: [], nums: [{ text: '7', at: [4, 4], h: 1 }] }, Math.PI / 2);
   ok(h8 > 1 && h8 <= 1.6 && strokes.every(l => l.every(q => TR.inside(q, L8))) && Math.abs(turned.nums[0].a - Math.PI / 2) < 1e-9, `numbers: "123" fits inside an L-shaped piece at ${h8.toFixed(2)} mm (room ${rp.d.toFixed(1)} mm), and turns with its piece`);
+  // Clipper with the quicker lists (quicken in laser.js) against a copy as it is published: random shapes with many points
+  // at the same height, flat edges and shared corners, some with open lines, trees and offsets. Every number is the same.
+  {
+    const one = [{ outer: [[0, 0], [9, 0], [9, 9]], holes: [] }]; LZ.intersect(one, one);   // the first use changes the library
+    const id = require.resolve('clipper-lib'); delete require.cache[id]; const slow = require('clipper-lib'), fast = ctx.ClipperLib; let seed = 7, same = 0, threw = 0, n = 0;
+    const rnd = m => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * m); };
+    const shape = (R, k) => { const x = rnd(R), y = rnd(R); return rnd(3) ? Array.from({ length: k }, () => ({ X: x + rnd(R / 2), Y: y + rnd(R / 2) })) : [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => ({ X: x + u * (2 + Math.round(R / 5)), Y: y + v * (2 + Math.round(R / 7)) })); };
+    const run = (C, o) => { try {
+      if (o.kind === 3) { const co = new C.ClipperOffset(2, 0.25), out = []; co.AddPaths(o.a, o.join, C.EndType.etClosedPolygon); co.Execute(out, o.d); return JSON.stringify(out); }
+      const c = new C.Clipper(o.simple ? C.Clipper.ioStrictlySimple : 0); c.AddPaths(o.a, 0, o.kind !== 2); c.AddPaths(o.b, 1, true);
+      if (!o.kind) { const out = []; c.Execute(o.op, out, o.f, o.g); return JSON.stringify(out); }
+      const t = new C.PolyTree(), walk = q => q.Childs().map(h => [h.Contour(), h.IsHole(), walk(h)]); c.Execute(o.op, t, o.f, o.g); return JSON.stringify(walk(t));
+    } catch (e) { return 'threw'; } };
+    for (let i = 0; i < 4000; i++) {
+      const R = [12, 60, 1000, 200000][i % 4], many = () => Array.from({ length: 1 + rnd(6) }, () => shape(R, 3 + rnd(9))), o = { kind: rnd(4), a: many(), b: many(), op: rnd(4), f: rnd(2), g: rnd(2), simple: !rnd(6), join: rnd(3), d: (rnd(2) ? 1 : -1) * R / 20 };
+      const u = run(slow, o); if (u === 'threw') { threw++; continue; } n++; if (u === run(fast, o)) same++;
+    }
+    ok(fast.quick && !slow.quick && n > 3500 && same === n, `Clipper with quicker lists: ${same} of ${n} random cases give the same numbers as the published library (it stops with an error in ${threw} more)`);
+  }
   // Contours and buildings: behind a building where the plate allows it, in front where it would break; 3 between cut lines.
   {
     const sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], base = [{ outer: sq(-100, -100, 200, 200), holes: [] }];

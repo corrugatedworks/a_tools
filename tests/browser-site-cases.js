@@ -34,7 +34,7 @@ module.exports = async browser => {
     // A building whose roof is clear on the screen (left of the card), and the click lands on it. The made-up buildings
     // change from run to run and may overlap, and a notice may cover some: such places are passed over.
     const pick = skip => p.evaluate(skip => {
-      const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = document.getElementById('results').getBoundingClientRect(), vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
+      const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = { left: innerWidth }, vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
       const list = M.buildings.filter(b => TM.editable(b) && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
       for (const b of list) {
         const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], s = new V(c[0], c[1], (b.z0 - M.zRef) * vx + (b.z1 - b.z0)).project(TM.camera);
@@ -44,19 +44,19 @@ module.exports = async browser => {
       }
       return null;
     }, skip);
-    // Laser, some buildings 3D printed: Pick buildings to print, a click puts one in (a blue outline, the count), the
+    // Laser, some buildings 3D printed: Choose the buildings, a click puts one in (a blue outline, the count), the
     // .stl holds it, the building sheets leave it out, the project keeps it; Esc ends picking (then back to plain laser-cut layers).
     await p.evaluate(() => { const s = document.getElementById('lMake'); s.value = 'mixed'; s.dispatchEvent(new Event('change')); document.getElementById('lPick').click(); });
     const pc = await pick([]); if (pc) { await p.mouse.click(pc.x, pc.y); await p.waitForTimeout(400); }
     const pk = await p.evaluate(async () => {
       const B = TM.blockSheets(), stl = TM.blockStl(), F = await TM.laserFiles('svg');
-      return { pr: TM.print.length, n: document.getElementById('lPickN').textContent, outline: TM.pickLayer.children.length, sel: !!TM.SEL, hint: document.getElementById('viewHint').textContent,
+      return { pr: TM.print.length, n: document.getElementById('lPickN').textContent, outline: TM.pickLayer.children.length, sel: !!TM.SEL, hint: document.getElementById('msg').textContent,
         pieces: B.sheets.reduce((a, s) => a + s.items.length, 0), want: B.blocks.filter(x => !x.print).reduce((a, x) => a + x.layers, 0), printed: new Set(B.blocks.filter(x => x.print).map(x => x.b.gid)).size,
         stl: stl.byteLength || stl.length, files: F.length, proj: (JSON.parse(TM.projectJson()).print || []).length, stlBtn: !document.querySelector('[data-x="bstl"]').hidden };
     });
     await p.keyboard.press('Escape'); await p.waitForTimeout(100);
-    const after = await p.evaluate(() => ({ btn: document.getElementById('lPick').textContent, hint: document.getElementById('viewHint').textContent }));
-    ok(pc && pk.pr === 1 && /^1 to print/.test(pk.n) && pk.outline === 1 && !pk.sel && /3D print/.test(pk.hint) && pk.pieces === pk.want && pk.printed === 1 && pk.stl > 84 && pk.files === 1 && pk.proj === 1 && pk.stlBtn && /^Pick/.test(after.btn) && !/3D print/.test(after.hint) && !errs.length,
+    const after = await p.evaluate(() => ({ btn: document.getElementById('lPick').textContent, hint: document.getElementById('msg').textContent }));
+    ok(pc && pk.pr === 1 && /^1 to print/.test(pk.n) && pk.outline === 1 && !pk.sel && /3D print/.test(pk.hint) && pk.pieces === pk.want && pk.printed === 1 && pk.stl > 84 && pk.files === 1 && pk.proj === 1 && pk.stlBtn && /^Choose/.test(after.btn) && !/3D print/.test(after.hint) && !errs.length,
       `Site Model laser: a building picked for 3D printing by a click (${pk.n}), in the .stl (${pk.stl} bytes), left out of the ${pk.pieces} building pieces, kept in the project; Esc ends picking ${JSON.stringify(Object.assign({}, pk, after))} ${errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => { document.getElementById('lPickClear').click(); const s = document.getElementById('lMake'); s.value = 'layers'; s.dispatchEvent(new Event('change')); });
     const sel = () => p.evaluate(() => TM.SEL && { gid: TM.SEL.gid, h: TM.SEL.height, z: TM.SEL.z1 - TM.SEL.z0, info: document.getElementById('vInfo').innerText, field: !!document.getElementById('beM'), arrow: !document.getElementById('bArrow').hidden });
@@ -69,7 +69,7 @@ module.exports = async browser => {
     const drag = async dy => { const r = await (await p.$('#bArrow')).boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await p.mouse.down(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2 - dy, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(200); };
     if (B0 && B0.arrow) await drag(60);
     const B1 = await sel();
-    ok(A0 && A0.field && A0.arrow && A1.h === 30 && Math.abs(A1.z - 30) < 1e-6 && /edited by hand/.test(A1.info) && /Was [\d.]+ m: Height/.test(A1.info) && B0 && B0.gid !== A0.gid && B1 && B1.h > B0.h + 2 && !errs.length,
+    ok(A0 && A0.field && A0.arrow && A1.h === 30 && Math.abs(A1.z - 30) < 1e-6 && /You changed this height\. It was [\d.]+ m\./.test(A1.info) && B0 && B0.gid !== A0.gid && B1 && B1.h > B0.h + 2 && !errs.length,
       `Site Model heights: a click selects a building (${A0 && A0.info.split('\n')[0]}), 30 m typed (${A1 && A1.h} m), another dragged up by its arrow from ${B0 && B0.h} to ${B1 && B1.h} m ${errs.slice(0, 2).join(' ')}`);
     await p.click('#beUndo'); await p.waitForTimeout(100); const U = await p.evaluate(() => ({ e: TM.edits, h: TM.SEL.height }));
     if (B0) await drag(60);
@@ -88,13 +88,13 @@ module.exports = async browser => {
       for (const ln of objTxt.split('\n')) { if (ln.startsWith('o ')) { end(); cur = ln.slice(2); } else if (ln.startsWith('v ') && cur) ys.push(+ln.split(' ')[2]); } end(); }
     const edObj = objH.filter(([n]) => /\(edited\)$/.test(n));
     const hb = B2.h;
-    ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height edited by hand/.test(files.stats) && files.stl,
+    ok(files.gj.length === 2 && files.gj.includes(30) && files.gj.includes(+hb.toFixed(1)) && /30 m</.test(files.svg) && files.svg.includes(`>${+hb.toFixed(1)} m<`) && files.mesh.length >= 2 && files.ext.includes(30.3) && edObj.length === files.mesh.length && edObj.some(([n, h]) => /_30_m_/.test(n) && Math.abs(h - 30.3) < 0.01) && /[1-9]\d*\s*Buildings with a height you changed/.test(files.stats) && files.stl,
       `Site Model heights: the edits reach the GeoJSON (${files.gj.join(', ')} m, edited: true), the OBJ (${edObj.map(e => e.join(' ')).join('; ')}), the NURBS .3dm (${files.ext.join(', ')}), the plan SVG, the 3D print and the site report`);
     // Project file and shared link: both carry the edits; reset all and undo; the project opened again brings them back.
-    // Saved from the results card (Export), which stays in reach while the setup is folded to its strip.
-    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave2').click())]);
+    // Saved from Place, where Save or open a project is.
+    const [pdl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.getElementById('projSave').click())]);
     const proj = fs.readFileSync(await pdl.path(), 'utf8'), pj = JSON.parse(proj);
-    await p.evaluate(() => document.getElementById('share').click()); await p.waitForTimeout(300);
+    await p.evaluate(() => { document.querySelector('[data-do=share]').click(); document.querySelector('[data-do=link]').click(); }); await p.waitForTimeout(300);
     const url = await p.evaluate(() => location.href);
     const R = await p.evaluate(async text => {
       const out = {}, hOf = id => TM.M.buildings.find(b => b.gid === id), ids = Object.keys(TM.edits);
@@ -184,9 +184,9 @@ module.exports = async browser => {
     ok(tk.vis && tk.lod && /parsel\/40\.990000\/29\.028000\/$/.test(tkgmAsked) && /TKGM parcel Test 7\/3, Kadıköy, İstanbul, 2,535 m² \(Arsa\)/.test(tk.note) && tk.area > 2500 && tk.area < 3600 && tk.gj === 1 && tk.attr && tk.project,
       `Site Model in Türkiye: + TKGM takes the parcel at the site centre (mocked), shown, in the GeoJSON with its credit and in the project; no 3DBAG switch or row ${JSON.stringify(tk)}`);
     const bg = await p.evaluate(() => { const T = TM.M.T, N = TM.M.T0 || T, w = N.z[100 * T.n + 20], e = N.z[100 * T.n + 180];
-      return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('buildSum').textContent, link: TM.linkHash() }; });
+      return { src: T.src, ground: T.ground, rise: e - w, step: document.getElementById('p-dem').textContent, rep: document.getElementById('sources').textContent, sum: document.getElementById('gAdvS').textContent, link: TM.linkHash() }; });
     ok(bg.ground === 'bare' && bg.src === 'GEM-15 DTM · bare ground (15 m)' && gemHits > 0 && Math.abs(bg.rise - 0.05 * 400 / (kx0 / 7200)) < 0.1 && /GEM-15 DTM · bare ground · 201×201/.test(bg.step) && /Elevation: GEM-15 DTM · bare ground \(15 m\)/.test(bg.rep) && /bare ground/.test(bg.sum) && /(^|&)ground=bare(&|$)/.test(bg.link),
-      `Site Model: Ground › Bare ground builds on GEM-15 (made up, ${gemHits} range requests), named in the build progress and the report, in the button summary and the link ${JSON.stringify(bg)}`);
+      `Site Model: Ground › Bare ground builds on GEM-15 (made up, ${gemHits} range requests), named in the build progress and the report, in the line of the advanced settings and the link ${JSON.stringify(bg)}`);
     const ch = await p.evaluate(async () => {
       const M = TM.M, s = document.getElementById('mapOn'); s.value = 'chm'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 300));
       const west = M.trees.filter(t => t.x < -20), east = M.trees.filter(t => t.x > 20 && t.src !== 'osm');
@@ -248,12 +248,12 @@ module.exports = async browser => {
       const mid = m => { let x = 0, y = 0; for (let i = 0; i < m.pos.length; i += 3) { x += m.pos[i]; y += m.pos[i + 1]; } return Math.hypot(x, y) / (m.pos.length / 3); };
       const m1 = ms.find(m => mid(m) < 2), [lo, hi] = m1 ? zr(m1) : [0, 0], gj = JSON.parse(TM.geoJson());   // the house at the centre
       const out = { row: !row.hidden && row.textContent, lod2: M.lod2, shapes: M.buildings.filter(b => b.lod2).length, edge: M.buildings.filter(b => b.bag && !b.lod2).map(b => b.gid).join(), meshes: ms.length, rise: +(hi - b1.z0).toFixed(2), zm: +(b1.zm - b1.z0).toFixed(2), foot: +(lo - b1.z0).toFixed(2),
-        gj: gj.features.filter(f => f.properties.bag_id).map(f => f.properties.roof_shape + ':' + f.properties.height_source).join(), attr: /3DBAG/.test(gj.attribution), rep: /Buildings with their roof shape \(3DBAG LoD 2\.2\)/.test(document.getElementById('stats').textContent), info: TM.infoAt({ x: 0, y: 0, z: 0 }).replace(/<[^>]+>/g, ' ') };
+        gj: gj.features.filter(f => f.properties.bag_id).map(f => f.properties.roof_shape + ':' + f.properties.height_source).join(), attr: /3DBAG/.test(gj.attribution), rep: /Buildings with their roof shape from 3DBAG/.test(document.getElementById('stats').textContent), info: TM.infoAt({ x: 0, y: 0, z: 0 }).replace(/<[^>]+>/g, ' ') };
       TM.setHeight(b1, 18); const m2 = TM.exportScene().meshes.find(m => /\(edited\) · roof 3DBAG/.test(m.name)); out.edited = m2 ? +(zr(m2)[1] - b1.z0).toFixed(2) : null;
       return out;
     });
     ok(ui0.lod && ui0.tk && bagAsked > 0 && /3 buildings/.test(bag.row) && bag.lod2 && bag.lod2.n === 2 && bag.lod2.all === 3 && bag.shapes === 2 && bag.edge === 'nl3' && bag.meshes === 2 && Math.abs(bag.rise - bag.zm - 9) < 0.05 && Math.abs(bag.foot + 0.3) < 0.05 && bag.edited === 18
-      && bag.gj === 'true:3dbag,true:3dbag,false:3dbag' && bag.attr && bag.rep && /roof shape from 3DBAG/.test(bag.info) && !p.errs.length,
+      && bag.gj === 'true:3dbag,true:3dbag,false:3dbag' && bag.attr && bag.rep && /roof shape come from 3DBAG/.test(bag.info) && !p.errs.length,
       `Site Model in the Netherlands: the 3DBAG switch shows (no TKGM), two houses keep their roof shapes (the one crossing the edge is a plain block), 9 m to the ridge in the 3D file, an edited height stretches the roof to 18 m; GeoJSON, credit, report and the building info say 3DBAG ${JSON.stringify(bag)} ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }

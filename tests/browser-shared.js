@@ -39,5 +39,31 @@ async function page(browser, file, { osm = F.osm(), elev = F.elevation, site = {
 }
 const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitForFunction(i => !document.getElementById(i).disabled, id, { timeout: 90000 }); await p.waitForTimeout(300); };
 
-module.exports = { chromium, box, EARCUT, F, fs, json, kx0, ky0, lat0, LEAF, LL, lng0, mLat, mLng, ok, page, path,
+// Site Model on a test origin with the sources from disk (the ground, OpenStreetMap, a wind year); everything else is offline.
+async function place(browser, view = { width: 1366, height: 900 }) {
+  const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
+  const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
+  const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+  await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
+  const osm = F.osm(), errs = [];
+  await ctx.route('**/*', r => {
+    const u = r.request().url(), q = u.split('?')[0]; let m;
+    if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
+    if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
+    if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
+    if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
+    if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
+    if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
+    if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
+    if (u.includes('nominatim.openstreetmap.org')) return json(r, [['Moda', 40.98, 29.02, 'Moda, Caferağa Mahallesi, Kadıköy, İstanbul, 34710, Türkiye'], ['Moda', 40.21, 28.9, 'Moda, Nilüfer, Bursa, Türkiye'], ['Moda', 40.21, 28.9, 'Moda, Nilüfer, Bursa, Türkiye']].map(([, lat, lon, display_name]) => ({ lat: String(lat), lon: String(lon), display_name })));
+    if (/overpass|interpreter/.test(u)) return json(r, osm);
+    if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
+    return r.abort();
+  });
+  const open = async (hash = '') => { const p = await ctx.newPage(); p.asked = 0; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { p.asked++; d.accept(); }); await p.goto('https://atools.test/tools/terrain-model/index.html' + hash); await p.waitForTimeout(400); return p; };
+  const built = p => p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled && document.getElementById('progress').hidden, null, { timeout: 120000 }).catch(e => errs.push('build: ' + e.message));
+  return { ctx, errs, open, built, DEM };
+}
+module.exports = { place, chromium, box, EARCUT, F, fs, json, kx0, ky0, lat0, LEAF, LL, lng0, mLat, mLng, ok, page, path,
   ROOT, runBtn, failed: () => fails };

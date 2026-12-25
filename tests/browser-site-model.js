@@ -14,7 +14,11 @@ module.exports = async browser => {
     p.on('pageerror', e => p.errs.push(e.message));
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
     p.on('dialog', d => { p.errs.push('dialog: ' + d.message()); d.dismiss(); });
-    const osm = F.osm(); let satlasHits = 0;
+    // The listed mosque of 42 m (Q1 below) stands in a building of its own with no mapped height. The fixture is random: without
+    // this the point falls beside whatever the draw puts there, and one with a mapped height rightly keeps its own.
+    const osm = F.osm(), byQ1 = g => (g || []).some(q => Math.hypot((q.lon - lng0) / mLng - 60, (q.lat - lat0) / mLat - 40) < 30); let satlasHits = 0;
+    osm.elements = osm.elements.filter(e => !(e.tags && e.tags.building && (byQ1(e.geometry) || (e.members || []).some(m => byQ1(m.geometry)))));
+    osm.elements.push({ type: 'way', id: 880201, tags: { building: 'yes' }, geometry: [[50, 30], [70, 30], [70, 50], [50, 50], [50, 30]].map(LL) });
     const srf = require('./fixtures/ghsl-file.js').ghslFile(new Uint8Array(512 * 512).fill(100));
     // Landmark rules: a minaret node beside a mosque, a monument with a height, an underground station and a metro tunnel.
     const ring = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => LL([a, b]));
@@ -64,50 +68,49 @@ module.exports = async browser => {
     ok(/Model ready/.test(st) && tm && tm.n === 201 && tm.relief > 1, `Site Model builds from the fallback DEM tiles: ${st} ${JSON.stringify(tm)}`);
     // Coverage check: the satellite says built-up land everywhere, the outlines cover a small part of it.
     const cover = await p.evaluate(async () => { const M = TM.M, note = () => document.getElementById('dataNote'), row = [...document.querySelectorAll('#dq .dq-row')].find(r => /Building outlines/.test(r.textContent)), g = document.getElementById('sGap'), gj = JSON.parse(TM.geoJson());
-      const out = { share: M.outlineCover && M.outlineCover.share, gap: M.outlineCover && M.outlineCover.gap.length, note: note().innerText, hidden: note().hidden, row: row ? row.textContent : '', pill: row ? row.querySelector('.dq-pill').className : '', enabled: !g.disabled, attr: gj.attribution, dxf: TM.exportScene().note, step: document.getElementById('p-ghsls').textContent };
+      const out = { share: M.outlineCover && M.outlineCover.share, gap: M.outlineCover && M.outlineCover.gap.length, note: [...note().querySelectorAll('b,p,.link')].map(e => e.textContent).join(' '), hidden: note().hidden, row: row ? row.textContent : '', pill: row ? row.querySelector('.dq-pill').className : '', enabled: !g.disabled, attr: gj.attribution, dxf: TM.exportScene().note, step: document.getElementById('p-ghsls').textContent };
       g.checked = true; g.dispatchEvent(new Event('change', { bubbles: true })); const painted = TM.paint(512).getContext('2d').getImageData(0, 0, 512, 512).data; let orange = 0; for (let i = 0; i < painted.length; i += 4) if (painted[i] > 180 && painted[i + 1] < 140 && painted[i + 2] < 100) orange++;
       out.orange = orange; g.checked = false; g.dispatchEvent(new Event('change', { bubbles: true })); const dis = document.querySelector('#dataNote [data-gap="dismiss"]'); if (dis) dis.click(); out.after = note().hidden || !/incomplete/.test(note().innerText); return out; });
-    ok(cover.share > 0 && cover.share < 0.5 && cover.gap > 100 && /^Buildings are incomplete here: only about \d+ % of the built-up area has an outline in (OpenStreetMap|Overture|OpenStreetMap and Overture)\.\s/.test(cover.note) && /Show where/.test(cover.note) && cover.after,
+    ok(cover.share > 0 && cover.share < 0.5 && cover.gap > 100 && /^\s*Buildings are incomplete here\.\s+Only about \d+ % of the built-up area has an outline in (OpenStreetMap|Overture|OpenStreetMap and Overture)\.\s/.test(cover.note) && /Show where/.test(cover.note) && cover.after,
       `Site Model coverage check: ${Math.round(100 * cover.share)} % of the built-up land has an outline, a dismissable note says so ("${cover.note.split('\n')[0]}"), ${cover.gap} gap cells`);
     ok(/About \d+ % of the built-up area has a building outline/.test(cover.row) && /partial|estimate/.test(cover.pill) && cover.enabled && cover.orange > 500 && /incomplete here/.test(cover.attr) && /incomplete here/.test(cover.dxf) && /m² of building/.test(cover.step),
       `Site Model coverage check: the report row says it (${cover.pill.replace('dq-pill ', '')}), the gap layer paints ${cover.orange} px, the .geojson and the 3D file notes carry a clause`);
     ok(tm && tm.buildings > 20 && tm.roads > 0, `Site Model: buildings and roads from OSM (${tm && tm.buildings} buildings, ${tm && tm.roads} roads)`);
     const extra = await p.evaluate(() => { const M = TM.M; return { places: M.places.map(p => p.name), bathy: M.bathy, min: M.T.min, minNatural: M.T0.min, gj: JSON.parse(TM.geoJson()).features.filter(f => f.properties.layer === 'place').length, svg: /id="Labels"[^>]*>.*Test Camii/.test(TM.planSvg()), landmarks: M.landmarks, stats: document.getElementById('stats').innerText.replace(/\s+/g, ' ') }; });
-    ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /Prevailing wind/.test(extra.stats), `Site Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);
+    ok(extra.landmarks.some(l => l.name === 'Test Camii' && l.h === 42 && l.why === 'wikidata') && /Landmarks with their own height/.test(extra.stats) && /The wind comes mostly from there/.test(extra.stats), `Site Model: a listed building takes its Wikidata height (42 m) and the site report sums up the new analyses ${JSON.stringify(extra.landmarks)}`);
     const lm = await p.evaluate(() => { const M = TM.M, g = JSON.parse(TM.geoJson()).features; return { minaret: M.buildings.filter(b => b.spire === 'minaret').length, monument: M.buildings.filter(b => b.spire === 'monument').map(b => b.height), station: M.buildings.some(b => b.tags && b.tags.name === 'Deep Station'), metro: M.lay.metro.length, gjMetro: g.filter(f => f.properties.layer === 'metro').length, rails: M.lay.rails.length }; });
     ok(lm.minaret >= 1 && lm.monument[0] === 22 && !lm.station, `Site Model: landmarks by rule (minaret node, 22 m monument, underground station left out): ${JSON.stringify(lm)}`);
     await p.evaluate(() => { const e = document.getElementById('sMetro'); e.checked = true; e.dispatchEvent(new Event('change')); }); await p.waitForTimeout(300);
     ok(lm.metro >= 1 && lm.gjMetro === lm.metro, 'Site Model: the metro tunnel is its own layer, in the .geojson, drawn when switched on');
     ok(extra.places.includes('Test Camii') && extra.places.includes('Test Kulesi') && !extra.places.includes('Test Oteli') && extra.gj === extra.places.length && extra.svg, `Site Model: Wikidata listed and historic buildings become labels (not the hotel), in GeoJSON and the plan ${JSON.stringify(extra.places)}`);
-    // Layout once the model is there, at 1280 px: the setup folds to a 56 px strip of its steps, the card leaves the view
-    // tools (Reset) clear and folds to its tabs, a changed setting lights Rebuild (and its strip button), changed back it
-    // is quiet again; the strip reads in the dark theme; a step opens the setup again, and the tool bar wraps beside the card.
+    // Layout once the model is there, at 1280 px: one panel beside the view, the bar and the cube clear of it and of each
+    // other. The handle closes the panel and opens it, its edge sets the width. In Place a changed setting turns "Back to
+    // the model" into "Build again", changed back it is quiet again; the panel reads in the dark theme.
     await p.setViewportSize({ width: 1280, height: 800 }); await p.waitForTimeout(400);
-    const lay = () => p.evaluate(() => { const rc = document.getElementById('results').getBoundingClientRect(), tools = [...document.querySelectorAll('#viewTools > :not([hidden])')].map(e => e.getBoundingClientRect()), b = document.getElementById('build');
-      return { panel: Math.round(document.querySelector('.tool > .panel').getBoundingClientRect().width), steps: document.querySelectorAll('.step-strip .strip-step').length, ticks: document.querySelectorAll('.step-strip .step.done').length,
-        clear: tools.length > 3 && tools.every(t => t.right <= rc.left + 0.5 || t.top >= rc.bottom), rcH: Math.round(rc.height), label: document.getElementById('buildLabel').textContent, quiet: b.classList.contains('quiet'), dirty: b.classList.contains('dirty'),
-        stripDirty: !!document.querySelector('.step-strip .strip-main.dirty'), bg: getComputedStyle(document.querySelector('.tool > .panel')).backgroundColor, ink: getComputedStyle(document.querySelector('.strip-step .step')).backgroundColor }; });
-    const l0 = await lay();
-    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/strip-light.png' });
-    await p.click('#results .rc-min'); const l1 = await lay(); await p.click('#results .rc-min');
+    const lay = () => p.evaluate(() => { const r = q => document.querySelector(q).getBoundingClientRect(), pn = r('#panel'), bar = r('#bar'), cube = r('#cube'), b = document.getElementById('build');
+      return { panel: Math.round(pn.width), jobs: [...document.querySelectorAll('#jobs [data-job]')].map(e => e.textContent.trim()).join(), on: document.querySelector('#jobs .on').dataset.job, bar: bar.width > 300 && bar.left >= pn.right && bar.right <= innerWidth && bar.bottom <= innerHeight, cube: cube.width > 60 && cube.left >= pn.right && (cube.bottom <= bar.top || cube.left >= bar.right),
+        label: document.getElementById('buildLabel').textContent, quiet: !b.classList.contains('pri'), dirty: b.classList.contains('dirty'), bg: getComputedStyle(document.querySelector('#panel')).backgroundColor, map: !document.getElementById('map').hidden }; });
+    const l0 = await lay(); if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/panel-light.png' });
+    await p.click('#shut'); await p.waitForTimeout(300); const l1 = await lay(); await p.click('#shut'); await p.waitForTimeout(300);
+    const eg = await (await p.$('#edge')).boundingBox(); await p.mouse.move(eg.x + eg.width / 2, 200); await p.mouse.down(); await p.mouse.move(eg.x + eg.width / 2 + 60, 200, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(200); const lw = await lay();
+    await p.click('#jobs [data-job="place"]'); await p.waitForTimeout(300); const lp = await lay();
     await p.evaluate(() => document.getElementById('dTrees').click()); await p.waitForTimeout(50); const l2 = await lay();
     await p.evaluate(() => { document.getElementById('dTrees').click(); ATools.setTheme('dark', false); }); await p.waitForTimeout(50); const l3 = await lay();
-    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/strip-dark.png' });
-    await p.evaluate(() => ATools.setTheme('light', false));
-    await p.click('.step-strip .strip-step[data-i="1"]'); await p.waitForTimeout(300); const l4 = await lay();
-    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/panel-open.png' });
-    ok(l0.panel === 56 && l0.steps === 4 && l0.ticks >= 3 && l0.clear && l0.label === 'Rebuild' && l0.quiet && !l0.dirty && l1.rcH < 110 && l1.clear && l2.dirty && l2.stripDirty && !l2.quiet && !l3.dirty && l3.quiet && l3.bg !== l0.bg && l3.ink !== l3.bg && l4.panel > 300 && l4.clear && !p.errs.length,
-      `Site Model layout at 1280 px: the setup folds to a ${l0.panel} px strip of ${l0.steps} steps (${l0.ticks} ticked), the card leaves the tool bar clear (${l0.clear}) and folds to ${l1.rcH} px, a changed setting lights ${l2.label} (${l2.dirty}, strip ${l2.stripDirty}) and changed back is quiet (${l3.quiet}); dark strip ${l3.bg}; a step opens the setup (${l4.panel} px) and the tool bar wraps clear of the card (${l4.clear}) ${p.errs.join(' ')}`);
-    // On a phone and a tablet the results card sits under the view, above the setup panel, and can be tapped.
+    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/panel-dark.png' });
+    await p.evaluate(() => ATools.setTheme('light', false)); await p.click('#build'); await p.waitForTimeout(300); const l4 = await lay();
+    ok(l0.on === 'explore' && l0.jobs === 'Place,View,Report,Export' && l0.panel > 300 && l0.bar && l0.cube && l1.panel < 5 && l1.bar && Math.abs(lw.panel - l0.panel - 60) < 6 && lp.on === 'place' && lp.map && lp.label === 'Back to the model' && lp.quiet && !lp.dirty && l2.dirty && l2.label === 'Build again' && !l2.quiet && !l3.dirty && l3.quiet && l3.bg !== l0.bg && l4.on === 'explore' && !l4.map && !p.errs.length,
+      `Site Model layout at 1280 px: the panel (${l0.panel} px, closed ${l1.panel}, pulled wider ${lw.panel}) leaves the bar and the cube clear (${l0.bar}, ${l0.cube}); in Place the button says "${lp.label}", after a changed setting "${l2.label}", changed back it is quiet (${l3.quiet}) and goes back to ${l4.on}; dark panel ${l3.bg} ${JSON.stringify([l0, l1, lw, lp, l2, l3, l4].map(x => [x.on, x.panel, x.bar, x.cube, x.label, x.quiet, x.dirty, x.map].join(' ')))} ${p.errs.join(' ')}`);
+    // On a phone and a tablet the four steps are at the foot, the panel under the view; every step and the download can be tapped.
     const reach = [];
     for (const [width, height] of [[390, 844], [768, 1024]]) {
       await p.setViewportSize({ width, height }); await p.waitForTimeout(400);
-      reach.push(await p.evaluate(() => { const on = s => { const e = document.querySelector(s); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && e.contains(h); };
-        const was = document.querySelector('.rc-tabs button.on').dataset.tab, out = ['layers', 'view', 'analysis', 'report', 'export'].filter(t => !on(`.rc-tabs [data-tab=${t}]`));
-        document.querySelector('.rc-tabs [data-tab=export]').click(); if (!on('[data-x="3dm"]')) out.push('.3dm'); document.querySelector(`.rc-tabs [data-tab=${was}]`).click();
-        const rc = document.getElementById('results').getBoundingClientRect(), pn = document.querySelector('.tool > .panel').getBoundingClientRect(); if (rc.bottom > pn.top + 0.5) out.push('overlap'); scrollTo(0, 0); return out; }));
+      reach.push(await p.evaluate(async () => { const wait = ms => new Promise(r => setTimeout(r, ms)), on = s => { const e = document.querySelector(s), r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && e.contains(h); };
+        const out = []; for (const j of ['place', 'report', 'export', 'explore']) { if (!on(`#jobs [data-job=${j}]`)) out.push(j); document.querySelector(`#jobs [data-job=${j}]`).click(); await wait(150); if (document.querySelector(`[data-page=${j}]`).hidden) out.push('page ' + j); }
+        document.querySelector('#jobs [data-job=export]').click(); document.querySelector('[data-prog=rhino]').click(); await wait(150); if (!on('#dlGo') || !/\.3dm/.test(document.getElementById('dlGo').textContent)) out.push('.3dm');
+        const a = document.getElementById('bar').getBoundingClientRect(), pn = document.getElementById('panel').getBoundingClientRect(); if (a.bottom > pn.top + 0.5) out.push('overlap'); if (document.documentElement.scrollWidth > innerWidth) out.push('wide');
+        document.querySelector('[data-do=progs]').click(); document.querySelector('#jobs [data-job=explore]').click(); return out; }));
     }
-    ok(reach.every(r => !r.length), `Site Model at 390 and 768 px: the results card is clear of the setup panel, its tabs and the .3dm button can be tapped ${JSON.stringify(reach)}`);
+    ok(reach.every(r => !r.length), `Site Model at 390 and 768 px: the panel is clear of the view bar, the four steps and the .3dm button can be tapped ${JSON.stringify(reach)}`);
     await p.setViewportSize({ width: 1366, height: 900 });
     // Your files: a parcel (GeoJSON), a reference model (OBJ) and an underlay image, then the laser files with them.
     const parcel = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-80, -60], [90, -60], [90, 70], [-80, 70], [-80, -60]].map(([x, y]) => [lng0 + x * mLng, lat0 + y * mLat])] } };
@@ -156,9 +159,9 @@ module.exports = async browser => {
       `Site Model laser: streets one plate down (${lz.lower} m² of plate against ${lz.score} scored), files ${lz.files.join(' ')} with the preview, ${lz.pieces} building pieces for ${lz.want} sheets, ${lz.groups}, hollow ${lz.hollow}, ${lz.f3.join(' ')}, custom ${lz.custom}, ${lz.wood} wood blocks, sheets with and without tight fitting (plates ${lz.nest[0]} → ${lz.nest[1]}, buildings ${lz.nest[2]} → ${lz.nest[3]}), progress ${lz.prog}, numbers inside the pieces ${lz.inside}, as text ${lz.text}, sea choice shown with the sea ${lz.sea} ${p.errs.join(' ')}`);
     await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const exploded = await p.evaluate(() => !!TM.parts.plates && TM.parts.plates.children.length >= 1 && !TM.parts.ground.visible);
-    // Leaving the Laser tab takes the plate preview away.
-    const tabOff = await p.evaluate(() => { const b = q => document.querySelector(`#dlTab [data-v="${q}"]`); b('laser').click(); const e = document.getElementById('lExplode'); e.checked = true; e.dispatchEvent(new Event('change')); const on = !!TM.parts.plates; b('model').click(); return on && !TM.parts.plates && !e.checked && TM.parts.ground.visible; });
-    ok(exploded && tabOff && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides, and goes when the Laser tab is left');
+    // The laser page shows the plates by itself, and leaving it takes them away.
+    const tabOff = await p.evaluate(() => { const e = document.getElementById('lExplode'); e.checked = false; e.dispatchEvent(new Event('change')); const gone = !TM.parts.plates; document.querySelector('#jobs [data-job=export]').click(); document.querySelector('[data-prog=laser]').click(); const on = !!TM.parts.plates && e.checked; document.querySelector('#jobs [data-job=explore]').click(); TM.setProg(null); return gone && on && !TM.parts.plates && !e.checked && TM.parts.ground.visible; });
+    ok(exploded && tabOff && await p.evaluate(() => TM.parts.ground.visible && !TM.parts.plates), 'Site Model: the exploded plate preview shows and hides, comes with the laser page and goes when it is left');
     // The hatch on a made-up lake and river: only on them, on the plate in sight there, gone with its switch. The block of
     // a building cut as a hole rises as high in the preview as one on a scored outline.
     const hw = await p.evaluate(() => {
@@ -202,7 +205,7 @@ module.exports = async browser => {
       const a = await stat(), ui = await p.evaluate(() => { const gj = JSON.parse(TM.geoJson()), row = [...document.querySelectorAll('#dq .dq-row')].find(r => /Building outlines/.test(r.textContent));
         return { gj: gj.features.filter(f => f.properties.outline_source === 'your file').length, attr: gj.attribution, row: row ? row.textContent : '', proj: (JSON.parse(TM.projectJson()).ownBuildings || { items: [] }).items.length, dxf: TM.exportScene().note,
           link: (document.querySelector('#dataNote a[href*="openstreetmap.org/edit"]') || {}).href || '', quiet: [...document.querySelectorAll('#dataNote .quiet')].map(e => e.parentElement.textContent), dqQuiet: document.querySelectorAll('#dq .dq-row .quiet').length }; });
-      ok(a.own === 10 && a.from.ownBuildings === 10 && a.map < before.map && a.ownH.includes(33) && a.ownH.some(v => v === 14 || v === 15) && /10 building outlines/.test(a.note) && /lie inside the square/.test(a.note) && /WGS 84/.test(a.note),
+      ok(a.own === 10 && a.from.ownBuildings === 10 && a.map < before.map && a.ownH.includes(33) && a.ownH.some(v => v === 14 || v === 15) && /10 building outlines/.test(a.note) && /lie inside the area/.test(a.note) && /WGS 84/.test(a.note),
         `Site Model, your building outlines: 10 outlines from a GeoJSON file are in the model (heights ${[...new Set(a.ownH)].join(', ')} m), ${before.map - a.map} map buildings under them left out, the note says "${a.note.slice(0, 70)}…"`);
       ok(ui.gj === 10 && /your file/.test(ui.attr) && /from your file/.test(ui.row) && ui.proj === 10 && /your file/.test(ui.dxf), 'Site Model, your building outlines: marked in the GeoJSON, its credit, the report row, the 3D file note and saved in the project file');
       ok(/^https:\/\/www\.openstreetmap\.org\/edit#map=18\/[\d.]+\/[\d.]+$/.test(ui.link), `Site Model: the incomplete-buildings note links to the OpenStreetMap editor at the site (${ui.link})`);
@@ -211,7 +214,7 @@ module.exports = async browser => {
       await p.waitForFunction(() => TM.M.from.ownDropped > 0 && TM.M.buildings.filter(b => !b.wall && !b.bridge && !b.spire && !(b.tags && b.tags['atools:source'] === 'own file')).length === 0, null, { timeout: 120000 }).catch(e => p.errs.push('own only: ' + e.message)); await wait();
       const only = await stat();
       ok(only.own === 10 && only.map === 0, `Site Model, your building outlines: "Use only my file" leaves out every map building (${only.map} left, ${only.own} of yours)`);
-      await p.evaluate(() => document.getElementById('ownClear').click());
+      await p.evaluate(() => TM.clearOwn());
       await p.waitForFunction(() => !(TM.M.from && TM.M.from.ownBuildings), null, { timeout: 120000 }).catch(e => p.errs.push('own clear: ' + e.message)); await wait();
       const back = await stat();
       ok(back.own === 0 && back.map === before.map, `Site Model, your building outlines: removing the outlines brings the map buildings back (${back.map} of ${before.map})`);

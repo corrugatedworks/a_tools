@@ -1,0 +1,63 @@
+// Browser checks: Site Model, the pages where something is made: 3D print, laser cutter, Drawings (plan, section, this
+// view) and the Linework look. The list is in browser.js.
+const { ok, place } = require('./browser-shared.js');
+
+module.exports = async browser => {
+  const { ctx, errs, open, built } = await place(browser), p = await open(), wait = ms => p.waitForTimeout(ms);
+  await p.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.querySelector('#detail [data-v="201"]').click(); TM.build(); }); await wait(200); await built(p);
+  const text = id => p.evaluate(i => document.getElementById(i).innerText.replace(/\s+/g, ' ').trim(), id), page = async g => { await p.evaluate(g => { TM.job('export'); TM.setProg(g); }, g); await wait(500); };
+  const tap = async s => { await p.evaluate(s => document.querySelector(s).click(), s); await wait(400); }, type = async (id, v) => { await p.evaluate(([id, v]) => { const i = document.querySelector(`#panel input[type=number][data-for="${id}"]`); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]); await wait(600); };
+
+  // 11a. 3D print: the size by the button follows the scale, a typed scale is kept, the print has its own heights, the
+  // parts of the print follow the material, and the i tells the rest.
+  {
+    await page('print'); await type('xStl', 5000); const a = await text('printNote'); await type('xStl', 2500); const b = await text('printNote'), v = await p.evaluate(() => document.getElementById('xStl').value);
+    const h = await p.evaluate(() => { const z = s => TM.printParts(TM.printOpts().scale, TM.printOpts()).size[2], a = z(), vx = document.getElementById('vx').value; document.querySelector('[data-for="xVx"] [data-v="2"]').click(); const b = z(), same = document.getElementById('vx').value === vx; document.querySelector('[data-for="xVx"] [data-v="1"]').click(); return { a, b, same }; });
+    const go = () => text('dlGo'), one = await go(); await tap('[data-fmt="print"] [data-v="stl"]'); const two = await go(); await tap('[data-fmt="print"] [data-v="3mf"]');
+    await tap('#dlInfo'); const more = await p.evaluate(() => { const d = document.querySelector('dialog[open]'), t = d ? d.innerText : ''; if (d) d.querySelector('[data-close]').click(); return t; });
+    ok(/^100 × 100/.test(a) && /^200 × 200/.test(b) && v === '2500' && h.b > h.a + 0.5 && h.same && /\.3mf/.test(one) && /\.stl/.test(two) && more.length > 200, `Site Model 3D print page: "${a}", typed 1:2500 "${b}", heights of the print only ${h.a.toFixed(1)} to ${h.b.toFixed(1)} mm, "${one}" and "${two}", ${more.length} letters behind the i`);
+  }
+  // 11b. Laser cutter: numbers by the button, a warning when plates do not fit the sheet, the files of the .zip.
+  {
+    await page('laser'); await wait(1600); const a = await text('lInfo'), go = await text('dlGo'); await type('lScale', 250); await wait(1500); const b = await text('lInfo');
+    ok(/plates/.test(a) && /500 × 500 mm/.test(a) && /\.zip/.test(go) && b !== a && /larger|divided|split|sheet/i.test(b), `Site Model laser page: "${a}", "${go}"; at 1:250 "${b}"`); await type('lScale', 2500);
+  }
+  // 11c. Drawings: a preview of the sheet, a typed scale with a warning when it is larger than the paper, a section drawn to
+  // scale where the cut stands, and the picture of the view.
+  {
+    await page('plan'); await tap('[data-for="pWhat"] [data-v="plan"]'); await wait(1200); const prev = () => p.evaluate(() => { const i = document.getElementById('sheetImg'); return i.complete && i.naturalWidth > 10 ? i.src : ''; }), p1 = await prev(), n1 = await text('planNote');
+    await type('pScale', 300); await wait(900); const n2 = await text('planNote'), p2 = await prev(); await tap('[data-for="pPaper"] [data-v="A0"]'); await tap('[data-scales="pScale"] button'); await tap('[data-for="pPaper"] [data-v="A2"]');
+    await tap('[data-for="pWhat"] [data-v="section"]'); await wait(1200);
+    const s = await p.evaluate(() => {
+      const $ = i => document.getElementById(i), at = v => { $('secPos').value = v; $('secPos').dispatchEvent(new Event('input')); return new DOMParser().parseFromString(TM.sectionSvg(), 'image/svg+xml'); }, scale = +$('pScale').value;
+      const read = d => { const g = d.getElementById('Cut ground'), box = d.documentElement.getAttribute('data-area').split(' ').map(Number), n = id => d.getElementById(id).children.length; return { bad: !!d.querySelector('parsererror'), box, ground: g.innerHTML, cut: n('Cut buildings'), behind: n('Behind the cut'), text: d.documentElement.textContent }; };
+      const a = read(at(0)), b = read(at(0.5)); document.querySelector('#secDir [data-v="ew"]').click(); const c = read(at(0)); document.querySelector('#secDir [data-v="ns"]').click();
+      // Every building of the model that the line goes through is cut, at its true width.
+      const M = TM.M, hit = M.buildings.filter(b => { const y = b.outer.map(q => q[1]); return Math.min(...y) < 0 && Math.max(...y) > 0; }).length; at(0);
+      return { a, b, c, hit, scale, mm: 1000 * 500 / scale, view: document.querySelector('#view .on, #view [aria-pressed="true"]').dataset.v, png: document.querySelector('[data-for="pFile"] [data-v="png"]').hidden };
+    });
+    const n3 = await text('planNote'), go = await text('dlGo'); await tap('[data-for="pFile"] [data-v="svg"]'); const goS = await text('dlGo'); await tap('[data-for="pFile"] [data-v="pdf"]'); await tap('[data-for="pWhat"] [data-v="view"]'); const n4 = await text('planNote'), goV = await text('dlGo'); await tap('[data-for="pWhat"] [data-v="plan"]');
+    ok(p1 && p2 && p1 !== p2 && !/larger than the paper/.test(n1) && /1:300/.test(n2) && /larger than the paper/.test(n2) && !s.a.bad && Math.abs(s.a.box[2] - s.mm) < 0.1 && s.a.cut >= s.hit && s.hit > 0 && s.a.behind > 50 && s.a.ground !== s.b.ground && /towards the north/.test(s.a.text) && /towards the east/.test(s.c.text) && s.view === 'section' && s.png && /section/.test(n3) && /\.pdf/.test(go) && /\.svg/.test(goS) && /pixels/.test(n4) && /\.png/.test(goV),
+      `Site Model Drawings: preview of the sheet; "${n1}"; "${n2}"; section ${s.a.box[2]} mm wide at 1:${s.scale}, ${s.a.cut} parts cut for ${s.hit} buildings on the line, ${s.a.behind} pieces behind, moves and turns with the cut; "${n3}"; "${n4}"`);
+  }
+  // 11d. Linework: a line where each building meets the ground, trees as outlines only; both go away with the look.
+  {
+    const l = await p.evaluate(async () => {
+      TM.job('explore'); const M = TM.M, keep = M.trees, look = v => document.querySelector(`#style [data-v="${v}"]`).click(), W = ms => new Promise(q => setTimeout(q, ms)); M.trees = [{ x: 0, y: 0, r: 4, h: 9, kind: 'broad' }, { x: 20, y: 0, r: 3, h: 9, kind: 'conifer' }];
+      look('ink'); await W(300); const g = TM.parts.lines.children[2].geometry.attributes.position, vx = +document.getElementById('vx').value; let off = 0; for (let i = 0; i < g.count; i += 7) off = Math.max(off, Math.abs(g.getZ(i) - (ATTerrain.at(M.T, g.getX(i), g.getY(i)) - M.zRef) * vx)); const hulls = () => TM.parts.trees.children.filter(o => o.userData.hull).length;
+      const out = { n: g.count, off, hulls: hulls(), shapes: TM.parts.trees.children.length }; TM.dress && TM.dress(); out.again = hulls(); look('clay'); await W(300); out.after = hulls(); out.lines = TM.parts.lines.visible; M.trees = keep; look('ink'); await W(200); look('clay'); return out;
+    });
+    ok(l.n > 100 && l.off < 0.1 && l.hulls > 0 && l.shapes === 2 * l.hulls && l.again === l.hulls && !l.after && !l.lines, `Site Model Linework: the buildings drawn on the ground (${l.n / 2} pieces, ${l.off.toFixed(2)} m above it at most), ${l.hulls} tree shapes with an outline; none of it in the other looks`);
+  }
+  // 11e. The marks around the model stand on the sides in front, whatever way it is turned, so that no number covers it.
+  {
+    const m = await p.evaluate(async () => {
+      const W = ms => new Promise(q => setTimeout(q, ms)), on = () => [...new Set(TM.parts.frame.children.filter(o => o.visible).map(o => o.userData.on))].sort().join(' '), out = {};
+      const from = async (k, d) => { TM.fit(TM.camera.position.clone().set(...d), 0); await W(400); out[k] = on(); }; document.querySelector('#view [data-v="persp"]').click(); await W(800);
+      await from('sw', [-0.6, -0.8, 0.7]); await from('ne', [0.6, 0.8, 0.7]); await from('se', [0.8, -0.6, 0.7]); document.querySelector('#view [data-v="plan"]').click(); await W(900); out.plan = on(); document.querySelector('#view [data-v="persp"]').click(); await W(700); return out;
+    });
+    ok(m.sw === 'NW S W' && m.ne === 'E N SE' && m.se === 'E S SW' && m.plan === 'S W', `Site Model, metres and heights around the model on the sides in front ${JSON.stringify(m)}`);
+  }
+  ok(!errs.length, `Site Model, pages where something is made: no page errors ${errs.slice(0, 3).join(' | ')}`);
+  await ctx.close();
+};

@@ -1,87 +1,38 @@
 // Site Model: the scene written to the 3D files, and the download buttons. The list of parts is in ../app.js.
 import './report.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { $, M, SIZE } from './site.js';
+import { busyWhile, msg } from './frame.js';
+import { beside } from './beside.js';
+import { JOBS } from './jobs.js';
+import { placer } from './outlines.js';
+import { $, M, modelText, MS, segVal } from './site.js';
+import { contours, CUT, cutMesh, many, nodes, ringOf } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { gridMap, imgCredit, lcRamp, lodTris, MAPS, paint, sty, viewBg } from './paint.js';
-import { camera, domeAt, footOf, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
-import { layoutNames, paintNames, viewNames } from './labels.js';
-import { fmtH } from './inspect.js';
+import { gridMap, imgCredit, isDark, lcRamp, lodTris, MAPS, paint, setLight, sty, viewBg, viewSty } from './paint.js';
+import { camera, domeAt, dress, footOf, groundTexture, nameHouses, parts, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
+import { layoutNames, NAME_COLOR, named, namedPieces, paintNames, spotOf, viewNames } from './labels.js';
+import { fmtH, section } from './inspect.js';
+import { buildingGroups, clipToSquare, wallShell } from './shape.js';
+export { buildingGroups, clipSquare, clipToSquare, groupBuildings, wallShell } from './shape.js';
 import { ha } from './report.js';
-import { print3mf, printFont, printName, printOpts, printStl, thinTrees } from './print3d.js';
-import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, shapeZip } from './geodata.js';
-import { planSvg, printPlan } from './drawing.js';
-import { blockCsv, blockStl, LASER_TYPE, laserFiles } from './laser.js';
+import { printBeside, printFont, printName, printOpts, thinTrees } from './print3d.js';
+import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, outlinesReady, shapeZip } from './geodata.js';
+import { printPlan, sheetSvg } from './drawing.js';
+import { viewSvg } from './viewdraw.js';
+import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
 
 // ---------- Export scene ----------
-// Which entries of the building list make one object in the 3D files (lists of indices). A merlon belongs to the wall
-// piece it sits on, wall pieces and towers that touch are one wall, a building part (building:part) goes with what it
-// touches, a minaret or bell tower with the nearest place of worship (or part of one) within 6 m, the hall and courtyard
-// cut from one mosque outline. Separate buildings never
-// join, even when they touch.
-export function buildingGroups(bs) {
-  const kind = b => b.bridge ? 'bridge' : b.merlon ? 'merlon' : b.spire ? 'spire' : b.wall ? 'wall' : b.tags && b.tags['building:part'] && !b.tags.building ? 'part' : 'bld';
-  const tol = (a, b) => {
-    const k = [a, b].sort().join('+');
-    return { 'merlon+wall': 0.05, 'wall+wall': 0.3, 'bld+part': 0.3, 'part+part': 0.3 }[k] ?? -1;
-  };
-  const K = bs.map(kind), box = bs.map(b => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; b.outer.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return [x0, y0, x1, y1]; });
-  const up = bs.map((_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
-  const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
-  const ringD = (r, s) => { let d = Infinity; for (const p of r) for (let i = 0; i < s.length; i++) d = Math.min(d, segD(p, s[i], s[(i + 1) % s.length])); return d; };
-  const dist = (a, b) => ATTerrain.inside(a.outer[0], b.outer) || ATTerrain.inside(b.outer[0], a.outer) ? 0 : Math.min(ringD(a.outer, b.outer), ringD(b.outer, a.outer));
-  // A grid of 25 m cells over the boxes (grown by 6 m), so only near pairs are measured.
-  const C = 25, cells = new Map(), key = (i, j) => i * 100003 + j;
-  bs.forEach((b, i) => { if (K[i] === 'bridge') return; const [x0, y0, x1, y1] = box[i]; for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) { const kk = key(cx, cy); (cells.get(kk) || cells.set(kk, []).get(kk)).push(i); } });
-  const seen = new Set();
-  cells.forEach(list => {
-    for (let p = 0; p < list.length; p++) for (let q = p + 1; q < list.length; q++) {
-      const i = list[p], j = list[q], t = tol(K[i], K[j]); if (t < 0) continue;
-      const pk = i < j ? i * 1e6 + j : j * 1e6 + i; if (seen.has(pk)) continue; seen.add(pk);
-      const A = box[i], B = box[j]; if (A[0] > B[2] + t || B[0] > A[2] + t || A[1] > B[3] + t || B[1] > A[3] + t) continue;
-      if (root(i) !== root(j) && dist(bs[i], bs[j]) <= t) up[root(i)] = root(j);
-    }
-  });
-  // The pieces cut from one outline (a mosque's hall and its courtyard) are one building.
-  const cutFrom = new Map(); bs.forEach((b, i) => { if (!b.split) return; const j = cutFrom.get(b.split); if (j == null) cutFrom.set(b.split, i); else if (root(i) !== root(j)) up[root(i)] = root(j); });
-  // A minaret or bell tower (a tower solid, or a building part tagged as one) joins the nearest place of worship, or
-  // building part, whose outline is within 6 m.
-  const towerPart = b => b.tags && /^(minaret|bell_tower|campanile)$/.test(b.tags['tower:type'] || b.tags['building:part'] || '');
-  const worship = b => b.tags && (/^(mosque|church|cathedral|chapel|temple|synagogue)$/.test(b.tags.building || '') || b.tags.amenity === 'place_of_worship' || !!b.tags.religion);
-  bs.forEach((s, i) => {
-    if (K[i] !== 'spire' && !(K[i] === 'part' && towerPart(s))) return;
-    const [x0, y0, x1, y1] = box[i], near = new Set(); let best = -1, bd = 6;
-    for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) (cells.get(key(cx, cy)) || []).forEach(j => near.add(j));
-    near.forEach(j => { if (j === i || towerPart(bs[j]) || !(K[j] === 'part' || (K[j] === 'bld' && worship(bs[j])))) return; const d = dist(s, bs[j]); if (d <= bd) { bd = d; best = j; } });
-    if (best >= 0 && root(i) !== root(best)) up[root(i)] = root(best);
-  });
-  const g = new Map(); bs.forEach((_, i) => { const r = root(i); (g.get(r) || g.set(r, []).get(r)).push(i); });
-  return [...g.values()].sort((a, b) => a[0] - b[0]);
-}
-// The groups of the model: each piece knows its group (b.grp: its pieces and its main body, the largest piece that is
-// not a wall, tower, minaret or merlon; for a wall alone its largest piece). A click selects the whole group, the laser
-// numbers its pieces 12a, 12b, 12c. A building of several pieces (a mosque with its parts and minarets, a castle) keeps
-// the heights of the data: no arrow and no fields (see editable).
-export function groupBuildings(bs) {
-  const area = b => Math.abs(ATTerrain.signedArea(b.outer)), gs = buildingGroups(bs);
-  gs.forEach(g => { const pcs = g.map(k => bs[k]), body = pcs.filter(b => !b.wall && !b.spire && !b.merlon && !b.bridge), main = (body.length ? body : pcs).reduce((a, b) => (area(b) > area(a) ? b : a));
-    const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; }); });
-  return gs;
-}
-// The walls and towers of one group as one closed surface (ATModel.shell); null for other groups, or when they do not fit.
-export function wallShell(bs, lo, hi) {
-  if (bs.length < 2 || !bs.every(b => b.wall && !b.lod2)) return null;
-  try { return ATModel.shell(bs, lo, hi); } catch (e) { console.warn(e); return null; }
-}
 export const pieceOf = b => (b && b.grp ? b.grp.main : b);   // what a click on a piece selects
+// The ground as a mesh within tol metres of the grid, cut to a drawn area.
+export function groundMesh(tol) { const T = M.T, G = ATExport.gridMesh(T.z, T.n, T.step, M.half, tol); if (!CUT) return G; const { pos, idx } = cutMesh(G); return { pos, idx }; }
 export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
-  const P = utm ? (x, y, z) => { const ll = Lc.ll(x, y), u = ATUtm.toUtm(ll.lat, ll.lng, zone, south); return [u.e, u.n, z]; } : (x, y, z) => [x, y, z];
+  const place = utm ? { lat: M.site.lat, lng: M.site.lng, zone, south } : null, P = placer(place);
   const ground = (x, y) => ATTerrain.at(T, x, y);
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
-  const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${SIZE} m square, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.eased ? ', sudden jumps in the ground eased as in the model' : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
-    P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
+  const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${modelText()}, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.eased ? ', sudden jumps in the ground eased as in the model' : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
+    P, place, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
   // Where the file sits on the map, for the writers that keep coordinates near 0, 0 (glTF, Collada, IFC) and Rhino's
   // location: the UTM point of the site, the CRS, and true north in file coordinates (grid north differs from it).
   X.site = { lat: M.site.lat, lng: M.site.lng }; X.title = M.site.name || 'Site'; X.credit = '(c) OpenStreetMap contributors; ' + T.src;
@@ -91,14 +42,15 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   }
   const layer = (p, c) => { if (!X.layers.some(l => l[0] === p)) X.layers.push([p, c]); return p; };
   // NURBS (Rhino only): the ground as one cubic surface through the grid, buildings as extrusions.
-  if (nurbs) X.surfaces.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), n, half, step: T.step, z: T.z });
+  // A drawn area has no such grid: its ground is a mesh, cut along the edge of the area.
+  if (nurbs && !CUT) X.surfaces.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), n, half, step: T.step, z: T.z });
   // Ground mesh: larger triangles where the ground is even, within 5 cm of the grid, so the files stay light.
-  else X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), ...ATExport.gridMesh(T.z, n, T.step, half, 0.05) });
+  else X.meshes.push({ name: 'terrain', layer: layer('Terrain', [205, 200, 188]), ...groundMesh(0.05) });
   // Contours.
-  const ci = contourInterval() || M.interval, cl = ATTerrain.contours(T, ci);
+  const ci = contourInterval() || M.interval, cl = contours(T, ci);
   cl.forEach(l => { const ix = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; X.lines.push({ layer: layer(ix ? 'Terrain::Contours index' : 'Terrain::Contours', ix ? [90, 84, 74] : [150, 144, 132]), pts: l.pts.map(p => [p[0], p[1], flat ? 0 : l.z]), closed: l.closed, name: Math.round(l.z * 100) / 100 + ' m' }); });
   // Square outline at the lowest ground.
-  X.lines.push({ layer: layer('Site', [200, 85, 61]), pts: [[-half, -half], [half, -half], [half, half], [-half, half]].map(p => [p[0], p[1], flat ? 0 : T.min]), closed: true, name: 'site square' });
+  X.lines.push({ layer: layer('Site', [200, 85, 61]), pts: (CUT || [[-half, -half], [half, -half], [half, half], [-half, half]]).map(p => [p[0], p[1], flat ? 0 : T.min]), closed: true, name: CUT ? 'site area' : 'site square' });
   // Water.
   const clipR = r => r.map(p => [Math.max(-half, Math.min(half, p[0])), Math.max(-half, Math.min(half, p[1]))]);
   [...M.lay.sea, ...M.lay.water].forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Water', [86, 132, 170]), pts: drape(clipR(r), 0.05), closed: true, name: pg.name || 'water' })));
@@ -139,7 +91,7 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const mk = $('mapOn').value;
   if (['sunh', 'irr', 'wind'].includes(mk)) { const gm = gridMap(mk); if (gm && gm.cls) {
     const g2 = { n: gm.n, step: 2 * half / gm.n, half, cls: Uint8Array.from({ length: gm.n * gm.n }, (_, q) => gm.cls(q) + 1) };
-    ATCover.regions(g2, gm.ramp.map((_, i) => i + 1), { minArea: Math.max(100, SIZE * SIZE / 2e4) }).forEach(r => r.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(ring => X.lines.push({ layer: layer(`Analysis::${MAPS[mk].title.replace(/,.*$/, '')}::${gm.labels[r.id - 1]}`, hexRgb(gm.ramp[r.id - 1])), pts: drape([...ring, ring[0]], 0.1), closed: true, name: `${MAPS[mk].title}: ${gm.labels[r.id - 1]} (${$('season').value})` }))));
+    ATCover.regions(g2, gm.ramp.map((_, i) => i + 1), { minArea: Math.max(100, MS() * MS() / 2e4) }).forEach(r => r.polys.forEach(pg => [pg.outer, ...pg.holes].forEach(ring => X.lines.push({ layer: layer(`Analysis::${MAPS[mk].title.replace(/,.*$/, '')}::${gm.labels[r.id - 1]}`, hexRgb(gm.ramp[r.id - 1])), pts: drape([...ring, ring[0]], 0.1), closed: true, name: `${MAPS[mk].title}: ${gm.labels[r.id - 1]} (${$('season').value})` }))));
   } }
   // Your parcel boundary.
   if (M.parcel) M.parcel.rings.forEach(r => X.lines.push({ layer: layer('Site::Parcel', [200, 85, 61]), pts: drape(r.closed ? [...r, r[0]] : r, 0.3), closed: false, name: M.parcel.name }));
@@ -199,36 +151,6 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   return X;
 }
 const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-// A building cut by the square |x|, |y| <= half, as the pieces inside it: a concave outline can fall into several, and a
-// courtyard that reaches the edge opens the outline there. A cut ring by ring would leave a bridge of no width along the
-// edge, or a courtyard lying on the outline's edge, and the solid would not be closed. Outlines anticlockwise,
-// courtyards clockwise; a building wholly inside comes back as it is.
-export function clipToSquare(b, half) {
-  const out = r => r.some(([x, y]) => Math.abs(x) > half || Math.abs(y) > half);
-  if (!out(b.outer) && !b.holes.some(out)) return [b];
-  const S = 1000, P = r => r.map(([x, y]) => ({ X: Math.round(x * S), Y: Math.round(y * S) })), c = new ClipperLib.Clipper(), tree = new ClipperLib.PolyTree();
-  c.AddPaths([b.outer, ...b.holes].map(P), ClipperLib.PolyType.ptSubject, true);
-  c.AddPath(P([[-half, -half], [half, -half], [half, half], [-half, half]]), ClipperLib.PolyType.ptClip, true);
-  c.Execute(ClipperLib.ClipType.ctIntersection, tree, ClipperLib.PolyFillType.pftEvenOdd, ClipperLib.PolyFillType.pftNonZero);
-  const R = p => p.map(q => [q.X / S, q.Y / S]), turn = (r, ccw) => (ATTerrain.signedArea(r) > 0) === ccw ? r : r.slice().reverse(), res = [];
-  const walk = nodes => nodes.forEach(n => { if (n.IsHole()) return; res.push({ ...b, outer: turn(R(n.Contour()), true), holes: n.Childs().map(h => turn(R(h.Contour()), false)) }); n.Childs().forEach(h => walk(h.Childs())); });
-  walk(tree.Childs());
-  return res;
-}
-// Polygon cut to the square |x|, |y| <= h (Sutherland–Hodgman); keeps the ring's orientation.
-export function clipSquare(ring, h) {
-  let out = ring;
-  for (const [ax, sg] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
-    const inp = out; out = []; if (!inp.length) break;
-    const ins = p => sg * p[ax] <= h;
-    for (let i = 0; i < inp.length; i++) {
-      const p = inp[i], q = inp[(i + 1) % inp.length], pi = ins(p), qi = ins(q);
-      if (pi) out.push(p);
-      if (pi !== qi) { const t = (sg * h - p[ax]) / (q[ax] - p[ax]); out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
-    }
-  }
-  return out;
-}
 // Line pieces inside the square |x|, |y| <= h (Liang–Barsky per segment).
 export function clipLine(pts, h) {
   const out = []; let cur = null;
@@ -251,30 +173,58 @@ export function offsetLine(pts, d) {
 }
 
 // ---------- Downloads ----------
-export const base = () => `terrain-${ATools.slug(M.site.name || `${M.site.lat.toFixed(4)}-${M.site.lng.toFixed(4)}`)}-${SIZE}m`;
-export function saveBlob(name, data, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); ATools.track('download/' + name.split('.').pop()); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+export const base = () => `terrain-${ATools.slug(M.site.name || `${M.site.lat.toFixed(4)}-${M.site.lng.toFixed(4)}`)}-${M.area ? { circle: 'circle-', poly: 'polygon-', rect: '' }[M.area.t] + (M.area.t === 'rect' ? M.area.w + 'x' + M.area.h : MS()) : MS()}m`;
+// The next file goes to another app (e-mail, Drive, messages) in place of the downloads: the system's own share window.
+// Browsers hand over pictures, .pdf, .svg and .csv, and refuse most other kinds; then the file is downloaded and the note
+// says to attach it.
+let sending = false;
+export async function sendNext(run) { sending = true; try { await run(); } finally { sending = false; } }
+async function sendFile(name, data, type) {
+  const file = new File([data], name, { type }), ext = name.slice(name.lastIndexOf('.')), attach = () => { saveBlob(name, data, type); msg('The file is downloaded. Please attach it.', `This browser cannot hand a ${ext} file to another app. Open your e-mail or Drive and add ${name} from your downloads.`, { ic: 'info', id: 'send' }); };
+  let can = false; try { can = !!navigator.canShare && navigator.canShare({ files: [file] }); } catch (e) { /* no share window */ } if (!can) return attach();
+  const share = again => navigator.share({ files: [file], title: name }).then(() => { ATools.track('send/' + ext.slice(1)); }, e => {
+    if (e.name === 'AbortError') return;   // closed by the person
+    // A file that took long to make: the browser wants a fresh click.
+    if (e.name === 'NotAllowedError' && !again) msg('The file is ready to send.', name, { id: 'send', links: [['Choose an app', () => share(true)]] }); else attach();
+  });
+  await share(false);
+}
+export function saveBlob(name, data, type) { if (sending) { sending = false; return sendFile(name, data, type); } const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); ATools.track('download/' + name.split('.').pop()); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+// About how large a 3D file will be, in megabytes, from the points of the ground, the triangles of the buildings and the
+// trees (bytes for each, measured on files of this tool); 0 when it is not known.
+const BYTES = { '3dm': [33, 133, 380], nurbs: [4.3, 80, 380], dae: [32, 238, 3460], dxf: [100, 486, 180], ifc: [32.5, 126, 1290], glb: [26, 221, 3250], obj: [35, 231, 3950], tif: [4, 0, 0], tifslope: [4, 0, 0], tifhand: [4, 0, 0] };
+export function fileMb(kind) {
+  if (!M) return 0;
+  if ((kind === '3mf' || kind === 'stl') && parts.print) { let n = 0; parts.print.traverse(o => { if (o.geometry) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); return n * (kind === 'stl' ? 50 : 9.5) / 1e6; }
+  const c = BYTES[kind === '3dm' && $('xGeom').value === 'nurbs' ? 'nurbs' : kind]; if (!c) return 0;
+  const N = M.T.n * M.T.n, area = kind.startsWith('tif') ? 1 : many(N, nodes(M.T.n, M.half)) / N, tris = parts.buildings ? parts.buildings.geometry.attributes.position.count / 3 : 0;
+  return (c[0] * N * area + c[1] * tris + ($('xTree').value === 'mesh' ? c[2] : 120) * (c[2] ? M.trees.length : 0)) / 1e6;
+}
+const SCENE = ['3dm', 'dxf', 'obj', 'glb', 'dae', 'ifc'], OUTLINES = [...SCENE, 'svg', 'pdf', 'board', 'shp', 'kmz', 'geojson', 'kml'];   // the files that need the outlines of the analysis
 async function download(kind, btn) {
   if (!M) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
-  try {
-    if (kind === '3dm') saveBlob(base() + '.3dm', await ATExport.write3dm(exportScene({ nurbs: $('xGeom').value === 'nurbs' })), 'application/octet-stream');
-    if (kind === 'dxf') saveBlob(base() + '.dxf', ATExport.writeDxf(exportScene()), 'application/dxf');
-    if (kind === 'obj') saveBlob(base() + '.obj', ATExport.writeObj(exportScene()), 'text/plain');
-    if ((kind === 'stl' || kind === '3mf') && $('xFrame').checked) await printFont().catch(e => ATools.toast(`${e.message}. The frame is written without its lettering.`));
-    if (kind === 'stl') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.stl`, printStl(o.scale, o), 'model/stl'); }
-    if (kind === '3mf') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.3mf`, await print3mf(o.scale, o), 'model/3mf'); }
-    if (kind === 'glb') saveBlob(base() + '.glb', ATExport.writeGlb(exportScene()), 'model/gltf-binary');
-    if (kind === 'dae') saveBlob(base() + '.dae', ATExport.writeDae(exportScene()), 'model/vnd.collada+xml');
-    if (kind === 'ifc') saveBlob(base() + '.ifc', ATExport.writeIfc(exportScene(), { file: base() + '.ifc' }), 'application/x-step');
-    if (kind === 'svg') saveBlob(base() + '-plan.svg', planSvg(), 'image/svg+xml');
-    if (kind === 'pdf') printPlan();
-    if (kind === 'board') { const c = ATSheet.crop(planSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: 'Site plan', sub: `${SIZE} m square, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); ATools.toast('Site plan added to the board of the Site Board.'); }
-    if (kind === 'png') saveBlob(base() + '-view.png', await viewPng(), 'image/png');
+  try { await busyWhile('Making the file', b => write(kind, btn, b)); if (kind === 'pdf') { if (sending) msg('Save the drawing first, then attach it.', 'Choose “Save as PDF” in the print window. Then add that file to your e-mail or to Drive.', { ic: 'info', id: 'send' }); printPlan(); } }
+  catch (e) { if (e && e.stopped) msg('Stopped.', 'No file was made.', { ic: 'info' }); else { console.error(e); msg('The file could not be made.', (e && e.why) || (e && e.message) || '', { warn: 1 }); } }
+  btn.textContent = label; btn.disabled = false;
+}
+// The long part of a file is made beside the page; b is the window that says so (busyWhile).
+async function write(kind, btn, b) {
+    const wait = j => { b.stop(j.stop); return j.done; };
+    if (OUTLINES.includes(kind)) await wait(outlinesReady());
+    if (SCENE.includes(kind)) { const { P, ...X } = exportScene({ nurbs: kind === '3dm' && $('xGeom').value === 'nurbs' }), f = await wait(beside('write', [kind, X, base() + '.' + kind], () => {}, JOBS.write)); saveBlob(base() + '.' + kind, f, f.type); }
+    if ((kind === 'stl' || kind === '3mf') && $('xFrame').checked) await printFont().catch(e => msg(`${e.message}.`, 'The frame is written without its lettering.', { warn: 1 }));
+    if (kind === 'stl' || kind === '3mf') { const o = printOpts(), f = await wait(printBeside(kind, o)); saveBlob(base() + `-${printName(o)}.${kind}`, f, f.type); }
+    const cut = $('pWhat').value === 'section';
+    if (kind === 'svg') saveBlob(base() + (cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
+    if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: cut ? 'Section' : 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
+    if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
+    if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
       const k = $('mapOn').value, v = k ? mapValues(k) : null;
-      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a ground layer first (Layers → Ground layer).' });
+      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a map under Explore, Layers first.' });
       saveBlob(base() + `-${k}.tif`, v.node ? geoTiff(v.data) : geoTiffCells(v.data, v.n), 'image/tiff');
     }
     if (kind === 'shp') saveBlob(base() + '-shapefiles.zip', await shapeZip(), 'application/zip');
@@ -282,17 +232,16 @@ async function download(kind, btn) {
     if (kind === 'geojson') saveBlob(base() + '.geojson', geoJson(), 'application/geo+json');
     if (kind === 'kml') saveBlob(base() + '.kml', kml(), 'application/vnd.google-earth.kml+xml');
     const lx = { lsvg: 'svg', ldxf: 'dxf', lbrn: 'lbrn2', lpdf: 'pdf' }[kind];
-    if (lx) {   // one file per material; several go in one zip
-      const F = await laserFiles(lx, f => { btn.textContent = f < 1 ? `Fitting the pieces on the sheets: ${Math.round(f * 100)} %` : 'Writing the file…'; });
+    if (lx) {   // one file per material, the list of the buildings and the ones to 3D print; several go in one zip
+      const F = await laserPack(lx, f => { b.tell(f); btn.textContent = f < 1 ? `Fitting the pieces on the sheets: ${Math.round(f * 100)} %` : 'Writing the file…'; });
       if (F.length === 1) saveBlob(F[0].name, F[0].data, LASER_TYPE[lx]);
       else saveBlob(base() + `-laser-1to${$('lScale').value}-${lx}.zip`, await ATGis.zip(F), 'application/zip');
     }
     if (kind === 'bstl') saveBlob(base() + `-buildings-to-print-1to${$('lScale').value}.stl`, blockStl(), 'model/stl');
     if (kind === 'bcsv') saveBlob(base() + `-buildings-1to${$('lScale').value}.csv`, blockCsv(), 'text/csv');
-  } catch (e) { console.error(e); alert((e && e.why) || 'Could not make the file: ' + (e && e.message)); }
-  btn.textContent = label; btn.disabled = false;
 }
 document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => download(b.dataset.x, b)));
+export const sendKind = kind => sendNext(() => download(kind, document.querySelector(`[data-x="${kind}"]`)));
 
 // The plan PNG carries its credit line at the foot, the imagery's when one is shown.
 function creditStrip(c) {
@@ -302,24 +251,38 @@ function creditStrip(c) {
   g.fillStyle = '#2b2a27'; g.fillText(txt, fs * 0.7, px - fs * 0.55);
   return c;
 }
+// A painted plan without what lies outside a drawn area: white there, or see-through with fill null.
+export function whiteOut(c, fill = '#ffffff') {
+  if (!CUT) return c; const k = c.width / (2 * M.half), g = c.getContext('2d');
+  g.globalCompositeOperation = 'destination-in'; g.beginPath(); CUT.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] + M.half) * k, (M.half - p[1]) * k)); g.fillStyle = '#000'; g.fill();
+  if (fill) { g.globalCompositeOperation = 'destination-over'; g.fillStyle = fill; g.fillRect(0, 0, c.width, c.height); } g.globalCompositeOperation = 'source-over'; return c;
+}
 // The plan PNG: the painted plan with the names on top (when Labels is on), sized for a 4096 px picture.
 export function planPng(px = 4096) {
   const c = paint(px, { trees: true });
+  whiteOut(c);
   if ($('sLabels').checked && (M.places || []).length) {
-    const k = px / (2 * M.half), s = px / 1400, items = M.places.filter(p => Math.abs(p.x) <= M.half && Math.abs(p.y) <= M.half).map(p => ({ p: { ...p, _side: null }, sx: (p.x + M.half) * k, sy: (M.half - p.y) * k }));
+    const k = px / (2 * M.half), s = px / 1400, g = c.getContext('2d');
+    if ($('sBuild').checked) namedPieces().forEach(b => { g.beginPath(); [b.outer, ...b.holes].forEach(r => { r.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] + M.half) * k, (M.half - p[1]) * k)); g.closePath(); }); g.fillStyle = NAME_COLOR.house; g.fill('evenodd'); });
+    const items = named().map(p => { const [x, y] = spotOf(p); return { p: { ...p, _side: null }, sx: (x + M.half) * k, sy: (M.half - y) * k }; });
     paintNames(c.getContext('2d'), layoutNames(items, { W: px, H: px, s, most: 40 }), s, false);
   }
   return c;
 }
+// The file of the view is named after what it shows.
+const viewName = () => (segVal('view') === 'iso' ? '-isometric' : '-view');
+const viewPr = (w, h) => Math.min(4, 3000 / Math.max(w, h) + 1);
+export const viewPx = () => { const w = stage.clientWidth, h = stage.clientHeight, r = viewPr(w, h); return [Math.floor(w * r), Math.floor(h * r)]; };
 async function viewPng() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
-  scene.background = new THREE.Color(sty().bg);   // drawings stay light in the dark theme
-  renderer.setPixelRatio(Math.min(4, 3000 / Math.max(w, h) * 1.0 + 1)); renderer.setSize(w, h, true); renderer.render(scene, camera);
+  const again = isDark(), look = () => { parts.ground.material.map.dispose(); parts.ground.material.map = groundTexture(); dress(); nameHouses(); if (segVal('view') === 'section') section(); };
+  if (again) { setLight(true); look(); } scene.background = new THREE.Color(viewSty().bg);   // drawings stay light in the dark theme
+  renderer.setPixelRatio(viewPr(w, h)); renderer.setSize(w, h, true); renderer.render(scene, camera);
   const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
   const g = c.getContext('2d'); g.drawImage(src, 0, 0);
   const names = viewNames(w, h), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, names, 1, false);   // light, like the picture
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  scene.background = new THREE.Color(viewBg());
+  if (again) { setLight(false); look(); } scene.background = new THREE.Color(viewBg());
   renderer.setPixelRatio(pr); renderer.setSize(w, h, true); requestRender();
   return blob;
 }

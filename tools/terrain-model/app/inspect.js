@@ -1,16 +1,19 @@
 // Site Model: a click in the view: what is there, measuring, building heights by hand. The list of parts is in ../app.js.
 import './labels.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { $, M, picking, rad, seg, segVal } from './site.js';
-import { GRID_KINDS, gridMap, sty } from './paint.js';
-import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, hitAt, parts, renderer, requestRender,
-  scene, setView, stage, VX } from './view.js';
+import { cutLine } from './area.js';
+import { $, M, picking, rad, segVal } from './site.js';
+import { app, clearMsg, did, ic, msg, phone, step, syncSoon, undo } from './frame.js';
+import { GRID_KINDS, gridMap, isDark, lineLook, sty } from './paint.js';
+import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, nameHouses, parts, renderer, requestRender,
+  scene, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
+import { houseOf, nameAt, spotOf } from './labels.js';
 import { mapValues } from './geodata.js';
 import { pickMode, pickOutline, togglePrint } from './laser.js';
 import { isOwn, queueHash } from './files.js';
-import { GL_ROWS } from './layout.js';
+import { GL_ROWS, JOB, laserOn } from './layout.js';
 
 // ---------- Click: what is there; Measure: the distance between two points ----------
 const pinLayer = new THREE.Group(); scene.add(pinLayer);
@@ -28,86 +31,100 @@ function mapAt(kind, x, y) {   // the shown map's value under a point, as text
   if (v.node) { const i = Math.round((x + half) / T.step), j = Math.round((y + half) / T.step); q = Math.min(T.n - 1, Math.max(0, j)) * T.n + Math.min(T.n - 1, Math.max(0, i)); }
   else { const i = Math.floor((x + half) / (2 * half) * v.n), j = Math.floor((half - y) / (2 * half) * v.n); q = Math.min(v.n - 1, Math.max(0, j)) * v.n + Math.min(v.n - 1, Math.max(0, i)); }
   const val = v.data[q]; if (val == null || Number.isNaN(val)) return '';
+  if (kind === 'slope') return '';   // said with the ground, in per cent as the map has it
   return `${name}: ${Math.abs(val) >= 100 ? Math.round(val) : (+val).toFixed(Math.abs(val) < 1 ? 2 : 1)} ${v.unit.replace(/^class:.*/, '')}`.trim();
 }
-export function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
-  const vx = VX(), x = p.x, y = p.y, b = M.buildings.find(m => !m.bridge && ATFabric.inside([x, y], m.outer));
-  const ground = ATTerrain.at(M.T, x, y), lines = [];
-  if (b) {
-    const h = b.height || b.z1 - b.z0, t = b.tags || {};
-    const main = b.grp && b.grp.main !== b ? b.grp.main : null;   // a piece with no name of its own takes its building's
-    lines.push(`<b>${escH(b.landmark || t.name || (main && (main.landmark || (main.tags || {}).name)) || (b.wall ? 'Wall' : 'Building'))}</b>`);
-    lines.push(`${h.toFixed(1)} m tall${b.edited ? ' · <span class="be-mark">edited by hand</span>' : t['building:levels'] ? ` · ${escH(t['building:levels'])} floors` : ''}`);
-    lines.push((b.edited ? `Was ${(b.h0 || 0).toFixed(1)} m: ` : '') + heightSource(b));
-    if (b.roof) lines.push(`Roof: ${escH(b.roof.shape)}, ${b.roof.h.toFixed(1)} m${b.roof.guessed ? ' · guessed' : ' · from the data'}`);
-    if (multiPiece(b)) lines.push(`This building is made of ${b.grp.pieces.length} pieces, so its heights stay as the data gives them.`);
-    if (isOwn(b)) lines.push('Outline from your file');
-    if (b.use) lines.push(`Use from GHSL: ${b.use}`);
-    lines.push(`Ground ${ground.toFixed(1)} m · roof ${(b.z0 + h).toFixed(1)} m above sea`);
-  } else {
-    const n = M.T.n, i = Math.round((x + M.half) / M.T.step), j = Math.round((y + M.half) / M.T.step), k = Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i));
-    const sl = M.A.slope[k], as = M.A.aspect[k];
-    lines.push(`<b>Ground · ${ground.toFixed(1)} m</b>`);
-    lines.push(`Slope ${Math.round(Math.tan(sl * rad) * 100)}% (${sl.toFixed(0)}°)${as >= 0 && Math.tan(sl * rad) >= 0.03 ? ', facing ' + compass8(as) : ''}`);
-  }
-  const mv = mapAt($('mapOn').value, x, y); if (mv) lines.push(escH(mv));
-  return `<div class="vi-text">${lines.join('<br>')}</div>` + (editable(pieceOf(b)) && !measuring ? editorHtml() : '');
+const KINDS = { mosque: 'Mosque', church: 'Church', chapel: 'Chapel', cathedral: 'Cathedral', synagogue: 'Synagogue', temple: 'Temple', monastery: 'Monastery', castle: 'Castle', palace: 'Palace', tower: 'Tower', school: 'School', kindergarten: 'Kindergarten', university: 'University', college: 'College', library: 'Library', hospital: 'Hospital', clinic: 'Clinic', hotel: 'Hotel', guest_house: 'Guest house', hostel: 'Hostel', house: 'House', detached: 'House', residential: 'House', semidetached_house: 'House', terrace: 'Row of houses', apartments: 'Apartment building', dormitory: 'Dormitory', commercial: 'Shops or offices', office: 'Offices', retail: 'Shops', supermarket: 'Supermarket', marketplace: 'Market', museum: 'Museum', gallery: 'Gallery', theatre: 'Theatre', cinema: 'Cinema', place_of_worship: 'Place of worship', restaurant: 'Restaurant', cafe: 'Café', bank: 'Bank', townhall: 'Town hall', courthouse: 'Courthouse', police: 'Police station', fire_station: 'Fire station', post_office: 'Post office', pharmacy: 'Pharmacy', minaret: 'Minaret', public: 'Public building', government: 'Government building', train_station: 'Train station', industrial: 'Industrial building', warehouse: 'Warehouse', garage: 'Garage', garages: 'Garages', parking: 'Car park', greenhouse: 'Greenhouse', farm: 'Farm building', barn: 'Barn', hangar: 'Hangar', stadium: 'Stadium', sports_centre: 'Sports centre', roof: 'Roof without walls', ruins: 'Ruin' };
+const ROOFS = { gabled: 'Pitched roof', hipped: 'Hipped roof', 'half-hipped': 'Half-hipped roof', pyramidal: 'Pyramid roof', skillion: 'Roof with one slope', dome: 'Dome', onion: 'Onion dome', cone: 'Cone roof', conical: 'Cone roof', round: 'Round roof', gambrel: 'Gambrel roof', mansard: 'Mansard roof', saltbox: 'Saltbox roof' };
+const mainOf = b => b.grp && b.grp.main !== b ? b.grp.main : null;   // a piece with no name of its own takes its building's
+export const nameOf = b => { const t = b.tags || {}, m = mainOf(b); return b.landmark || t.name || (m && (m.landmark || (m.tags || {}).name)) || ''; };
+const kindOf = b => { const t = b.tags || {}; return b.wall ? 'Wall' : b.bridge ? 'Bridge' : ['tourism', 'amenity', 'historic', 'man_made', 'shop', 'office', 'building'].map(k => KINDS[t[k]]).find(Boolean) || 'Building'; };
+const titleOf = b => nameOf(b) || kindOf(b);
+const m1 = v => (+v).toFixed(1).replace(/\.0$/, '');
+// What is known about a building, as short lines for its card.
+function factsOf(b, p) {
+  const t = b.tags || {}, h = b.height || b.z1 - b.z0, f = [], add = x => { if (x) f.push(x); };
+  if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} pieces, so its heights stay as the data gives them`);
+  if (t['building:levels']) add(`${t['building:levels']} ${t['building:levels'] === '1' ? 'floor' : 'floors'} in OpenStreetMap`);
+  if (b.roof) add(`${ROOFS[b.roof.shape] || 'Roof shape: ' + b.roof.shape}, ${m1(b.roof.h)} m high, ${b.roof.guessed ? 'a guess' : 'from the data'}`);
+  if (b.use) add(b.use === 'residential' ? 'Mostly homes, from satellite data' : 'Mostly not homes, from satellite data');
+  if (t.start_date) add('Built in ' + t.start_date);
+  if (isOwn(b)) add('The outline is from your file'); else if (t['overture:source'] && !/openstreetmap/i.test(t['overture:source'])) add('The outline was traced from a satellite picture');
+  add(`The ground is ${m1(ATTerrain.at(M.T, p.x, p.y))} m and the roof ${m1(b.z0 + h)} m above the sea`);
+  add(mapAt($('mapOn').value, p.x, p.y));
+  return f.map(x => `<li>${escH(x)}</li>`).join('');
 }
-const heightSource = b => b.est === '3dbag' ? `Height${b.lod2 ? ' and roof shape' : ''} from 3DBAG (lidar, ${b.bag.year || 'AHN'})` : b.known ? (isOwn(b) ? 'Height from your file' : 'Height from OpenStreetMap') : b.est === 'wikidata' ? 'Height from Wikidata' : b.est === 'landmark rule' ? 'Height from the landmark rule' : b.est === 'ghsl' ? 'Height estimated from GHSL (90 m average)' : b.est === 'ghsl-c' ? `Height estimated from GHSL (10 m class: ${b.band})` : 'Height estimated by rule';
+const kindLine = b => { const n = nameOf(b), k = kindOf(b); return n && k !== 'Building' ? k : n ? 'Building' : 'No name in the maps'; };
+export function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
+  const x = p.x, y = p.y, b = M.buildings.find(m => !m.bridge && ATFabric.inside([x, y], m.outer));
+  if (b) return cardHtml(b, p);
+  const n = M.T.n, i = Math.round((x + M.half) / M.T.step), j = Math.round((y + M.half) / M.T.step), k = Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i));
+  const s = Math.tan(M.A.slope[k] * rad), as = M.A.aspect[k], g = ATTerrain.at(M.T, x, y), mv = mapAt($('mapOn').value, x, y), wet = M.sea && M.sea[k];
+  return (wet ? `<b>The sea</b>${g < -0.5 ? `<br>About ${m1(-g)} m deep` : ''}` : `<b>Ground, ${g.toFixed(1)} m above the sea</b><br>Slope ${Math.round(s * 100)} % (${M.A.slope[k].toFixed(0)}°)${as >= 0 && s >= 0.03 ? ', facing ' + compass8(as) : ''}`) + (mv ? '<br>' + escH(mv) : '');
+}
+const heightSource = b => b.edited ? `You changed this height. It was ${m1(b.h0 || 0)} m.` : b.est === '3dbag' ? `The height${b.lod2 ? ' and the roof shape' : ''} come${b.lod2 ? '' : 's'} from 3DBAG, measured from the air${b.bag.year ? ' in ' + b.bag.year : ''}.` : b.known ? (isOwn(b) ? 'The height comes from your file.' : 'The height comes from OpenStreetMap.') : b.est === 'wikidata' ? 'The height comes from Wikidata.' : b.est === 'landmark rule' ? 'The height is a guess, from the kind of landmark.' : b.est === 'ghsl' ? 'The height is an estimate from satellite data, an average over 90 m.' : b.est === 'ghsl-c' ? `The height is an estimate from satellite data (${b.band}).` : 'The height is a guess, from the kind of building.';
 export const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function pin(p, col = 0xc8553d) {
   const r = M.half * 0.006, s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
   s.position.copy(p); s.renderOrder = 12; pinLayer.add(s); return s;
 }
 export function clearPins() { pinLayer.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); pinLayer.clear(); }
-function popup(html, ev) {
-  const el = $('vInfo'), r = $('stage').getBoundingClientRect();
-  el.innerHTML = html; el.hidden = false;
-  // beside the click, on the side away from the results card
-  const card = $('results'), right = card.hidden ? r.width : card.getBoundingClientRect().left - r.left - 8, x = ev.clientX - r.left;
-  const w = el.offsetWidth || 250, gap = el.classList.contains('edit') ? 20 : 12;   // clear of the arrow on a selected roof
-  el.style.left = (x + gap + w > right ? Math.max(8, x - gap - w) : x + gap) + 'px'; el.style.top = Math.min(r.height - 120, Math.max(8, ev.clientY - r.top - 12)) + 'px';
+// A note at a point of the model: it follows the point while the view turns.
+let PIN = null;
+function note(p, html) { const el = $('vInfo'); stage.append(el); app.classList.remove('card'); el.className = 'pin'; el.innerHTML = html; el.hidden = false; PIN = p.clone(); requestRender(); }
+function placeNote() {
+  const el = $('vInfo'); if (!PIN || el.hidden) return;
+  const q = PIN.clone().project(camera), W = stage.clientWidth, w = el.offsetWidth / 2 + 8, x = (q.x + 1) / 2 * W, y = (1 - q.y) / 2 * stage.clientHeight, low = y < el.offsetHeight + 20, at = Math.max(w, Math.min(W - w, x));
+  el.style.left = at + 'px'; el.style.top = y + 'px'; el.style.setProperty('--tip', x - at + 'px'); el.classList.toggle('low', low); el.style.visibility = q.z > 1 ? 'hidden' : '';
+}
+// The card of a building: beside the click, or in the panel on a phone.
+function card(html, ev) {
+  const el = $('vInfo'); PIN = null; el.className = 'edit'; el.innerHTML = html; el.hidden = false; el.style.visibility = '';
+  if (phone()) { $('body').prepend(el); app.classList.add('card'); app.classList.remove('shut'); $('body').scrollTop = 0; return; }
+  stage.append(el); app.classList.remove('card'); const r = stage.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = (x + 60 + w > r.width - 8 ? Math.max(8, x - w - 60) : x + 60) + 'px'; el.style.top = Math.max(8, Math.min(r.height - h - 80, y - 60)) + 'px';
 }
 let measuring = false, mA = null, clickT = 0;
 $('measureBtn').addEventListener('click', () => {
   measuring = !measuring; mA = null; clearPins(); select(null);
-  $('measureBtn').classList.toggle('on', measuring); $('viewHint').textContent = measuring ? 'Measure: click a first point, then a second · click Measure again to stop' : HINT;
+  $('measureBtn').classList.toggle('on', measuring); stage.classList.toggle('measuring', measuring); if (measuring) msg(phone() ? 'Tap two points on the model.' : 'Click two points on the model.', phone() ? '' : 'You get the distance, the height and the slope between them.', { ic: 'meas', id: 'measure' }); else clearMsg('measure');
   requestRender();
 });
-export const HINT = $('viewHint').textContent;
 // A click is a press and release that hardly moved; a double-click (focus) cancels the info of its first click.
 let down = null;
 // (on the stage, in the capture phase: the orbit handler on the canvas stops the event for others)
 stage.addEventListener('pointerdown', e => { down = e.button === 0 && e.target === renderer.domElement ? [e.clientX, e.clientY] : null; }, true);
 stage.addEventListener('pointerup', e => {
   if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-  const p = hitAt(e); clearTimeout(clickT);
+  const n = !picking && !measuring && nameAt(e); clearTimeout(clickT);
+  if (n && houseOf(n.p)) { const b = houseOf(n.p), [x, y] = spotOf(n.p); clickT = setTimeout(() => { const at = new THREE.Vector3(x, y, 0); open(b, at, e); }, 260); return; }
+  const p = hitAt(e);
   if (picking) { if (p) togglePrint(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); return; }
   if (!p) { if (!measuring) select(null); return; }
   if (measuring) {
-    if (!mA || mA.done) { clearPins(); mA = { p: p.clone() }; pin(p); popup('First point. Click the second.', e); }
+    if (!mA || mA.done) { clearPins(); mA = { p: p.clone() }; pin(p); clearMsg('measure'); note(p, phone() ? 'Now tap the second point.' : 'Now click the second point.'); }
     else {
       const a = mA.p, vx = VX(), dz = (p.z - a.z) / vx, dh = Math.hypot(p.x - a.x, p.y - a.y), d = Math.hypot(dh, dz);
       pin(p); const g = new THREE.BufferGeometry().setFromPoints([a, p]); const ln = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xc8553d, depthTest: false })); ln.renderOrder = 12; pinLayer.add(ln);
       mA.done = true; M.lastMeasure = { d, dh, dz };
-      popup(`<b>${d >= 1000 ? (d / 1000).toFixed(2) + ' km' : d.toFixed(1) + ' m'}</b><br>Plan ${dh.toFixed(1)} m · height ${dz >= 0 ? '+' : ''}${dz.toFixed(1)} m<br>Slope ${dh ? Math.round(dz / dh * 100) : 0}%`, e);
+      const far = v => v >= 1000 ? (v / 1000).toFixed(2) + ' km' : v.toFixed(1) + ' m';
+      note(a.clone().add(p).multiplyScalar(0.5), `<b>${far(dh)} on the plan</b><br>Slope ${dh ? Math.round(Math.abs(dz) / dh * 100) : 0} %, ${Math.abs(dz).toFixed(1)} m ${dz < 0 ? 'down' : 'up'}<br>${far(d)} in a straight line`);
     }
     requestRender(); return;
   }
-  clickT = setTimeout(() => { const b = pieceOf(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); select(selectable(b) ? b : null, p); popup(infoAt(p), e); }, 260);
+  clickT = setTimeout(() => { const b = pieceOf(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); if (selectable(b)) return open(b, p, e); select(null); if (!b) pin(p); note(p, b ? `<b>${escH(titleOf(b))}</b><br>${m1(b.height || b.z1 - b.z0)} m high` : infoAt(p)); }, 260);
 });
+function open(b, p, e) { if (!selectable(b)) return; select(b, p); card(cardHtml(b, p), e); editUi(); }
 renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); select(null); }, { capture: true });
 addEventListener('keydown', e => {
-  if (e.key === 'Escape') { select(null); if (measuring) $('measureBtn').click(); if (picking) pickMode(false); }
-  // Ctrl+Z undoes the last height edit (not while typing in a field)
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && M && ED.undo.length && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName)) { e.preventDefault(); undoEdit(); }
+  if (e.key === 'Escape') { select(null); if (measuring) $('measureBtn').click(); if (picking) pickMode(false, true); }
 });
 
 // ---------- Building heights by hand: click a building, drag its arrow or type metres or floors ----------
 // ED.h: building id (gid, from its outline) → height in metres from its base to the roof. A Rebuild of the same site
 // (centre within 50 m) keeps the edits of the buildings whose ids match; a new site clears them. The project file and
 // the link carry them (bh=id-height_id-height). Every export reads the buildings' z0 / z1, so edits reach all of them.
-export const ED = { site: null, h: new Map(), undo: [] };
+export const ED = { site: null, h: new Map() };
 export let SEL = null, SEL_P = null;
 // selectable: a click selects it (and the print picking takes it); editable: its height can be changed by hand, which
 // a building made of several pieces cannot (its pieces would no longer fit together), whatever its name.
@@ -128,28 +145,26 @@ export function applyEdits() {   // edited buildings take their height, the othe
   return n;
 }
 export const editedCount = () => M ? new Set(M.buildings.filter(b => b.edited).map(b => b.gid)).size : 0;   // by id: an outline mapped twice is one building
-function editorHtml() {
-  return `<div class="be" id="bEdit"><div class="be-row"><label>Height <input id="beM" type="number" min="1" max="400" step="0.5" inputmode="decimal"> m</label>` +
-    `<label><input id="beF" type="number" min="1" max="130" step="1" inputmode="numeric"> floors</label></div>` +
-    `<div class="be-row"><button type="button" id="beUndo" title="Undo the last height edit (Ctrl+Z)">Undo</button><button type="button" id="beReset">Reset</button><button type="button" id="beAll">Reset all</button></div>` +
-    `<p class="be-note">Drag the arrow on the roof, or type metres or floors (${fmtH(floorH())} m a floor).</p></div>`;
+const step1 = (id, l, name, a, b, k, unit) => `<div class="fld"><span>${l}</span><span class="step"><button type="button" data-dh="${-k}" aria-label="${a}" data-notip>−</button><input class="num" id="${id}" type="number" ${id === 'beM' ? 'min="1" max="400" step="0.1" inputmode="decimal"' : 'min="1" max="130" step="1" inputmode="numeric"'} aria-label="${name}"><button type="button" data-dh="${k}" aria-label="${b}" data-notip>+</button><i>${unit}</i></span></div>`;
+function cardHtml(b, p) {
+  const t = escH(titleOf(b)), own = editable(pieceOf(b)), h = b.height || b.z1 - b.z0;
+  return (phone() ? `<button type="button" class="back" data-be="close" aria-label="Close this building" data-notip>${ic('back')}<span>${t}</span></button>` : `<div class="t"><h3>${t}</h3><button type="button" class="ib" data-be="close" aria-label="Close" data-notip>${ic('x')}</button></div>`) + `<p class="soft">${kindLine(b)}${own ? '' : `, ${m1(h)} m high`}</p>` +
+    (own ? step1('beM', 'Height', 'Height', 'One metre lower', 'One metre higher', 1, 'm') + step1('beF', 'Floors', 'Floors', 'One floor less', 'One floor more', floorH(), '') + `<div id="bback" hidden><button type="button" class="btn qt" id="beUndo">${ic('undo')}Undo</button><button type="button" class="btn qt" id="beReset">${ic('reset')}Reset height</button></div>` : '') +
+    `<p class="soft" id="bsrc">${heightSource(b)}</p><ul class="facts">${factsOf(b, p)}</ul>`;
 }
-// The info card's fields follow the selected building (a field being typed in keeps its text).
+// The card follows the selected building (a field being typed in keeps its text).
 function editUi() {
-  const el = $('vInfo'); if (el.hidden || !SEL) return;
-  if (SEL_P) { const t = document.createElement('div'); t.innerHTML = infoAt(SEL_P); const a = el.querySelector('.vi-text'), b = t.querySelector('.vi-text'); if (a && b) a.replaceWith(b); }
+  const el = $('vInfo'); if (el.hidden || !SEL || PIN) return;
+  $('bsrc').textContent = heightSource(SEL); if (SEL_P) el.querySelector('.facts').innerHTML = factsOf(SEL, SEL_P);
   const h = SEL.height || SEL.z1 - SEL.z0, m = $('beM'), f = $('beF'); if (!m) return;
   if (document.activeElement !== m) m.value = fmtH(h);
   if (document.activeElement !== f) f.value = Math.max(1, Math.round(h / floorH()));
-  $('beUndo').disabled = !ED.undo.length; $('beReset').disabled = !SEL.edited;
-  const n = editedCount(); $('beAll').disabled = !n; $('beAll').textContent = n ? `Reset all (${n})` : 'Reset all';
+  $('beUndo').hidden = !did.length; $('beReset').hidden = !SEL.edited; $('bback').hidden = !did.length && !SEL.edited;
 }
 export function select(b, p = null) {
   SEL = b || null; SEL_P = b ? p : null;
-  if (!b) $('vInfo').hidden = true;
-  $('vInfo').classList.toggle('edit', editable(b));
+  if (!b) { $('vInfo').hidden = true; PIN = null; app.classList.remove('card'); if (!measuring) clearPins(); }
   selOutline(); requestRender();
-  if (b) setTimeout(editUi);
 }
 // The selected building's edges in the accent colour, over everything.
 const selLayer = new THREE.Group(); scene.add(selLayer);
@@ -160,9 +175,10 @@ export function selOutline() {
   if (!SEL || !M) return;
   const P = []; (SEL.grp ? SEL.grp.pieces : [SEL]).forEach(b => { try { buildingTris(b, VX()).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} });
   if (!P.length) return;
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  const face = { color: 0xe58f78, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, clippingPlanes: [clip] }; selLayer.add(new THREE.Mesh(g, lineLook() ? new THREE.MeshBasicMaterial(face) : new THREE.MeshStandardMaterial({ ...face, roughness: 1 })));
   const col = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c8553d';
-  const ln = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true })); g.dispose();
+  const ln = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true }));
   ln.renderOrder = 11; selLayer.add(ln);
 }
 function roofPoint(b) {   // the middle of the roof, in the view's units (heights exaggerated under the roof only)
@@ -171,8 +187,8 @@ function roofPoint(b) {   // the middle of the roof, in the view's units (height
 }
 // The arrow stands on the selected roof (not in plan, where up and down cannot be seen).
 export function placeArrow() {
-  const a = $('bArrow'); if (!a || !M) { if (a) a.hidden = true; return; }   // (M first: the first frame comes before SEL exists)
-  const show = !!(SEL && editable(SEL) && parts.buildings && parts.buildings.visible && segVal('view') !== 'plan' && !measuring);
+  placeNote(); const a = $('bArrow'); if (!a || !M) { if (a) a.hidden = true; return; }   // (M first: the first frame comes before SEL exists)
+  const show = !!(SEL && editable(SEL) && parts.buildings && parts.buildings.visible && segVal('view') !== 'plan' && !measuring && JOB !== 'place' && !laserOn());
   if (!show) { a.hidden = true; return; }
   const s = roofPoint(SEL).project(camera), r = renderer.domElement;
   if (s.z > 1 || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) { a.hidden = true; return; }
@@ -182,7 +198,7 @@ export function placeArrow() {
 function edited(light = false) {
   if (!M) return;
   applyEdits();
-  if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); }
+  if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); edges(); if (!light) nameHouses(); }
   selOutline();
   if (!light) {
     M.sw = {};   // the sun and wind maps see the new heights
@@ -192,20 +208,23 @@ function edited(light = false) {
   }
   editUi(); requestRender();
 }
-export function setHeight(b, h, push = true) {
+// Every change of a height is one step that Undo takes back, whatever is selected by then.
+const putAll = list => { ED.h = new Map(list); edited(); };
+function stepped(was, b) {
+  const now = [...ED.h]; if (JSON.stringify(was) === JSON.stringify(now)) return;
+  const back = list => () => { putAll(list); if (b && SEL !== b) { const c = M.buildings.find(x => x.gid === b.gid); if (c) msg(`${titleOf(c)} is ${m1(c.height)} m high again.`, '', { ic: 'undo', id: 'height' }); } };
+  step(back(was), back(now)); editUi(); syncSoon();
+}
+export function setHeight(b, h, push = true) {   // push: a step of its own; false while the arrow is dragged
   if (!editable(b) || !Number.isFinite(h)) return;
-  h = Math.round(Math.min(400, Math.max(1, h)) * 10) / 10;
-  if (ED.h.get(b.gid) === h || (!ED.h.has(b.gid) && push && Math.abs(h - (b.h0 != null ? b.h0 : b.height)) < 0.05)) { editUi(); return; }   // no change (Enter, then the field's own change)
-  if (push) ED.undo.push({ id: b.gid, prev: ED.h.has(b.gid) ? ED.h.get(b.gid) : null });
-  ED.h.set(b.gid, h); edited(!push);
+  h = Math.round(Math.min(400, Math.max(1, h)) * 10) / 10; const was = [...ED.h];
+  if (b.h0 != null && Math.abs(h - b.h0) < 0.06) ED.h.delete(b.gid); else ED.h.set(b.gid, h);
+  if (JSON.stringify(was) === JSON.stringify([...ED.h])) return editUi();   // no change (Enter, then the field's own change)
+  edited(!push); if (push) stepped(was, b);
 }
-export function undoEdit() {
-  const u = ED.undo.pop(); if (!u) return;
-  if (u.all) ED.h = new Map(u.all); else if (u.prev == null) ED.h.delete(u.id); else ED.h.set(u.id, u.prev);
-  edited();
-}
-function resetEdit(b) { if (!b || !ED.h.has(b.gid)) return; ED.undo.push({ id: b.gid, prev: ED.h.get(b.gid) }); ED.h.delete(b.gid); edited(); }
-export function resetEdits() { if (!ED.h.size) return; ED.undo.push({ all: [...ED.h] }); ED.h.clear(); edited(); }
+export const undoEdit = undo;
+function resetEdit(b) { if (!b || !ED.h.has(b.gid)) return; const was = [...ED.h]; ED.h.delete(b.gid); edited(); stepped(was, b); }
+export function resetEdits() { if (!ED.h.size) return; const was = [...ED.h]; ED.h.clear(); edited(); stepped(was); }
 $('vInfo').addEventListener('change', e => {
   if (!SEL) return;
   if (e.target.id === 'beM') setHeight(SEL, +e.target.value);
@@ -214,27 +233,27 @@ $('vInfo').addEventListener('change', e => {
 });
 $('vInfo').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.dispatchEvent(new Event('change', { bubbles: true })); if (e.key !== 'Escape') e.stopPropagation(); });
 $('vInfo').addEventListener('click', e => {
-  const id = e.target.id;
-  if (id === 'beUndo') undoEdit(); else if (id === 'beReset') resetEdit(SEL); else if (id === 'beAll') resetEdits();
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.be) select(null); else if (b.id === 'beUndo') { undo(); editUi(); } else if (b.id === 'beReset') resetEdit(SEL); else if (b.dataset.dh && SEL) setHeight(SEL, (SEL.height || SEL.z1 - SEL.z0) + +b.dataset.dh);
 });
 // Dragging the arrow: up is taller. The roof follows the pointer when close; far away at most half a metre a pixel.
 $('bArrow').addEventListener('pointerdown', e => {
   if (!SEL || e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
   const a = $('bArrow'), b = SEL, r = renderer.domElement, p0 = roofPoint(b), s0 = p0.clone().project(camera), s1 = p0.clone().add(new THREE.Vector3(0, 0, 1)).project(camera);
-  const ppm = Math.max(2, Math.abs(s1.y - s0.y) / 2 * r.clientHeight), h0 = b.height || b.z1 - b.z0, y0 = e.clientY;
+  const ppm = Math.max(2, Math.abs(s1.y - s0.y) / 2 * r.clientHeight), h0 = b.height || b.z1 - b.z0, y0 = e.clientY, was = [...ED.h];
   let moved = false;
   a.setPointerCapture(e.pointerId); a.classList.add('on');
   const move = ev => {
     const h = Math.round(Math.max(1, h0 + (y0 - ev.clientY) / ppm) * 2) / 2;   // half metres while dragging
     if (!moved && Math.abs(ev.clientY - y0) < 2) return;
-    if (!moved) { moved = true; ED.undo.push({ id: b.gid, prev: ED.h.has(b.gid) ? ED.h.get(b.gid) : null }); }
+    moved = true;
     if (h !== ED.h.get(b.gid)) setHeight(b, h, false);
   };
-  const up = () => { a.removeEventListener('pointermove', move); a.removeEventListener('pointerup', up); a.removeEventListener('pointercancel', up); a.classList.remove('on'); if (moved) edited(); };
+  const up = () => { a.removeEventListener('pointermove', move); a.removeEventListener('pointerup', up); a.removeEventListener('pointercancel', up); a.classList.remove('on'); if (moved) { edited(); stepped(was, b); } };
   a.addEventListener('pointermove', move); a.addEventListener('pointerup', up); a.addEventListener('pointercancel', up);
 });
-seg('secDir', () => setView('section'));
+$('bArrow').addEventListener('keydown', e => { const k = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (k && SEL) { e.preventDefault(); setHeight(SEL, (SEL.height || SEL.z1 - SEL.z0) + k); } });
 $('secPos').addEventListener('input', () => { section(); requestRender(); });
 // Cut the model with a vertical plane and close the cut with a section face (ground and buildings).
 export function section() {
@@ -244,9 +263,8 @@ export function section() {
   if (ns) { clip.normal.set(0, 1, 0); clip.constant = -c; } else { clip.normal.set(1, 0, 0); clip.constant = -c; }
   disposeGroup(parts.cut);
   const P = [], zb = -M.plinth, n = 400;
-  for (let i = 0; i < n; i++) {
-    const a = -half + 2 * half * i / n, b = -half + 2 * half * (i + 1) / n;
-    const pa = ns ? [a, c] : [c, a], pb = ns ? [b, c] : [c, b];
+  for (const [q0, q1] of cutLine(ns ? [[-half, c], [half, c]] : [[c, -half], [c, half]])) for (let i = 0; i < n; i++) {   // the pieces inside the area
+    const on = k => [q0[0] + (q1[0] - q0[0]) * k / n, q0[1] + (q1[1] - q0[1]) * k / n], pa = on(i), pb = on(i + 1);
     const za = (ATTerrain.at(T, pa[0], pa[1]) - M.zRef) * vx, zb2 = (ATTerrain.at(T, pb[0], pb[1]) - M.zRef) * vx;
     P.push(pa[0], pa[1], zb, pb[0], pb[1], zb, pb[0], pb[1], zb2, pa[0], pa[1], zb, pb[0], pb[1], zb2, pa[0], pa[1], za);
   }
@@ -266,6 +284,6 @@ export function section() {
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   const off = ns ? [0, 0.02, 0] : [0.02, 0, 0];
-  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: st.section, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: isDark() ? 0xd8d3c8 : st.section, side: THREE.DoubleSide }));
   mesh.position.set(...off); parts.cut.add(mesh);
 }

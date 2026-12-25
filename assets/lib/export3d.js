@@ -13,9 +13,13 @@ let rhinoP = null;
 // The script is loaded once; each export gets a fresh module instance, because rhino3dm 8.17 can leave its heap
 // corrupted after a file with block definitions, and the next export in the same instance then crashes the page.
 function rhinoFactory() {
+  const SRI = 'sha384-Ay9JCMdzpOK7vq/eFRwM4CfkB9hS6oIMoIWQ5Cjg+q9KIooJCKMkZSXx+4nO5x+o';   // the exact 8.17.0 file
+  if (!rhinoP && typeof document === 'undefined') rhinoP = fetch(RHINO + 'rhino3dm.min.js', { integrity: SRI, credentials: 'omit' })   // in a worker there is no script tag
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }).then(t => { importScripts(URL.createObjectURL(new Blob([t], { type: 'text/javascript' }))); return self.rhino3dm; })
+    .catch(e => { throw Object.assign(e, { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }); });
   if (!rhinoP) rhinoP = new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = RHINO + 'rhino3dm.min.js'; s.crossOrigin = 'anonymous';
-    s.integrity = 'sha384-Ay9JCMdzpOK7vq/eFRwM4CfkB9hS6oIMoIWQ5Cjg+q9KIooJCKMkZSXx+4nO5x+o';   // the exact 8.17.0 file
+    s.integrity = SRI;
     s.onload = () => res(window.rhino3dm);
     s.onerror = () => rej(Object.assign(new Error('rhino3dm'), { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }));
     document.head.appendChild(s);
@@ -517,7 +521,7 @@ const bbox = r => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infi
 // A piece turned by a radians about the origin. Its label stays upright: it is put on the turned piece again
 // (p.relabel) where there is one, else it keeps its place relative to the piece. Its numbers (p.nums) turn with it.
 function turnPiece(p, a) {
-  const c = Math.cos(a), s = Math.sin(a), pt = ([x, y]) => [x * c - y * s, x * s + y * c], rg = r => r.map(pt);
+  const c = Math.cos(a), s = Math.sin(a), pt = ([x, y]) => [x * c - y * s, x * s + y * c], rg = r => (r.kind ? Object.assign(r.map(pt), { kind: r.kind }) : r.map(pt));
   const q = { ...p, outer: rg(p.outer), holes: (p.holes || []).map(rg), score: (p.score || []).map(rg), lines: (p.lines || []).map(rg), cut: (p.cut || []).map(rg) };
   if (p.labelAt) q.labelAt = p.relabel ? p.relabel(q) : pt(p.labelAt);
   if (p.nums) q.nums = p.nums.map(n => ({ ...n, at: pt(n.at), a: (n.a || 0) + a }));   // numbers turn with the piece, so they read upright once it is in place
@@ -717,7 +721,9 @@ function* packShapes(pieces, W, H, gap) {
   }
   return sheets.map(s => ({ items: s.items, over: !!s.over }));
 }
-const packer = (pieces, W, H, gap, opts) => (opts.mode === 'shape' ? packShapes(pieces, W, H, gap) : opts.mode === 'rect' ? packRects(pieces, W, H, gap) : (function* () { return packShelf(pieces, W, H, gap); })());
+// Thousands of alike pieces now and then lie better in plain rows: the way that takes fewer sheets is kept.
+function* packBest(pieces, W, H, gap) { const a = yield* packRects(pieces, W, H, gap), b = packShelf(pieces, W, H, gap); return b.length < a.length ? b : a; }
+const packer = (pieces, W, H, gap, opts) => (opts.mode === 'shape' ? packShapes(pieces, W, H, gap) : opts.mode === 'rect' ? packBest(pieces, W, H, gap) : (function* () { return packShelf(pieces, W, H, gap); })());
 function pack(pieces, W, H, gap = 4, opts = {}) {
   const g = packer(pieces, W, H, gap, opts); let r;
   while (!(r = g.next()).done);

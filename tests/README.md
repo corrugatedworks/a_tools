@@ -14,11 +14,17 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `unit-landmarks.js` | castles, walls, bridges, mosques, churches, monuments |
 | `browser-shared.js` | the mocked network, counts the failures |
 | `browser-tools.js` | every tool opens; Sun Study, search, hub, sheets, Zoning, Walkability, shared layout, Climate |
-| `browser-drawings.js` | Site Section, Isometric, Urban Analysis |
+| `browser-drawings.js` | Site Section, Urban Analysis |
 | `browser-site-model.js` | Site Model: build, layout, your files, laser, downloads |
 | `browser-site-exports.js` | the same page: 3D files read back, 3D print, maps, results card, imagery |
 | `browser-site-view.js` | the same page: mouse, view cube, names, land cover, sun and wind, project file, shared link |
 | `browser-site-cases.js` | Site Model, own builds: heights by hand, tree heights, the Netherlands, sports grounds |
+| `browser-site-area.js` | Site Model, the Place page: areas drawn on the map, search, your own files, leaving the page |
+| `browser-site-explore.js` | Site Model, the Explore page: light, styles, layers, contour lines, the card of a building, Undo, measuring; the Report page |
+| `browser-site-controls.js` | Site Model, controls no other part uses: what to load, shaping the ground, mouse and keyboard, section, paper, .kml |
+| `browser-site-making.js` | Site Model, where something is made: 3D print, laser cutter, plan and section to scale, the Linework look |
+| `browser-site-start.js` | Site Model, the first load, landmarks and thin buildings on the laser page, a round area and its print frame, sending a file |
+| `browser-site-laser.js` | Site Model, the laser page in use: water lines in the view, many thin plates, the wait with Cancel; another place after a model |
 | `browser-late.js` | OpenStreetMap busy, Sun Study by hand, Precedents |
 
 They guard bugs that were found and fixed:
@@ -44,7 +50,6 @@ They guard bugs that were found and fixed:
   - with Overpass down, the old Figure-Ground address opens the Urban Map's figure-ground sheet, drawn from the data layer's fallback (a stand-in here), which it names; the black on white, inverse and context drawings differ and the PNG export is on;
   - every tool opens and runs its main action on a dense synthetic scene (`fixtures/dense.js`) without page errors;
   - Site Section cuts all buildings on a long line and keeps the ground under the roofs;
-  - Isometric on real OpenStreetMap extracts of Çimenlik Kalesi, Süleymaniye Camii and Selimiye Camii (`fixtures/*.json`, © OpenStreetMap contributors, ODbL): city walls, castle area as ground, the dome on the main part, a dome on the türbe, minaret heights, an untagged dome part above the prayer hall, exports;
   - a coastline that ends inside the square still closes the sea;
   - the tool panel widens by dragging its edge, up to half the window and not below 300 px, and remembers its width;
   - Site Model on the shared layout: after the build the results card shows the site and five tabs, the view tools appear and every setup step is ticked; the ground layer picker has its six categories (Terrain 7, Vegetation 8, Imagery 4…), Satlas 2.5 m first among the imagery (above Sentinel-2, said to be sharpened by AI), read from its tiles (mocked) and named in the GeoJSON attribution, sets the map with its legend under the row and a water section as the flood icon, switches to an imagery texture (instead of the map, or under it with “Maps over the imagery”) and back to plain, turns a layer off when it is pressed again, and keeps its legend through every redraw; the viewer has no right button and zooms to the cursor; the view goes dark with the theme; a left-drag orbits around the point under the cursor (it stays put on the screen while the centre moves); the view cube looks from the north and from the top; place names keep their size on the screen when zooming; with 40 made-up places crowding the middle and three outside the square, at most 16 names are drawn, none overlap, none stands for a place outside the square, and the plan SVG's Labels layer has the names as text with a white halo and a leader each; a click on a building or the ground says what is there; Measure gives the distance, height difference and slope between two points, beside the results card; at 1280 px after the build the setup is a 56 px strip of four steps (three ticked), the tool bar stays clear of the card, the card folds to its tabs, a changed setting lights Rebuild and its strip button and changed back is quiet again, the strip reads in the dark theme, and a step opens the setup with the tool bar wrapping clear of the card;

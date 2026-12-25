@@ -3,360 +3,109 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://cdn.jsdelivr.net https://gc.zgo.at 'sha256-p+1bL2qZqYD6bXqPudi5SZkAgX1gi4amgsv9k8ynGSQ=' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Site Model · a_tools</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..700&family=Schibsted+Grotesk:wght@500..800&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-<link rel="stylesheet" href="../../assets/atools.css">
 <link rel="stylesheet" href="terrain-model.css">
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Site Model</b></span>
-  <span class="spacer"></span>
-  <span class="site-pill" id="sitePill" hidden></span>
+<div id="app" class="start">
+<header id="top"><span class="crumb" hidden><b>Site Model</b></span>
+  <a class="logo" href="../../index.html" aria-label="a_tools, all tools"><i></i><span class="w1">a_tools</span></a>
+  <button type="button" id="placeBtn" data-name="Change location"><svg class="i" data-i="place"></svg><span id="placeName"></span><small id="placeSize"></small></button><button type="button" id="topCo" class="coo" data-copy hidden></button><span class="sp"></span>
+  <button type="button" class="tx only-d" data-do="share"><svg class="i" data-i="share"></svg><span class="w1">Share</span></button><button type="button" class="tx only-d" data-do="feedback"><svg class="i" data-i="talk"></svg><span class="w1">Feedback</span></button><button type="button" class="ib only-d" data-do="about" aria-label="About the data"><svg class="i" data-i="info"></svg></button><button type="button" class="ib only-d" data-do="theme" aria-label="Dark or light"><svg class="i" data-i="moon"></svg></button>
+  <button type="button" class="ib only-p" data-do="share" aria-label="Share"><svg class="i" data-i="share"></svg></button><button type="button" class="ib only-p" data-do="menu" aria-label="More"><svg class="i" data-i="more"></svg></button>
 </header>
-
-<main class="tool tm" data-panel-w="384">
-  <aside class="panel staged">
-    <div class="panel-body">
-      <h1>Site Model</h1>
-      <p class="lead">A 3D site model from open data, for Rhino, CAD, GIS, print or the laser cutter.</p>
-
-      <div class="group" id="gSite">
-        <p class="group-title"><span class="step">1</span>Site</p>
-        <div class="row">
-          <input id="q" type="text" placeholder="Loading search…" disabled>
-          <button id="go" class="btn" style="flex:0 0 auto" disabled>Go</button>
-        </div>
-        <div id="pick"><div class="map-wait" id="mapWait" role="status">Loading map…</div></div>
-        <p class="hint" id="where">Tap the map to move the square.</p>
-        <div class="seg" id="size" style="margin-top:10px"><button data-v="250">250 m</button><button data-v="500">500 m</button><button data-v="1000" class="on">1 km</button><button data-v="2000">2 km</button><button data-v="3000">3 km</button><button data-v="5000">5 km</button></div>
-      </div>
-
-      <div class="group" id="gData">
-        <p class="group-title"><span class="step">2</span>Data</p>
-        <div class="switches">
-          <label class="switch"><input type="checkbox" id="dBuild" checked>Buildings</label>
-          <label class="switch" title="Gabled, hipped, pyramidal, single-pitch and domed roofs where OpenStreetMap or Overture gives the roof shape, and building parts (a dome on its drum, minarets)"><input type="checkbox" id="dRoofs" checked>Roof shapes</label>
-          <label class="switch" title="A hipped roof on small, low houses (30–300 m², 4–10 m) with no roof shape in the data, marked as guessed; their height stays"><input type="checkbox" id="dRoofGuess" checked>Guess house roofs</label>
-          <label class="switch"><input type="checkbox" id="dRoads" checked>Roads, paths</label>
-          <label class="switch"><input type="checkbox" id="dWater" checked>Water</label>
-          <label class="switch"><input type="checkbox" id="dTrees" checked>Trees</label>
-          <label class="switch" title="Summer and winter scenes: land cover, evergreen and deciduous trees"><input type="checkbox" id="dSat" checked>Sentinel-2</label>
-          <label class="switch" title="Overture places and Wikidata listed buildings"><input type="checkbox" id="dPlaces" checked>Place names</label>
-          <label class="switch" title="JRC Global Surface Water, 1984–2021"><input type="checkbox" id="dHist" checked>Water history</label>
-          <label class="switch" title="Off: the sea is flat at 0 m. On: the ground under the sea follows EMODnet Bathymetry where the browser may read it, else ETOPO1 (only where the square has sea)"><input type="checkbox" id="dBathy">Sea floor</label>
-          <label class="switch" id="chmLabel" title="Meta and WRI Global Canopy Height v2, 1 m, from its open copy on Source Cooperative"><input type="checkbox" id="dChm" checked>Measured tree heights</label>
-          <label class="switch" id="lod2Label" title="3DBAG LoD 2.2 (TU Delft, CC BY 4.0): the real roof shapes of every building in the Netherlands, up to 1 km squares" hidden><input type="checkbox" id="dLod2" checked>Roof shapes (3DBAG)</label>
-        </div>
-        <p class="label" style="margin:14px 0 6px">Ground detail</p>
-        <div class="seg" id="detail"><button data-v="201">Light</button><button data-v="401">Standard</button><button data-v="801" class="on">Fine</button></div>
-        <p class="label" style="margin:14px 0 6px">Ground</p>
-        <div class="seg" id="ground"><button data-v="surface" class="on" title="As the terrain tiles give it: Copernicus GLO-30 (roofs and trees raise it in towns and woods), or national lidar where there is some">Surface</button><button data-v="bare" title="Roofs and trees taken off: GEM-15 (15 m), else GEDTM30 (30 m); national lidar where there is some">Bare ground</button></div>
-        <div class="field" style="margin-top:12px"><label for="osmBusy">When OpenStreetMap is busy</label><select id="osmBusy" title="OpenStreetMap's servers are often slow. The stand-in (OpenFreeMap, then Overture Maps) has less detail; the model is rebuilt with OpenStreetMap when you agree."><option value="standin" selected>Start with the stand-in, update when it answers</option><option value="wait">Wait for OpenStreetMap</option></select></div>
-        <div class="grid-2" style="margin-top:12px">
-          <div class="field"><label for="bDefH">Buildings with no height <span class="unit">m</span></label><input id="bDefH" type="number" min="2" max="200" step="0.5" value="9"></div>
-          <div class="field"><label for="bFloorH">Height per floor <span class="unit">m</span></label><input id="bFloorH" type="number" min="2" max="6" step="0.1" value="3"></div>
-        </div>
-      </div>
-
-      <div class="group" id="gShape">
-        <p class="group-title"><span class="step">3</span>Shape the ground</p>
-        <div class="switches">
-          <label class="switch" title="Flat platform under every building"><input type="checkbox" id="rPads" checked>Building pads</label>
-          <label class="switch" title="Roads cut and filled to a smooth bench"><input type="checkbox" id="rBench" checked>Road benches</label>
-          <label class="switch" title="Stream and river beds carved into the ground"><input type="checkbox" id="rChan" checked>Stream beds</label>
-        </div>
-      </div>
-
-      <div class="group" id="gFiles">
-        <p class="group-title"><span class="step">4</span>Your files <span class="opt">· optional, stay in this browser</span></p>
-        <div class="file-row"><div><b>Parcel boundary</b><small>.kml .kmz .geojson .dxf</small></div><button type="button" class="add" id="tkgmBtn" title="The cadastral parcel at the site centre, from the TKGM parcel query (Türkiye)" hidden>+ TKGM</button><label class="add">+ Add<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden></label></div>
-        <p class="hint" id="parcelNote"></p>
-        <div class="file-row"><div><b>Building outlines</b><small>.geojson .kml .kmz .dxf</small></div><label class="add">+ Add<input type="file" id="fOwn" accept=".geojson,.json,.kml,.kmz,.dxf" hidden></label></div>
-        <div id="ownBox" hidden>
-          <div class="field"><label for="ownCrs">Coordinates in the file</label>
-            <select id="ownCrs"><option value="auto">Find out from the file</option><option value="wgs84">Longitude and latitude (WGS 84)</option><option value="utm">UTM, the zone of the site</option><option value="local">Metres from the site centre</option></select></div>
-          <div class="switches"><label class="switch" title="Leave out every building of OpenStreetMap and Overture, so the model shows only the outlines of your file"><input type="checkbox" id="ownOnly">Use only my file for buildings</label></div>
-          <button type="button" class="btn" id="ownClear">Remove these outlines</button>
-        </div>
-        <p class="hint" id="ownNote">Your own building outlines replace the map's buildings under them. Heights are read from height, levels or floors when the file has them.</p>
-        <div class="file-row"><div><b>Reference model</b><small>.3dm .obj .glb</small></div><label class="add">+ Add<input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf" hidden></label></div>
-        <div id="refBox" hidden>
-          <div class="grid-2">
-            <div class="field"><label for="refX">East <span class="unit">m</span></label><input id="refX" type="number" step="1" value="0"></div>
-            <div class="field"><label for="refY">North <span class="unit">m</span></label><input id="refY" type="number" step="1" value="0"></div>
-            <div class="field"><label for="refZ">Height <span class="unit">m above sea</span></label><input id="refZ" type="number" step="0.5" value="0"></div>
-            <div class="field"><label for="refR">Turn <span class="unit">° anticlockwise</span></label><input id="refR" type="number" step="1" value="0"></div>
-            <div class="field"><label for="refS">Scale</label><input id="refS" type="number" step="0.01" min="0.001" value="1"></div>
-            <div class="field"><label for="refUp">Up axis</label><select id="refUp"><option value="z">Z (Rhino, CAD)</option><option value="y">Y (OBJ, glTF)</option></select></div>
-          </div>
-          <p class="hint" id="refNote"></p>
-        </div>
-        <div class="file-row"><div><b>Underlay plan</b><small>.pdf .png .jpg</small></div><label class="add">+ Add<input type="file" id="fUnder" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden></label></div>
-        <div id="undBox" hidden>
-          <div class="field"><label for="undOp">Opacity <span class="unit" id="undOpV">60%</span></label><input id="undOp" type="range" min="0.05" max="1" step="0.05" value="0.6"></div>
-          <div class="grid-2">
-            <div class="field"><label for="undX">Centre east <span class="unit">m</span></label><input id="undX" type="number" step="1" value="0"></div>
-            <div class="field"><label for="undY">Centre north <span class="unit">m</span></label><input id="undY" type="number" step="1" value="0"></div>
-            <div class="field"><label for="undW">Width <span class="unit">m</span></label><input id="undW" type="number" step="1" min="1" value="1000"></div>
-            <div class="field"><label for="undR">Turn <span class="unit">° anticlockwise</span></label><input id="undR" type="number" step="0.5" value="0"></div>
-          </div>
-        </div>
-        <button id="filesClear" class="btn" style="margin-top:8px" hidden>Remove my files</button>
-      </div>
-      <p class="hint" id="projNote">Save project keeps the site, size and every setting (and your parcel and underlay) as a small .atools-terrain file on your computer. Opening it builds the same model again from the live data. Nothing is kept on a server. Save and Open are also at the top of Export on the results card. Share (on the results card) copies a link to the model instead: the site, size, settings, layer and view, but not your parcel, underlay or reference model.</p>
-    </div>
-    <div class="action-bar">
-      <p class="hint" id="status" aria-live="polite"></p>
-      <button id="build" class="btn primary main"><span class="action-label" id="buildLabel">Build model</span><span class="action-sum" id="buildSum">1 km · standard</span></button>
-      <div class="action-more"><button type="button" id="projSave">Save project</button><button type="button" id="projOpen">Open project</button></div>
-      <input type="file" id="projFile" accept=".atools-terrain,.json" hidden>
-    </div>
-  </aside>
-
-  <section class="canvas tm-view">
-    <div class="tm-stage" id="stage">
-      <div class="tm-empty" id="empty"><b>Pick a site and press "Build model".</b><span>Ground, roads, water, trees and buildings come from open data in about half a minute.</span></div>
-      <div class="tm-progress" id="progress" hidden></div>
-      <div class="tm-note" id="dataNote" role="status" hidden></div>
-      <div class="v-info" id="vInfo" hidden></div>
-      <button type="button" class="b-arrow" id="bArrow" hidden title="Drag up or down to change the height" aria-label="Drag to change the building height"><svg viewBox="0 0 16 28" aria-hidden="true"><path d="M8 1 L14 9 H10 V19 H14 L8 27 L2 19 H6 V9 H2 Z"/></svg></button>
-    </div>
-    <div class="view-tools" id="viewTools" hidden>
-      <div class="seg" id="view"><button data-v="persp" class="on">3D</button><button data-v="axo">Axo</button><button data-v="plan">Plan</button><button data-v="section">Section</button></div>
-      <button class="vbtn" id="viewReset" title="Back to the starting view">⟲ Reset</button>
-      <button class="vbtn" id="vxBtn" title="Heights × 1, 1.5, 2, 3">Exaggeration ×1</button>
-      <button class="vbtn" id="measureBtn" title="Distance, height difference and slope between two points">Measure</button>
-      <div class="tm-sec vbtn" id="secBox" hidden>
-        <div class="seg" id="secDir"><button data-v="ns" class="on">N–S</button><button data-v="ew">E–W</button></div>
-        <input type="range" id="secPos" min="-1" max="1" step="0.01" value="0" aria-label="Section position">
-      </div>
-    </div>
-    <div class="vcube" id="cube" hidden title="Look from a side"><div class="vcube-box" id="cubeBox">
-      <div class="f top" data-face="top">TOP</div><div class="f n" data-face="n">N</div><div class="f s" data-face="s">S</div>
-      <div class="f e" data-face="e">E</div><div class="f w" data-face="w">W</div><div class="f bottom"></div></div></div>
-    <div class="tm-scale" id="scaleNote" hidden></div>
-    <p class="view-hint" id="viewHint" hidden>Drag: orbit around the point · Shift+drag: pan · Scroll: zoom to cursor · Click: what is there, or a building to edit its height · Double-click: focus</p>
-
-    <section class="results" id="results" hidden>
-      <div class="rc-head">
-        <div class="rc-top"><b id="rcTitle">Site</b><span class="rc-meta" id="rcMeta"></span><button type="button" class="rc-share" id="share" title="Copy a link to this model: site, size, layer and view">Share</button></div>
-        <div class="rc-tabs"><button data-tab="layers">Layers</button><button data-tab="view">View</button><button data-tab="analysis">Analysis</button><button data-tab="report">Report</button><button data-tab="export">Export</button></div>
-      </div>
-      <div class="rc-body">
-        <div class="rc-pane" data-tab="layers">
-          <details class="fold" id="fGround" open><summary>Ground layer<span class="fold-sum" id="groundSum">Plain</span></summary><div class="fold-body">
-            <div class="chips gl-cats" id="glCats"></div>
-            <div class="gl-list" id="glList"></div>
-            <select id="mapOn" hidden><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
+<nav id="jobs" aria-label="Steps"><button type="button" data-job="place"><svg class="i" data-i="place"></svg>Place</button><button type="button" data-job="explore"><svg class="i" data-i="layers"></svg>View</button><button type="button" data-job="report"><svg class="i" data-i="rep"></svg>Report</button><button type="button" data-job="export"><svg class="i" data-i="exp"></svg>Export</button></nav>
+<aside id="panel"><button type="button" id="grip" aria-label="Make the panel taller or shorter" data-notip></button>
+  <div id="body">
+    <section data-page="card" hidden></section>
+    <section data-page="place" hidden><h2 style="margin-bottom:4px">Place</h2><p class="soft" style="margin-bottom:12px">Click the map or search to choose another place. Your model stays until you build the new one.</p></section>
+    <section data-page="explore" hidden><div class="tabs" role="tablist" id="xTabs"><button type="button" role="tab" data-tab="layers">Layers</button><button type="button" role="tab" data-tab="sun">Sun</button><button type="button" role="tab" data-tab="look">Style</button></div>
+    <div data-pane="layers">
+      <div class="grp" id="glCats"></div><div class="lay" id="glList"></div>
+      <div class="about" id="glAbout" hidden></div>
+      <div id="slrBox" class="fld" hidden><span>Sea level</span><select id="slrSel" class="sl" aria-label="Sea level"><option value="2050">In 2050, three scenarios</option><option value="2100" selected>In 2100, three scenarios</option><option value="c1">1 m higher</option><option value="c2">2 m higher</option><option value="c3">3 m higher</option><option value="c5">5 m higher</option></select></div>
+      <div id="underBox" hidden><div class="rw nb"><span>Satellite picture under it</span><small id="underV">0 %</small></div><input type="range" id="under" min="0" max="90" step="5" value="0" aria-label="Satellite picture under it"></div>
+      <span hidden><select id="mapOn" hidden><option value="">None</option><option value="elev">Elevation</option><option value="slope">Slope</option><option value="aspect">Aspect</option><option value="wet">Wetness</option><option value="hist">Water history</option><option value="ndvi">Vegetation (NDVI)</option>
               <optgroup label="Satellite (Sentinel-2)"><option value="lc">Land cover, 9 classes</option><option value="leaf">Evergreen and deciduous</option><option value="chm">Tree height (Meta / WRI, 1 m)</option><option value="ndmi">Moisture (NDMI)</option><option value="ndwi">Water (NDWI)</option><option value="ndbi">Built-up (NDBI)</option><option value="wc">ESA WorldCover (via Overture), compared</option><option value="change">Change since 2017</option><option value="burn">Burn scars (NBR)</option></optgroup>
               <optgroup label="Sun and wind"><option value="sunh">Hours of direct sun</option><option value="irr">Solar irradiation</option><option value="wind">Wind exposure</option></optgroup>
               <optgroup label="More terrain"><option value="tri">Roughness</option><option value="tpi">Ridges and valleys</option><option value="curv">Curvature</option></optgroup>
               <optgroup label="Water"><option value="flood">Flood: height above water</option><option value="basins">Catchments</option><option value="slr">Sea level rise</option></optgroup></select>
             <select id="satSrc" hidden><option value="satlas">Satlas 2023, Sentinel-2 sharpened by AI to about 2.5 m</option><option value="s2" selected>Sentinel-2, latest clear summer scene</option><option value="eox">EOX cloudless 2016 mosaic</option><option value="oam">OpenAerialMap drone or aerial image (if any)</option></select>
-            <div id="satBox" hidden></div>
-            <div id="glHome">
-            <div class="field" id="slrBox" hidden><label for="slrSel">Sea level</label>
-              <select id="slrSel"><option value="2050">2050 · IPCC AR6, three scenarios</option><option value="2100" selected>2100 · IPCC AR6, three scenarios</option><option value="c1">+1 m</option><option value="c2">+2 m</option><option value="c3">+3 m</option><option value="c5">+5 m</option></select></div>
-            <div class="legend-col" id="legend"></div>
-            </div>
-            <label class="switch gl-over" title="Keep a map on when you choose an image, and the image when you choose a map"><input type="checkbox" id="glOver">Maps over the imagery</label>
-          </div></details>
-          <details class="fold" id="fLines" data-fold="tm.lines"><summary>Lines<span class="fold-sum" id="linesSum"></span></summary><div class="fold-body">
-            <div class="field"><label for="cInt">Contour interval</label>
-              <select id="cInt"><option value="auto">Auto</option><option>0.5</option><option>1</option><option>2</option><option>5</option><option>10</option><option>20</option><option>50</option><option value="0">Off</option></select></div>
-            <div class="switches"><label class="switch"><input type="checkbox" id="sFlow">Flow lines</label><label class="switch" title="Metro lines under the ground from OpenStreetMap, dashed; also in the .geojson and shapefiles"><input type="checkbox" id="sMetro">Metro (underground)</label></div>
-          </div></details>
-          <details class="fold" id="fShow" data-fold="tm.show" open><summary>Show<span class="fold-sum" id="showSum"></span></summary><div class="fold-body">
-            <div class="switches" id="showList">
-              <label class="switch"><input type="checkbox" id="sBuild" checked>Buildings</label>
-              <label class="switch"><input type="checkbox" id="sTrees" checked>Trees</label>
-              <label class="switch"><input type="checkbox" id="sRoads" checked>Roads</label>
-              <label class="switch"><input type="checkbox" id="sWater" checked>Water</label>
-              <label class="switch"><input type="checkbox" id="sLabels">Labels</label>
-              <label class="switch"><input type="checkbox" id="sShadow" checked>Shadows</label>
-              <label class="switch"><input type="checkbox" id="sGap" disabled>Built-up land without a building outline</label>
-            </div>
-          </div></details>
-        </div>
-
-        <div class="rc-pane" data-tab="view">
-          <details class="fold" open><summary>Style</summary><div class="fold-body">
-            <div class="seg" id="style"><button data-v="clay" class="on">Clay</button><button data-v="atlas">Atlas</button><button data-v="ink">Ink</button><button data-v="sat" hidden>Satellite</button></div>
-            <p class="hint">Satellite and aerial images are under Layers › Ground layer › Imagery.</p>
-          </div></details>
-          <details class="fold" open><summary>Heights<span class="fold-sum" id="vxV">×1.0</span></summary><div class="fold-body">
-            <div class="field"><label for="vx">Vertical exaggeration</label><input id="vx" type="range" min="1" max="4" step="0.25" value="1"></div>
-          </div></details>
-          <details class="fold" open><summary>On the model</summary><div class="fold-body">
-            <div class="switches">
-              <label class="switch"><input type="checkbox" id="sShade">Hillshade</label>
-              <label class="switch"><input type="checkbox" id="sGrid" checked>Frame and ticks</label>
-            </div>
-          </div></details>
-        </div>
-
-        <div class="rc-pane" data-tab="analysis">
-          <details class="fold" open><summary>Sun</summary><div class="fold-body">
-            <div class="seg" id="sunDay"><button data-v="06-21" class="on">21 Jun</button><button data-v="03-20">Equinox</button><button data-v="12-21">21 Dec</button><button data-v="today">Today</button></div>
-            <div class="field" style="margin-top:10px"><label for="sunTime">Time <span class="unit" id="sunTimeV">10:00</span></label><input id="sunTime" type="range" min="4" max="21" step="0.25" value="10"></div>
-            <div class="row" style="align-items:center;gap:12px"><button id="sunPlay" class="btn" style="flex:0 0 auto">Play the day</button>
-              <label class="switch"><input type="checkbox" id="sPaths" checked>Sun paths</label></div>
-            <p class="hint" id="sunNote">Shadows fall from the ground, buildings and trees.</p>
-          </div></details>
-          <details class="fold" open><summary>Wind and the sun maps</summary><div class="fold-body">
-            <div class="field"><label for="season">Season for the sun and wind maps</label>
-              <select id="season"><option value="summer">Summer · 21 Jun, winds Jun–Aug</option><option value="equinox">Spring and autumn · equinox, winds Mar–May, Sep–Nov</option><option value="winter">Winter · 21 Dec, winds Dec–Feb</option><option value="year" selected>Whole year</option></select></div>
-            <div id="rose"></div>
-            <p class="hint">The hours of sun, irradiation and wind exposure maps are under Layers › Ground layer › Sun &amp; wind.</p>
-          </div></details>
-        </div>
-
-        <div class="rc-pane" data-tab="report">
-          <div class="dq" id="dq"></div>
-          <div class="stats" id="stats" style="margin-top:12px"><div class="stat"><b>–</b><span>Build a model first</span></div></div>
-          <div id="slopeBars"></div>
-          <div id="context" style="margin-top:14px"></div>
-          <p class="hint" id="sources"></p>
-        </div>
-
-        <div class="rc-pane" data-tab="export" style="padding-top:12px">
-      <div class="rc-proj"><button type="button" class="btn" id="projSave2">Save project</button><button type="button" class="btn" id="projOpen2">Open project</button></div>
-      <p class="hint">A small .atools-terrain file with the site, every setting, your parcel and underlay; opening it builds the same model again.</p>
-      <div class="dl-tabs seg" id="dlTab"><button data-v="model" class="on">3D</button><button data-v="draw">Drawing</button><button data-v="gis">GIS</button><button data-v="laser">Laser</button></div>
-
-      <div class="dl" data-tab="model">
-        <div class="xgroup"><div class="xg-head"><b>Rhino</b><span>Layers with colours, every building named, the ground as one object; the site's location set.</span></div>
-          <div class="exports"><button class="btn" data-x="3dm" disabled>Rhino .3dm</button></div>
-          <div class="field"><label for="xGeom">Rhino geometry</label><select id="xGeom"><option value="mesh" selected>Meshes (every program)</option><option value="nurbs">NURBS: ground surface, buildings as extrusions</option></select></div></div>
-        <div class="xgroup"><div class="xg-head"><b>CAD</b><span>AutoCAD, BricsCAD, Vectorworks: layers, 3D polylines, meshes, trees as blocks.</span></div>
-          <div class="exports"><button class="btn" data-x="dxf" disabled>CAD .dxf</button></div></div>
-        <div class="xgroup"><div class="xg-head"><b>Blender / web</b><span>.glb: colours per layer, metres, Y up (Blender, three.js, viewers). .obj for any other program.</span></div>
-          <div class="exports"><button class="btn" data-x="glb" disabled>glTF .glb</button><button class="btn" data-x="obj" disabled>.obj</button></div></div>
-        <div class="xgroup"><div class="xg-head"><b>SketchUp</b><span>File › Import › COLLADA: a group per object, colours per layer, contours as edges.</span></div>
-          <div class="exports"><button class="btn" data-x="dae" disabled>COLLADA .dae</button></div></div>
-        <div class="xgroup"><div class="xg-head"><b>BIM</b><span>ArchiCAD, Revit: IFC4, the ground on the site, buildings as proxies with their height; UTM places it on the map.</span></div>
-          <div class="exports"><button class="btn" data-x="ifc" disabled>IFC4 .ifc</button></div></div>
-        <div class="xgroup"><div class="xg-head"><b>3D print</b><span>A closed block in millimetres. The .3mf keeps the ground, buildings, water, green areas, trees, frame and lettering as separate coloured bodies, one filament each. Roads are cut into the ground as shallow recesses, and the edges of roads, green areas and water follow their real outlines. The .stl has the same shape in one colour. The trees follow the Trees setting below; when no tree is printed, woods stand as a low mass instead.</span></div>
-          <div class="exports"><button class="btn" data-x="stl" disabled>.stl print</button><button class="btn" data-x="3mf" disabled>.3mf print</button></div>
-          <label class="switch" style="margin-top:8px"><input type="checkbox" id="xPreview" disabled>Show the print in the 3D view, each body in its colour</label>
-          <p class="hint" id="printPrevNote" hidden></p>
-          <div class="grid-2" style="margin-top:8px">
-            <div class="field"><label for="xStl">Print size</label><select id="xStl"><option value="fit:100">100 mm wide</option><option value="fit:150">150 mm wide</option><option value="fit:200">200 mm wide</option><option value="fit:250">250 mm wide</option><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></div>
-            <div class="field"><label for="xBase">Base</label><select id="xBase"><option value="2">2 mm</option><option value="3" selected>3 mm</option><option value="5">5 mm</option><option value="8">8 mm</option></select></div>
-          </div>
-          <div class="xp-switches">
-            <label class="switch" title="A rim around the model: the site name, your text, the scale and a north arrow along the bottom, the coordinates and the a_tools mark along the top"><input type="checkbox" id="xFrame">Add a frame with the site name, the coordinates, the scale and a north arrow</label>
-            <label class="switch" title="The sea, lakes and rivers sit 1 mm lower than the shore, so the water shows even in one colour; in the .3mf a blue body fills the hollow"><input type="checkbox" id="xWaterIn" checked>Lower the water 1 mm below the ground</label>
-            <label class="switch" title="Shallow grooves on the water surface, 0.6 mm wide and 0.4 mm deep, so the water reads differently from the land"><input type="checkbox" id="xHatch" checked>Cut grooves into the water: straight lines 2.5 mm apart, parallel to the frame</label>
-          </div>
-          <div id="xFrameOpts" hidden>
-            <div class="field" style="margin-top:8px"><label for="xFrameText">Your text on the frame, bottom left (up to 100 characters; leave it empty for none)</label><input type="text" id="xFrameText" maxlength="100" placeholder="Your text here"></div>
-            <div class="grid-2" style="margin-top:8px">
-              <div class="field"><label for="xLetters">Letters</label><select id="xLetters"><option value="raised" selected>Raised 0.8 mm above the frame</option><option value="engraved">Cut 0.6 mm into the frame</option></select></div>
-            </div>
-            <div class="xp-switches">
-              <label class="switch"><input type="checkbox" id="xFrameScale" checked>Show the scale on the frame</label>
-              <label class="switch"><input type="checkbox" id="xFrameNorth" checked>Show a north arrow on the frame</label>
-            </div>
-            <p class="hint" id="frameNote"></p>
-          </div>
-          <p class="hint" id="printNote"></p></div>
-        <div class="grid-2" style="margin-top:8px">
-          <div class="field"><label for="xCrs">Coordinates</label><select id="xCrs"><option value="local">Local (site at 0, 0)</option><option value="utm">UTM</option></select></div>
-          <div class="field"><label for="xVec">Lines</label><select id="xVec"><option value="drape">Draped on the ground</option><option value="flat">Flat (z = 0)</option></select></div>
-          <div class="field"><label for="xTree">Trees</label><select id="xTree"><option value="mesh">3D</option><option value="point">Points</option><option value="off">Leave out</option></select></div>
-        </div>
-        <p class="hint">Metres, heights above sea level, north is +Y (+Z up; in .glb Y is up and north is −Z). With UTM, .3dm, .dxf and .obj hold full eastings and northings; .glb, .dae and .ifc stay near 0, 0 and write the UTM point of the site in the file (IfcMapConversion in .ifc). Layers: Terrain, Contours, Water, Roads, Buildings, Vegetation, Land cover, Labels, Sun paths, Site, Analysis.</p>
+            <input type="checkbox" id="glOver"></span><div id="satBox" hidden></div>
+      <div class="sect"><h3>On the model</h3>
+        <label class="rw"><span>Buildings</span><input type="checkbox" id="sBuild" checked></label><div class="rw" id="nh" hidden><small></small><button type="button" class="link" id="nhReset">Reset all</button></div><label class="rw"><span>Roads</span><input type="checkbox" id="sRoads" checked></label><label class="rw"><span>Trees</span><input type="checkbox" id="sTrees" checked></label><label class="rw"><span>Water and green areas</span><input type="checkbox" id="sWater" checked></label><label class="rw"><span>Flow lines of the rain</span><input type="checkbox" id="sFlow"></label><label class="rw"><span>Metro lines</span><input type="checkbox" id="sMetro"></label><label class="rw"><span>Place names</span><input type="checkbox" id="sLabels"></label><label class="rw"><span>Missing buildings</span><input type="checkbox" id="sGap" disabled></label>
+        <div class="fld lnt"><span>Contour lines, every</span><div class="sg" id="ciSel"><button type="button" data-v="0">Off</button><button type="button" data-v="2">2 m</button><button type="button" data-v="5">5 m</button><button type="button" data-v="10">10 m</button><button type="button" data-v="more">More</button></div><select id="cInt" class="sl" aria-label="Contour lines, every"><option value="auto">Auto</option><option value="0">Off</option><option value="0.5">0.5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option><option value="20">20 m</option><option value="50">50 m</option></select></div>
       </div>
-
-      <div class="dl" data-tab="draw" hidden>
-        <div class="grid-2">
-          <div class="field"><label for="pScale">Scale</label><select id="pScale"></select></div>
-          <div class="field"><label for="pPaper">Paper</label><select id="pPaper"><option>A4</option><option>A3</option><option selected>A2</option><option>A1</option><option>A0</option></select></div>
-        </div>
-        <div class="field"><label for="pOrient">Orientation</label><select id="pOrient"><option value="landscape" selected>Landscape</option><option value="portrait">Portrait</option></select></div>
-        <div class="exports">
-          <button class="btn" data-x="svg" disabled>Plan .svg</button><button class="btn" data-x="pdf" disabled>Plan .pdf</button>
-          <button class="btn" data-x="png" disabled>View .png</button><button class="btn" data-x="pngplan" disabled>Plan .png</button><button class="btn" data-x="board" disabled title="Keep the plan for the Site Board">+ Site board</button>
-        </div>
-        <p class="hint">The plan is drawn to scale with named layers for Illustrator or Inkscape. PDF opens the print dialog at the paper size chosen here: choose "Save as PDF".</p>
-        <a class="btn block" id="isoLink" href="../iso-map/index.html" style="margin-top:8px;text-align:center">Isometric drawing of this site ↗</a>
-        <p class="hint">A vector diorama on the same ground (true, exaggerated or stepped like a contour model), with shadows, domes, minarets and labels, for boards.</p>
-      </div>
-
-      <div class="dl" data-tab="gis" hidden>
-        <div class="exports">
-          <button class="btn" data-x="tif" disabled>Elevation .tif</button><button class="btn" data-x="tifslope" disabled>Slope .tif</button>
-          <button class="btn" data-x="tifhand" disabled>Height above water .tif</button><button class="btn" data-x="geojson" disabled>Layers .geojson</button>
-          <button class="btn" data-x="shp" disabled>Shapefiles .zip</button><button class="btn" data-x="kmz" disabled>Google Earth .kmz</button>
-          <button class="btn" data-x="kml" disabled>Outline .kml</button><button class="btn" data-x="tifmap" disabled>Map shown .tif</button>
-        </div>
-        <p class="hint">GeoTIFF in WGS 84 (EPSG:4326): metres above sea level, slope in degrees, height above the nearest stream or water in metres. GeoJSON and the shapefiles hold contours, roads, water, land cover, buildings with heights, trees, flow lines, flood bands (1, 2, 5 m), catchments and sea level rise, with attributes. The .kmz shows the plan, buildings in 3D and the analysis outlines in Google Earth.</p>
-      </div>
-
-      <div class="dl" data-tab="laser" hidden>
-        <div class="xgroup lx-preview"><label class="switch"><input type="checkbox" id="lExplode" disabled>Exploded preview of the plates in 3D</label>
-          <div id="lExpBox" hidden><div class="field"><label for="lGap">Spread</label><input id="lGap" type="range" min="0" max="1" step="0.02" value="0"></div>
-            <label class="switch"><input type="checkbox" id="lExpBld" checked>Show the buildings in the preview</label></div></div>
-        <div class="xgroup"><div class="xg-head"><b>Ground plates</b><span>One plate per contour step, stacked and glued.</span></div>
-        <div class="grid-2">
-          <div class="field"><label for="lScale">Scale</label><select id="lScale"></select></div>
-          <div class="field"><label for="lVx">Height × </label><select id="lVx"><option value="1" selected>1 (true)</option><option value="1.5">1.5</option><option value="2">2</option><option value="3">3</option></select></div>
-          <div class="field"><label for="lThick">Thickness <span class="unit">mm</span></label><input id="lThick" type="number" value="2" min="0.5" max="10" step="0.5"></div>
-          <div class="field"><label for="lSheet">Sheet</label><select id="lSheet"><option value="1000x700" selected>70 × 100 cm</option><option value="700x500">50 × 70 cm</option><option value="500x350">35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">Custom…</option></select></div>
-          <div class="field" id="lSheetWH" hidden><label for="lSheetW">Size <span class="unit">mm</span></label><div class="wh"><input id="lSheetW" type="number" value="900" min="50" max="3000" step="1" aria-label="Width in mm"><span>×</span><input id="lSheetH" type="number" value="500" min="50" max="3000" step="1" aria-label="Height in mm"></div></div>
-          <div class="field"><label for="lRoad">Streets</label><select id="lRoad"><option value="lower" selected>Cut one plate down</option><option value="score">Scored edges</option><option value="centre">Scored centre line</option><option value="off">Leave off</option></select></div>
-          <div class="field"><label for="lBld">Buildings on the plates</label><select id="lBld"><option value="score">Scored outline</option><option value="hole">Cut as holes (for blocks)</option><option value="off">Leave off</option></select></div>
-        </div>
-        <div id="lSeaBox" hidden>
-          <label class="switch"><input type="checkbox" id="lSeaOn" checked>Keep the sea in the plates (turn this off to end every plate at the shore)</label>
-          <div id="lSeaMore"><div class="field"><label for="lSea">Sea in the plates</label><select id="lSea"><option value="surface" selected>Flat sea surface at 0 m</option><option value="floor">Sea floor, when it is loaded under Data</option></select></div>
-          </div>
-        </div>
-        <label class="switch" id="lHatchBox" hidden><input type="checkbox" id="lHatch" checked>Score a hatch on the water (the sea, lakes and rivers): straight lines 3 mm apart, parallel to the frame</label>
-        <label class="switch"><input type="checkbox" id="lNum" checked>Number the buildings on the plates too (their own pieces always carry their numbers)</label>
-        <div class="field"><label for="lNumText">Numbers drawn as</label><select id="lNumText"><option value="lines" selected>Single-stroke lines, which need no font</option><option value="text">Text you can edit, which needs a font on the laser computer</option></select></div>
-        <label class="switch"><input type="checkbox" id="lHollow">Hollow the plates under the next one (a rim around the opening carries it)</label>
-        <div id="lRimBox" hidden><div class="field"><label for="lRim">Rim and ribs</label><select id="lRim"><option value="slim">Slim rim of 12 mm, no ribs</option><option value="standard" selected>Rim by the model size, with ribs across wide openings</option><option value="broad">Broad rim, with closer ribs</option></select></div>
-          <div id="lHollowView" class="hint"></div></div>
-        <label class="switch"><input type="checkbox" id="lBase">Base plate in another material</label>
-        <div class="grid-2" id="lBaseBox" hidden>
-          <div class="field"><label for="lBaseThick">Thickness <span class="unit">mm</span></label><input id="lBaseThick" type="number" value="3" min="0.5" max="20" step="0.5"></div>
-          <div class="field"><label for="lBaseSheet">Sheet</label><select id="lBaseSheet"><option value="1000x700" selected>70 × 100 cm</option><option value="700x500">50 × 70 cm</option><option value="500x350">35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">Custom…</option></select></div>
-          <div class="field" id="lBaseSheetWH" hidden><label for="lBaseSheetW">Size <span class="unit">mm</span></label><div class="wh"><input id="lBaseSheetW" type="number" value="900" min="50" max="3000" step="1" aria-label="Width in mm"><span>×</span><input id="lBaseSheetH" type="number" value="500" min="50" max="3000" step="1" aria-label="Height in mm"></div></div>
-        </div></div>
-        <div class="xgroup"><div class="xg-head"><b>Buildings</b><span>Their own material and sheets.</span></div>
-        <div class="grid-2">
-          <div class="field"><label for="lMake">Made as</label><select id="lMake"><option value="layers" selected>Laser-cut layers</option><option value="mixed">Laser-cut, some 3D printed</option><option value="wood">Wood blocks (CNC or by hand)</option><option value="print">All 3D printed</option><option value="off">Not made</option></select></div>
-          <div class="field" id="lBThickBox"><label for="lBThick">Thickness <span class="unit">mm</span></label><input id="lBThick" type="number" value="2" min="0.5" max="10" step="0.5"></div>
-          <div class="field" id="lBSheetBox"><label for="lBSheet">Sheet</label><select id="lBSheet"><option value="1000x700">70 × 100 cm</option><option value="700x500">50 × 70 cm</option><option value="500x350" selected>35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">Custom…</option></select></div>
-          <div class="field" id="lBSheetWH" hidden><label for="lBSheetW">Size <span class="unit">mm</span></label><div class="wh"><input id="lBSheetW" type="number" value="900" min="50" max="3000" step="1" aria-label="Width in mm"><span>×</span><input id="lBSheetH" type="number" value="500" min="50" max="3000" step="1" aria-label="Height in mm"></div></div>
-        </div>
-        <div class="pick-row" id="lPickBox" hidden><button class="btn" type="button" id="lPick">Pick buildings to print</button><button class="btn" type="button" id="lPickClear" disabled>Clear</button><span id="lPickN" class="hint">none picked</span></div>
-        </div>
-        <div class="xgroup"><div class="xg-head"><b>On the sheets</b><span>How the pieces are laid out for cutting. Both only turn pieces flat on the sheet.</span></div>
-        <label class="switch"><input type="checkbox" id="lNest" checked>Fit all pieces tightly: plates and buildings may be turned, and small pieces go into the gaps and openings of larger ones</label>
-        <label class="switch"><input type="checkbox" id="lBTurn" checked>Lay each building straight, its sides along the sheet's edges, so the buildings sit closer together (leave this off for board with a grain)</label>
-        </div>
-        <p class="hint" id="lInfo">Build a model to see the plates.</p>
-        <div class="exports">
-          <button class="btn" data-x="ldxf" disabled>.dxf</button><button class="btn" data-x="lbrn" disabled>LightBurn .lbrn2</button>
-          <button class="btn" data-x="lpdf" disabled>Laser .pdf</button><button class="btn" data-x="lsvg" disabled>.svg</button>
-          <button class="btn" data-x="bstl" disabled hidden>Buildings to print .stl</button><button class="btn" data-x="bcsv" disabled>Building list .csv</button>
-        </div>
-        <p class="hint">One file per material (ground plates, base plate, buildings), in a .zip when there are several. Each has a preview on the left, all plates stacked or the buildings in place: it is grey and not for cutting (in LightBurn on the tool layer T1, in the PDF on page 1). Layers: Cut (red, through), Score (blue: building outlines, the outline of the next plate where it is glued on, streets, your parcel and the water hatch, drawn as open lines; no line ever lies on another one, and a cut line always wins), Numbers (black, engraved as single-stroke lines or as text; LightBurn files always use the lines). Streets cut one plate down lie on the plate below; narrower than 3 mm at the scale, they are scored. A laser-cut building comes as many times as its height takes sheets, its number engraved inside every piece and the count (×6) on the first; a wood block once, with its height in mm. The building pieces are cut mirrored with the number on the face that goes underneath: turn each piece over before you glue it. Very small footprints have no room for a number; find them on the preview. With buildings cut as holes, the piece that falls out of a hole carries the building's number and goes back into the hole as the block's first layer. A long download shows how far the fitting has come on its button. The PDF has hairlines in pure RGB for the Trotec and Epilog print drivers. Check the files before cutting.</p>
-      </div>
-      <p class="hint" style="margin-top:12px">Data: elevation © Mapterhorn (Copernicus GLO-30 and national lidar) or Terrarium tiles (AWS); © OpenStreetMap contributors; heights GHS-BUILT-H and GHS-BUILT-C R2023A, EC JRC (CC BY 4.0); Copernicus Sentinel-2 via Earth Search; EOX Sentinel-2 cloudless 2016 (CC BY 4.0); water history JRC Global Surface Water; sea floor EMODnet Bathymetry (CC BY 4.0) or ETOPO1 (NOAA); places Overture Maps and Wikidata (CC0); aerial images OpenAerialMap (open licences, credited per image); wind ERA5 hourly via Open-Meteo (CC BY 4.0); sea level rise IPCC AR6 WGI Table 9.9. Tree heights Meta and WRI Global Canopy Height v2 (CC BY 4.0) when a proxy is set. Otherwise trees inside woods and from satellite are placed by rule, not measured.</p>
-        </div>
-      </div>
-    </section>
-  </section>
+    </div>
+    <div data-pane="sun" hidden>
+      <h3 style="margin-bottom:8px">Day</h3>
+      <div class="sg wide" id="sunDay"><button type="button" data-v="06-21" class="on">21 June</button><button type="button" data-v="03-20">Equinox</button><button type="button" data-v="12-21">21 Dec</button><button type="button" data-v="today">Today</button><button type="button" data-v="" id="sunOther" hidden></button></div>
+      <div class="rw nb"><span>Another day</span><input type="date" class="num" id="sunDate" style="width:160px" aria-label="Another day"></div>
+      <div class="sect" style="margin-top:12px"><div class="rw nb"><b class="big" id="sunTimeV">10:00</b><small id="sunRise"></small></div><input type="range" id="sunTime" min="4" max="21" step="0.25" value="10" aria-label="Time of day"><button type="button" class="btn qt wide" id="sunPlay" style="margin-top:8px"><svg class="i" data-i="play"></svg><span>Play the day</span></button><p class="soft sm" id="sunNote"></p></div>
+      <div class="sect"><label class="rw"><span>Path of the sun</span><input type="checkbox" id="sPaths" checked></label><label class="rw"><span>Shadows</span><input type="checkbox" id="sShadow" checked></label></div>
+      <div class="sect"><h3>Maps of the sun and the wind</h3><p class="soft sm" style="margin-bottom:6px">For which part of the year?</p><div class="sg wide" data-for="season" data-g="Part of the year"><button type="button" data-v="summer">Summer</button><button type="button" data-v="equinox">Spring, autumn</button><button type="button" data-v="winter">Winter</button><button type="button" data-v="year">Year</button></div><select id="season" hidden><option value="summer">s</option><option value="equinox">e</option><option value="winter">w</option><option value="year" selected>y</option></select>
+        <div class="lay" id="sunMaps" style="margin-top:12px"></div><div id="rose" class="rose"></div></div>
+    </div>
+    <div data-pane="look" hidden>
+      <div class="lay two" id="style"><button type="button" class="th on" data-v="clay"><img src="img/clay.jpg" alt="">Clay</button><button type="button" class="th" data-v="atlas"><img src="img/atlas.jpg" alt="">Atlas, with the satellite picture</button><button type="button" class="th" data-v="ink"><img src="img/line.jpg" alt="">Linework</button><button type="button" class="th" data-v="wood"><img src="img/wood.jpg" alt="">Wood model</button><button type="button" data-v="sat" hidden>Satellite</button></div>
+      <div class="sect"><label class="rw"><span>Shadows</span><input type="checkbox" data-for="sShadow"></label><label class="rw"><span>Shade the slopes</span><input type="checkbox" id="sShade"></label><label class="rw"><span>Scale marks around the model</span><input type="checkbox" id="sGrid" checked></label></div>
+      <div class="sect"><h3 style="margin-bottom:8px">Make the heights stand out</h3><div class="sg wide" data-for="vx" data-g="Make the heights stand out"><button type="button" data-v="1">True</button><button type="button" data-v="1.5">× 1.5</button><button type="button" data-v="2">× 2</button><button type="button" data-v="3">× 3</button><button type="button" data-v="4">× 4</button></div><input id="vx" type="range" min="1" max="4" step="0.25" value="1" hidden><p class="soft sm" style="margin-top:8px">Only the ground is raised. Buildings keep their size, and your files keep the true heights.</p></div>
+    </div></section>
+    <section data-page="report" hidden><h2>Report</h2><div class="who"><span id="repName"></span><button type="button" class="coo" id="repCo" data-copy></button></div><h3 style="margin:14px 0 8px">What matters here</h3><div id="matters"></div>
+    <div class="sect" id="stats"><h3 style="margin-bottom:10px">In numbers</h3><div class="st" id="nums"></div><p class="soft sm" id="context" style="margin:10px 0"></p><details id="gNums"><summary>More numbers<svg class="i" data-i="chev"></svg></summary><div><div class="st" id="numsMore"></div></div></details></div>
+    <div class="sect"><h3 style="margin-bottom:10px">Slope of the ground</h3><div class="bars" id="slopeBars"></div></div>
+    <div class="sect" id="quality"><h3 style="margin-bottom:10px">How good is the data?</h3><div class="dq" id="dq"></div><p class="soft sm" id="sources" style="margin-top:12px"></p><button type="button" class="link" data-do="about">Where all the data comes from</button></div></section>
+    <section data-page="export" hidden><div id="progList"><h2 style="margin-bottom:14px">Where will you use it?</h2><p class="soft" id="expNote" style="margin:-6px 0 10px" hidden></p><p class="gl">3D programs</p><div class="pg"><button type="button" class="p" data-prog="rhino">Rhino<small>.3dm</small></button><button type="button" class="p" data-prog="sketchup">SketchUp<small>.dae</small></button><button type="button" class="p" data-prog="autocad">AutoCAD<small>.dxf</small></button><button type="button" class="p" data-prog="bim">Revit, Archicad<small>.ifc</small></button><button type="button" class="p" data-prog="blender">Blender<small>.glb</small></button><button type="button" class="p" data-prog="other">Other formats<small>.obj .glb .dxf</small></button></div><p class="gl">On paper and on maps</p><div class="pg"><button type="button" class="p" data-prog="plan">Drawings<small>.pdf .svg .png</small></button><button type="button" class="p" data-prog="gis">QGIS, Google Earth<small>.geojson .tif .kmz</small></button></div><p class="gl">Make a model</p><div class="pg"><button type="button" class="p" data-prog="print">3D print<small>.3mf .stl</small></button><button type="button" class="p" data-prog="laser">Laser cutter<small>.dxf .lbrn2 .pdf .svg</small></button></div></div>
+    <div id="progPage" hidden><button type="button" class="back" data-do="progs"><svg class="i" data-i="back"></svg><span id="progName"></span></button>
+      <div class="dl" data-tab="model"><div data-prog-for="rhino"><p class="soft">Layers with colours, every building named, the ground as one object.</p><div class="op" data-for="xGeom"><button type="button" class="o" data-v="mesh"><b>Meshes</b>Lighter, opens in every version.</button><button type="button" class="o" data-v="nurbs"><b>NURBS surfaces</b>Smooth ground, easier to edit.</button></div><p class="soft sm" id="nurbsNote" hidden>The ground of a drawn area is a mesh, because its edge is cut. The buildings are NURBS.</p><select id="xGeom" hidden><option value="mesh" selected>m</option><option value="nurbs">n</option></select></div><div data-prog-for="sketchup"><p class="soft">Open it with File, Import, COLLADA. Every object is a group.</p></div><div data-prog-for="autocad"><p class="soft">Layers, 3D lines and meshes, trees as blocks. Also for BricsCAD and Vectorworks.</p></div><div data-prog-for="bim"><p class="soft">An IFC4 file. The ground is the site, every building has its height.</p></div><div data-prog-for="blender"><p class="soft">Colours for every layer, in metres.</p></div><div data-prog-for="other"><p class="soft">Most programs open one of these.</p><div class="pg" data-fmt="other"><button type="button" class="o" data-v="obj"><b>.obj</b></button><button type="button" class="o" data-v="glb"><b>.glb</b></button><button type="button" class="o" data-v="dae"><b>.dae</b></button><button type="button" class="o" data-v="dxf"><b>.dxf</b></button></div></div><div data-prog-for="rhino sketchup autocad bim blender other"><div class="fld"><span>Position</span><div class="sg" data-for="xCrs"><button type="button" data-v="local">Site at 0, 0</button><button type="button" data-v="utm">Real world</button></div></div><select id="xCrs" hidden><option value="local">l</option><option value="utm">u</option></select></div><div data-prog-for="rhino sketchup autocad blender other"><div class="fld"><span>Contour lines</span><div class="sg" data-for="xVec"><button type="button" data-v="drape">On the ground</button><button type="button" data-v="flat">Flat</button></div></div><select id="xVec" hidden><option value="drape">d</option><option value="flat">f</option></select></div><div data-prog-for="rhino sketchup autocad bim blender other"><div class="fld"><span>Trees</span><div class="sg" data-for="xTree"><button type="button" data-v="mesh">3D</button><button type="button" data-v="point">Points</button><button type="button" data-v="off">None</button></div></div><select id="xTree" hidden><option value="mesh">3</option><option value="point">p</option><option value="off">o</option></select></div><div data-prog-for="print"><div class="sect"><h3>Material</h3><div class="fld"><span>Print with</span><div class="sg" data-fmt="print"><button type="button" data-v="3mf">Several materials</button><button type="button" data-v="stl">One material</button></div></div></div><div class="sect"><h3>Size</h3><div class="fld two"><span>Scale</span><div class="sg" data-scales="xStl"></div><span class="ow">1:<input class="num" type="number" data-for="xStl" min="10" max="200000" step="1" aria-label="Any scale"></span></div><input type="hidden" id="xStl" value="5000"><div class="fld"><span>Or the longest side</span><div class="sg" data-for="xStl"><button type="button" data-v="fit:100">10 cm</button><button type="button" data-v="fit:150">15 cm</button><button type="button" data-v="fit:200">20 cm</button><button type="button" data-v="fit:250">25 cm</button></div></div><div class="fld"><span>Heights</span><div class="sg" data-for="xVx"><button type="button" data-v="1">True</button><button type="button" data-v="1.5">× 1.5</button><button type="button" data-v="2">× 2</button><button type="button" data-v="3">× 3</button><button type="button" data-v="4">× 4</button></div></div><select id="xVx" hidden><option value="1" selected>1</option><option value="1.5">1.5</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select><div class="fld"><span>Base</span><div class="sg" data-for="xBase"><button type="button" data-v="2">2 mm</button><button type="button" data-v="3">3 mm</button><button type="button" data-v="5">5 mm</button><button type="button" data-v="8">8 mm</button></div></div><select id="xBase" hidden><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option><option value="8">8</option></select></div><details id="gWT"><summary>Water and trees<span id="gWTS"></span><svg class="i" data-i="chev"></svg></summary><div><label class="rw"><span>Water 1 mm lower than the ground</span><input type="checkbox" id="xWaterIn" checked></label><label class="rw"><span>Grooves on the water</span><input type="checkbox" id="xHatch" checked></label><div class="fld"><span>Trees</span><div class="sg" data-for="xTree"><button type="button" data-v="mesh" data-also="point">3D</button><button type="button" data-v="off">None</button></div></div><p class="soft sm" id="woodNote">Without trees, woods stand as a low block.</p></div></details><details id="gLet"><summary>Frame<span id="gLetS"></span><svg class="i" data-i="chev"></svg></summary><div><label class="rw"><span>Frame around the model</span><input type="checkbox" id="xFrame"></label><div id="xFrameOpts" hidden><input class="txt" type="text" id="xFrameText" maxlength="100" placeholder="Your text on the frame" aria-label="Your text on the frame"><p class="soft sm" id="frameNote"></p><label class="rw"><span>Scale on the frame</span><input type="checkbox" id="xFrameScale" checked></label><label class="rw"><span>North arrow on the frame</span><input type="checkbox" id="xFrameNorth" checked></label><div class="fld"><span>Letters</span><div class="sg" data-for="xLetters"><button type="button" data-v="raised">Raised</button><button type="button" data-v="engraved">Cut in</button></div></div><select id="xLetters" hidden><option value="raised" selected>raised</option><option value="engraved">engraved</option></select></div></div></details><label class="rw"><span>Show the print in the view</span><input type="checkbox" id="xPreview" disabled></label></div></div>
+      <div class="dl" data-tab="draw" hidden><div class="sect"><div class="sg wide" data-for="pWhat" data-g="Drawing"><button type="button" data-v="plan">Plan</button><button type="button" data-v="section">Section</button><button type="button" data-v="view">This view</button></div><input type="hidden" id="pWhat" value="plan"><p class="soft" id="secNote" hidden>The section is cut where it stands in the view. Move it with the slider under the model.</p><p class="soft" id="viewNote" hidden>The picture shows the model as you see it now. Turn and zoom it first.</p></div><div id="planSet"><button type="button" id="sheetBox" aria-label="See the sheet larger"><img id="sheetImg" alt="Preview of the sheet"></button><div class="fld two"><span>Scale</span><div class="sg" data-scales="pScale"></div><span class="ow">1:<input class="num" type="number" data-for="pScale" min="10" max="200000" step="1" aria-label="Any scale"></span></div><input type="hidden" id="pScale" value=""><div class="fld"><span>Paper</span><div class="sg" data-for="pPaper"><button type="button" data-v="A4">A4</button><button type="button" data-v="A3">A3</button><button type="button" data-v="A2">A2</button><button type="button" data-v="A1">A1</button><button type="button" data-v="A0">A0</button></div></div><select id="pPaper" hidden><option>A4</option><option>A3</option><option selected>A2</option><option>A1</option><option>A0</option></select><div class="fld"><span>Paper stands</span><div class="sg" data-for="pOrient"><button type="button" data-v="landscape">Landscape</button><button type="button" data-v="portrait">Portrait</button></div></div><select id="pOrient" hidden><option value="landscape" selected>l</option><option value="portrait">p</option></select></div><div class="rw" id="isoRow" hidden><span>Isometric view, all three directions at one scale</span><button type="button" class="link" id="isoTurn">Turn to it</button></div><div class="fld"><span>File</span><div class="sg" data-for="pFile"><button type="button" data-v="pdf">.pdf</button><button type="button" data-v="svg">.svg</button><button type="button" data-v="png">.png</button></div></div><input type="hidden" id="pFile" value="pdf"><p class="soft" id="viewSvgNote" hidden>Lines and areas in layers, to edit in a drawing program such as Illustrator or Inkscape. It holds the whole model. A map or a satellite picture on the ground is left out.</p><div class="rw"><span id="boardT">Keep the plan for the Site Board</span><button type="button" class="link" data-x="board" disabled>Add</button></div></div>
+      <div class="dl" data-tab="gis" hidden><div class="pg" data-fmt="gis"><button type="button" class="o" data-v="geojson"><b>All layers .geojson</b></button><button type="button" class="o" data-v="shp"><b>Shapefiles .zip</b></button><button type="button" class="o" data-v="tif"><b>Elevation .tif</b></button><button type="button" class="o" data-v="tifslope"><b>Slope .tif</b></button><button type="button" class="o" data-v="tifhand"><b>Height above water .tif</b></button><button type="button" class="o" data-v="tifmap"><b>Map on the model .tif</b></button><button type="button" class="o" data-v="kmz"><b>Google Earth .kmz</b></button><button type="button" class="o" data-v="kml"><b>Outline .kml</b></button></div><p class="soft">The files are in longitude and latitude. Heights are in metres above the sea.</p></div>
+      <div class="dl" data-tab="laser" hidden><details id="gLT" open><summary>Topography<span id="gLTS"></span><svg class="i" data-i="chev"></svg></summary><div><div class="fld two"><span>Scale</span><div class="sg" data-scales="lScale"></div><span class="ow">1:<input class="num" type="number" data-for="lScale" min="10" max="200000" step="1" aria-label="Any scale"></span></div><input type="hidden" id="lScale" value=""><div class="fld two"><span>Material thickness</span><div class="sg" data-for="lThick"><button type="button" data-v="0.5">0.5</button><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button></div><span class="ow"><input id="lThick" class="num" type="number" value="2" min="0.5" max="20" step="0.1" aria-label="Material thickness"> mm</span></div><div class="fld"><span>Sheet</span><select id="lSheet" class="sl" aria-label="Sheet"><option value="1000x700" selected>70 × 100 cm</option><option value="700x500">50 × 70 cm</option><option value="500x350">35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">My own size</option></select></div><div id="lSheetWH" hidden><div class="fld"><span>Width of the sheet</span><span class="ow"><input id="lSheetW" class="num" type="number" value="900" min="50" max="3000" step="1" aria-label="Width of the sheet"> mm</span></div><div class="fld"><span>Length of the sheet</span><span class="ow"><input id="lSheetH" class="num" type="number" value="500" min="50" max="3000" step="1" aria-label="Length of the sheet"> mm</span></div></div><div class="fld"><span>Heights</span><div class="sg" data-for="lVx"><button type="button" data-v="1">True</button><button type="button" data-v="1.5">× 1.5</button><button type="button" data-v="2">× 2</button><button type="button" data-v="3">× 3</button></div></div><select id="lVx" hidden><option value="1" selected>1</option><option value="1.5">1.5</option><option value="2">2</option><option value="3">3</option></select></div></details><details id="gLB"><summary>Buildings<span id="gLBS"></span><svg class="i" data-i="chev"></svg></summary><div><div class="fld"><span>Made as</span><select id="lMake" class="sl" aria-label="Made as"><option value="layers" selected>Cut in layers</option><option value="mixed">Cut in layers, some 3D printed</option><option value="wood">Wood blocks</option><option value="print">All 3D printed</option><option value="off">Not made</option></select></div><div id="lPickBox" hidden><button type="button" class="btn qt wide" id="lPick" data-name="Choose the buildings">Choose the buildings</button><div class="rw nb"><small id="lPickN">No building chosen yet</small><button type="button" class="link" id="lPickClear" disabled>Clear</button></div></div><div id="lBThickBox"><div class="fld two"><span>Thickness of the layers</span><div class="sg" data-for="lBThick"><button type="button" data-v="0.5">0.5</button><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button></div><span class="ow"><input id="lBThick" class="num" type="number" value="2" min="0.5" max="20" step="0.1" aria-label="Thickness of the layers"> mm</span></div></div><div id="lBSheetBox"><div class="fld"><span>Sheet of the buildings</span><select id="lBSheet" class="sl" aria-label="Sheet of the buildings"><option value="1000x700">70 × 100 cm</option><option value="700x500">50 × 70 cm</option><option value="500x350" selected>35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">My own size</option></select></div><div id="lBSheetWH" hidden><div class="fld"><span>Width of the sheet</span><span class="ow"><input id="lBSheetW" class="num" type="number" value="900" min="50" max="3000" step="1" aria-label="Width of the sheet"> mm</span></div><div class="fld"><span>Length of the sheet</span><span class="ow"><input id="lBSheetH" class="num" type="number" value="500" min="50" max="3000" step="1" aria-label="Length of the sheet"> mm</span></div></div></div><div class="fld"><span>Under the buildings</span><div class="sg" data-for="lBld"><button type="button" data-v="score">Outline</button><button type="button" data-v="hole">Hole</button><button type="button" data-v="off">Nothing</button></div></div><select id="lBld" hidden><option value="score" selected>score</option><option value="hole">hole</option><option value="off">off</option></select><label class="rw"><span>Show them in the view</span><input type="checkbox" id="lExpBld" checked></label></div></details><details id="gLS"><summary>Streets<span id="gLSS"></span><svg class="i" data-i="chev"></svg></summary><div><div class="fld"><span>Made as</span><select id="lRoad" class="sl" aria-label="Streets"><option value="lower" selected>One plate lower</option><option value="score">Edges scored</option><option value="centre">Centre line</option><option value="off">None</option></select></div></div></details><div id="lWaterBox"><details id="gLW"><summary>Water<span id="gLWS"></span><svg class="i" data-i="chev"></svg></summary><div><div id="lHatchBox"><label class="rw"><span>Fine lines on the water</span><input type="checkbox" id="lHatch" checked></label></div><div id="lSeaBox" hidden><label class="rw"><span>Keep the sea in the plates</span><input type="checkbox" id="lSeaOn" checked></label><div id="lSeaMore"><div class="fld"><span>The sea is</span><div class="sg" data-for="lSea"><button type="button" data-v="surface">Flat at 0 m</button><button type="button" data-v="floor">The sea floor</button></div></div><select id="lSea" hidden><option value="surface" selected>surface</option><option value="floor">floor</option></select></div></div><p class="soft sm" id="lNoSea">There is no water in this area.</p></div></details></div><details id="gLN"><summary>Numbers<span id="gLNS"></span><svg class="i" data-i="chev"></svg></summary><div><span hidden><input type="checkbox" id="lThinB"><input type="checkbox" id="lThinW"></span><label class="rw"><span>Numbers on the plates</span><input type="checkbox" id="lNum" checked></label><div class="fld"><span>Numbers are</span><div class="sg" data-for="lNumText"><button type="button" data-v="lines">Single lines</button><button type="button" data-v="text">Text</button></div></div><select id="lNumText" hidden><option value="lines" selected>lines</option><option value="text">text</option></select></div></details><details id="gLM"><summary>Saving material<span id="gLMS"></span><svg class="i" data-i="chev"></svg></summary><div><label class="rw"><span>Fit all pieces tightly</span><input type="checkbox" id="lNest" checked></label><label class="rw"><span>Lay the buildings straight</span><input type="checkbox" id="lBTurn" checked></label><label class="rw"><span>Hollow the hidden plates</span><input type="checkbox" id="lHollow"></label><div id="lRimBox" hidden><div class="fld"><span>Rim that stays</span><div class="sg" data-for="lRim"><button type="button" data-v="slim">Slim</button><button type="button" data-v="standard">By the size</button><button type="button" data-v="broad">Broad</button></div></div><select id="lRim" hidden><option value="slim">slim</option><option value="standard" selected>standard</option><option value="broad">broad</option></select><div id="lHollowView" class="soft sm"></div></div><label class="rw"><span>Bottom plate in another material</span><input type="checkbox" id="lBase"></label><div id="lBaseBox" hidden><div class="fld two"><span>Thickness of the bottom plate</span><div class="sg" data-for="lBaseThick"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button></div><span class="ow"><input id="lBaseThick" class="num" type="number" value="3" min="0.5" max="20" step="0.1" aria-label="Thickness of the bottom plate"> mm</span></div><div class="fld"><span>Sheet of the bottom plate</span><select id="lBaseSheet" class="sl" aria-label="Sheet of the bottom plate"><option value="1000x700" selected>70 × 100 cm</option><option value="700x500">50 × 70 cm</option><option value="500x350">35 × 50 cm</option><option value="420x297">A3</option><option value="594x420">A2</option><option value="841x594">A1</option><option value="1189x841">A0</option><option value="custom">My own size</option></select></div><div id="lBaseSheetWH" hidden><div class="fld"><span>Width of the sheet</span><span class="ow"><input id="lBaseSheetW" class="num" type="number" value="900" min="50" max="3000" step="1" aria-label="Width of the sheet"> mm</span></div><div class="fld"><span>Length of the sheet</span><span class="ow"><input id="lBaseSheetH" class="num" type="number" value="500" min="50" max="3000" step="1" aria-label="Length of the sheet"> mm</span></div></div></div></div></details><div class="sect"><h3>File</h3><div class="sg wide" data-fmt="laser"><button type="button" data-v="ldxf">.dxf</button><button type="button" data-v="lbrn">.lbrn2</button><button type="button" data-v="lpdf">.pdf</button><button type="button" data-v="lsvg">.svg</button></div></div></div>
+    </div>
+    <div hidden><div id="dlTab"><button type="button" data-v="model" class="on"></button><button type="button" data-v="draw"></button><button type="button" data-v="gis"></button><button type="button" data-v="laser"></button></div><button type="button" data-x="3dm" disabled></button><button type="button" data-x="dxf" disabled></button><button type="button" data-x="glb" disabled></button><button type="button" data-x="obj" disabled></button><button type="button" data-x="dae" disabled></button><button type="button" data-x="ifc" disabled></button><button type="button" data-x="stl" disabled></button><button type="button" data-x="3mf" disabled></button><button type="button" data-x="svg" disabled></button><button type="button" data-x="pdf" disabled></button><button type="button" data-x="png" disabled></button><button type="button" data-x="svgview" disabled></button><button type="button" data-x="pngplan" disabled></button><button type="button" data-x="tif" disabled></button><button type="button" data-x="tifslope" disabled></button><button type="button" data-x="tifhand" disabled></button><button type="button" data-x="geojson" disabled></button><button type="button" data-x="shp" disabled></button><button type="button" data-x="kmz" disabled></button><button type="button" data-x="kml" disabled></button><button type="button" data-x="tifmap" disabled></button><button type="button" data-x="ldxf" disabled></button><button type="button" data-x="lbrn" disabled></button><button type="button" data-x="lpdf" disabled></button><button type="button" data-x="lsvg" disabled></button><button type="button" data-x="bcsv" disabled></button><button type="button" data-x="bstl" disabled></button><p id="printPrevNote" hidden></p><input type="checkbox" id="lExplode" disabled></div></section>
+  </div>
+  <div id="foot"><div id="dlFoot" hidden><div id="dlSum"><div class="res" id="modelNote" data-res="rhino sketchup autocad bim blender other"></div><div class="res" id="gisNote" data-res="gis"></div><div class="res" id="planNote" data-res="plan"></div><div class="res" id="printNote" data-res="print"></div><div class="res" id="lInfo" data-res="laser"></div><button type="button" class="ib" id="dlInfo" aria-label="More about these files"><svg class="i" data-i="info"></svg></button></div><div id="dlRow"><button type="button" class="btn pri" id="dlGo"><svg class="i" data-i="exp"></svg><span>Download</span><small id="dlMb"></small></button><button type="button" class="btn qt" id="dlSend" data-name="Send the file with another app"><svg class="i" data-i="send"></svg><span>Send</span></button></div></div></div>
+  <div id="edge"></div><button type="button" id="shut" aria-label="Close or open the panel"><svg class="i" data-i="back"></svg></button></aside>
+<main id="stage">
+  <div id="tleft"><div id="proj" hidden></div><div id="legBox" hidden><div class="lt" id="legHead"><b id="legTitle"></b><button type="button" class="cx" data-do="layoff" data-name="Remove this map" aria-label="Remove this map"><svg class="i" data-i="x"></svg></button></div><div id="legend"></div><small id="legSat" hidden></small></div><div id="chips"></div></div>
+  <canvas id="cube" hidden></canvas>
+  <div id="vInfo" hidden></div>
+  <button type="button" id="bArrow" aria-label="Drag to change the height" hidden><svg viewBox="0 0 24 40" aria-hidden="true"><path d="M12 2l8 10h-5v16h5l-8 10-8-10h5V12H4z"/></svg></button>
+  <button type="button" id="chgPlace" data-name="Change location" hidden><svg class="i" data-i="place"></svg>Change location</button>
+  <div id="hint" hidden><b>Drag</b> to turn<br><b>Shift + drag</b> or the middle button to move<br><b>Scroll</b> to zoom<br><b>Click a building</b> to see its height or change it</div>
+  <div id="extra" hidden><div id="secBox" hidden><div class="sg" id="secDir" data-g="Cut"><button type="button" data-v="ew">North–south</button><button type="button" data-v="ns" class=on>East–west</button></div><input type="range" id="secPos" min="-1" max="1" step="0.01" value="0" aria-label="Move the section"><div class="sg" id="secKind" data-g="Cut"><button type="button" data-v="persp" class=on>Perspective</button><button type="button" data-v="ortho">Orthographic</button></div></div>
+    <div id="lExpBox" hidden><span>Pull the plates apart</span><input id="lGap" type="range" min="0" max="1" step="0.02" value="0" aria-label="Pull the plates apart"></div></div>
+  <div id="bar" hidden><div id="view"><button type="button" data-v="persp" class="on">3D</button><button type="button" data-v="iso">Iso</button><button type="button" data-v="plan">Plan</button><button type="button" data-v="section" class="only-d">Section</button></div><button type="button" id="barMore" class="only-p" data-name="More views" aria-label="More views"><svg class="i" data-i="more"></svg></button><u></u><button type="button" id="viewAll" data-name="Show all" aria-label="Show all"><svg class="i" data-i="fit"></svg><span class="only-d">Show all</span></button><button type="button" id="viewHome" data-name="Default view" aria-label="Default view"><svg class="i" data-i="home"></svg><span class="only-d">Default view</span></button><button type="button" id="measureBtn" class="only-d" data-name="Measure" aria-label="Measure"><svg class="i" data-i="meas"></svg><span>Measure</span></button></div>
+  <div id="map"><div id="pick"></div><div class="map-wait" id="mapWait" role="status">Loading map…</div><div class="sg" id="mapKind" data-g="Background"><button type="button" data-v="map" class="on">Map</button><button type="button" data-v="sat">Satellite</button></div></div>
+  <div id="start" class="card"><h1>A 3D model of your site</h1><p class="soft" style="margin:6px 0 16px">Pick a place. You get the ground, the buildings, the roads and the trees, ready for your program.</p>
+    <div id="placeTop">
+      <div class="in"><svg class="i" data-i="srch"></svg><input id="q" type="text" placeholder="Loading search…" aria-label="Place name or coordinates" autocomplete="off" disabled><button type="button" id="go" class="ib" aria-label="Search" data-notip disabled><svg class="i" data-i="go"></svg></button></div>
+      <button type="button" class="co coo" id="where" data-copy></button>
+      <div class="found" id="found" hidden></div>
+      <div class="fld" style="margin:14px 0 8px"><span>Size of the area</span><div class="sg wide" id="size" data-g="Size"><button type="button" data-v="250">250 m</button><button type="button" data-v="500">500 m</button><button type="button" data-v="1000" class="on">1 km</button><button type="button" data-v="5000">5 km</button><button type="button" data-v="more">More</button></div></div>
+      <div id="shapeBox" hidden></div>
+    </div>
+    <div id="buildRow"><p class="soft" id="buildWarn" hidden></p><button type="button" class="btn pri wide" id="build"><span id="buildLabel">Build model</span><small id="buildSum"></small></button><button type="button" class="link" id="buildAgain" hidden>Build it again with the newest data</button></div>
+    <div id="placeAdv">
+      <details id="gFiles"><summary>Your own file<span id="gFilesS"></span><svg class="i" data-i="chev"></svg></summary><div><div class="own" id="ownParcel" hidden><div class="rw nb"><b>Parcel boundary</b><button type="button" class="link" data-rm="parcel" data-name="Remove file" aria-label="Remove Parcel boundary">Remove</button></div><p class="soft" id="parcelNote"></p></div><div class="own" id="ownBox" hidden><div class="rw nb"><b>Building outlines</b><button type="button" class="link" data-rm="outl" data-name="Remove file" aria-label="Remove Building outlines">Remove</button></div><p class="soft" id="ownNote"></p><div class="fld"><span>Coordinates in the file</span><select id="ownCrs" class="sl" aria-label="Coordinates in the file"><option value="auto">Find out from the file</option><option value="wgs84">Longitude and latitude</option><option value="utm">UTM, the zone of the site</option><option value="local">Metres from the middle</option></select></div><label class="rw"><span>Use only these buildings</span><input type="checkbox" id="ownOnly"></label></div><div class="own" id="refBox" hidden><div class="rw nb"><b>Reference model</b><button type="button" class="link" data-rm="ref" data-name="Remove file" aria-label="Remove Reference model">Remove</button></div><p class="soft" id="refNote"></p><div class="fld"><span>Move to the east</span><span><input class="num" type="number" id="refX" value="0"  aria-label="Move to the east"> m</span></div><div class="fld"><span>Move to the north</span><span><input class="num" type="number" id="refY" value="0"  aria-label="Move to the north"> m</span></div><div class="fld"><span>Height above the sea</span><span><input class="num" type="number" id="refZ" value="0" step="0.5" aria-label="Height above the sea"> m</span></div><div class="fld"><span>Turn to the left</span><span><input class="num" type="number" id="refR" value="0"  aria-label="Turn to the left"> °</span></div><div class="fld"><span>Scale</span><span><input class="num" type="number" id="refS" value="1" step="0.01" min="0.001" aria-label="Scale"> ×</span></div><div class="fld"><span>Which way is up in the file</span><div class="sg" data-for="refUp"><button type="button" data-v="z">Z</button><button type="button" data-v="y">Y</button></div></div><select id="refUp" hidden><option value="z">Z</option><option value="y">Y</option></select></div><div class="own" id="undBox" hidden><div class="rw nb"><b>Plan to lay on the ground</b><button type="button" class="link" data-rm="plan" data-name="Remove file" aria-label="Remove Plan to lay on the ground">Remove</button></div><p class="soft" id="undNote"></p><div class="fld"><span>How strong it shows</span><small id="undOpV">60%</small></div><input id="undOp" type="range" min="0.05" max="1" step="0.05" value="0.6" aria-label="How strong it shows"><div class="fld"><span>Move to the east</span><span><input class="num" type="number" id="undX" value="0"  aria-label="Move to the east"> m</span></div><div class="fld"><span>Move to the north</span><span><input class="num" type="number" id="undY" value="0"  aria-label="Move to the north"> m</span></div><div class="fld"><span>Width of the plan</span><span><input class="num" type="number" id="undW" value="1000" min="1" aria-label="Width of the plan"> m</span></div><div class="fld"><span>Turn to the left</span><span><input class="num" type="number" id="undR" value="0" step="0.5" aria-label="Turn to the left"> °</span></div></div><p class="soft" style="margin-bottom:8px">Add a parcel, building outlines, a reference model or a plan. The file stays in this browser.</p><button type="button" class="btn qt wide" id="ownAdd"><svg class="i" data-i="add"></svg>Add your own file</button><button type="button" class="btn qt wide" id="tkgmBtn" data-name="Parcel from TKGM" hidden>Get the parcel from TKGM</button><button type="button" class="btn qt wide" id="filesClear" hidden>Remove all my files</button><input type="file" id="fAny" accept=".kml,.kmz,.geojson,.json,.dxf,.3dm,.obj,.glb,.gltf,.pdf,.png,.jpg,.jpeg,.webp" hidden><input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf" hidden><input type="file" id="fOwn" accept=".geojson,.json,.kml,.kmz,.dxf" hidden><input type="file" id="fRef" accept=".3dm,.obj,.glb,.gltf" hidden><input type="file" id="fUnder" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden></div></details>
+      <details id="gData"><summary>What to load<span id="gDataS">everything</span><svg class="i" data-i="chev"></svg></summary><div><label class="rw"><span>Buildings</span><input type="checkbox" id="dBuild" checked></label><label class="rw"><span>Roads and paths</span><input type="checkbox" id="dRoads" checked></label><label class="rw"><span>Water and green areas</span><input type="checkbox" id="dWater" checked></label><label class="rw"><span>Trees</span><input type="checkbox" id="dTrees" checked></label><label class="rw"><span>Place names in the maps</span><input type="checkbox" id="dPlaces" checked></label><label class="rw"><span>Satellite pictures and maps</span><input type="checkbox" id="dSat" checked></label><label class="rw"><span>Water history</span><input type="checkbox" id="dHist" checked></label><label class="rw" id="chmLabel"><span>Measured tree heights</span><input type="checkbox" id="dChm" checked></label><label class="rw"><span>Ground under the sea</span><input type="checkbox" id="dBathy"></label><label class="rw" id="lod2Label" hidden><span>Measured roof shapes</span><input type="checkbox" id="dLod2" checked></label></div></details>
+      <details id="gAdv"><summary>Advanced settings<span id="gAdvS">standard</span><svg class="i" data-i="chev"></svg></summary><div><div class="fld"><span>Ground detail</span><div class="sg" id="detail"><button type="button" data-v="201">Light</button><button type="button" data-v="401">Standard</button><button type="button" data-v="801" class=on>Fine</button></div></div><div class="fld"><span>Ground</span><div class="sg" id="ground"><button type="button" data-v="surface" class=on>Surface</button><button type="button" data-v="bare">Bare ground</button></div></div><div class="fld"><span>Roofs</span><div class="sg" id="roofSel"><button type="button" data-v="flat">Flat</button><button type="button" data-v="data">From the data</button><button type="button" data-v="guess">With guesses</button></div></div><span hidden><input type="checkbox" id="dRoofs" checked><input type="checkbox" id="dRoofGuess" checked></span><label class="rw"><span>Flat ground under every building</span><input type="checkbox" id="rPads" checked></label><label class="rw"><span>Smooth ground under the roads</span><input type="checkbox" id="rBench" checked></label><label class="rw"><span>Stream beds cut into the ground</span><input type="checkbox" id="rChan" checked></label><div class="fld"><span>Buildings with no height</span><span><input class="num" type="number" id="bDefH" value="9" min="2" max="200" step="0.5" aria-label="Buildings with no height"> m</span></div><div class="fld"><span>Height of a floor</span><span><input class="num" type="number" id="bFloorH" value="3" min="2" max="6" step="0.1" aria-label="Height of a floor"> m</span></div><div class="fld"><span>If OpenStreetMap is busy</span><div class="sg wide" data-for="osmBusy"><button type="button" data-v="standin">Start with other maps</button><button type="button" data-v="wait">Wait</button></div></div><select id="osmBusy" hidden><option value="standin" selected>s</option><option value="wait">w</option></select></div></details>
+      <details id="gProj"><summary>Save or open a project<span id="gProjS"></span><svg class="i" data-i="chev"></svg></summary><div><p class="soft" style="margin-bottom:8px">A small file keeps the place and every setting. Opening it builds the same model again.</p><div class="op"><button type="button" class="btn qt" id="projSave">Save project</button><button type="button" class="btn qt" id="projOpen">Open project</button></div><p class="soft" id="projNote"></p><input type="file" id="projFile" accept=".atools-terrain,.json" hidden></div></details>
+    </div>
+  </div>
+  <div id="draw" hidden></div>
+  <div id="msg"><div id="dataNote" role="status" hidden></div></div>
+  <div id="load" hidden><div class="card" id="progress" hidden></div></div>
+  <div id="lWait" hidden><div class="card" role="status"><div class="t"><b>Working out the plates</b><span id="lWaitN"></span></div><div class="b"><i id="lWaitB"></i></div><p id="lWaitT" hidden>This takes longer than usual.</p><button type="button" class="btn qt" id="lCancel" hidden>Cancel</button></div></div>
 </main>
+<div id="menu" hidden></div></div>
+<div id="busy" hidden><div class="card" role="status"><div class="t"><i class="spin"></i><b id="busyT"></b><span id="busyN"></span></div><div class="b" id="busyB" hidden><i></i></div><p id="busyL"></p><button type="button" class="btn qt" id="busyX" hidden>Cancel</button></div></div>
+<p id="status" class="vh" aria-live="polite"></p>
+<dialog id="dlg"></dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js" integrity="sha384-2H0pAXlHBLfkdkuPuERxxSBlz7fMZ2EqrwxccEG7J9Svyk1SbUDaknB5UCoel/ZX" crossorigin="anonymous"></script>

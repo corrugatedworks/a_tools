@@ -44,10 +44,10 @@ const S = [
     nightly: false },   // a few queries a day per connection: the shared check server is refused (403)
 
   // ---------- Building heights and people ----------
-  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study'],
+  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'site-section', 'site-sheet', 'sun-study'],
     credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
-  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'iso-map', 'site-section', 'site-sheet', 'sun-study', 'zoning'],
+  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'site-section', 'site-sheet', 'sun-study', 'zoning'],
     credit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
   { id: 'ghsl-s', name: 'GHSL GHS-BUILT-S (10 m built-up surface, to check the building outlines)', licence: 'CC BY 4.0', tools: ['site-model'],
@@ -67,9 +67,9 @@ const S = [
     probe: { url: 'https://en.wikipedia.org/api/rest_v1/page/summary/S%C3%BCleymaniye_Mosque' } },
 
   // ---------- Ground and sea floor ----------
-  { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'iso-map', 'site-section'],
+  { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'site-section'],
     probe: { url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', tile: 12 } },
-  { id: 'aws-terrain', name: 'AWS Terrain Tiles', licence: 'open, per source (Mapzen)', tools: ['site-model', 'iso-map', 'site-section'],
+  { id: 'aws-terrain', name: 'AWS Terrain Tiles', licence: 'open, per source (Mapzen)', tools: ['site-model', 'site-section'],
     probe: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', tile: 12 } },
   { id: 'gem15', name: 'GEM-15 bare-ground model (15 m)', licence: 'CC BY 4.0', tools: ['site-model'],
     credit: 'GEM-15 DTM, CC BY 4.0. This dataset is produced by Google',
@@ -114,13 +114,13 @@ const S = [
     probe: { url: 'https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/master/geojson/gem_active_faults_harmonized.geojson', range: true } },
 
   // ---------- Libraries and page services ----------
-  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'iso-map', 'sun-study', 'zoning'],
+  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'sun-study', 'zoning'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', range: true } },
   { id: 'lib-leaflet', name: 'Leaflet (jsDelivr)', licence: 'BSD-2-Clause', tools: ['all'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', range: true, cors: false } },
   { id: 'lib-rhino3dm', name: 'rhino3dm.js (jsDelivr)', licence: 'MIT', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/rhino3dm@8.17.0/rhino3dm.min.js', range: true } },
-  { id: 'lib-earcut', name: 'earcut (jsDelivr)', licence: 'ISC', tools: ['site-model', 'iso-map'],
+  { id: 'lib-earcut', name: 'earcut (jsDelivr)', licence: 'ISC', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js', range: true, cors: false } },
   { id: 'lib-pdfjs', name: 'pdf.js (jsDelivr)', licence: 'Apache 2.0', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs', range: true } },

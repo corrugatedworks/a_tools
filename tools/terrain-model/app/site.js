@@ -1,38 +1,85 @@
 // Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
-import { printPreview } from './print3d.js';
+import { app, clearMsg, ic, msg, narrow } from './frame.js';
+import { areaText, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
-import { explode, laserInfo } from './laser.js';
+import { PLACES } from './places.js';
+import { laserInfo } from './laser.js';
 import { queueHash } from './files.js';
-import { buildState } from './layout.js';
+import { buildState, buildSum } from './layout.js';
 
 export const $ = id => document.getElementById(id);
 export const rad = Math.PI / 180;
-export let site = ATools.getSite() || { lat: 40.1467, lng: 26.4086, name: 'Çanakkale' };
-export let SIZE = 1000, DETAIL = 801;
+// Where the map stands at first: the place seen last, else one of these, by chance, and the same one until another place
+// is chosen (places.js). A shared link comes before both (layout.js). The model is built only when it is asked for.
+const FKEY = 'atools.firstPlace';
+export const visit = p => { try { localStorage.setItem(FKEY, p.name); } catch (e) { /* no storage */ } };
+export const bare = p => ({ lat: p.lat, lng: p.lng, name: p.name });
+export let FIRST = false;   // the very first visit: it is told about the place (first.js)
+function firstSite() {
+  const saved = ATools.getSite(); if (saved) return saved;
+  let name = null; try { name = localStorage.getItem(FKEY); } catch (e) { /* no storage */ }
+  const p = PLACES.find(q => q.name === name) || PLACES[Math.floor(Math.random() * PLACES.length)];
+  if (location.hash.length < 2) { FIRST = !name; visit(p); }
+  return bare(p);
+}
+export let site = firstSite();
+// The search box shows the name of the place in grey until something is typed, then what can be typed.
+let typed = false; const hint = () => { $('q').placeholder = !typed && site.name || 'Search a place or paste lat, lng'; };
+export let SIZE = 1000, DETAIL = 801, AREA = null;   // AREA: a drawn shape (area.js); null for a square of SIZE metres
 export let M = null;   // the built model
+export const MS = () => (M ? 2 * M.half : SIZE);   // the side of the square around the model, or of the one to build
+export const modelText = () => (M && M.area ? areaText(M.area) : `${MS()} m square`);
 export const PRINT = new Set();   // buildings to 3D print (ids), picked for the laser files
 export let picking = false;
 
 // ---------- Site picker ----------
-export const pick = ATools.baseMap('pick', [site.lat, site.lng], 14, { start: true });
+export const pick = ATools.baseMap('pick', [site.lat, site.lng], 14);
+pick.zoomControl.setPosition('bottomright');
 // The map and the search say "Loading…" until the first tiles are drawn (and the search box until this script runs).
 { const wait = $('mapWait'), ready = () => { if (wait) wait.hidden = true; };
   pick.eachLayer(l => { if (l instanceof L.TileLayer) { l.once('load', ready); l.once('tileerror', () => setTimeout(ready, 2000)); } });
   setTimeout(ready, 12000);
-  $('q').disabled = false; $('go').disabled = false; $('q').placeholder = 'Search a place or paste lat, lng'; }
-const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
-// The site square: dark ink on the light map, light ink on the dark one.
-const squareInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#ecebe6' : '#1b1b19';
-export const square = L.rectangle([[0, 0], [0, 0]], { color: squareInk(), weight: 1.4, fill: true, fillOpacity: 0.06, dashArray: '5 4' }).addTo(pick);
-window.addEventListener('atools:theme', () => square.setStyle({ color: squareInk() }));
+  $('q').disabled = false; $('go').disabled = false; hint(); }
+const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#b8452c', fillOpacity: 1 }).addTo(pick);
+// The background of the map: the drawn map, or a satellite picture of the whole world without clouds. It is read only when
+// it is asked for: no key, CC BY 4.0 (the 2016 edition; most later ones are not free for every use). A pixel is 10 m, so
+// there are no tiles closer than zoom 14, and the map steps back to where the picture is still clear.
+const drawn = []; pick.eachLayer(l => { if (l instanceof L.TileLayer) drawn.push(l); });
+let picture = null;
+seg('mapKind', v => {
+  if (v !== 'sat') { clearMsg('sat'); if (picture) picture.remove(); drawn.forEach(l => l.addTo(pick)); return; }
+  if (!picture) {
+    let got = 0; picture = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', { maxZoom: 21, maxNativeZoom: 14,
+      attribution: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://maps.eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>' });
+    picture.on('tileload', () => { got++; });
+    picture.on('tileerror', () => { if (got || !pick.hasLayer(picture)) return; document.querySelector('#mapKind [data-v="map"]').click(); msg('The satellite picture did not answer.', 'The drawn map is back. Try the picture again in a minute.', { warn: 1, id: 'sat' }); });
+  }
+  if (pick.hasLayer(picture)) return;
+  picture.addTo(pick); drawn.forEach(l => l.remove()); if (!drawing && pick.getZoom() > 15) { fitMap(); pick.setZoom(15, { animate: false }); }
+  msg('The satellite picture is from 2016.', 'It shows the land, the water and the towns, but it is not sharp enough for single houses.', { ic: 'info', id: 'sat' });
+});
+// The area that will be built: a dashed outline in the accent colour with a light fill.
+const areaInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#e07a5c' : '#b8452c';
+export const square = L.polygon([[0, 0], [0, 1], [1, 0]], { color: areaInk(), weight: 2.5, fill: true, fillOpacity: 0.09, dashArray: '9 7' }).addTo(pick);
+window.addEventListener('atools:theme', () => { square.setStyle({ color: areaInk() }); marker.setStyle({ fillColor: areaInk() }); });
+// The credit of the map stands over the start card on a phone, whatever its height is.
+new ResizeObserver(() => pick.getContainer().style.setProperty('--card', Math.max(0, $('start').offsetHeight - 10) + 'px')).observe($('start'));
+// Shows the whole area in the part of the map that the start card leaves free.
+export function fitMap() {
+  const c = $('start'), st = app.classList.contains('start') && !c.hidden, h = pick.getContainer().clientHeight; 
+  pick.fitBounds(square.getBounds(), { animate: false, ...(!st ? { padding: [40, 40] } : narrow() ? { paddingTopLeft: [16, 16], paddingBottomRight: [16, Math.min(c.offsetHeight + 16, h - 90)] } : { paddingTopLeft: [c.offsetLeft + c.offsetWidth + 40, 40], paddingBottomRight: [60, 40] }) });
+}
+// The coordinates as they are read and copied: latitude, longitude.
+export function coords(el, s) { const a = s.lat.toFixed(5), b = s.lng.toFixed(5); el.dataset.copy = `${a}, ${b}`; el.innerHTML = `<span>${a}, </span><span>${b}</span>${ic('copy')}`; }
 function drawSquare() {
-  const h = SIZE / 2, Lc = ATUtm.local(site), a = Lc.ll(-h, -h), b = Lc.ll(h, h);
-  square.setBounds([[a.lat, a.lng], [b.lat, b.lng]]);
+  const h = SIZE / 2, Lc = ATUtm.local(site);
+  square.setLatLngs((ringOf(AREA) || [[-h, -h], [h, -h], [h, h], [-h, h]]).map(p => Lc.ll(p[0], p[1])));
+  window.dispatchEvent(new Event('sm:area'));   // the points to drag and the boxes in the panel (draw.js)
 }
 export function setSite(s, save = true) {
   site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
-  $('where').textContent = (s.name ? s.name + ' · ' : '') + s.lat.toFixed(5) + ', ' + s.lng.toFixed(5);
-  if (save) { ATools.setSite(s); queueHash(); buildState(); }
+  ['where', 'topCo'].forEach(id => coords($(id), s)); $('placeName').textContent = s.name || 'Chosen on the map';
+  if (save) { ATools.setSite(s); queueHash(); buildState(); } hint();
   nationalUi();
 }
 // Data one country publishes (assets/lib/opendata.js): its switches and buttons show only where the site lies in it.
@@ -42,16 +89,25 @@ function nationalUi() {
   if (tk) tk.hidden = !nat.some(a => a.parcel);
 }
 setSite(site, false);
-pick.fitBounds(square.getBounds(), { padding: [12, 12] });
-pick.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
+fitMap();
+export let drawing = '';   // the shape that is being drawn on the map (draw.js)
+export const setDrawing = v => { drawing = v; };
+pick.on('click', e => { if (!drawing) { $('found').hidden = true; setSite({ lat: e.latlng.lat, lng: e.latlng.lng }); } });
+// The places a search found: the first one is taken at once, the others stay on offer under the search box.
+function showFound(list) {
+  const el = $('found'); el.hidden = list.length < 2; el.innerHTML = list.map((f, i) => `<button type="button" data-i="${i}" data-notip>${ic('place')}<span><b></b><small></small></span></button>`).join('');
+  el.querySelectorAll('button').forEach((b, i) => { b.querySelector('b').textContent = list[i].name; b.querySelector('small').textContent = list[i].detail; b.classList.toggle('on', !i);
+    b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('q').value = list[i].name; setSite({ lat: list[i].lat, lng: list[i].lng, name: list[i].full }); fitMap(); }; });
+}
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
   const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (m) { setSite({ lat: +m[1], lng: +m[2] }); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); return; }
-  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); setSite(s); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); }
-  catch { alert('Search failed. Tap the map instead.'); }
+  if (m) { showFound([]); if (Math.abs(+m[1]) > 85 || Math.abs(+m[2]) > 180) return msg('These coordinates are not on the map.', 'Write the latitude first and then the longitude, for example 37.3131, 40.7350.', { warn: 1 }); setSite({ lat: +m[1], lng: +m[2] }); fitMap(); return; }
+  try { const s = await ATools.geocode(q); if (!s) { showFound([]); return msg('This place was not found.', 'Check the spelling, or click the map.', { warn: 1 }); } setSite(s); showFound(s.all || []); fitMap(); }
+  catch { msg('The search did not answer.', 'Try again in a minute, or click the map.', { warn: 1 }); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+$('q').addEventListener('input', () => { $('found').hidden = true; typed = true; hint(); });
 
 export function seg(id, fn) {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
@@ -61,32 +117,35 @@ export function seg(id, fn) {
 export const segVal = id => (document.querySelector(`#${id} button.on`) || {}).dataset?.v;
 // The side of the square, at most 5 km (ATools.MAX_HALF is half of it); the one place where the area is set.
 const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2); };
-seg('size', v => { setSize(v); drawSquare(); pick.fitBounds(square.getBounds(), { padding: [12, 12] }); scaleOptions(); isoLink(); });
-// The isometric drawing (tools/iso-map) of the same site and about the same size.
-function isoLink() { const el = $('isoLink'); if (el) el.href = `../iso-map/index.html?size=${[300, 500, 700, 1000].find(v => v >= Math.min(SIZE, 1000)) || 1000}`; }
-isoLink();
+// A drawn shape, or null for a square of v metres.
+export function setArea(a, v = SIZE) { AREA = a; setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); drawSquare(); scaleOptions(); queueHash(); buildState(); buildSum(); }
+seg('size', v => { if (v !== 'more') { setArea(null, v); fitMap(); } });   // More: draw.js
+
 seg('detail', v => { DETAIL = +v; });
 seg('ground', () => {});
-// Each preview belongs to its tab: the print preview goes when the 3D tab is left, the laser plates when the Laser tab is.
+// The blocks of the Export page; which program is chosen is set in layout.js (setProg).
 seg('dlTab', v => { document.querySelectorAll('.dl').forEach(d => d.hidden = d.dataset.tab !== v);
-  if (v !== 'model' && $('xPreview').checked) { $('xPreview').checked = false; printPreview(); }
-  if (v !== 'laser' && $('lExplode').checked) { $('lExplode').checked = false; explode(); }
   if (v === 'laser') laserInfo(); });
 
 // ---------- Progress card ----------
 const STEPS = [['dem', 'Elevation'], ['osm', 'OpenStreetMap: roads, water, land cover'], ['ovt', 'Overture Maps: buildings traced from imagery'], ['ghsl', 'Building heights (GHS-BUILT-H, 90 m)'], ['ghslc', 'Building height bands and use (GHS-BUILT-C, 10 m)'], ['ghsls', 'Built-up land, to check the buildings (GHS-BUILT-S, 10 m)'], ['s2', 'Sentinel-2 summer: image, vegetation, moisture'], ['s2w', 'Sentinel-2 winter: evergreen and deciduous'],
   ['hist', 'Water history 1984–2021 (JRC)'], ['bathy', 'Sea floor (EMODnet or ETOPO1)'], ['chm', 'Tree heights (Meta / WRI canopy, 1 m)'], ['lod2', 'Roof shapes (3DBAG LoD 2.2)'], ['wind', 'Wind, last year hour by hour (ERA5)'], ['wd', 'Listed buildings (Wikidata)'], ['shape', 'Shaping the ground'], ['analyse', 'Slope, aspect and flow'], ['assemble', 'Assembling the 3D model']];
 export let prog = {}, stepNote = {}, stepT0 = {}, stepEl = {}, tickTimer = 0;
-export function progress(title) {
-  prog = {}; stepNote = {}; stepT0 = {}; stepEl = {}; const el = $('progress'); el.hidden = false; $('empty').hidden = true;
-  el.innerHTML = `<h3>${title}<span id="pPct">0%</span></h3><div class="bar"><i id="pBar"></i></div><ol>${STEPS.map(([k, t]) => `<li id="p-${k}"><span>${t}</span><em></em><small class="el"></small></li>`).join('')}</ol>`;
-  clearInterval(tickTimer); tickTimer = setInterval(showElapsed, 1000);
+const GROUPS = [['Ground', ['dem', 'bathy', 'shape', 'analyse']], ['Roads and water', ['osm', 'hist']], ['Buildings', ['ovt', 'ghsl', 'ghslc', 'ghsls', 'lod2', 'wd']], ['Trees and satellite maps', ['s2', 's2w', 'chm', 'wind']], ['Putting it together', ['assemble']]];
+export let buildT0 = 0, buildEta = 30;
+export function progress(title, eta = 30) {
+  prog = {}; stepNote = {}; stepT0 = {}; stepEl = {}; buildT0 = Date.now(); buildEta = eta; const el = $('progress'); el.hidden = false; $('load').hidden = false;
+  el.innerHTML = `<div class="t"><h2>${title}</h2><b id="pPct">0 %</b></div><div class="b"><i id="pBar"></i></div><p class="soft" id="pLeft"></p><ul>${GROUPS.map(([t], i) => `<li data-g="${i}">${ic('ok')}<span style="grid-column:2">${t}</span></li>`).join('')}</ul>
+    <details><summary>Every source${ic('chev')}</summary><ol>${STEPS.map(([k, t]) => `<li id="p-${k}"><span>${t}</span><em></em><small class="el"></small></li>`).join('')}</ol></details>
+    <button type="button" class="btn qt" data-do="stop">Stop</button><a class="link" href="../../sources.html" target="_blank" rel="noopener" style="justify-content:center">Data sources</a>`;
+  clearInterval(tickTimer); tickTimer = setInterval(showElapsed, 1000); showElapsed();
 }
 // The time each step has taken, ticking while it runs (from 3 s on) and kept when it is done.
 function showElapsed() {
+  if ($('pLeft')) { const left = Math.round(buildEta - (Date.now() - buildT0) / 1000); $('pLeft').textContent = left > 90 ? `About ${Math.round(left / 60)} minutes left` : left > 5 ? `About ${Math.ceil(left / 5) * 5} seconds left` : 'Almost ready. Some sources answer slowly.'; }
   STEPS.forEach(([k]) => { const li = $('p-' + k); if (!li) return; const t = stepEl[k] != null ? stepEl[k] : stepT0[k] ? (Date.now() - stepT0[k]) / 1000 : 0;
     li.querySelector('.el').textContent = t >= 3 ? Math.round(t) + ' s' : ''; });
-  if (!Object.keys(stepT0).some(k => stepEl[k] == null)) clearInterval(tickTimer);
+  if (stepEl.assemble != null || $('progress').hidden) clearInterval(tickTimer);
 }
 export function step(k, state, note = '') {
   prog[k] = state; if (note !== null) stepNote[k] = note;
@@ -94,7 +153,8 @@ export function step(k, state, note = '') {
   const li = $('p-' + k); if (!li) return;
   li.className = state; if (note !== null) li.querySelector('em').textContent = note;
   const done = STEPS.filter(([s]) => /ok|skip|fail/.test(prog[s] || '')).length;
-  $('pBar').style.width = Math.round(100 * done / STEPS.length) + '%'; $('pPct').textContent = Math.round(100 * done / STEPS.length) + '%';
+  $('pBar').style.width = Math.round(100 * done / STEPS.length) + '%'; $('pPct').textContent = Math.round(100 * done / STEPS.length) + ' %';
+  GROUPS.forEach(([, ks], i) => { const el = document.querySelector(`#progress li[data-g="${i}"]`), end = ks.every(x => /ok|skip|fail/.test(prog[x] || '')); if (el) el.className = end ? 'ok' : ks.some(x => prog[x]) ? 'now' : ''; });
 }
 
 // For the other parts: an imported name can be read there but not assigned.

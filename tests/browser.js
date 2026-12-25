@@ -4,13 +4,23 @@
 //   browser-shared.js        the mocked network, page() and runBtn(), ok() and the count of failures
 //   browser-tools.js         every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, Walkability,
 //                            shared layout, Climate
-//   browser-drawings.js      Site Section, Isometric, Urban Analysis
+//   browser-drawings.js      Site Section, Urban Analysis
 //   browser-site-model.js    Site Model: build, layout, your files, laser, the downloads
 //   browser-site-exports.js  the same page: NURBS, the 3D files read back, 3D print, maps, results card, imagery
 //   browser-site-view.js     the same page: mouse, view cube, place names, land cover, sun and wind, project file,
 //                            shared link
 //   browser-site-cases.js    Site Model, own builds: heights by hand, tree heights, the Netherlands, trees off
 //                            sports grounds
+//   browser-site-area.js     Site Model, the Place page: an area drawn on the map and the model cut to it, search, your
+//                            own files, the question before the page is left
+//   browser-site-explore.js  Site Model, the Explore page: light, styles, layers, contour lines, the card of a building,
+//                            Undo, notes and measuring; the Report page
+//   browser-site-controls.js Site Model, controls no other part uses: what to load, shaping the ground, mouse, section
+//   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
+//   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
+//                            sending a file
+//   browser-site-laser.js    Site Model, the laser page in use: water lines, many thin plates, the wait with Cancel;
+//                            another place after a model
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
 //                            hand; Precedents
 const { chromium, failed } = require('./browser-shared.js');
@@ -23,6 +33,12 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-exports.js')(site);
   await require('./browser-site-view.js')(site);
   await require('./browser-site-cases.js')(browser);
+  await require('./browser-site-area.js')(browser);
+  await require('./browser-site-explore.js')(browser);
+  await require('./browser-site-controls.js')(browser);
+  await require('./browser-site-making.js')(browser);
+  await require('./browser-site-start.js')(browser);
+  await require('./browser-site-laser.js')(browser);
   await require('./browser-late.js')(browser);
 
   await browser.close();
