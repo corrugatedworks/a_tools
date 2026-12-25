@@ -30,12 +30,13 @@ let shown = 'place';
 export function panel() {
   const busy = $('build').disabled, first = !M, key = JOB + (JOB === 'explore' ? TAB : JOB === 'export' ? PROG || '' : ''), body = $('body');
   app.classList.toggle('start', first); $('start').hidden = !first || busy;
-  if (!first && $('placeTop').parentElement === $('start')) { const p = document.querySelector('[data-page="place"]'); p.append($('placeTop'), $('placeAdv')); $('foot').prepend($('buildRow')); }   // from the first card into the panel
+  if (!first && $('placeTop').parentElement === $('start')) { const p = document.querySelector('[data-page="place"]'); p.append($('placeTop'), $('placeAdv')); $('foot').prepend($('buildRow')); if (phone()) $('placeAdv').prepend($('buildAgain')); }   // from the first card into the panel
   if (shown !== key) PAGE_AT[shown] = body.scrollTop;
   all('[data-page]').forEach(p => { p.hidden = p.dataset.page !== JOB; });
   all('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== TAB; }); all('#xTabs [data-tab]').forEach(b => { const on = b.dataset.tab === TAB; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   $('topCo').hidden = first;
   if (!first) $('buildRow').hidden = JOB !== 'place';
+  app.classList.toggle('inplace', !first && JOB === 'place'); app.classList.toggle('inprog', JOB === 'export' && !!PROG);   // how high the panel is on a phone
   $('progList').hidden = !!PROG; $('progPage').hidden = !PROG; $('dlFoot').hidden = JOB !== 'export' || !PROG; $('foot').hidden = !first && $('buildRow').hidden && $('dlFoot').hidden;
   all('#jobs [data-job]').forEach(b => { b.classList.toggle('on', b.dataset.job === JOB); b.disabled = first; });
   const map = $('map'), was = map.hidden; map.hidden = !first && JOB !== 'place'; if (was && !map.hidden) { pick.invalidateSize(); fitMap(); pick.setZoom(pick.getZoom() - 2, { animate: false }); }   // the last chosen place, with what is around it
