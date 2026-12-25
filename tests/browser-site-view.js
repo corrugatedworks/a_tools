@@ -37,7 +37,7 @@ module.exports = async ({ ctx, p }) => {
       return { n: N.length, lap, inside: N.every(n => Math.abs(n.x) <= half && Math.abs(n.y) <= half), out: N.some(n => /^Outside/.test(n.name)), t1: N.filter(n => n.t === 1).length, t3: N.filter(n => n.t === 3).length,
         h: N.length && Math.round((N[0].box[3] - N[0].box[1]) * 10) / 10, first: N.length && N[0].name,
         svgHalo: /<text[^>]*stroke="#ffffff"[^>]*paint-order="stroke"[^>]*>Place/.test(lay), svgLeads: (lay.match(/<path|<circle/g) || []).length, svgTexts: (lay.match(/<g /g) || []).length,
-        houses: TM.parts.labels.children.length ? TM.parts.labels.children[0].geometry.attributes.position.count : 0, svgHouses: (svg.match(/fill-rule="evenodd" fill="#8cc2c3"/g) || []).length }; });
+        houses: TM.parts.labels.children.length ? TM.parts.labels.children[0].geometry.attributes.position.count : 0, svgHouses: (svg.match(/#8cc2c3/g) || []).length, svgLook: /id="Shadows"/.test(svg) && /xlink:href="#crown/.test(svg) && /<g id="Buildings"[^>]*fill="#ffffff"/.test(svg) }; });
     const labPx = () => p.evaluate(f => { const n = TM.names.find(m => m.name === f); return n ? Math.round((n.box[3] - n.box[1]) * 10) / 10 : 0; }, nm.first);
     const cv = await (await p.$('#stage canvas')).boundingBox(), px1 = await labPx();
     await p.mouse.move(cv.x + cv.width / 2, cv.y + cv.height / 2); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(120); }
@@ -47,8 +47,8 @@ module.exports = async ({ ctx, p }) => {
     const info = await p.evaluate(() => !document.getElementById('vInfo').hidden && document.getElementById('vInfo').innerText);
     await p.click('#measureBtn'); await p.mouse.click(cv.x + cv.width * 0.4, cv.y + cv.height * 0.6); await p.waitForTimeout(150); await p.mouse.click(cv.x + cv.width * 0.6, cv.y + cv.height * 0.5); await p.waitForTimeout(300);
     await p.evaluate(() => { TM.M.places = TM.M.places.filter(q => !/^(Place|Outside) \d/.test(q.name)); TM.requestRender(); });
-    ok(nm.n >= 5 && nm.n <= 16 && !nm.lap && nm.inside && !nm.out && nm.t1 >= nm.t3 && nm.svgHalo && nm.svgLeads === 0 && nm.svgTexts >= 5 && nm.svgTexts < 43 && nm.houses > 0 && nm.svgHouses > 0,
-      `Site Model names: ${nm.n} of ${keepPlaces + 43} drawn (cap 16), none overlap (${!nm.lap}), only inside the square (${nm.inside}, ${!nm.out}), big ones first (${nm.t1} tier 1, ${nm.t3} tier 3); the plan SVG's Labels layer has ${nm.svgTexts} names with a white halo (${nm.svgHalo}), no line or dot; the named buildings are coloured in the view and in the plan (${nm.svgHouses})`);
+    ok(nm.n >= 5 && nm.n <= 16 && !nm.lap && nm.inside && !nm.out && nm.t1 >= nm.t3 && nm.svgHalo && nm.svgLeads === 0 && nm.svgTexts >= 5 && nm.svgTexts < 43 && nm.houses > 0 && nm.svgHouses === 0 && nm.svgLook,
+      `Site Model names: ${nm.n} of ${keepPlaces + 43} drawn (cap 16), none overlap (${!nm.lap}), only inside the square (${nm.inside}, ${!nm.out}), big ones first (${nm.t1} tier 1, ${nm.t3} tier 3); the plan SVG's Labels layer has ${nm.svgTexts} names with a white halo (${nm.svgHalo}), no line or dot; the named buildings are coloured in the view; the plan has white roofs, shadows and tree symbols, and none of that colour (${nm.svgHouses})`);
     const ms = await p.evaluate(() => [TM.lastMeasure, document.getElementById('vInfo').innerText, (() => { const a = document.getElementById('vInfo').getBoundingClientRect(), c = document.getElementById('stage').getBoundingClientRect(); return a.left >= c.left && a.right <= c.right; })()]);
     await p.click('#measureBtn');
     ok(vc.n && vc.top && vc.edge && px1 >= 14 && px1 <= 48 && (px2 === 0 || Math.abs(px2 - px1) <= 0.5) && /The height|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,

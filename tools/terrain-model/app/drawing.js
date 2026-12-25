@@ -6,8 +6,8 @@ import { busyWhile, dlg, result } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
-import { heavy, sunTz } from './view.js';
-import { layoutNames, NAME, NAME_COLOR, named, namedPieces, spotOf } from './labels.js';
+import { buildingTris, heavy, sun, sunTz, VX } from './view.js';
+import { layoutNames, NAME, named, spotOf } from './labels.js';
 import { fmtH } from './inspect.js';
 import { seasonText } from './report.js';
 import { analysisPolys, lcPolys, outlinesReady, slrPolys } from './geodata.js';
@@ -79,29 +79,85 @@ $('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img
 $('pWhat').addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); });
 ['secPos', 'secDir'].forEach(id => $(id).addEventListener(id === 'secPos' ? 'input' : 'click', () => { if (cutting()) setTimeout(planNote); }));
 scaleOptions();
-// The colours of the sheet: the ones of the look, with water, woods, parks and fields far enough apart to be told from
-// each other in print and in the legend.
+// The colours of the drawings: white roofs and almost no colour, soft greens with Atlas, the tones of timber with the wood
+// model. leaf: trees from above (fill, its opacity, line); tree: trees from the side; dot: the marks on the ground.
+const BARE = { farmland: '#fafaf7', grass: '#f8f8f6', park: '#f6f6f3', orchard: '#f8f8f6', vineyard: '#fafaf7', scrub: '#f3f3f0', wood: '#f0f0ec', wetland: '#f1f4f4', sand: '#fcfbf9', sport: '#fafaf8' };
+const PALE = { ground: '#ffffff', water: '#e2e9ec', waterLine: '#a9b4b8', cover: BARE, house: '#ffffff', road: '#ffffff', path: '#ffffff', roadEdge: '#aaa79f', leaf: ['#ffffff', 0.55, '#7b7972'], tree: '#8f8e88', dot: '#8d8b84', dark: '#74726c', base: '#efeeeb' };
 const TONES = {
-  map: { ground: '#efece6', water: '#a9c3d1', cover: { farmland: '#eadfb6', grass: '#dbe4c0', park: '#cfdcae', orchard: '#c9d7a4', vineyard: '#e0d6a6', scrub: '#c4cfa6', wood: '#b7c69b', wetland: '#c1d6d0', sand: '#f3e9cf', sport: '#d6e1b6' } },
-  ink: { water: '#d3dbe0', cover: { farmland: '#f0efea', grass: '#e2e2dd', park: '#dcdcd7', orchard: '#dcdcd7', vineyard: '#eae9e4', scrub: '#d0d0ca', wood: '#c4c4be', wetland: '#dfe5e6', sand: '#f6f5f1', sport: '#e6e6e1' } },
-  wood: { water: '#8f6334', cover: { farmland: '#dab784', grass: '#c39a63', park: '#b98c55', orchard: '#b98c55', vineyard: '#d0aa74', scrub: '#ab7d48', wood: '#9c6e3c', wetland: '#a5784a', sand: '#e2c598', sport: '#c39a63' } },
+  map: PALE, ink: PALE,
+  atlas: { ...PALE, ground: '#f3f4e9', base: '#e9ead9', water: '#d3e0e3', cover: { farmland: '#efeedb', grass: '#e7ebd6', park: '#e1e7cd', orchard: '#dfe6ca', vineyard: '#ecebd4', scrub: '#dbe2c6', wood: '#d3dcbc', wetland: '#dbe6df', sand: '#f6f1e2', sport: '#e9edda' }, leaf: ['#a3b388', 0.6, '#6f7f5a'], tree: '#8b9d72', dot: '#8f9c78' },
+  wood: { house: '#f4e6cd', leaf: ['#b98c55', 0.55, '#7a5228'], tree: '#9c6e3c', dot: '#8f6334', dark: '#6e4a24', base: '#d9b98a', water: '#8f6334', cover: { farmland: '#dab784', grass: '#c39a63', park: '#b98c55', orchard: '#b98c55', vineyard: '#d0aa74', scrub: '#ab7d48', wood: '#9c6e3c', wetland: '#a5784a', sand: '#e2c598', sport: '#c39a63' } },
 };
-export const sheetSty = () => { const k = segVal('style'); return { ...(k === 'sat' ? STYLE.atlas : sty()), ...(TONES[k] || TONES.map) }; };
+export const sheetSty = () => { const k = segVal('style'), a = k === 'sat' ? 'atlas' : k; return { ...(k === 'sat' ? STYLE.atlas : sty()), ...(TONES[a] || TONES.map) }; };
+const INK = '#1f1e1b';
+// ---------- Symbols ----------
+// A number from 0 to 1 that is always the same for the same place, so that a drawing looks the same each time.
+const chance = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); }, n3 = v => +v.toFixed(3);
+const rayOf = (a, r) => `${n3(Math.cos(a) * r)},${n3(Math.sin(a) * r)}`, TAU = 2 * Math.PI;
+const usual = mm => { const l = M.trees.filter(t => t.kind !== 'shrub').map(t => t.r).sort((a, b) => a - b); return Math.max(0.05, (l[l.length >> 1] || 3) * mm); };   // the usual radius of a tree in mm
+// Trees from above, of radius 1: a crown with branches, a conifer with needles, a shrub. w: the width of the line.
+function crown(i, w, far) {
+  const n = 12 + i, c = Array.from({ length: n }, (_, k) => [(k + 0.5 * chance(k, i)) / n * TAU, 0.88 + 0.12 * chance(k, i + 9)]), edge = c.map(([a, r], k) => { const q = c[(k + 1) % n]; return (k ? '' : 'M' + rayOf(a, r)) + `A0.2,0.2 0 0 1 ${rayOf(q[0], q[1])}`; }).join('') + 'Z';
+  let arms = ''; for (let k = 0; k < 8; k++) { const a = (k + 0.6 * chance(k, i + 20)) / 8 * TAU, r = 0.6 + 0.22 * chance(k, i + 30), m = r * 0.5; arms += `M0,0L${rayOf(a + 0.12, m)}L${rayOf(a, r)}M${rayOf(a + 0.12, m)}L${rayOf(a + 0.45, r * 0.92)}M${rayOf(a + 0.06, r * 0.72)}L${rayOf(a - 0.24, r * 1.04)}`; }
+  return `<g id="crown${i}" stroke-linejoin="round" stroke-linecap="round"><path d="${edge}" stroke-width="${n3(w)}"/>${far ? '' : `<path d="${arms}" fill="none" stroke-width="${n3(w * 0.6)}"/>`}</g>`;
+}
+const needles = (w, far) => `<g id="crownC" stroke-linejoin="round"><path d="${Array.from({ length: 32 }, (_, k) => (k ? 'L' : 'M') + rayOf(k / 32 * TAU, k % 2 ? 0.8 : 1)).join('')}Z" stroke-width="${n3(w)}"/>${far ? '' : `<path d="${Array.from({ length: 16 }, (_, k) => 'M' + rayOf(k / 16 * TAU, 0.12) + 'L' + rayOf(k / 16 * TAU, 0.86)).join('')}" fill="none" stroke-width="${n3(w * 0.6)}"/>`}</g>`;
+// The marks on green land: dots, closer together in woods, and furrows on fields. On a small scale they stay as they are.
+const dots = (id, n, d, colour) => `<pattern id="${id}" width="${d}" height="${d}" patternUnits="userSpaceOnUse"><path d="${Array.from({ length: n }, (_, k) => `M${n3(0.2 + chance(k, n) * (d - 0.4))},${n3(0.2 + chance(n, k + 3) * (d - 0.4))}h0`).join('')}" fill="none" stroke="${colour}" stroke-width="0.19" stroke-linecap="round"/></pattern>`;
+const MARK = { farmland: 'rows', vineyard: 'rows', orchard: 'rows', grass: 'dots', park: 'dots', sport: 'dots', wetland: 'dots', wood: 'dotsW', scrub: 'dotsW' };
+export function planDefs(mm, st) {
+  const r = usual(mm), far = r < 1.2, w = Math.min(0.12, (far ? 0.045 : 0.075) / r);   // small trees have no branches
+  return [0, 1, 2, 3].map(i => crown(i, w, far)).join('') + needles(w, far) + `<circle id="crownS" r="1" stroke-width="${n3(w)}"/>` + dots('dots', 110, 12, st.dot) + dots('dotsW', 230, 12, st.dot) + `<pattern id="rows" width="1.1" height="1.1" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><path d="M0.5,0V1.1" stroke="${st.dot}" stroke-opacity="0.6" stroke-width="0.06"/></pattern>`;
+}
+export const planTree = (t, x, y, r) => { const id = r < 0.5 || t.kind === 'shrub' ? 'S' : t.kind === 'conifer' ? 'C' : Math.floor(chance(t.x, t.y) * 4); return `<use xlink:href="#crown${id}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${Math.round(chance(t.y, t.x) * 360)}) scale(${r.toFixed(2)})"/>`; };
+const woods = () => M.trees.length > 1500;   // so many trees are drawn lighter, so that a wood does not become one dark area
+export const leafAttrs = st => `fill="${st.leaf[0]}" fill-opacity="${st.leaf[1]}" stroke="${st.leaf[2]}"${woods() ? ' stroke-opacity="0.6"' : ''}`;
+// Trees from the side, one wide to each side of the trunk and one high: soft crowns of a few areas that lie over each
+// other. The colour comes from where they are used.
+const blob = (x, y, rx, ry, s, n = 9) => { const c = Array.from({ length: n }, (_, k) => { const a = k / n * TAU, r = 0.84 + 0.16 * chance(k, s); return [x + Math.cos(a) * rx * r, y + Math.sin(a) * ry * r]; }); return c.map((p, k) => { const q = c[(k + 1) % n]; return (k ? '' : `M${n3(p[0])},${n3(p[1])}`) + `A${n3(rx * 0.42)},${n3(ry * 0.42)} 0 0 1 ${n3(q[0])},${n3(q[1])}`; }).join('') + 'Z'; };
+const sideTree = i => `<g id="tree${i}"><path d="M-0.05,0L-0.025,-0.5H0.025L0.05,0Z" fill-opacity="0.9"/><path d="${blob(0, -0.61, 0.88, 0.37, i + 1, 13)}" fill-opacity="0.5"/>${[0, 1, 2, 3, 4].map(k => `<path d="${blob(-0.5 + 0.25 * k + 0.16 * (chance(k, i) - 0.5), -0.5 - 0.3 * chance(k, i + 5), 0.32 + 0.14 * chance(k, i + 7), 0.14 + 0.06 * chance(i, k), k + 7 * i)}" fill-opacity="0.32"/>`).join('')}</g>`;
+export const sideDefs = () => [0, 1, 2, 3].map(sideTree).join('') + `<g id="treeC"><path d="M-0.04,0V-0.2H0.04V0Z" fill-opacity="0.9"/><path d="M0,-1${[0.3, 0.52, 0.72, 0.9].map((r, k) => `L${r},${n3(-0.76 + k * 0.2)}L${n3(r * 0.62)},${n3(-0.77 + k * 0.2)}`).join('')}L-0.56,-0.17${[0.9, 0.72, 0.52, 0.3].map((r, k) => `L${-r},${n3(-0.16 - k * 0.2)}L${n3(-[0.45, 0.32, 0.19, 0][k])},${n3(k < 3 ? -0.37 - k * 0.2 : -1)}`).join('')}Z" fill-opacity="0.6"/><path d="M0,-1L0.42,-0.2H0Z" fill-opacity="0.25"/></g><g id="treeS"><path d="${blob(0, -0.48, 1, 0.5, 3, 8)}" fill-opacity="0.5"/></g>`;
+export const sideTreeAt = (t, x, y, r, h, more) => `<use xlink:href="#tree${t.kind === 'shrub' ? 'S' : t.kind === 'conifer' ? 'C' : Math.floor(chance(t.x, t.y) * 4)}" transform="translate(${x} ${y}) scale(${(chance(t.y, t.x) < 0.5 ? -r : r).toFixed(2)} ${h.toFixed(2)})" ${more}${woods() ? ' opacity="0.5"' : ''}/>`;
+// ---------- Light ----------
+// The way to the sun of the view, or from the upper left; the shadows of blocks on level ground, as rings to unite.
+export const lightNow = () => { const s = sun.position.clone().normalize(); return sun.intensity > 0 && s.z > 0.08 ? [s.x, s.y, s.z] : [-0.5, 0.5, 0.7]; };
+export function castBy(r, h, light) { const dx = -light[0] / light[2] * h, dy = -light[1] / light[2] * h, out = [r, r.map(p => [p[0] + dx, p[1] + dy])]; r.forEach((p, i) => { const q = r[(i + 1) % r.length]; out.push([p, q, [q[0] + dx, q[1] + dy], [p[0] + dx, p[1] + dy]]); }); return out; }
+const unite = rr => (rr.length ? ATLaser.asRegions(ATLaser.outlines(rr)) : []);
+// The shadows of higher buildings on lower flat roofs, on sites where that does not take long.
+function roofShadows(bs, light) {
+  if (bs.length > 6000) return []; const S = 80, cells = new Map(), out = [], k = Math.hypot(light[0], light[1]) / light[2], box = b => b.outer.reduce((m, p) => [Math.min(m[0], p[0]), Math.min(m[1], p[1]), Math.max(m[2], p[0]), Math.max(m[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const all = bs.map(b => ({ b, x: box(b) })), each = (x, f) => { for (let i = Math.floor(x[0] / S); i <= Math.floor(x[2] / S); i++) for (let j = Math.floor(x[1] / S); j <= Math.floor(x[3] / S); j++) f(i + ',' + j); };
+  all.forEach(o => { const l = Math.min(300, (o.b.z1 - o.b.z0) * k), dx = -light[0] / Math.hypot(light[0], light[1]) * l || 0, dy = -light[1] / Math.hypot(light[0], light[1]) * l || 0; o.s = [o.x[0] + Math.min(0, dx), o.x[1] + Math.min(0, dy), o.x[2] + Math.max(0, dx), o.x[3] + Math.max(0, dy)]; each(o.s, c => (cells.get(c) || cells.set(c, []).get(c)).push(o)); });
+  all.forEach(o => { const near = new Set(), rr = []; each(o.x, c => (cells.get(c) || []).forEach(q => near.add(q))); near.forEach(q => { const h = q.b.z1 - o.b.z1; if (q === o || h < 1.5 || q.s[2] < o.x[0] || q.s[0] > o.x[2] || q.s[3] < o.x[1] || q.s[1] > o.x[3]) return; rr.push(...castBy(q.b.outer, h, light)); });
+    if (rr.length) out.push(...ATLaser.intersect(unite(rr), [{ outer: o.b.outer, holes: o.b.holes || [] }])); });
+  return out;
+}
+// The edges of a roof where two faces that are turned to the eye meet at more than 30 degrees. seen: whether a face with
+// this normal is turned to the eye.
+export function creases(tris, seen) {
+  const E = new Map(), key = p => p.map(v => Math.round(v * 100)).join(), res = [];
+  tris.forEach(t => { const [a, b, c] = t, n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])], l = Math.hypot(...n); if (l < 1e-6) return;
+    const m = n.map(v => v / l); if (!seen(m)) return; t.forEach((p, i) => { const q = t[(i + 1) % 3], k1 = key(p), k2 = key(q), k = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1; (E.get(k) || E.set(k, []).get(k)).push([m, p, q]); }); });
+  E.forEach(l => { if (l.length === 2 && l[0][0].reduce((s, v, i) => s + v * l[1][0][i], 0) < 0.866) res.push([l[0][1], l[0][2]]); });
+  return res;
+}
 // The parts of a plan as vector shapes. at: metres to the millimetres of the sheet; keep: leaves out what lies outside.
 export function planParts(at, mm, st, keep = () => true) {
   const d = r => r.map((p, i) => { const q = at(p); return (i ? 'L' : 'M') + q[0].toFixed(2) + ',' + q[1].toFixed(2); }).join(''), dp = pg => [pg.outer, ...(pg.holes || [])].map(r => d(r) + 'Z').join(''), L = M.lay;
   const line = (pts, stroke, w, more = 'stroke-linecap="round" stroke-linejoin="round"') => `<path d="${d(pts)}" fill="none" stroke="${stroke}" stroke-width="${w}" ${more}/>`, rs = L.roads.filter(r => !r.tunnel && !r.area && keep(r.pts)).sort((a, b) => a.width - b.width), cars = rs.filter(r => r.car);
   return { d, dp,
-    cover: () => ATLand.paintOrder(L.cover).filter(p => keep(p.outer)).map(p => `<path d="${dp(p)}" fill="${st.cover[p.cls]}" fill-rule="evenodd"/>`).join(''),
+    cover: () => ATLand.paintOrder(L.cover).filter(p => keep(p.outer)).map(p => { const o = `<path d="${dp(p)}" fill-rule="evenodd"`; return `${o} fill="${st.cover[p.cls]}"/>` + (MARK[p.cls] ? `${o} fill="url(#${MARK[p.cls]})"/>` : ''); }).join(''),
     water: () => [...L.sea, ...L.water].filter(p => keep(p.outer)).map(p => `<path d="${dp(p)}" fill="${st.water}" fill-rule="evenodd"/>`).join('') + L.waterways.filter(w => !w.tunnel && keep(w.pts)).map(w => line(w.pts, st.water, Math.max(0.25, w.width * mm).toFixed(2))).join(''),
-    contours: (lines, isIdx) => lines.filter(l => keep(l.pts)).map(l => `<path d="${d(l.pts)}${l.closed ? 'Z' : ''}" fill="none" stroke="#6b6355" stroke-opacity="${isIdx(l.z) ? 0.8 : 0.45}" stroke-width="${isIdx(l.z) ? 0.25 : 0.1}"/>`).join(''),
-    roads: () => cars.map(r => line(r.pts, '#8d877b', (r.width * mm + 0.3).toFixed(2))).join('') + cars.map(r => line(r.pts, '#ffffff', Math.max(0.15, r.width * mm).toFixed(2))).join('') +
-      rs.filter(r => !r.car).map(r => line(r.pts, '#8d877b', 0.18, 'stroke-dasharray="0.8 0.5"')).join('') + L.rails.filter(r => !r.tunnel && keep(r.pts)).map(r => line(r.pts, '#1b1b19', 0.3, 'stroke-dasharray="2 1"')).join(''),
-    trees: () => M.trees.filter(t => (t.kind !== 'shrub' || t.r * mm > 0.3) && keep([[t.x, t.y]])).map(t => { const q = at([t.x, t.y]); return `<circle cx="${q[0].toFixed(2)}" cy="${q[1].toFixed(2)}" r="${Math.max(0.2, t.r * mm).toFixed(2)}"/>`; }).join(''),
-    buildings: hot => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${hot.has(b) ? ` fill="${NAME_COLOR.house}"` : ''}/>`).join('') };
+    contours: (lines, isIdx) => lines.filter(l => keep(l.pts)).map(l => `<path d="${d(l.pts)}${l.closed ? 'Z' : ''}" fill="none" stroke="#6b685f" stroke-opacity="${isIdx(l.z) ? 0.7 : 0.45}" stroke-width="${isIdx(l.z) ? 0.16 : 0.08}"/>`).join(''),
+    roads: () => cars.map(r => line(r.pts, st.roadEdge, (r.width * mm + 0.2).toFixed(2))).join('') + cars.map(r => line(r.pts, st.road, Math.max(0.15, r.width * mm).toFixed(2))).join('') +
+      rs.filter(r => !r.car).map(r => line(r.pts, st.roadEdge, 0.12, 'stroke-dasharray="0.8 0.5"')).join('') + L.rails.filter(r => !r.tunnel && keep(r.pts)).map(r => line(r.pts, '#4a4945', 0.2, 'stroke-dasharray="2 1"')).join(''),
+    trees: () => M.trees.filter(t => (t.kind !== 'shrub' || t.r * mm > 0.3) && keep([[t.x, t.y]])).map(t => { const q = at([t.x, t.y]); return planTree(t, q[0], q[1], Math.max(0.2, t.r * mm)); }).join(''),
+    // Shadows on the ground, of the buildings and, round, of the trees.
+    shadows: light => { const l = M.buildings.filter(b => keep(b.outer)), f = [-light[0] / light[2], -light[1] / light[2]]; return `<path d="${unite(l.flatMap(b => castBy(b.outer, b.z1 - b.z0, light))).map(dp).join('')}" fill-rule="evenodd"/>` + `<g fill-opacity="${usual(mm) < 1.2 ? 0.16 : 0.45}">${M.trees.filter(t => t.kind !== 'shrub' && t.r * mm > 0.4 && keep([[t.x, t.y]])).map(t => { const q = at([t.x + f[0] * t.h * 0.3, t.y + f[1] * t.h * 0.3]); return `<circle cx="${q[0].toFixed(2)}" cy="${q[1].toFixed(2)}" r="${(t.r * mm * 0.95).toFixed(2)}"/>`; }).join('')}</g>`; },
+    onRoofs: light => `<path d="${roofShadows(M.buildings.filter(b => keep(b.outer)), light).map(dp).join('')}" fill-rule="evenodd"/>`,
+    buildings: () => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${b.bridge ? ' stroke-width="0.06"' : ''}/>` + (b.lod2 ? creases([...buildingTris(b, VX())], m => m[2] > 0.02).map(l => `<path d="${d(l)}" stroke-width="0.08"/>`).join('') : '')).join('') };
 }
-export const TREE_INK = 'fill="#7d9468" fill-opacity="0.35" stroke="#5d7350" stroke-width="0.06"', BUILT = '#2b2a27', fifth = ci => z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
-export const hotHouses = () => new Set($('sLabels').checked ? namedPieces() : []);   // the buildings with a name are coloured, as in the view
+export const roofAttrs = (st, mm) => `fill="${st.house}" stroke="${INK}" stroke-width="${mm >= 1.9 ? 0.3 : mm >= 0.9 ? 0.24 : mm >= 0.45 ? 0.17 : mm >= 0.19 ? 0.11 : 0.06}" stroke-linejoin="round"`, SHADE = 'fill="#3a3933" fill-opacity="0.34"', fifth = ci => z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
 export function planSvg() {
   const [pw, ph] = paperWH(), scale = +$('pScale').value, mm = 1000 / scale, side = MS() * mm, half = M.half, st = sheetSty();
   const PA = ATSheet.area(pw, ph, { legend: true }), ox = +(PA.x + (PA.w - side) / 2).toFixed(2), oy = +(PA.y + (PA.h - side) / 2).toFixed(2), X = x => (ox + (x + half) * mm).toFixed(2), Y = y => (oy + (half - y) * mm).toFixed(2);
@@ -109,8 +165,8 @@ export function planSvg() {
   const layerG = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
   const L = M.lay, ci = contourInterval() || M.interval, lines = contours(M.Tx, ci);
   const isIdx = fifth(ci);
-  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" data-area="${ox} ${oy} ${side.toFixed(2)} ${side.toFixed(2)}" font-family="Inter, Arial, sans-serif">\n`;
-  s += `<defs><clipPath id="sq">${CUT ? `<path d="${d(CUT)}Z"/>` : `<rect x="${ox}" y="${oy}" width="${side}" height="${side}"/>`}</clipPath></defs>\n`;
+  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" data-area="${ox} ${oy} ${side.toFixed(2)} ${side.toFixed(2)}" font-family="Inter, Arial, sans-serif">\n`;
+  s += `<defs><clipPath id="sq">${CUT ? `<path d="${d(CUT)}Z"/>` : `<rect x="${ox}" y="${oy}" width="${side}" height="${side}"/>`}</clipPath>${planDefs(mm, st)}</defs>\n`;
   s += layerG('Sheet', titleBlock(pw, ph, scale, ci, st));
   s += `<g clip-path="url(#sq)">\n`;
   s += layerG('Ground', `<rect x="${ox}" y="${oy}" width="${side}" height="${side}" fill="${st.ground}"/>`);
@@ -130,8 +186,11 @@ export function planSvg() {
   }
   if ($('sMetro').checked && L.metro) s += layerG('Metro (underground)', L.metro.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#b4552d" stroke-width="0.35" stroke-dasharray="3 1.5"/>`).join(''));
   if ($('sFlow').checked) s += layerG('Flow lines', M.A.streams.map(f => `<path d="${d(f.pts)}" fill="none" stroke="#5f8fb5" stroke-width="${Math.max(0.15, Math.log10(f.area / 1e4 + 1) * 0.35).toFixed(2)}" stroke-linecap="round"/>`).join(''));
-  s += layerG('Trees', part.trees(), TREE_INK);
-  s += layerG('Buildings', part.buildings(hotHouses()), `fill="${BUILT}"`);
+  const light = lightNow(), dim = $('sShadow').checked;
+  if (dim) s += layerG('Shadows', part.shadows(light), SHADE);
+  s += layerG('Trees', part.trees(), leafAttrs(st));
+  s += layerG('Buildings', part.buildings(), roofAttrs(st, mm));
+  if (dim) s += layerG('Shadows on roofs', part.onRoofs(light), SHADE.replace('0.34', '0.2'));
   const eb = M.buildings.filter(b => b.edited);   // heights set by hand, written on the roofs
   if (eb.length) s += layerG('Heights edited by hand', eb.map(b => { const c = ATTerrain.interiorPoint(b.outer) || b.outer[0]; return `<text x="${X(c[0])}" y="${(+Y(c[1]) + 0.8).toFixed(2)}">${fmtH(b.z1 - b.z0)} m</text>`; }).join(''), `font-size="2.2" font-weight="600" fill="#c8553d" text-anchor="middle" stroke="#ffffff" stroke-width="0.5" paint-order="stroke"`);
   // Contour labels on index contours, upright, with a white halo.
@@ -170,8 +229,8 @@ export function planNames(at, ox, oy, w, h) {
 // The a_tools sheet around the plan: title, site, legend (with the sun paths and the wind rose), notes and sources.
 function titleBlock(pw, ph, scale, ci, st) {
   const half = M.half, Lc = ATUtm.local(M.site), z = ATUtm.toUtm(M.site.lat, M.site.lng), sw = Lc.ll(-half, -half), ne = Lc.ll(half, half);
-  const rows = [['Buildings', BUILT], ['Trees (mapped or placed by rule)'], ['Water', st.water], ['Woods', st.cover.wood], ['Parks and grass', st.cover.park], ['Fields', st.cover.farmland]];
-  let lg = rows.map(([t, c], i) => (c ? `<rect x="0" y="${i * 5.4}" width="6" height="3.8" fill="${c}" stroke="#8d877b" stroke-width="0.1"/>` : `<g ${TREE_INK.replace('0.06', '0.15')}><circle cx="2" cy="${i * 5.4 + 1.9}" r="1.8"/><circle cx="4.7" cy="${i * 5.4 + 2.3}" r="1.3"/></g>`) + `<text x="9" y="${i * 5.4 + 3}" font-size="2.7">${t}</text>`).join('');
+  const rows = [['Buildings', st.house], ['Trees (mapped or placed by rule)'], ['Water', st.water], ['Woods', st.cover.wood, 'dotsW'], ['Parks and grass', st.cover.park, 'dots'], ['Fields', st.cover.farmland, 'rows']];
+  let lg = rows.map(([t, c, m], i) => (c ? [c, m && `url(#${m})`].filter(Boolean).map(v => `<rect x="0" y="${i * 5.4}" width="6" height="3.8" fill="${v}" stroke="${i ? '#8d877b' : INK}" stroke-width="${i ? 0.1 : 0.2}"/>`).join('') : `<g ${leafAttrs(st)}>${planTree({ x: 1, y: 2 }, 2, i * 5.4 + 1.9, 2)}${planTree({ x: 3, y: 5, kind: 'conifer' }, 4.9, i * 5.4 + 2.2, 1.4)}</g>`) + `<text x="9" y="${i * 5.4 + 3}" font-size="2.7">${t}</text>`).join('');
   let lh = rows.length * 5.4 + 3;
   lg += `<g transform="translate(0 ${lh})"><g transform="scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz() }).replace(/<rect[^>]*\/>/, '')}</g><text y="40" font-size="2.3" fill="#4a4945">Sun paths: 21 Jun, equinox, 21 Dec</text>`;
   const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 160})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
