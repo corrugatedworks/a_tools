@@ -102,7 +102,7 @@ export const shut = on => app.classList.toggle('shut', on);
   edge.addEventListener('dblclick', () => { document.documentElement.style.removeProperty('--pw'); store.set(PW, ''); });
   $('shut').addEventListener('click', () => shut(!app.classList.contains('shut')));
   grip.addEventListener('pointerdown', e => { y = { y: e.clientY, h: panel.offsetHeight, m: false }; grip.setPointerCapture(e.pointerId); });
-  grip.addEventListener('pointermove', e => { if (!y) return; const h = y.h + y.y - e.clientY; if (Math.abs(y.y - e.clientY) > 5) y.m = true; if (!y.m) return; shut(h < 90); document.documentElement.style.setProperty('--sh2', Math.max(120, Math.min(innerHeight * 0.6, h)) + 'px'); });
+  grip.addEventListener('pointermove', e => { if (!y) return; const h = y.h + y.y - e.clientY; if (Math.abs(y.y - e.clientY) > 5) y.m = true; if (!y.m) return; shut(h < 90); document.documentElement.style.setProperty(app.classList.contains('inplace') ? '--shp' : '--sh2', Math.max(120, Math.min(innerHeight * 0.7, h)) + 'px'); });
   grip.addEventListener('pointerup', () => { if (y && !y.m) shut(!app.classList.contains('shut')); y = null; }); grip.addEventListener('pointercancel', () => { y = null; });
   grip.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); shut(!app.classList.contains('shut')); } });
 }
