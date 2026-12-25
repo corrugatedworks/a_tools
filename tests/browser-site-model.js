@@ -14,7 +14,11 @@ module.exports = async browser => {
     p.on('pageerror', e => p.errs.push(e.message));
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
     p.on('dialog', d => { p.errs.push('dialog: ' + d.message()); d.dismiss(); });
-    const osm = F.osm(); let satlasHits = 0;
+    // The listed mosque of 42 m (Q1 below) stands in a building of its own with no mapped height. The fixture is random: without
+    // this the point falls beside whatever the draw puts there, and one with a mapped height rightly keeps its own.
+    const osm = F.osm(), byQ1 = g => (g || []).some(q => Math.hypot((q.lon - lng0) / mLng - 60, (q.lat - lat0) / mLat - 40) < 30); let satlasHits = 0;
+    osm.elements = osm.elements.filter(e => !(e.tags && e.tags.building && (byQ1(e.geometry) || (e.members || []).some(m => byQ1(m.geometry)))));
+    osm.elements.push({ type: 'way', id: 880201, tags: { building: 'yes' }, geometry: [[50, 30], [70, 30], [70, 50], [50, 50], [50, 30]].map(LL) });
     const srf = require('./fixtures/ghsl-file.js').ghslFile(new Uint8Array(512 * 512).fill(100));
     // Landmark rules: a minaret node beside a mosque, a monument with a height, an underground station and a metro tunnel.
     const ring = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]].map(([a, b]) => LL([a, b]));
