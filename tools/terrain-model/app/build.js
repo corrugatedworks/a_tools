@@ -64,7 +64,7 @@ export async function build(opts = {}) {
     return fn().then(v => { store[k] = { v, state: Object.fromEntries(keys.map(x => [x, prog[x]])), note: Object.fromEntries(keys.map(x => [x, stepNote[x]])) }; return v; });
   };
   if (SHAPING) SHAPING.stop(); hideNote();
-  const sig = buildSig(), o = { ...site }, area = AREA, half = ATools.clampHalf(SIZE / 2), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
+  const sig = buildSig(), o = { ...site }, area = AREA, half = ATools.clampHalf(SIZE / 2, ATools.MAX_DRAWN), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
   progress('Building the model', eta()[1]); panel();
