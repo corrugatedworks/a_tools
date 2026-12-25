@@ -7,7 +7,7 @@
   // goatcounter: GoatCounter site code (cookie-free visit counter). Empty = no counting.
   // chmProxy: address of the tree height proxy (netlify/README.md), e.g. 'https://atools-chm.netlify.app'. Empty =
   // Site Model trees keep their rule-of-thumb heights. A browser can also set its own with ?chm=<address> (it asks first).
-  const CONFIG = { feedbackKey: '', goatcounter: 'corrugatedcardboard', repo: 'corrugatedworks/a_tools', chmProxy: '' };
+  const CONFIG = { feedbackKey: '570641e2-fbff-4422-aceb-2da7ce0e2be6', goatcounter: 'corrugatedcardboard', repo: 'corrugatedworks/a_tools', chmProxy: '' };
   // A proxy must be https (http only on this computer), and a new one from a link is kept only when the user says yes,
   // so a link from someone else cannot quietly send this browser's tree height reads (and its sites) to their server.
   const proxyOk = v => { try { const u = new URL(v); return !u.search && !u.hash && !u.username && (u.protocol === 'https:' || (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(u.hostname))); } catch { return false; } };
