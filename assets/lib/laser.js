@@ -119,7 +119,80 @@ function roomPoint(outer, holes = []) {
 // ---------- Plate geometry (Clipper) ----------
 // Regions are [{ outer, holes }] with open rings (outer anticlockwise, holes clockwise) in metres. Clipper works on
 // whole numbers: millimetres here. Its paths read even-odd for regions and non-zero for its own results.
-const CL = () => (typeof window !== 'undefined' && window.ClipperLib) || globalThis.ClipperLib;
+const CL = () => { const C = (typeof window !== 'undefined' && window.ClipperLib) || globalThis.ClipperLib; return !C || C.quick ? C : quicken(C); };
+// Clipper 6.4.2 keeps its starting points and its heights in linked lists that it walks for every new one, and goes over
+// all the edges in sight several times at every height. On a whole site that is most of the time the plates take. These
+// methods do the same steps in the same order, so the results are the same to the last digit; only the bookkeeping is
+// another: the starting points are sorted once, the heights are in a heap, and edges that go on are passed over quickly.
+function quicken(C) {
+  const B = C.ClipperBase.prototype, P = C.Clipper.prototype, round = C.Clipper.Round, slow = P.ProcessEdgesAtTopOfScanbeam;
+  if (C.use_xyz || !B.InsertScanbeam || !P.BuildIntersectList || !slow) { C.quick = true; return C; }
+  // The two are methods of the base class; Clipper has copies of them.
+  const set = (name, f) => { B[name] = f; if (P[name]) P[name] = f; };
+  set('InsertLocalMinima', function (lm) { (this.lms || (this.lms = [])).push(lm); this.m_MinimaList = lm; });
+  set('DisposeLocalMinimaList', function () { this.lms = []; this.m_MinimaList = null; this.m_CurrentLM = null; });
+  const reset = B.Reset;
+  set('Reset', function () {
+    // Highest Y first; of two at the same Y the one that came later.
+    const l = (this.lms || []).slice().reverse().sort((a, b) => b.Y - a.Y); l.forEach((m, i) => { m.Next = l[i + 1] || null; });
+    this.m_MinimaList = l[0] || null; this.beams = []; reset.call(this);
+  });
+  set('InsertScanbeam', function (y) {   // a heap with the highest Y on top; the same Y twice is dropped on the way out
+    const h = this.beams; let i = h.length; while (i > 0) { const j = (i - 1) >> 1, v = h[j]; if (v >= y) { if (v === y) return; break; } i = j; }
+    i = h.length; h.push(y); while (i > 0) { const j = (i - 1) >> 1; if (h[j] >= y) break; h[i] = h[j]; i = j; } h[i] = y;
+  });
+  set('PopScanbeam', function (Y) {
+    const h = this.beams; if (!h.length) { Y.v = 0; return false; }
+    const top = h[0]; Y.v = top;
+    do { const y = h.pop(), n = h.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && h[c + 1] > h[c]) c++; if (h[c] <= y) break; h[i] = h[c]; i = c; } h[i] = y; } } while (h.length && h[0] === top);
+    return true;
+  });
+  const topX = (e, y) => (y === e.Top.Y ? e.Top.X : e.Bot.X + round(e.Dx * (y - e.Bot.Y)));
+  P.BuildIntersectList = function (topY) {
+    let e = this.m_ActiveEdges, prev = null, sorted = true; if (e === null) return;
+    this.m_SortedEdges = e;
+    while (e !== null) {
+      const x = topX(e, topY); e.PrevInSEL = e.PrevInAEL; e.NextInSEL = e.NextInAEL; e.Curr.X = x;
+      if (prev !== null && prev.Curr.X > x) sorted = false; prev = e; e = e.NextInAEL;
+    }
+    if (sorted) { if (prev.PrevInSEL !== null) prev.PrevInSEL.NextInSEL = null; this.m_SortedEdges = null; return; }
+    let moved = true;
+    while (moved && this.m_SortedEdges !== null) {
+      moved = false; e = this.m_SortedEdges;
+      while (e.NextInSEL !== null) {
+        const n = e.NextInSEL;
+        if (e.Curr.X > n.Curr.X) {
+          const node = new C.IntersectNode(), pt = node.Pt; this.IntersectPoint(e, n, pt);
+          if (pt.Y < topY) { pt.X = topX(e, topY); pt.Y = topY; }
+          node.Edge1 = e; node.Edge2 = n; this.m_IntersectList.push(node); this.SwapPositionsInSEL(e, n); moved = true;
+        } else e = n;
+      }
+      if (e.PrevInSEL !== null) e.PrevInSEL.NextInSEL = null; else break;
+    }
+    this.m_SortedEdges = null;
+  };
+  const flat = e => C.ClipperBase.IsHorizontal(e);
+  P.ProcessEdgesAtTopOfScanbeam = function (topY) {
+    if (this.StrictlySimple) return slow.call(this, topY);
+    let e = this.m_ActiveEdges, left = 0;   // left: the edges that the second round has to find
+    while (e !== null) {
+      if (e.Top.Y !== topY) { e.Curr.Y = topY; e = e.NextInAEL; continue; }   // it goes on; its X is set already (BuildIntersectList)
+      let end = this.IsMaxima(e, topY); if (end) { const pair = this.GetMaximaPairEx(e); end = pair === null || !flat(pair); }
+      if (end) { const p = e.PrevInAEL; this.DoMaxima(e); e = p === null ? this.m_ActiveEdges : p.NextInAEL; continue; }
+      if (this.IsIntermediate(e, topY) && flat(e.NextInLML)) { e = this.UpdateEdgeIntoAEL(e); if (e.OutIdx >= 0) this.AddOutPt(e, e.Bot); this.AddEdgeToSEL(e); } else { e.Curr.X = topX(e, topY); e.Curr.Y = topY; left++; }
+      e = e.NextInAEL;
+    }
+    if (this.m_SortedEdges !== null) { left = Infinity; this.ProcessHorizontals(); }   // a flat edge may leave others behind
+    this.m_Maxima = null;
+    for (e = this.m_ActiveEdges; left > 0 && e !== null; e = e.NextInAEL) {
+      if (e.Top.Y !== topY || !this.IsIntermediate(e, topY)) continue; left--;
+      const op = e.OutIdx >= 0 ? this.AddOutPt(e, e.Top) : null; e = this.UpdateEdgeIntoAEL(e);
+      const p = e.PrevInAEL, n = e.NextInAEL, joins = o => o !== null && o.Curr.X === e.Bot.X && o.Curr.Y === e.Bot.Y && op !== null && o.OutIdx >= 0 && o.Curr.Y === o.Top.Y && C.ClipperBase.SlopesEqual5(e.Curr, e.Top, o.Curr, o.Top, this.m_UseFullRange) && e.WindDelta !== 0 && o.WindDelta !== 0;
+      if (joins(p)) this.AddJoin(op, this.AddOutPt(p, e.Bot), e.Top); else if (joins(n)) this.AddJoin(op, this.AddOutPt(n, e.Bot), e.Top);
+    }
+  };
+  C.quick = true; return C;
+}
 const SC = 1000;
 const ringArea = r => { let a = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 const unclose = r => (r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r);
@@ -295,8 +368,8 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false, area
     const stand = new Set(), away = new Set();
     // Only the buildings within a few gaps of this plate, or of a building that touches it (a long one takes the contour
     // to its far end), matter here.
-    const here = k > 0 ? touching(todo, grow(U(X, paths(touching(todo, X))), gap * 8)) : todo;
-    let list = touching(here, X), fronts = [];
+    const at = touching(todo, X), here = k > 0 ? touching(todo, grow(U(X, paths(at)), gap * 8)) : todo;
+    let list = here.length === todo.length ? at : touching(here, X), fronts = [];
     const put = (P, within) => widen(P, gap, U(paths([...stand]), up), paths(here.filter(b => !stand.has(b))), within, paths([...stand]));
     if (k > 0 && !list.length) X = put(X, S);
     for (let round = 0; list.length && round < 4; round++) {
@@ -320,11 +393,11 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false, area
       list = stand.size ? touching([...stand], D(paths([...stand]), X), g2 * 0.002) : [];
     }
     // Wedged between a notch and a building that has to stand, with no room in front: the contour goes behind these too.
-    const settle = () => { for (let i = 0; k > 0 && i < 8 && stand.size; i++) {
-      const l = touching([...stand], D(paths([...stand]), X), g2 * 0.002); if (!l.length) return;
+    const settle = (known = null) => { for (let i = 0; k > 0 && i < 8 && stand.size; i++) {   // known: worked out already for the first round
+      const l = !i && known || touching([...stand], D(paths([...stand]), X), g2 * 0.002); if (!l.length) return;
       l.forEach(b => stand.delete(b)); X = put(D(X, paths(l)), S);
     } };
-    settle();
+    settle(list);
     // The streets, cut one plate down where the next plate does not cover them, but for the parts under a building
     // and those narrower than gap; then the strips thinner than gap beside them go too.
     const streets = P => {
