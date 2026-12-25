@@ -86,19 +86,28 @@ module.exports = async browser => {
     await ctx.close();
   }
 
-  // 1d2. A site name can come from a shared link (#…&n=) or a place search: the hub shows it as text, never as markup.
+  // 1d2. A site name can come from a shared link (#…&n=) or a place search: the pages show it as text, never as markup. The hub shows and asks no place.
   {
-    const p = await page(browser, 'index.html', { osm: null, site: { lat: lat0, lng: lng0, name: '<img src=x onerror="window.__xss=1">' } });   // osm: null keeps the fixture's random seed for the later checks await p.waitForTimeout(300);
-    const r = await p.evaluate(() => ({ img: !!document.querySelector('#siteNow img'), text: document.getElementById('siteNow').textContent, xss: !!window.__xss }));
-    ok(!r.img && !r.xss && /Your site: <img src=x/.test(r.text), `Hub: a site name with markup in it is shown as text ${JSON.stringify(r)}`);
+    const p = await page(browser, 'index.html', { osm: null, site: { lat: lat0, lng: lng0, name: '<img src=x onerror="window.__xss=1">' } });   // osm: null keeps the fixture's random seed for the later checks
+    const hub = await p.evaluate(() => ({ asks: document.querySelectorAll('main input, main select').length, shows: /onerror/.test(document.body.innerText) }));
+    await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
+    const r = await p.evaluate(() => ({ img: !!document.querySelector('#sitePill img'), text: document.getElementById('sitePill').textContent, xss: !!window.__xss }));
+    ok(!hub.asks && !hub.shows && !r.img && !r.xss && /^<img src=x/.test(r.text), `A site name with markup in it is shown as text in the top bar; the hub asks for no place and shows none ${JSON.stringify([hub, r])}`);
     await p.context().close();
   }
 
-  // 1e. The hub in the order of a project, Brief linked: a programme template opens the precedent search for that type.
+  // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and nine other tools; a programme template opens the precedent search for that type.
   {
     const p = await page(browser, 'index.html');
-    const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.hub-row .lab h2')].map(h => h.textContent.trim()), cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), live: document.querySelectorAll('.tag.live').length, imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, foot: document.querySelector('footer').textContent, cellH: Math.round(document.querySelector('a.htool').getBoundingClientRect().height), grip: !!document.querySelector('.panel-grip') }));
-    ok(hub.groups.join('|') === 'Understand the site|Model the site|Test the design|Present|Brief' && hub.cards.length === 10 && hub.cards.includes('programme') && !hub.cards.includes('figure-ground') && !hub.cards.includes('context-3d') && !hub.live && hub.imgs.length === 10 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s)) && /Site analysisin seconds/.test(hub.headline) && /open data - read live - nothing stored/.test(hub.foot) && hub.cellH < 420 && !hub.grip, `Hub: "Site analysis in seconds", five steps of a project, eleven tools each with a picture of its output, no New/Live badges ${JSON.stringify(hub.cards)}`);
+    const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.h-cols h3')].map(h => h.textContent.trim()), cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, open: document.querySelector('.h-site a').getAttribute('href') }));
+    ok(hub.groups.join('|') === 'Surroundings|Plot|Project' && hub.cards.join() === 'urban-map,walkability,climate,sun-study,zoning,site-section,programme,precedents,site-sheet' && hub.imgs.length === 9 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s) && require('fs').existsSync(path.join(__dirname, '..', s))) && hub.headline === 'Open Data Site Analysis' && hub.open === 'tools/terrain-model/index.html', `Hub: "Open Data Site Analysis", the Site Model block opens the Site Model, nine other tools in three groups, each with a picture ${JSON.stringify(hub.cards)}`);
+    // Every output of the Site Model has its own picture and sentence, in light and in dark; one picture at a time; no sideways scroll on a phone.
+    const seen = []; for (const dark of [false, true]) { if (dark) await p.click('.theme-btn'); for (const k of ['model', 'plan', 'laser', 'print', 'maps']) { await p.click(`.h-out[data-out=${k}]`);
+      await p.waitForFunction(([k, d]) => { const on = document.querySelectorAll('#hPics img.on'); return on.length === 1 && on[0].naturalWidth && on[0].getAttribute('src') === `assets/hub/site-${k}${d && k !== 'plan' ? '-dark' : ''}.webp`; }, [k, dark], { timeout: 5000 }).catch(() => {});
+      seen.push(await p.evaluate(() => { const on = [...document.querySelectorAll('#hPics img.on')]; return [on.length, on[0] && on[0].naturalWidth ? on[0].getAttribute('src') : '', document.getElementById('hSay').textContent, document.querySelectorAll('.h-out[aria-pressed=true]').length].join('|'); })); } }
+    await p.click('.theme-btn'); await p.click('[data-feedback]'); const fb = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = d.open; d.close(); return on; });
+    await p.setViewportSize({ width: 375, height: 800 }); const side = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.setViewportSize({ width: 1366, height: 900 });
+    ok(new Set(seen.map(s => s.split('|')[1])).size === 9 && new Set(seen.map(s => s.split('|')[2])).size === 5 && seen.every(s => /^1\|assets.*\|1$/.test(s)) && fb && side <= 0, `Hub: five outputs of the Site Model, each with its picture (light and dark) and its sentence; Send feedback opens the window; fits a phone ${JSON.stringify(seen.map(s => s.split('|')[1].replace('assets/hub/', '')))}`);
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
