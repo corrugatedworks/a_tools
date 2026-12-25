@@ -99,6 +99,21 @@ module.exports = async browser => {
       `Site Model, "Drawing on top" of the satellite picture: ${JSON.stringify([on.road, on.street, on.house])} pixels of road, street and house, from far ${JSON.stringify([far.road, far.street, far.house])}; only there with Satellite; off by itself without an answer; "${on.credit.trim().slice(-70)}" ${errs.join(' ')}`);
     await p.close();
   }
+  // 8d2. Map, Satellite and "Drawing on top" change what is drawn, not where the map stands: a small area, the map dragged
+  //      aside, seen from close by and from as close as it goes.
+  {
+    const p = await open(); await p.route(/s2cloudless-2025_3857\//, r => r.fulfill({ path: DEM, contentType: 'image/png' }));
+    await p.route('https://tiles.openfreemap.org/**', r => r.request().url().endsWith('/planet') ? json(r, { tiles: ['https://tiles.openfreemap.org/planet/x/{z}/{x}/{y}.pbf'] }) : r.fulfill({ status: 404, body: '' }));
+    // The outline of the area on the screen: its middle tells where the map stands, its width the zoom.
+    const at = () => p.evaluate(() => { const r = [...document.querySelectorAll('#pick .leaflet-overlay-pane path')].map(e => e.getAttribute('d')).join(), n = document.querySelector('#pick .leaflet-map-pane').getBoundingClientRect(), v = r.match(/-?[\d.]+/g).map(Number), xs = v.filter((_, i) => !(i % 2)), ys = v.filter((_, i) => i % 2); return [n.x + Math.min(...xs), n.x + Math.max(...xs), n.y + Math.min(...ys), n.y + Math.max(...ys)].map(Math.round).join(); });
+    await p.click('#size [data-v="250"]'); await p.waitForTimeout(500); const fit = await at(); await p.mouse.move(900, 600); await p.mouse.down(); await p.mouse.move(840, 560, { steps: 4 }); await p.waitForTimeout(200); await p.mouse.up(); await p.waitForTimeout(500);
+    const seen = []; for (const nearer of [0, 5]) {
+      for (let i = 0; i < nearer; i++) { await p.click('#pick .leaflet-control-zoom-in', { force: true }); await p.waitForTimeout(400); }
+      const row = [await at()]; for (const b of ['#mapKind [data-v="sat"]', '#over button', '#over button', '#over button', '#mapKind [data-v="map"]', '#mapKind [data-v="sat"]', '#mapKind [data-v="map"]']) { await p.click(b); await p.waitForTimeout(350); row.push(await at()); } await p.click('#mapKind [data-v="sat"]'); await p.click('#over button'); await p.click('#mapKind [data-v="map"]'); seen.push(row);
+    }
+    ok(seen.every(r => new Set(r).size === 1) && seen[0][0] !== fit && seen[1][0] !== seen[0][0] && !errs.length, `Site Model, Map / Satellite and "Drawing on top" keep the place and the zoom of the map (${seen.map(r => [...new Set(r)].join(' > ')).join(' and ')}) ${errs.join(' ')}`);
+    await p.close();
+  }
   // 8e. The dice beside the coordinates: another of the places of the first visit, never the same one twice in a row; nothing
   //     is built; on a phone it is in the sheet, which goes down so that the place is seen.
   {

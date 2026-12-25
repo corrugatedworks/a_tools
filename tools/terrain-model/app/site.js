@@ -45,7 +45,7 @@ const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', 
 // The background of the map: the drawn map, or a satellite picture of the whole world without clouds. It is read only when
 // it is asked for: no key, the 2025 edition, for non-commercial use only (CC BY-NC-SA 4.0), which this site is. So it stays
 // on this map: the model and the files, which people may use at work, keep the open pictures. A pixel is 10 m, so no tiles
-// are asked for closer than zoom 14, and the map steps back to where the picture is still clear.
+// are asked for closer than zoom 14: from nearer it is only drawn larger. The map keeps its place and its zoom.
 const drawn = []; pick.eachLayer(l => { if (l instanceof L.TileLayer) drawn.push(l); });
 let picture = null;
 // On a phone the credit is one line (.short, terrain-model.css); a touch shows the whole of it, the next one closes it.
@@ -62,7 +62,7 @@ seg('mapKind', v => {
     picture.on('tileerror', () => { if (got || !pick.hasLayer(picture)) return; document.querySelector('#mapKind [data-v="map"]').click(); msg('The satellite picture could not be loaded.', 'The map is shown instead. Please try again in a minute.', { warn: 1, id: 'sat' }); });
   }
   if (pick.hasLayer(picture)) return;
-  picture.addTo(pick); drawn.forEach(l => l.remove()); lines(); if (!overOn() && !drawing && pick.getZoom() > 15) { fitMap(); pick.setZoom(15, { animate: false }); }
+  picture.addTo(pick); drawn.forEach(l => l.remove()); lines();
   msg('This satellite picture is from 2025.', 'Single houses are not clear in it. “Drawing on top” adds the lines of the buildings and roads, and the names.', { ic: 'info', id: 'sat', ms: phone() ? 5000 : 0 });
 });
 // The drawn map as lines over the picture: a switch beside Map / Satellite, there only with the picture.
