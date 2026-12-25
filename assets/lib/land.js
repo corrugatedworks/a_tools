@@ -228,6 +228,11 @@ function raster(layers, buildings, half, size) {
     const i = q % size, same = (i > 0 && rg(q - 1) === c) || (i < size - 1 && rg(q + 1) === c) || (q >= size && rg(q - size) === c) || (q < cls.length - size && rg(q + size) === c);
     if (same) cls[q] = v;
   }
+  return coverOf({ size, half, cls });
+}
+// A raster with its reader (which a worker cannot hand over).
+function coverOf({ size, half, cls }) {
+  const k = size / (2 * half);
   return { size, half, cls, at: (x, y) => { const i = Math.floor((x + half) * k), j = Math.floor((half - y) * k); return i < 0 || j < 0 || i >= size || j >= size ? 0 : cls[j * size + i]; } };
 }
 
@@ -509,5 +514,5 @@ function bridgeSolids(roads, ground) {
   return out;
 }
 
-window.ATLand = { wallSolids, spireSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { coverOf, wallSolids, spireSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

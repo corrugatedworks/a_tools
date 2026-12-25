@@ -1,0 +1,346 @@
+// Site Model: the loaded data turned into the model: the layers, the shaped ground, the buildings, the analysis and the
+// trees. Nothing here touches the page, so that it runs beside it, in a worker (work.js), and a large area does not hold
+// the page up. Needs the libraries of ../../../assets/lib, Clipper and earcut. The list of parts is in ../app.js.
+import { cells, cutLine, cutPolys, inCut, lowHigh, many, nodes, setCut, wholeIn } from './area.js';
+
+const tick = () => new Promise(r => setTimeout(r, 0));
+// jo, OV, S2, W, BA, WD, CH, LB: the answers of the sources (null when one is missing); G and SRF: the GHSL answers as
+// ATGhsl.still gives them; OWN: your own outlines ({ items, only }); set: the settings of the build; tell(step, state,
+// note): how far it is. Gives the parts of the model that it worked out.
+export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W, BA, WD, CH, LB, OWN, G: g0, SRF: s0 }, tell) {
+  const G = ATGhsl.wake(g0), SRF = ATGhsl.wake(s0);
+  const j = want.b ? withOwnBuildings(mergeSources(jo, OV, o, half), o, half, OWN) : mergeSources(jo, OV, o, half);
+
+  // Layers from OSM.
+  tell('shape', 'run'); setCut(area, half); await tick();
+  const lay = j ? ATLand.parse(j, o, half) : { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], sea: [], metro: [] };
+  if (j && !lay.sea.length && j.sea.length) { const Lc = ATUtm.local(o), P = r => r.map(([lng, lat]) => Lc.xy(lat, lng)); lay.sea = j.sea.map(pg => ({ outer: P(pg.outer), holes: pg.holes.map(P) })); }
+  if (!want.r) { lay.roads = []; lay.rails = []; }
+  if (!want.w) { lay.water = []; lay.waterways = []; lay.sea = []; }
+  if (!want.t) { lay.trees = []; lay.rows = []; }
+  // Sea: flat at sea level (some elevation tiles carry the sea floor). The natural ground (Tn) keeps everything else
+  // as measured; T is shaped below for the model.
+  const seaMask = lay.sea.length ? maskOf(T0, lay.sea) : null, waterMask = maskOf(T0, [...lay.sea, ...lay.water], lay.waterways.filter(w => !w.tunnel));
+  const openWater = lay.sea.length || lay.water.length ? maskOf(T0, [...lay.sea, ...lay.water]) : null;   // areas only: a flow line may follow a brook
+  const Tn = { ...T0, z: Float32Array.from(T0.z) };
+  if (seaMask) for (let k = 0; k < Tn.z.length; k++) if (seaMask[k]) Tn.z[k] = 0;
+  ATTerrain.stats(Tn);
+  // Sudden jumps eased for the model before it is shaped (pads, benches and beds stay crisp on it): the shore of a flat
+  // sea becomes a bank along the real coastline, and steps and teeth anywhere else join the ground around them. Smooth
+  // slopes and the sea keep their heights; the analysis keeps the natural ground (Tn).
+  const ease = easeGround(Tn, seaMask, lay.sea), T = ATTerrain.stats({ ...Tn, z: ease.z });
+  const shaped = ease.n ? [`${ease.n.toLocaleString('en-US')} nodes of sudden jumps eased`] : [];
+  const benchRoads = lay.roads.filter(r => r.car && !r.bridge && !r.tunnel && !r.area).map(r => ({ pts: r.pts, width: r.width })), beds = lay.waterways.filter(w => !w.tunnel);
+  if (set.bench && lay.roads.length) { ATTerrain.benches(T, benchRoads); shaped.push('road benches'); }
+  if (set.beds && lay.waterways.length) { ATTerrain.channels(T, beds); shaped.push('stream beds'); }
+  // The sea stays at sea level: a bench along a shore road or a pad under a harbour building must not lift a sea node
+  // (it left humps up to 1.8 m in the flat sea at Sinop, 134 nodes of 15 000).
+  const flatSea = (G = T) => { if (!seaMask) return; for (let k = 0; k < G.z.length; k++) if (seaMask[k]) G.z[k] = Tn.z[k]; ATTerrain.stats(G); };
+  flatSea();
+  const massOpts = () => ({ defH: set.defH, floorH: set.floorH, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
+  // Buildings cut to the square, or to the area drawn on the map, so the model has a clean edge.
+  const cut = bs => cutPolys(bs.flatMap(b => clipToSquare(b, half))).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
+    .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > (b.wall ? 0.3 : 2));
+  // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
+  // wholly inside the square (those cut by its edge stay blocks).
+  let roofN = null;
+  const roofed = bs => { if (!set.roofs) return bs;
+    roofN = ATFabric.roofs(bs, { floorH: set.floorH, guess: set.guess, keep: m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) && wholeIn(m.outer) }); return bs; };
+  let buildings = j && want.b ? cut(roofed(ATFabric.masses(j, o, half, massOpts()))) : [];
+  if (set.pads && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); flatSea(); buildings = cut(roofed(ATFabric.masses(j, o, half, massOpts()))); shaped.push('building pads'); }
+  let lod2 = null;
+  if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cutPolys(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
+  // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
+  // overlaps another or a mapped building.
+  const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, buildings)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt));
+  // Minarets, bell towers and monuments (OpenStreetMap nodes) by rule, next to the mosque or church they belong to.
+  const spires = want.b ? cut(ATLand.spireSolids({ spires: lay.spires || [], monuments: lay.monuments || [] }, buildings, WD, gAt)) : [];
+  buildings = buildings.concat(walls, spires, decks);
+  // Sea floor under the sea (the model ground only; the analysis keeps the sea at 0 m).
+  let seaDepth = 0;
+  if (BA && seaMask) { seaDepth = ATOpen.seaFloor(T, seaMask, BA); ATTerrain.stats(T); shaped.push(`sea floor to ${Math.round(seaDepth)} m`); }
+  // Tx: the same shaping on the measured ground, for the drawings and GIS files (the analysis uses Tn).
+  let Tx = T;
+  if (ease.n) {
+    Tx = ATTerrain.stats({ ...Tn, z: Float32Array.from(Tn.z) });
+    if (set.bench && lay.roads.length) ATTerrain.benches(Tx, benchRoads);
+    if (set.beds && lay.waterways.length) ATTerrain.channels(Tx, beds);
+    flatSea(Tx);
+    if (set.pads) { ATTerrain.pads(Tx, buildings.filter(b => !b.wall && !b.bridge).map(b => ({ outer: b.outer, holes: b.holes })), Math.max(2, T.step * 1.5)); flatSea(Tx); }
+    if (BA && seaMask) { ATOpen.seaFloor(Tx, seaMask, BA); ATTerrain.stats(Tx); }
+  }
+  const landmarks = landmarkList(buildings);
+  // How much of the built-up land has an outline (nothing to say without the satellite data or without buildings asked for).
+  let outlineCover = null;
+  if (SRF && want.b) { try { const sq = SRF.cells.filter(c => inCut(c.x, c.y)); outlineCover = ATGhsl.coverage({ ...SRF, cells: sq, total: sq.length === SRF.cells.length ? SRF.total : sq.reduce((a, c) => a + c.v, 0) }, buildings, half); outlineCover.from = outlineSources(buildings); } catch (e) { console.warn(e); } }
+  tell('shape', 'ok', shaped.join(', ') || 'as measured');
+  await tick();
+
+  tell('analyse', 'run');
+  // Slope, aspect, wetness, flow, flood and catchments describe the natural ground, before pads, benches and beds.
+  const A = ATTerrain.analyse(Tn, { water: waterMask, sea: seaMask, open: openWater });
+  const inside = nodes(T.n, half);
+  if (inside) {   // a drawn area: the figures and the lines of the area, from an analysis of the whole square around it
+    [Tn, T, Tx].forEach(G => lowHigh(G, half)); A.streams = A.streams.flatMap(s => cutLine(s.pts).filter(q => q.length > 1).map(q => ({ ...s, pts: q })));
+    const n = new Map(); for (let k = 0; k < inside.length; k++) if (inside[k]) n.set(A.basin[k], (n.get(A.basin[k]) || 0) + 1); A.basins = A.basins.filter(b => n.get(b.id)).map(b => ({ ...b, area: n.get(b.id) * T.step ** 2 }));
+  }
+  const rep = ATTerrain.report(Tn, A, inside);
+  tell('analyse', 'ok', `${A.streams.length} flow lines`);
+  await tick();
+
+  tell('assemble', 'run');
+  const cover = ATLand.raster(lay, buildings, half, 1024);
+  // Land cover in nine classes from the satellite scenes, the terrain and the mapped layers.
+  const lc = S2 ? ATCover.classify({ s2: S2, winter: W, T: Tn, A, cover }) : null;
+  let trees = want.t ? ATLand.trees(lay, cover, half, { s2: S2, lc, max: SIZE >= 3000 ? 60000 : 45000 }) : [], chmNote = null;
+  // Measured tree heights, when the proxy answered: heights under the crowns, rule-placed trees without canopy
+  // dropped, tall canopy with no tree given one (conifer or broadleaf from the winter scene).
+  if (CH && want.t) {
+    const r = ATCanopy.applyTo(trees, CH, { cover, max: SIZE >= 3000 ? 60000 : 45000 }); trees = r.trees;
+    trees.forEach(t => { if (t.src === 'chm' && lc) t.kind = ATCover.leafAt(lc, t.x, t.y) || 'broad'; });
+    chmNote = { changed: r.changed, removed: r.removed, added: r.added };
+  }
+  let places = placeList(OV, WD, o, half);
+  // A drawn area: everything that is left on the ground is cut to it.
+  if (inside) {
+    const lines = l => l.flatMap(r => cutLine(r.pts).filter(q => q.length > 1).map(pts => (pts === r.pts ? r : { ...r, pts }))), mask = lc ? cells(lc.n, half) : null;
+    ['roads', 'rails', 'waterways', 'metro'].forEach(k => { if (lay[k]) lay[k] = lines(lay[k]); }); lay.coast = lay.coast.flatMap(l => cutLine(l)); ['water', 'sea', 'cover'].forEach(k => { lay[k] = cutPolys(lay[k]); });
+    trees = trees.filter(t => inCut(t.x, t.y)); places = places.filter(p => inCut(p.x, p.y));
+    if (lc) { lc.count = lc.count.map(() => 0); for (let q = 0; q < mask.length; q++) if (mask[q]) lc.count[lc.cls[q]]++; lc.total = many(0, mask); }
+  }
+  const groups = groupBuildings(buildings);   // the pieces of one building as one object, from here on
+  return { T, Tx, Tn, seaMask, eased: ease.n, A, rep, lay, buildings, groups, trees, cover: { size: cover.size, half: cover.half, cls: cover.cls }, outlineCover, lc, landmarks, chmNote, lod2, roofN,
+    bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places, osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, mapped: !!j };
+}
+
+// Which sources the outlines in the model come from, for the sentence that says they are incomplete.
+function outlineSources(bs) {
+  const b = bs.filter(x => !x.wall && !x.bridge), traced = x => x.tags && x.tags['overture:source'] != null, ovt = b.some(traced);
+  const own = b.some(isOwn), osmOnly = b.some(x => !traced(x) && !isOwn(x)), names = [own && 'your file', osmOnly && 'OpenStreetMap', ovt && 'Overture'].filter(Boolean);
+  return names.length ? names.join(names.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1') : 'the map data';
+}
+// Landmarks with their own height (the rules live in ATFabric.masses, shared by every tool); OSM and Overture
+// landmarks without a Wikidata item keep the type defaults of ATFabric.estimate and are named here.
+function landmarkList(buildings) {
+  const out = [], seen = new Set();
+  buildings.forEach(b => {
+    const t = b.tags || {};
+    if (b.bridge) return;
+    if (b.wall) { if (b.landmark && !seen.has(b.landmark)) { seen.add(b.landmark); out.push({ name: b.landmark, h: b.height, why: b.est }); } return; }
+    if (b.landmark) out.push({ name: b.landmark, h: +(b.height || b.z1 - b.z0).toFixed(1), why: b.est });
+    else if (!b.known && (t.historic || /^(mosque|church|cathedral|castle|tower)$/.test(t.building || '')) && t.name) { b.landmark = t.name; out.push({ name: t.name, h: +(b.z1 - b.z0).toFixed(1), why: 'type default' }); }
+  });
+  return out;
+}
+// Labels: Wikidata's listed and historic buildings first, then Overture places by rank and confidence, at most
+// labels at least 70 m apart (more on large sites), 18 to 24 in all. Tier 1 (listed buildings, landmarks) to 3 (small
+// places) sets the size of the name and who gives way first: Wikidata items are tier 1, Overture's landmarks 2.
+// Firms and blocks of flats that the places data files as landmarks are not names for a site plan.
+const NOT_A_PLACE = /([iİıI]n[şŞsS]aat|apartman|\bapt\b|\bhomes?\b|residen|\bltd\b|\ba\.?ş\b|emlak|gayrimenkul|construction|real estate|\bofis\b|plaza\s+\d)/i;
+function placeList(OV, WD, o, half) {
+  const Lc = ATUtm.local(o), out = [], gap = Math.max(70, half / 6), most = half <= 500 ? 24 : 18;
+  const add = p => { if (out.length >= most || Math.abs(p.x) > half * 0.97 || Math.abs(p.y) > half * 0.97) return; if (out.some(q => Math.hypot(q.x - p.x, q.y - p.y) < gap || q.name === p.name)) return; out.push(p); };
+  (WD || []).slice().sort((a, b) => b.listed - a.listed || (b.height || 0) - (a.height || 0)).forEach(h => add({ name: h.name, kind: h.kind, x: h.x, y: h.y, src: 'wikidata', id: h.id, listed: h.listed, tier: 1 }));
+  ((OV && OV.places) || []).slice().sort((a, b) => b.rank - a.rank || b.conf - a.conf).forEach(p => { if (NOT_A_PLACE.test(p.name)) return; const [x, y] = Lc.xy(p.lat, p.lon); add({ name: p.name, kind: p.kind, x, y, src: 'overture', tier: p.rank >= 3 ? 2 : 3 }); });
+  return out;
+}
+// Sudden jumps in the ground eased for the model: first the shore of a flat sea (a bank about two grid steps wide,
+// at least 5 m, along the coastline), then every step, tooth or wall left (a slope break over 0.5 m between neighbours
+// on a fine grid, more on coarse ones, where the ground itself bends more between nodes). On a grid coarser than 5 m
+// no node moves more than half a grid step from its measured height (a 6.25 m grid: about 3 m), so a high sea cliff
+// is only rounded at its edge and not cut down; the cap follows the grid step, not the size of the square. Gives the
+// heights and how many nodes changed.
+function easeGround(Tn, seaMask, seaPolys) {
+  const s = Tn.step, cap = s > 5 + 1e-6 ? s / 2 : Infinity, bank = ATTerrain.shoreBank(Tn, seaMask, seaPolys, Math.max(5, 2 * s));
+  if (cap < Infinity) for (let k = 0; k < bank.length; k++) bank[k] = Math.max(Tn.z[k] - cap, Math.min(Tn.z[k] + cap, bank[k]));
+  const r = ATTerrain.easeJumps({ ...Tn, z: bank }, { thr: Math.max(0.5, 0.02 * s * s), fixed: seaMask, cap, base: Tn.z });
+  let n = 0; for (let k = 0; k < r.z.length; k++) if (Math.abs(r.z[k] - Tn.z[k]) > 0.01) n++;
+  return { z: r.z, n };
+}
+// 0/1 mask of the grid nodes inside polygons or under lines (drawn on a canvas, one pixel per node).
+function maskOf(T, polys, lines = []) {
+  const n = T.n, c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(n, n) : Object.assign(document.createElement('canvas'), { width: n, height: n });
+  // Polygons are cut at the edge of the square, which lies in the middle of the outermost row of nodes: a canvas fill
+  // covers that pixel only by half and the row was left unmasked (the sea at the border kept the ground tiles' values
+  // and the sea floor rose to a rim there). Points on the edge are pushed out by two pixels.
+  const g = c.getContext('2d'), X = v => { const x = (v + T.half) / T.step + 0.5; return x < 0.75 ? x - 2 : x > n - 0.75 ? x + 2 : x; };
+  g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
+  const path = r => r.forEach((p, i) => i ? g.lineTo(X(p[0]), X(p[1])) : g.moveTo(X(p[0]), X(p[1])));
+  polys.forEach(pg => { g.beginPath(); [pg.outer, ...(pg.holes || [])].forEach(r => { path(r); g.closePath(); }); g.fill('evenodd'); });
+  lines.forEach(w => { g.beginPath(); path(w.pts); g.lineWidth = Math.max(1, (w.width || 2) / T.step); g.stroke(); });
+  const d = g.getImageData(0, 0, n, n).data, m = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) m[k] = d[4 * k + 3] > 127 ? 1 : 0;
+  return m;
+}
+
+// OpenStreetMap first. Overture adds the buildings OSM does not have (a footprint whose middle is not inside an OSM
+// building), and stands in for roads, water and land cover when the OSM query for them failed.
+function mergeSources(jo, ov, o, half) {
+  if (!jo && !ov) return null;
+  const osmEls = jo ? jo.elements : [], restOk = jo && !jo.failed.includes('rest'), bldOk = jo && !jo.failed.includes('buildings');
+  const isB = e => e.tags && e.tags.building, ovEls = ov ? ov.elements : [];
+  const out = [...osmEls], from = { osmBuildings: osmEls.filter(isB).length, overtureBuildings: 0, overtureLayers: false };
+  // Grid of OSM building outlines (local metres) for the inside test.
+  const Lc = ATUtm.local(o), cell = 50, grid = new Map(), key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+  osmEls.filter(isB).forEach(e => (e.type === 'way' ? [e.geometry] : (e.members || []).filter(m => m.role !== 'inner').map(m => m.geometry)).forEach(g => {
+    if (!g || g.length < 4) return; const r = g.map(q => Lc.xy(q.lat, q.lon)), xs = r.map(p => p[0]), ys = r.map(p => p[1]);
+    for (let x = Math.floor(Math.min(...xs) / cell); x <= Math.floor(Math.max(...xs) / cell); x++) for (let y = Math.floor(Math.min(...ys) / cell); y <= Math.floor(Math.max(...ys) / cell); y++) { const k = x + ',' + y; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(r); }
+  }));
+  ovEls.forEach(e => {
+    const t = e.tags || {};
+    if (t.building) {
+      const g = e.type === 'way' ? e.geometry : e.members[0].geometry, r = g.map(q => Lc.xy(q.lat, q.lon));
+      const c = ATTerrain.interiorPoint(r) || r[0];
+      if (bldOk && (grid.get(key(c[0], c[1])) || []).some(rr => ATLand.inside(c, rr))) return;
+      out.push(e); from.overtureBuildings++;
+    } else if (!restOk) { if (t['overture:cover'] && osmEls.length) return; out.push(e); from.overtureLayers = true; }
+  });
+  return { elements: out, osm3s: jo && jo.osm3s, sea: !restOk && ov ? ov.sea : [], from };
+}
+
+// ---------- Your own outlines ----------
+export const isOwn = b => !!(b && b.tags && b.tags['atools:source'] === 'own file');
+export function withOwnBuildings(j, o, half, OWN) {
+  if (!OWN || !OWN.items || !OWN.items.length) return j;
+  const Lc = ATUtm.local(o), lim = half + 60, els = [], outs = [], cell = 50, grid = new Map(), key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell), only = OWN.only;
+  let id = -9000000;
+  const ll = r => { const c = r.map(([la, ln]) => ({ lat: la, lon: ln })); const a = c[0], z = c[c.length - 1]; if (a.lat !== z.lat || a.lon !== z.lon) c.push({ ...a }); return c; };
+  OWN.items.forEach(it => {
+    const loc = it.rings.map(r => r.map(([la, ln]) => Lc.xy(la, ln))), xs = loc[0].map(q => q[0]), ys = loc[0].map(q => q[1]);
+    if (Math.min(...xs) > lim || Math.max(...xs) < -lim || Math.min(...ys) > lim || Math.max(...ys) < -lim) return;
+    const t = { building: 'yes', 'atools:source': 'own file' };
+    if (it.label) t.name = it.label; if (it.height) t.height = String(it.height); else if (it.levels) t['building:levels'] = String(it.levels);
+    if (it.rings.length > 1) els.push({ type: 'relation', id: id--, tags: { ...t, type: 'multipolygon' }, members: it.rings.map((r, k) => ({ type: 'way', role: k ? 'inner' : 'outer', geometry: ll(r) })) });
+    else els.push({ type: 'way', id: id--, tags: t, geometry: ll(it.rings[0]) });
+    outs.push(loc[0]);
+    for (let x = Math.floor(Math.min(...xs) / cell); x <= Math.floor(Math.max(...xs) / cell); x++) for (let y = Math.floor(Math.min(...ys) / cell); y <= Math.floor(Math.max(...ys) / cell); y++) { const k = x + ',' + y; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(loc[0]); }
+  });
+  const base = j || { elements: [], osm3s: null, sea: [], from: { osmBuildings: 0, overtureBuildings: 0, overtureLayers: false } };
+  let dropped = 0;
+  const kept = base.elements.filter(e => {
+    const t = e.tags || {}, isB = t.building || t['building:part'] || (only && ATFabric.landmarkArea(t));
+    if (!isB) return true;
+    if (only) { dropped++; return false; }
+    const g = e.type === 'way' ? e.geometry : e.members && e.members[0] && e.members[0].geometry;
+    if (!g || g.length < 4) return true;
+    const r = g.map(q => Lc.xy(q.lat, q.lon)), c = ATTerrain.interiorPoint(r) || r[0];
+    if ((grid.get(key(c[0], c[1])) || []).some(rr => ATLand.inside(c, rr))) { dropped++; return false; }
+    return true;
+  });
+  return { ...base, elements: kept.concat(els), from: { ...base.from, ownBuildings: els.length, ownDropped: dropped } };
+}
+
+// ---------- National LoD2 buildings ----------
+// 3DBAG buildings take the place of the mapped buildings whose middle lies in their footprint. Inside the square they
+// keep their roof shapes (triangles with heights above their ground, set on the model's ground at the footprint's middle
+// height, the foot of the walls down to its lowest ground); those crossing the edge are cut to it as plain blocks.
+export function mergeLod2(buildings, LB, T, half) {
+  const at = (x, y) => ATTerrain.at(T, x, y), inSq = r => r.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half);
+  const bag = [];
+  LB.buildings.forEach(b => {
+    const whole = inSq(b.outer), outer = whole ? b.outer : clipSquare(b.outer, half);
+    if (outer.length < 3 || Math.abs(ATTerrain.signedArea(outer)) < 2) return;
+    const gs = outer.map(([x, y]) => at(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2, h = Math.max(1, b.top - b.ground);
+    bag.push({ gid: 'nl' + b.id, outer, holes: whole ? b.holes : [], z0, zm, z1: zm + h, height: h, known: false, est: '3dbag', tags: { building: 'yes', 'ref:bag:id': b.id },
+      landmark: null, use: null, band: null, bag: { id: b.id, roof: b.roof, year: b.year }, lod2: whole ? { tris: b.tris, h } : null });
+  });
+  const C = 60, grid = new Map(), key = (i, j) => i + ',' + j;
+  bag.forEach((b, k) => { const xs = b.outer.map(p => p[0]), ys = b.outer.map(p => p[1]);
+    for (let i = Math.floor(Math.min(...xs) / C); i <= Math.floor(Math.max(...xs) / C); i++) for (let j = Math.floor(Math.min(...ys) / C); j <= Math.floor(Math.max(...ys) / C); j++) { const q = key(i, j); if (!grid.has(q)) grid.set(q, []); grid.get(q).push(k); } });
+  const covered = m => { if (m.wall || m.bridge) return false; const c = [m.outer.reduce((s, p) => s + p[0], 0) / m.outer.length, m.outer.reduce((s, p) => s + p[1], 0) / m.outer.length];
+    return (grid.get(key(Math.floor(c[0] / C), Math.floor(c[1] / C))) || []).some(k => ATTerrain.inside(c, bag[k].outer)); };
+  const kept = buildings.filter(m => !covered(m));
+  return { buildings: kept.concat(bag), n: bag.filter(b => b.lod2).length, all: bag.length, replaced: buildings.length - kept.length };
+}
+
+// ---------- Pieces of one building ----------
+// Which entries of the building list make one object in the 3D files (lists of indices). A merlon belongs to the wall
+// piece it sits on, wall pieces and towers that touch are one wall, a building part (building:part) goes with what it
+// touches, a minaret or bell tower with the nearest place of worship (or part of one) within 6 m, the hall and courtyard
+// cut from one mosque outline. Separate buildings never
+// join, even when they touch.
+export function buildingGroups(bs) {
+  const kind = b => b.bridge ? 'bridge' : b.merlon ? 'merlon' : b.spire ? 'spire' : b.wall ? 'wall' : b.tags && b.tags['building:part'] && !b.tags.building ? 'part' : 'bld';
+  const tol = (a, b) => {
+    const k = [a, b].sort().join('+');
+    return { 'merlon+wall': 0.05, 'wall+wall': 0.3, 'bld+part': 0.3, 'part+part': 0.3 }[k] ?? -1;
+  };
+  const K = bs.map(kind), box = bs.map(b => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; b.outer.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return [x0, y0, x1, y1]; });
+  const up = bs.map((_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  const ringD = (r, s) => { let d = Infinity; for (const p of r) for (let i = 0; i < s.length; i++) d = Math.min(d, segD(p, s[i], s[(i + 1) % s.length])); return d; };
+  const dist = (a, b) => ATTerrain.inside(a.outer[0], b.outer) || ATTerrain.inside(b.outer[0], a.outer) ? 0 : Math.min(ringD(a.outer, b.outer), ringD(b.outer, a.outer));
+  // A grid of 25 m cells over the boxes (grown by 6 m), so only near pairs are measured.
+  const C = 25, cells = new Map(), key = (i, j) => i * 100003 + j;
+  bs.forEach((b, i) => { if (K[i] === 'bridge') return; const [x0, y0, x1, y1] = box[i]; for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) { const kk = key(cx, cy); (cells.get(kk) || cells.set(kk, []).get(kk)).push(i); } });
+  const seen = new Set();
+  cells.forEach(list => {
+    for (let p = 0; p < list.length; p++) for (let q = p + 1; q < list.length; q++) {
+      const i = list[p], j = list[q], t = tol(K[i], K[j]); if (t < 0) continue;
+      const pk = i < j ? i * 1e6 + j : j * 1e6 + i; if (seen.has(pk)) continue; seen.add(pk);
+      const A = box[i], B = box[j]; if (A[0] > B[2] + t || B[0] > A[2] + t || A[1] > B[3] + t || B[1] > A[3] + t) continue;
+      if (root(i) !== root(j) && dist(bs[i], bs[j]) <= t) up[root(i)] = root(j);
+    }
+  });
+  // The pieces cut from one outline (a mosque's hall and its courtyard) are one building.
+  const cutFrom = new Map(); bs.forEach((b, i) => { if (!b.split) return; const j = cutFrom.get(b.split); if (j == null) cutFrom.set(b.split, i); else if (root(i) !== root(j)) up[root(i)] = root(j); });
+  // A minaret or bell tower (a tower solid, or a building part tagged as one) joins the nearest place of worship, or
+  // building part, whose outline is within 6 m.
+  const towerPart = b => b.tags && /^(minaret|bell_tower|campanile)$/.test(b.tags['tower:type'] || b.tags['building:part'] || '');
+  const worship = b => b.tags && (/^(mosque|church|cathedral|chapel|temple|synagogue)$/.test(b.tags.building || '') || b.tags.amenity === 'place_of_worship' || !!b.tags.religion);
+  bs.forEach((s, i) => {
+    if (K[i] !== 'spire' && !(K[i] === 'part' && towerPart(s))) return;
+    const [x0, y0, x1, y1] = box[i], near = new Set(); let best = -1, bd = 6;
+    for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) (cells.get(key(cx, cy)) || []).forEach(j => near.add(j));
+    near.forEach(j => { if (j === i || towerPart(bs[j]) || !(K[j] === 'part' || (K[j] === 'bld' && worship(bs[j])))) return; const d = dist(s, bs[j]); if (d <= bd) { bd = d; best = j; } });
+    if (best >= 0 && root(i) !== root(best)) up[root(i)] = root(best);
+  });
+  const g = new Map(); bs.forEach((_, i) => { const r = root(i); (g.get(r) || g.set(r, []).get(r)).push(i); });
+  return [...g.values()].sort((a, b) => a[0] - b[0]);
+}
+// The groups of the model: each piece knows its group (b.grp: its pieces and its main body, the largest piece that is
+// not a wall, tower, minaret or merlon; for a wall alone its largest piece). A click selects the whole group, the laser
+// numbers its pieces 12a, 12b, 12c. A building of several pieces (a mosque with its parts and minarets, a castle) keeps
+// the heights of the data: no arrow and no fields (see editable).
+export function groupBuildings(bs) {
+  const area = b => Math.abs(ATTerrain.signedArea(b.outer)), gs = buildingGroups(bs);
+  gs.forEach(g => { const pcs = g.map(k => bs[k]), body = pcs.filter(b => !b.wall && !b.spire && !b.merlon && !b.bridge), main = (body.length ? body : pcs).reduce((a, b) => (area(b) > area(a) ? b : a));
+    const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; }); });
+  return gs;
+}
+
+// A building cut by the square |x|, |y| <= half, as the pieces inside it: a concave outline can fall into several, and a
+// courtyard that reaches the edge opens the outline there. A cut ring by ring would leave a bridge of no width along the
+// edge, or a courtyard lying on the outline's edge, and the solid would not be closed. Outlines anticlockwise,
+// courtyards clockwise; a building wholly inside comes back as it is.
+export function clipToSquare(b, half) {
+  const out = r => r.some(([x, y]) => Math.abs(x) > half || Math.abs(y) > half);
+  if (!out(b.outer) && !b.holes.some(out)) return [b];
+  const S = 1000, P = r => r.map(([x, y]) => ({ X: Math.round(x * S), Y: Math.round(y * S) })), c = new ClipperLib.Clipper(), tree = new ClipperLib.PolyTree();
+  c.AddPaths([b.outer, ...b.holes].map(P), ClipperLib.PolyType.ptSubject, true);
+  c.AddPath(P([[-half, -half], [half, -half], [half, half], [-half, half]]), ClipperLib.PolyType.ptClip, true);
+  c.Execute(ClipperLib.ClipType.ctIntersection, tree, ClipperLib.PolyFillType.pftEvenOdd, ClipperLib.PolyFillType.pftNonZero);
+  const R = p => p.map(q => [q.X / S, q.Y / S]), turn = (r, ccw) => (ATTerrain.signedArea(r) > 0) === ccw ? r : r.slice().reverse(), res = [];
+  const walk = nodes => nodes.forEach(n => { if (n.IsHole()) return; res.push({ ...b, outer: turn(R(n.Contour()), true), holes: n.Childs().map(h => turn(R(h.Contour()), false)) }); n.Childs().forEach(h => walk(h.Childs())); });
+  walk(tree.Childs());
+  return res;
+}
+// Polygon cut to the square |x|, |y| <= h (Sutherland–Hodgman); keeps the ring's orientation.
+export function clipSquare(ring, h) {
+  let out = ring;
+  for (const [ax, sg] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
+    const inp = out; out = []; if (!inp.length) break;
+    const ins = p => sg * p[ax] <= h;
+    for (let i = 0; i < inp.length; i++) {
+      const p = inp[i], q = inp[(i + 1) % inp.length], pi = ins(p), qi = ins(q);
+      if (pi) out.push(p);
+      if (pi !== qi) { const t = (sg * h - p[ax]) / (q[ax] - p[ax]); out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
+    }
+  }
+  return out;
+}
+// The walls and towers of one group as one closed surface (ATModel.shell); null for other groups, or when they do not fit.
+export function wallShell(bs, lo, hi) {
+  if (bs.length < 2 || !bs.every(b => b.wall && !b.lod2)) return null;
+  try { return ATModel.shell(bs, lo, hi); } catch (e) { console.warn(e); return null; }
+}

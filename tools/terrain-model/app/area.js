@@ -88,7 +88,13 @@ export function cutBy(b, ring) {
 export const cutPoly = pg => (!CUT || (wholeIn(pg.outer) && (pg.holes || []).every(wholeIn)) ? [pg] : cutBy(pg, CUT));
 export const cutPolys = list => (CUT ? list.flatMap(cutPoly) : list);
 // Contour lines of the ground, inside the outline.
+// Kept for the last ground and interval: every repaint asks for the same ones.
+let lines = { T: null, step: 0, cut: null, L: null };
 export function contours(T, step) {
+  if (lines.T !== T || lines.step !== step || lines.cut !== CUT) lines = { T, step, cut: CUT, L: contourLines(T, step) };
+  return lines.L;
+}
+function contourLines(T, step) {
   const L = ATTerrain.contours(T, step); if (!CUT) return L;
   return L.flatMap(l => { const p = cutLine(l.pts, l.closed); return p.length === 1 && p[0] === l.pts ? [l] : p.filter(q => q.length > 1).map(pts => ({ ...l, pts, closed: false })); });
 }

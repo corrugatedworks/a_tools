@@ -47,36 +47,7 @@ $('fParcel').addEventListener('change', async e => {
 // (heights, roofs, the coverage check, laser, print, exports) works on them. Map buildings under one of yours are left
 // out, or every map building when "Use only my file" is on.
 export let OWN = null, OWN_FILE = null;
-export const isOwn = b => !!(b && b.tags && b.tags['atools:source'] === 'own file');
-export function withOwnBuildings(j, o, half) {
-  if (!OWN || !OWN.items || !OWN.items.length) return j;
-  const Lc = ATUtm.local(o), lim = half + 60, els = [], outs = [], cell = 50, grid = new Map(), key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell), only = $('ownOnly').checked;
-  let id = -9000000;
-  const ll = r => { const c = r.map(([la, ln]) => ({ lat: la, lon: ln })); const a = c[0], z = c[c.length - 1]; if (a.lat !== z.lat || a.lon !== z.lon) c.push({ ...a }); return c; };
-  OWN.items.forEach(it => {
-    const loc = it.rings.map(r => r.map(([la, ln]) => Lc.xy(la, ln))), xs = loc[0].map(q => q[0]), ys = loc[0].map(q => q[1]);
-    if (Math.min(...xs) > lim || Math.max(...xs) < -lim || Math.min(...ys) > lim || Math.max(...ys) < -lim) return;
-    const t = { building: 'yes', 'atools:source': 'own file' };
-    if (it.label) t.name = it.label; if (it.height) t.height = String(it.height); else if (it.levels) t['building:levels'] = String(it.levels);
-    if (it.rings.length > 1) els.push({ type: 'relation', id: id--, tags: { ...t, type: 'multipolygon' }, members: it.rings.map((r, k) => ({ type: 'way', role: k ? 'inner' : 'outer', geometry: ll(r) })) });
-    else els.push({ type: 'way', id: id--, tags: t, geometry: ll(it.rings[0]) });
-    outs.push(loc[0]);
-    for (let x = Math.floor(Math.min(...xs) / cell); x <= Math.floor(Math.max(...xs) / cell); x++) for (let y = Math.floor(Math.min(...ys) / cell); y <= Math.floor(Math.max(...ys) / cell); y++) { const k = x + ',' + y; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(loc[0]); }
-  });
-  const base = j || { elements: [], osm3s: null, sea: [], from: { osmBuildings: 0, overtureBuildings: 0, overtureLayers: false } };
-  let dropped = 0;
-  const kept = base.elements.filter(e => {
-    const t = e.tags || {}, isB = t.building || t['building:part'] || (only && ATFabric.landmarkArea(t));
-    if (!isB) return true;
-    if (only) { dropped++; return false; }
-    const g = e.type === 'way' ? e.geometry : e.members && e.members[0] && e.members[0].geometry;
-    if (!g || g.length < 4) return true;
-    const r = g.map(q => Lc.xy(q.lat, q.lon)), c = ATTerrain.interiorPoint(r) || r[0];
-    if ((grid.get(key(c[0], c[1])) || []).some(rr => ATLand.inside(c, rr))) { dropped++; return false; }
-    return true;
-  });
-  return { ...base, elements: kept.concat(els), from: { ...base.from, ownBuildings: els.length, ownDropped: dropped } };
-}
+export { isOwn } from './shape.js';
 // What the file gave, and what the last build did with it.
 export function ownNoteText() {
   if (!OWN) return '';

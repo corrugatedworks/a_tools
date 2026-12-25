@@ -22,17 +22,21 @@ module.exports = async browser => {
     const t = await p.evaluate(() => { const d = document.getElementById('gLT'), names = [...document.querySelectorAll('.dl[data-tab="laser"] summary')].map(s => s.firstChild.textContent), was = d.open, others = [...document.querySelectorAll('.dl[data-tab="laser"] details')].filter(x => x !== d && x.open).length; d.querySelector('summary').click(); return { was, others, names, shut: !d.open, said: document.getElementById('gLTS').textContent, in: !!d.querySelector('#lThick') && !!d.querySelector('#lScale') }; }); await p.evaluate(() => document.querySelector('#gLT summary').click());
     ok(t.was && !t.others && t.shut && t.in && t.names[0] === 'Topography' && /^1:\d+, 2 mm$/.test(t.said), `Site Model laser: Topography is the first part of the page, open at first ${JSON.stringify(t)}`);
   }
+  const cutting = () => p.workers().filter(w => /plates-worker/.test(w.url())).length;   // other long work has workers of its own
   // 13d. The plates are worked out beside the page: the same ones as at once. A window shows how far it is; after some
   // seconds it offers Cancel, which stops the work and goes back to the settings of the plates in the view.
   {
     const same = await p.evaluate(() => { const T = TM.M.plates, s = JSON.stringify([T.regions, T.stacked, T.sea, T.open.length, T.front, [...T.seat.values()]]); TM.M.plates = null; TM.laser(); const N = TM.M.plates; return JSON.stringify([N.regions, N.stacked, N.sea, N.open.length, N.front, [...N.seat.values()]]) === s && T !== N; });
+    // The lines on them come from a worker too: the pieces of the page's own work and of TM.laser(), made at once, are the same.
+    const lines = await p.evaluate(async () => { const of = L => JSON.stringify(L.groups[0].sheets.map(s => s.items.map(i => [i.dx, i.dy, i.p.outer, i.p.holes, i.p.cut, i.p.score, i.p.next, i.p.lines, i.p.nums]))) + JSON.stringify([L.open, L.hatch]); return of(TM.made().L) === of(TM.laser()); });
+    ok(lines, 'Site Model laser: the lines, numbers and water worked out beside the page are the same as at once');
     await p.evaluate(() => { window.WAITS = []; let l = performance.now(); window.TICK = setInterval(() => { const n = performance.now(); WAITS.push(n - l); l = n; }, 50); });
     const before = await p.evaluate(() => TM.parts.plates.uuid); await set('lThick', 0.6); await set('lScale', 420);
-    const shown = await until(() => !document.getElementById('lWait').hidden), first = await p.evaluate(() => document.getElementById('lCancel').hidden), late = await until(() => !document.getElementById('lCancel').hidden), at = await p.evaluate(() => [document.getElementById('lWait').innerText.replace(/\s+/g, ' '), TM.parts.plates.uuid]), ran = p.workers().length;
+    const shown = await until(() => !document.getElementById('lWait').hidden), first = await p.evaluate(() => document.getElementById('lCancel').hidden), late = await until(() => !document.getElementById('lCancel').hidden), at = await p.evaluate(() => [document.getElementById('lWait').innerText.replace(/\s+/g, ' '), TM.parts.plates.uuid]), ran = cutting();
     const longest = await p.evaluate(() => { clearInterval(TICK); return Math.round(Math.max(...WAITS)); });
     await p.click('#lCancel'); await p.waitForTimeout(400);
-    for (let i = 0; i < 20 && p.workers().length; i++) await p.waitForTimeout(250);   // a browser gives a worker that is busy about two seconds
-    const r = await p.evaluate(() => ({ hidden: document.getElementById('lWait').hidden, thick: +document.getElementById('lThick').value, scale: +document.getElementById('lScale').value, plates: !!TM.parts.plates })), left = p.workers().length;
+    for (let i = 0; i < 20 && cutting(); i++) await p.waitForTimeout(250);   // a browser gives a worker that is busy about two seconds
+    const r = await p.evaluate(() => ({ hidden: document.getElementById('lWait').hidden, thick: +document.getElementById('lThick').value, scale: +document.getElementById('lScale').value, plates: !!TM.parts.plates })), left = cutting();
     ok(same && shown && first && late && /Working out the plates \d+ % This takes longer than usual\. Cancel/.test(at[0]) && at[1] === before && ran === 1, `Site Model laser: the plates are worked out beside the page, the same as at once (${at[0]}; longest stop of the page ${longest} ms)`);
     ok(r.hidden && r.thick === 2 && r.scale === 1000 && r.plates && !left && longest < 2500, `Site Model laser: Cancel stops the work and brings the earlier settings back ${JSON.stringify({ ...r, left, longest })}`);
   }

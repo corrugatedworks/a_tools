@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
-import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, MAPS, SLR, slrClasses,
+import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
-import { buildScene, DIR8, disposeGroup, dress, drawRose, groundTexture, nameHouses, parts, refit, requestRender, scene, shadows, stage, treeMeshes, updateSun, world } from './view.js';
+import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, scene, shadows, stage, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH } from './inspect.js';
+import { busyWhile, painted } from './frame.js';
 import { isOwn, OWN, PARCEL } from './files.js';
 import { dqPill, notes, setMapNote } from './layout.js';
 
@@ -16,18 +17,21 @@ let repaintT = null;
 export function repaint() {
   if (!M || !parts.ground) return;
   clearTimeout(repaintT);
-  repaintT = setTimeout(() => {
+  repaintT = setTimeout(() => (heavy() ? busyWhile(lineLook() ? 'Drawing the model in lines' : 'Drawing the model', async () => { draw(); await edged(); await painted(); }, { now: true }) : draw()), 60);
+}
+function draw() {
+    if (!M || !parts.ground) return;
     const st = viewSty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
     const m = parts.ground.material; m.map.dispose(); m.map = groundTexture();
     world.remove(parts.trees); disposeGroup(parts.trees); parts.trees = treeMeshes(st); parts.trees.visible = $('sTrees').checked; world.add(parts.trees);
     dress(); updateSun();
     legend(); notes(); requestRender();
-  }, 60);
 }
 seg('style', v => { $('satBox').hidden = v !== 'sat'; styleRamps(v); repaint(); });
 $('mapOn').addEventListener('change', () => ensureExtra($('mapOn').value));
 $('season').addEventListener('change', () => { drawRose(); repaint(); });
-$('under').addEventListener('input', () => { $('underV').textContent = $('under').value + ' %'; repaint(); });
+$('under').addEventListener('input', () => { $('underV').textContent = $('under').value + ' %'; if (!heavy()) repaint(); });
+$('under').addEventListener('change', () => { if (heavy()) repaint(); });   // a large model is drawn anew when the slider is let go
 ['satSrc', 'mapOn', 'slrSel', 'cInt', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'sShade'].forEach(id => $(id).addEventListener('change', repaint));
 $('sGap').addEventListener('change', renderNote);
 $('sBuild').addEventListener('change', () => { if (parts.buildings) { parts.buildings.visible = $('sBuild').checked; repaint(); } });
@@ -36,7 +40,7 @@ $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = $('sGrid').checked; requestRender(); } });
 $('sShadow').addEventListener('change', () => { shadows(); requestRender(); });
 let vxT = null;
-$('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (M) { buildScene(); refit(); } }, 150); });
+$('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (!M) return; const go = () => { buildScene(); refit(); }; if (heavy()) busyWhile('Changing the heights', async () => { go(); await edged(); await painted(); }, { now: true }); else go(); }, heavy() ? 400 : 150); });
 
 // ---------- Legend and report ----------
 export function legend() {

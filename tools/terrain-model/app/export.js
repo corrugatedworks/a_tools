@@ -1,7 +1,10 @@
 // Site Model: the scene written to the 3D files, and the download buttons. The list of parts is in ../app.js.
 import './report.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { msg } from './frame.js';
+import { busyWhile, msg } from './frame.js';
+import { beside } from './beside.js';
+import { JOBS } from './jobs.js';
+import { placer } from './outlines.js';
 import { $, M, modelText, MS, segVal } from './site.js';
 import { contours, CUT, cutMesh, many, nodes, ringOf } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
@@ -9,84 +12,27 @@ import { gridMap, imgCredit, isDark, lcRamp, lodTris, MAPS, paint, setLight, sty
 import { camera, domeAt, dress, footOf, groundTexture, nameHouses, parts, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
 import { layoutNames, NAME_COLOR, named, namedPieces, paintNames, spotOf, viewNames } from './labels.js';
 import { fmtH, section } from './inspect.js';
+import { buildingGroups, clipToSquare, wallShell } from './shape.js';
+export { buildingGroups, clipSquare, clipToSquare, groupBuildings, wallShell } from './shape.js';
 import { ha } from './report.js';
-import { print3mf, printFont, printName, printOpts, printStl, thinTrees } from './print3d.js';
-import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, shapeZip } from './geodata.js';
+import { printBeside, printFont, printName, printOpts, thinTrees } from './print3d.js';
+import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, outlinesReady, shapeZip } from './geodata.js';
 import { printPlan, sheetSvg } from './drawing.js';
 import { viewSvg } from './viewdraw.js';
 import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
 
 // ---------- Export scene ----------
-// Which entries of the building list make one object in the 3D files (lists of indices). A merlon belongs to the wall
-// piece it sits on, wall pieces and towers that touch are one wall, a building part (building:part) goes with what it
-// touches, a minaret or bell tower with the nearest place of worship (or part of one) within 6 m, the hall and courtyard
-// cut from one mosque outline. Separate buildings never
-// join, even when they touch.
-export function buildingGroups(bs) {
-  const kind = b => b.bridge ? 'bridge' : b.merlon ? 'merlon' : b.spire ? 'spire' : b.wall ? 'wall' : b.tags && b.tags['building:part'] && !b.tags.building ? 'part' : 'bld';
-  const tol = (a, b) => {
-    const k = [a, b].sort().join('+');
-    return { 'merlon+wall': 0.05, 'wall+wall': 0.3, 'bld+part': 0.3, 'part+part': 0.3 }[k] ?? -1;
-  };
-  const K = bs.map(kind), box = bs.map(b => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; b.outer.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return [x0, y0, x1, y1]; });
-  const up = bs.map((_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
-  const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
-  const ringD = (r, s) => { let d = Infinity; for (const p of r) for (let i = 0; i < s.length; i++) d = Math.min(d, segD(p, s[i], s[(i + 1) % s.length])); return d; };
-  const dist = (a, b) => ATTerrain.inside(a.outer[0], b.outer) || ATTerrain.inside(b.outer[0], a.outer) ? 0 : Math.min(ringD(a.outer, b.outer), ringD(b.outer, a.outer));
-  // A grid of 25 m cells over the boxes (grown by 6 m), so only near pairs are measured.
-  const C = 25, cells = new Map(), key = (i, j) => i * 100003 + j;
-  bs.forEach((b, i) => { if (K[i] === 'bridge') return; const [x0, y0, x1, y1] = box[i]; for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) { const kk = key(cx, cy); (cells.get(kk) || cells.set(kk, []).get(kk)).push(i); } });
-  const seen = new Set();
-  cells.forEach(list => {
-    for (let p = 0; p < list.length; p++) for (let q = p + 1; q < list.length; q++) {
-      const i = list[p], j = list[q], t = tol(K[i], K[j]); if (t < 0) continue;
-      const pk = i < j ? i * 1e6 + j : j * 1e6 + i; if (seen.has(pk)) continue; seen.add(pk);
-      const A = box[i], B = box[j]; if (A[0] > B[2] + t || B[0] > A[2] + t || A[1] > B[3] + t || B[1] > A[3] + t) continue;
-      if (root(i) !== root(j) && dist(bs[i], bs[j]) <= t) up[root(i)] = root(j);
-    }
-  });
-  // The pieces cut from one outline (a mosque's hall and its courtyard) are one building.
-  const cutFrom = new Map(); bs.forEach((b, i) => { if (!b.split) return; const j = cutFrom.get(b.split); if (j == null) cutFrom.set(b.split, i); else if (root(i) !== root(j)) up[root(i)] = root(j); });
-  // A minaret or bell tower (a tower solid, or a building part tagged as one) joins the nearest place of worship, or
-  // building part, whose outline is within 6 m.
-  const towerPart = b => b.tags && /^(minaret|bell_tower|campanile)$/.test(b.tags['tower:type'] || b.tags['building:part'] || '');
-  const worship = b => b.tags && (/^(mosque|church|cathedral|chapel|temple|synagogue)$/.test(b.tags.building || '') || b.tags.amenity === 'place_of_worship' || !!b.tags.religion);
-  bs.forEach((s, i) => {
-    if (K[i] !== 'spire' && !(K[i] === 'part' && towerPart(s))) return;
-    const [x0, y0, x1, y1] = box[i], near = new Set(); let best = -1, bd = 6;
-    for (let cx = Math.floor((x0 - 6) / C); cx <= Math.floor((x1 + 6) / C); cx++) for (let cy = Math.floor((y0 - 6) / C); cy <= Math.floor((y1 + 6) / C); cy++) (cells.get(key(cx, cy)) || []).forEach(j => near.add(j));
-    near.forEach(j => { if (j === i || towerPart(bs[j]) || !(K[j] === 'part' || (K[j] === 'bld' && worship(bs[j])))) return; const d = dist(s, bs[j]); if (d <= bd) { bd = d; best = j; } });
-    if (best >= 0 && root(i) !== root(best)) up[root(i)] = root(best);
-  });
-  const g = new Map(); bs.forEach((_, i) => { const r = root(i); (g.get(r) || g.set(r, []).get(r)).push(i); });
-  return [...g.values()].sort((a, b) => a[0] - b[0]);
-}
-// The groups of the model: each piece knows its group (b.grp: its pieces and its main body, the largest piece that is
-// not a wall, tower, minaret or merlon; for a wall alone its largest piece). A click selects the whole group, the laser
-// numbers its pieces 12a, 12b, 12c. A building of several pieces (a mosque with its parts and minarets, a castle) keeps
-// the heights of the data: no arrow and no fields (see editable).
-export function groupBuildings(bs) {
-  const area = b => Math.abs(ATTerrain.signedArea(b.outer)), gs = buildingGroups(bs);
-  gs.forEach(g => { const pcs = g.map(k => bs[k]), body = pcs.filter(b => !b.wall && !b.spire && !b.merlon && !b.bridge), main = (body.length ? body : pcs).reduce((a, b) => (area(b) > area(a) ? b : a));
-    const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; }); });
-  return gs;
-}
-// The walls and towers of one group as one closed surface (ATModel.shell); null for other groups, or when they do not fit.
-export function wallShell(bs, lo, hi) {
-  if (bs.length < 2 || !bs.every(b => b.wall && !b.lod2)) return null;
-  try { return ATModel.shell(bs, lo, hi); } catch (e) { console.warn(e); return null; }
-}
 export const pieceOf = b => (b && b.grp ? b.grp.main : b);   // what a click on a piece selects
 // The ground as a mesh within tol metres of the grid, cut to a drawn area.
 export function groundMesh(tol) { const T = M.T, G = ATExport.gridMesh(T.z, T.n, T.step, M.half, tol); if (!CUT) return G; const { pos, idx } = cutMesh(G); return { pos, idx }; }
 export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
-  const P = utm ? (x, y, z) => { const ll = Lc.ll(x, y), u = ATUtm.toUtm(ll.lat, ll.lng, zone, south); return [u.e, u.n, z]; } : (x, y, z) => [x, y, z];
+  const place = utm ? { lat: M.site.lat, lng: M.site.lng, zone, south } : null, P = placer(place);
   const ground = (x, y) => ATTerrain.at(T, x, y);
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
   const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${modelText()}, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.eased ? ', sudden jumps in the ground eased as in the model' : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
-    P, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
+    P, place, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
   // Where the file sits on the map, for the writers that keep coordinates near 0, 0 (glTF, Collada, IFC) and Rhino's
   // location: the UTM point of the site, the CRS, and true north in file coordinates (grid north differs from it).
   X.site = { lat: M.site.lat, lng: M.site.lng }; X.title = M.site.name || 'Site'; X.credit = '(c) OpenStreetMap contributors; ' + T.src;
@@ -205,36 +151,6 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   return X;
 }
 const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-// A building cut by the square |x|, |y| <= half, as the pieces inside it: a concave outline can fall into several, and a
-// courtyard that reaches the edge opens the outline there. A cut ring by ring would leave a bridge of no width along the
-// edge, or a courtyard lying on the outline's edge, and the solid would not be closed. Outlines anticlockwise,
-// courtyards clockwise; a building wholly inside comes back as it is.
-export function clipToSquare(b, half) {
-  const out = r => r.some(([x, y]) => Math.abs(x) > half || Math.abs(y) > half);
-  if (!out(b.outer) && !b.holes.some(out)) return [b];
-  const S = 1000, P = r => r.map(([x, y]) => ({ X: Math.round(x * S), Y: Math.round(y * S) })), c = new ClipperLib.Clipper(), tree = new ClipperLib.PolyTree();
-  c.AddPaths([b.outer, ...b.holes].map(P), ClipperLib.PolyType.ptSubject, true);
-  c.AddPath(P([[-half, -half], [half, -half], [half, half], [-half, half]]), ClipperLib.PolyType.ptClip, true);
-  c.Execute(ClipperLib.ClipType.ctIntersection, tree, ClipperLib.PolyFillType.pftEvenOdd, ClipperLib.PolyFillType.pftNonZero);
-  const R = p => p.map(q => [q.X / S, q.Y / S]), turn = (r, ccw) => (ATTerrain.signedArea(r) > 0) === ccw ? r : r.slice().reverse(), res = [];
-  const walk = nodes => nodes.forEach(n => { if (n.IsHole()) return; res.push({ ...b, outer: turn(R(n.Contour()), true), holes: n.Childs().map(h => turn(R(h.Contour()), false)) }); n.Childs().forEach(h => walk(h.Childs())); });
-  walk(tree.Childs());
-  return res;
-}
-// Polygon cut to the square |x|, |y| <= h (Sutherland–Hodgman); keeps the ring's orientation.
-export function clipSquare(ring, h) {
-  let out = ring;
-  for (const [ax, sg] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
-    const inp = out; out = []; if (!inp.length) break;
-    const ins = p => sg * p[ax] <= h;
-    for (let i = 0; i < inp.length; i++) {
-      const p = inp[i], q = inp[(i + 1) % inp.length], pi = ins(p), qi = ins(q);
-      if (pi) out.push(p);
-      if (pi !== qi) { const t = (sg * h - p[ax]) / (q[ax] - p[ax]); out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
-    }
-  }
-  return out;
-}
 // Line pieces inside the square |x|, |y| <= h (Liang–Barsky per segment).
 export function clipLine(pts, h) {
   const out = []; let cur = null;
@@ -284,22 +200,23 @@ export function fileMb(kind) {
   const N = M.T.n * M.T.n, area = kind.startsWith('tif') ? 1 : many(N, nodes(M.T.n, M.half)) / N, tris = parts.buildings ? parts.buildings.geometry.attributes.position.count / 3 : 0;
   return (c[0] * N * area + c[1] * tris + ($('xTree').value === 'mesh' ? c[2] : 120) * (c[2] ? M.trees.length : 0)) / 1e6;
 }
+const SCENE = ['3dm', 'dxf', 'obj', 'glb', 'dae', 'ifc'], OUTLINES = [...SCENE, 'svg', 'pdf', 'board', 'shp', 'kmz', 'geojson', 'kml'];   // the files that need the outlines of the analysis
 async function download(kind, btn) {
   if (!M) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
-  try {
-    if (kind === '3dm') saveBlob(base() + '.3dm', await ATExport.write3dm(exportScene({ nurbs: $('xGeom').value === 'nurbs' })), 'application/octet-stream');
-    if (kind === 'dxf') saveBlob(base() + '.dxf', ATExport.writeDxf(exportScene()), 'application/dxf');
-    if (kind === 'obj') saveBlob(base() + '.obj', ATExport.writeObj(exportScene()), 'text/plain');
+  try { await busyWhile('Making the file', b => write(kind, btn, b)); if (kind === 'pdf') { if (sending) msg('Save the drawing first, then attach it.', 'Choose “Save as PDF” in the print window. Then add that file to your e-mail or to Drive.', { ic: 'info', id: 'send' }); printPlan(); } }
+  catch (e) { if (e && e.stopped) msg('Stopped.', 'No file was made.', { ic: 'info' }); else { console.error(e); msg('The file could not be made.', (e && e.why) || (e && e.message) || '', { warn: 1 }); } }
+  btn.textContent = label; btn.disabled = false;
+}
+// The long part of a file is made beside the page; b is the window that says so (busyWhile).
+async function write(kind, btn, b) {
+    const wait = j => { b.stop(j.stop); return j.done; };
+    if (OUTLINES.includes(kind)) await wait(outlinesReady());
+    if (SCENE.includes(kind)) { const { P, ...X } = exportScene({ nurbs: kind === '3dm' && $('xGeom').value === 'nurbs' }), f = await wait(beside('write', [kind, X, base() + '.' + kind], () => {}, JOBS.write)); saveBlob(base() + '.' + kind, f, f.type); }
     if ((kind === 'stl' || kind === '3mf') && $('xFrame').checked) await printFont().catch(e => msg(`${e.message}.`, 'The frame is written without its lettering.', { warn: 1 }));
-    if (kind === 'stl') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.stl`, printStl(o.scale, o), 'model/stl'); }
-    if (kind === '3mf') { const o = printOpts(); saveBlob(base() + `-${printName(o)}.3mf`, await print3mf(o.scale, o), 'model/3mf'); }
-    if (kind === 'glb') saveBlob(base() + '.glb', ATExport.writeGlb(exportScene()), 'model/gltf-binary');
-    if (kind === 'dae') saveBlob(base() + '.dae', ATExport.writeDae(exportScene()), 'model/vnd.collada+xml');
-    if (kind === 'ifc') saveBlob(base() + '.ifc', ATExport.writeIfc(exportScene(), { file: base() + '.ifc' }), 'application/x-step');
+    if (kind === 'stl' || kind === '3mf') { const o = printOpts(), f = await wait(printBeside(kind, o)); saveBlob(base() + `-${printName(o)}.${kind}`, f, f.type); }
     const cut = $('pWhat').value === 'section';
     if (kind === 'svg') saveBlob(base() + (cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
-    if (kind === 'pdf') { if (sending) msg('Save the drawing first, then attach it.', 'Choose “Save as PDF” in the print window. Then add that file to your e-mail or to Drive.', { ic: 'info', id: 'send' }); printPlan(); }
     if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: cut ? 'Section' : 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
     if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
     if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');
@@ -316,14 +233,12 @@ async function download(kind, btn) {
     if (kind === 'kml') saveBlob(base() + '.kml', kml(), 'application/vnd.google-earth.kml+xml');
     const lx = { lsvg: 'svg', ldxf: 'dxf', lbrn: 'lbrn2', lpdf: 'pdf' }[kind];
     if (lx) {   // one file per material, the list of the buildings and the ones to 3D print; several go in one zip
-      const F = await laserPack(lx, f => { btn.textContent = f < 1 ? `Fitting the pieces on the sheets: ${Math.round(f * 100)} %` : 'Writing the file…'; });
+      const F = await laserPack(lx, f => { b.tell(f); btn.textContent = f < 1 ? `Fitting the pieces on the sheets: ${Math.round(f * 100)} %` : 'Writing the file…'; });
       if (F.length === 1) saveBlob(F[0].name, F[0].data, LASER_TYPE[lx]);
       else saveBlob(base() + `-laser-1to${$('lScale').value}-${lx}.zip`, await ATGis.zip(F), 'application/zip');
     }
     if (kind === 'bstl') saveBlob(base() + `-buildings-to-print-1to${$('lScale').value}.stl`, blockStl(), 'model/stl');
     if (kind === 'bcsv') saveBlob(base() + `-buildings-1to${$('lScale').value}.csv`, blockCsv(), 'text/csv');
-  } catch (e) { console.error(e); msg('The file could not be made.', (e && e.why) || (e && e.message) || '', { warn: 1 }); }
-  btn.textContent = label; btn.disabled = false;
 }
 document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => download(b.dataset.x, b)));
 export const sendKind = kind => sendNext(() => download(kind, document.querySelector(`[data-x="${kind}"]`)));

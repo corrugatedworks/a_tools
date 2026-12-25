@@ -2,6 +2,9 @@
 import './paint.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { beside } from './beside.js';
+import { JOBS } from './jobs.js';
+import { creases } from './outlines.js';
 import { boundsOf, CUT, cutMesh } from './area.js';
 import { $, M, rad, seg, segVal, site, MS } from './site.js';
 import { contourInterval } from './build.js';
@@ -44,7 +47,7 @@ export const world = new THREE.Group(); scene.add(world);
 export const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 export const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (mv) glide(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); if (M) { drawNames(); drawCube(); isoName(); } placeArrow(); }
+function loop() { requestAnimationFrame(loop); if (mv) glide(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); while (worn.length > 60) worn.shift().dispose(); if (M) { drawNames(); drawCube(); isoName(); } placeArrow(); }
 // The button says Iso while the view is isometric (the same angle to all three axes); once it is turned it is only parallel.
 function isoName() { const b = document.querySelector('#view [data-v="iso"]'), d = dirNow(), t = segVal('view') === 'iso' && Math.max(Math.abs(Math.abs(d.x) - Math.abs(d.y)), Math.abs(Math.abs(d.x) - d.z)) > 0.01 ? 'Parallel' : 'Iso'; if (b.textContent !== t) b.textContent = t; }
 requestAnimationFrame(loop);   // (not at once: the parts after this one are still loading)
@@ -59,7 +62,8 @@ new ResizeObserver(resize).observe(stage);
 
 export let parts = {};
 export const VX = () => +$('vx').value;
-export function disposeGroup(gr) { gr.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); }); gr.clear(); }
+export function disposeGroup(gr) { gr.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => { if (m.map) { m.map.dispose(); m.map = null; } worn.push(m); }); }); gr.clear(); }
+const worn = [];   // materials no longer used: the last ones are kept, so that new ones take over their programs (making those anew took seconds)
 
 export function buildScene() {
   disposeGroup(world); parts = {};
@@ -73,7 +77,7 @@ export function buildScene() {
   let q = 0; for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i, b = a + 1, c = a + n + 1, d = a + n; idx[q++] = a; idx[q++] = b; idx[q++] = c; idx[q++] = a; idx[q++] = c; idx[q++] = d; }
   if (CUT) { const c = M.cache.ground || (M.cache.ground = cutMesh({ pos, idx })); pos = Float32Array.from(c.pos); idx = c.idx; uv = new Float32Array(pos.length / 3 * 2); for (let k = 0; k < uv.length / 2; k++) { uv[2 * k] = (pos[3 * k] + half) / (2 * half); uv[2 * k + 1] = (pos[3 * k + 1] + half) / (2 * half); } }
   for (let k = 2; k < pos.length; k += 3) pos[k] = zr(pos[k]);
-  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); gg.setIndex(new THREE.BufferAttribute(idx, 1)); gg.computeVertexNormals();
+  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); gg.setIndex(new THREE.BufferAttribute(idx, 1)); finish(gg);
   parts.ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ map: groundTexture() }));   // (the materials: dress)
   parts.ground.receiveShadow = true; parts.ground.castShadow = true; world.add(parts.ground);
   // Plinth: walls along the four edges and a bottom.
@@ -127,10 +131,42 @@ export function buildingTris(b, vx) {
   const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0), rings = [b.outer, ...b.holes];
   return [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true)];
 }
+// The triangles of a plain block as buildingTris gives them, kept as x, y and whether a corner is at the top (1) or the
+// foot (0): only the heights change with the setting for the heights and with an edit, and a city has 40 000 blocks.
+const blocks = new WeakMap();
+function blockOf(b) {
+  let k = blocks.get(b); if (k && k.of === b.outer) return k;
+  const f = []; try { [...ATModel.walls([b.outer, ...b.holes], 0, 1), ...ATModel.cap([b.outer, ...b.holes], 1, true)].forEach(t => t.forEach(p => f.push(p[0], p[1], p[2]))); } catch (e) { f.length = 0; }
+  blocks.set(b, k = { of: b.outer, f: Float64Array.from(f) }); return k;
+}
 export function buildingGeometry() {
-  const vx = VX(), P = [], C = [];
-  M.buildings.forEach((b, i) => { try { buildingTris(b, vx).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} const tone = 0.86 + 0.14 * ((i * 0.618) % 1); while (C.length < P.length) C.push(tone); });   // the tone: each wood block a little different
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); return g;
+  const vx = VX(), all = M.buildings.map(b => { if (!b.lod2) return blockOf(b).f; try { return buildingTris(b, vx).flat(2); } catch (e) { return []; } });
+  const n = all.reduce((a, f) => a + f.length, 0), P = new Float32Array(n), C = new Float32Array(n); let q = 0;
+  M.buildings.forEach((b, i) => {
+    const f = all[i], q0 = q; if (b.lod2) for (let k = 0; k < f.length; k++) P[q++] = f[k];
+    else { const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0); for (let k = 0; k < f.length; k += 3) { P[q++] = f[k]; P[q++] = f[k + 1]; P[q++] = f[k + 2] ? z1 : z0; } }
+    C.fill(0.86 + 0.14 * ((i * 0.618) % 1), q0, q);   // the tone: each wood block a little different
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return finish(g);
+}
+// The normals and the ball around a geometry, as computeVertexNormals and computeBoundingSphere give them, in a fifth of the
+// time: one pass over the numbers. Also what the first drawing of a large model spent most of its time on.
+export function finish(g) {
+  const p = g.attributes.position.array, ix = g.index && g.index.array, N = new Float32Array(p.length), m = ix ? ix.length : p.length / 3;
+  for (let i = 0; i < m; i += 3) {
+    const a = 3 * (ix ? ix[i] : i), b = 3 * (ix ? ix[i + 1] : i + 1), c = 3 * (ix ? ix[i + 2] : i + 2);
+    const ux = p[c] - p[b], uy = p[c + 1] - p[b + 1], uz = p[c + 2] - p[b + 2], vx = p[a] - p[b], vy = p[a + 1] - p[b + 1], vz = p[a + 2] - p[b + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    if (!ix) { N[a] = N[b] = N[c] = x; N[a + 1] = N[b + 1] = N[c + 1] = y; N[a + 2] = N[b + 2] = N[c + 2] = z; continue; }
+    N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
+  }
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, r = 0;
+  for (let k = 0; k < p.length; k += 3) {
+    const l = 1 / (Math.sqrt(N[k] * N[k] + N[k + 1] * N[k + 1] + N[k + 2] * N[k + 2]) || 1); N[k] *= l; N[k + 1] *= l; N[k + 2] *= l;
+    const x = p[k], y = p[k + 1], z = p[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); if (!p.length) return g;
+  const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, cz = (z0 + z1) * 0.5; for (let k = 0; k < p.length; k += 3) r = Math.max(r, (p[k] - cx) ** 2 + (p[k + 1] - cy) ** 2 + (p[k + 2] - cz) ** 2);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.sqrt(r)); return g;
 }
 export function groundTexture() {
   const tex = new THREE.CanvasTexture(paint(Math.min(4096, renderer.capabilities.maxTextureSize), { view: true }));
@@ -140,9 +176,9 @@ export function groundTexture() {
 export function dress() {
   if (!parts.ground) return;
   const st = viewSty(), ln = lineLook(), face = isDark() ? 0x1b1c1e : 0xffffff, cl = { clippingPlanes: [clip] };
-  const put = (o, color, more = {}) => { const old = o.material; o.material = ln ? new THREE.MeshBasicMaterial({ color: more.map ? 0xffffff : face, map: more.map || null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5, ...cl }) : new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, clipShadows: true, ...cl, ...more }); old.dispose(); };
+  const put = (o, color, more = {}) => { const old = o.material; o.material = ln ? new THREE.MeshBasicMaterial({ color: more.map ? 0xffffff : face, map: more.map || null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5, ...cl }) : new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, clipShadows: true, ...cl, ...more }); old.map = null; worn.push(old); };
   put(parts.ground, 0xffffff, { map: parts.ground.material.map }); put(parts.base, st.base, { side: THREE.DoubleSide }); put(parts.buildings, st.house, { vertexColors: segVal('style') === 'wood' });
-  parts.trees.children.filter(o => o.userData.hull).forEach(o => { parts.trees.remove(o); o.geometry.dispose(); o.material.dispose(); });
+  parts.trees.children.filter(o => o.userData.hull).forEach(o => { parts.trees.remove(o); o.geometry.dispose(); worn.push(o.material); });
   if (ln) [...parts.trees.children].forEach(o => { put(o, 0); parts.trees.add(hull(o)); });
   edges(); shadows();
 }
@@ -163,21 +199,26 @@ function hull(o) {
   return m;
 }
 const PX = { value: new THREE.Vector2(0.002, 0.002) };   // the width of that line, in the units of the screen
-// The line where a building meets the ground: its outline laid on the ground.
-function groundLine() {
-  const T = M.T, vx = VX(), P = [], st = Math.max(1, T.step), at = (x, y) => (ATTerrain.at(T, x, y) - M.zRef) * vx + 0.06;
-  M.buildings.forEach(b => { if (b.lift != null) return; [b.outer, ...b.holes].forEach(r => r.forEach((p, i) => {
-    const q = r[(i + 1) % r.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / st)); let x = p[0], y = p[1], z = at(x, y);
-    for (let k = 1; k <= n; k++) { const u = p[0] + (q[0] - p[0]) * k / n, v = p[1] + (q[1] - p[1]) * k / n, w = at(u, v); P.push(x, y, z, u, v, w); x = u; y = v; z = w; }
-  })); });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); return g;
-}
+// A model so large that drawing it anew holds the page up for a moment: a window says so (busyWhile).
+export const heavy = () => !!M && M.buildings.length + M.trees.length / 3 + M.T.n * M.T.n / 100 > 8000;
+let EDGING = null;   // the edges being worked out beside the page
+export const edged = () => (EDGING ? EDGING.done.catch(() => {}) : Promise.resolve());
 export function edges() {   // the edges of the buildings and of the base, for the line drawing only
   const L = parts.lines; L.visible = lineLook(); if (!L.visible) return;
   if (L.userData.of !== parts.buildings.geometry) {
     disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.45, clippingPlanes: [clip] });
-    L.add(new THREE.LineSegments(new THREE.EdgesGeometry(parts.buildings.geometry, 25), m), new THREE.LineSegments(new THREE.EdgesGeometry(parts.base.geometry, 25), m), new THREE.LineSegments(groundLine(), m));
+    const line = pos => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); return new THREE.LineSegments(g, m); };
+    const args = [parts.buildings.geometry.attributes.position.array, { n: M.T.n, half: M.half, step: M.T.step, z: M.T.z }, M.buildings.filter(b => b.lift == null).flatMap(b => [b.outer, ...b.holes]), VX(), M.zRef];
+    const put = r => L.add(line(r.solid), line(creases(parts.base.geometry.attributes.position.array, 25)), line(r.foot));
+    if (EDGING) EDGING.stop(); EDGING = null;
+    if (!heavy()) put(JOBS.edges(...args));
+    else {   // a city: worked out beside the page, and drawn when they are there
+      const of = L.userData.of, j = EDGING = beside('edges', args, () => {}, JOBS.edges);
+      j.done.then(r => { if (EDGING === j) EDGING = null; if (L !== parts.lines || L.userData.of !== of) return; put(r); edges(); requestRender(); }, e => { if (!e.stopped) console.error(e); });
+      return;
+    }
   }
+  if (L.children.length < 3) return;
   L.children[0].visible = L.children[2].visible = parts.buildings.visible; L.children[0].material.color.set(isDark() ? 0xe9e7e2 : 0x1b1b19);
 }
 // Unit tree shapes: height 1, crown radius 1 (scaled per tree to r, r, h).

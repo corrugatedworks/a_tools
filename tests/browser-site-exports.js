@@ -68,7 +68,7 @@ module.exports = async ({ p, satlasHits }) => {
       set('xStl', '25000'); o = TM.printOpts(); out.small = TM.printParts(o.scale, o).trees.length; out.note = document.getElementById('printNote').textContent + TM.about('print');
       set('xStl', 'fit:150'); set('xTree', 'off'); o = TM.printOpts(); out.off = TM.printParts(o.scale, o).trees.length; set('xTree', 'mesh');
       // The preview.
-      set('xPreview', true); out.prev = { shown: !!(TM.parts.print && TM.parts.print.visible), model: TM.parts.ground.visible, note: document.getElementById('printPrevNote').textContent };
+      set('xPreview', true); for (let i = 0; i < 300 && !TM.parts.print; i++) await new Promise(r => setTimeout(r, 50)); out.prev = { shown: !!(TM.parts.print && TM.parts.print.visible), model: TM.parts.ground.visible, note: document.getElementById('printPrevNote').textContent };
       set('xPreview', false); out.prev.gone = !TM.parts.print && TM.parts.ground.visible;
       // The sea as one named flat surface on the Water layer of the 3D files.
       const xw = TM.exportScene({ trees: 'off' }).meshes.filter(m => m.layer === 'Water'); out.waterMeshes = xw.map(m => `${m.name} ${m.idx.length / 3} triangles at ${m.pos[2].toFixed(2)} m`);
@@ -146,5 +146,25 @@ module.exports = async ({ p, satlasHits }) => {
     ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits() > 0 && /Satellite 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
       `Site Model: Satlas 2.5 m is the first imagery row (above Sentinel-2, said to be sharpened by AI), read from its tiles (${satlasHits()}), credited in the GeoJSON; pressed again it goes back ${JSON.stringify(sl)}`);
     ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(36, 35, 31)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
+  }
+  {
+    // Long work runs beside the page: a file made with its button is the file the page itself would make, nothing had to
+    // fall back to the page, and a window covers the page meanwhile, takes the keys and offers Cancel only later.
+    const here = await p.evaluate(async () => { const h = async d => [...new Uint8Array(await crypto.subtle.digest('SHA-1', await new Blob([d]).arrayBuffer()))].join(), o = TM.printOpts(); return { dxf: await h(ATExport.writeDxf(TM.exportScene())), obj: await h(ATExport.writeObj(TM.exportScene())), glb: await h(ATExport.writeGlb(TM.exportScene())), stl: await h(TM.printStl(o.scale, o)) }; });
+    const fell = [], hear = m => /^In the page:/.test(m.text()) && fell.push(m.text()), made = {}; p.on('console', hear);
+    for (const k of Object.keys(here)) {
+      const [d] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(k => document.querySelector(`[data-x="${k}"]`).click(), k)]);
+      made[k] = [...require('crypto').createHash('sha1').update(require('fs').readFileSync(await d.path())).digest()].join();
+    }
+    p.off('console', hear); await p.waitForTimeout(200);
+    const w = await p.evaluate(async () => {
+      const el = document.getElementById('busy'), wait = ms => new Promise(r => setTimeout(r, ms)), out = { before: el.hidden }, t = document.getElementById('tabs') || document.body;
+      const run = TM.busy('Making the file', () => wait(900)); await wait(100); out.soon = el.hidden; await wait(400); out.open = !el.hidden; out.text = el.innerText; out.cancel = !document.getElementById('busyX').hidden;
+      out.covers = [[20, 20], [innerWidth / 2, innerHeight / 2], [innerWidth - 20, innerHeight - 20]].every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+      out.keys = !t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await run; out.after = el.hidden; return out;
+    });
+    const same = Object.keys(here).filter(k => here[k] === made[k]);
+    ok(same.length === 4 && !fell.length, `Site Model, files made beside the page: ${same.join(', ')} are the same as made in the page${fell.length ? '; but ' + fell[0] : ''}`);
+    ok(w.before && w.soon && w.open && w.covers && w.keys && !w.cancel && w.after && /Making the file/.test(w.text), `Site Model, the window while long work runs: covers the page after a moment, takes the keys and goes away (${JSON.stringify(w)})`);
   }
 };

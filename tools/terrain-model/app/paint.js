@@ -4,7 +4,7 @@ import { $, M, rad, segVal, MS } from './site.js';
 import { contours, nodes } from './area.js';
 import { contourInterval, tick } from './build.js';
 import { repaint, report } from './report.js';
-import { clipSquare } from './export.js';
+import { clipSquare } from './shape.js';
 import { msg } from './frame.js';
 import { UNDER } from './files.js';
 
@@ -194,28 +194,6 @@ export function mapColor(kind) {
   return null;
 }
 
-// ---------- National LoD2 buildings ----------
-// 3DBAG buildings take the place of the mapped buildings whose middle lies in their footprint. Inside the square they
-// keep their roof shapes (triangles with heights above their ground, set on the model's ground at the footprint's middle
-// height, the foot of the walls down to its lowest ground); those crossing the edge are cut to it as plain blocks.
-export function mergeLod2(buildings, LB, T, half) {
-  const at = (x, y) => ATTerrain.at(T, x, y), inSq = r => r.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half);
-  const bag = [];
-  LB.buildings.forEach(b => {
-    const whole = inSq(b.outer), outer = whole ? b.outer : clipSquare(b.outer, half);
-    if (outer.length < 3 || Math.abs(ATTerrain.signedArea(outer)) < 2) return;
-    const gs = outer.map(([x, y]) => at(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2, h = Math.max(1, b.top - b.ground);
-    bag.push({ gid: 'nl' + b.id, outer, holes: whole ? b.holes : [], z0, zm, z1: zm + h, height: h, known: false, est: '3dbag', tags: { building: 'yes', 'ref:bag:id': b.id },
-      landmark: null, use: null, band: null, bag: { id: b.id, roof: b.roof, year: b.year }, lod2: whole ? { tris: b.tris, h } : null });
-  });
-  const C = 60, grid = new Map(), key = (i, j) => i + ',' + j;
-  bag.forEach((b, k) => { const xs = b.outer.map(p => p[0]), ys = b.outer.map(p => p[1]);
-    for (let i = Math.floor(Math.min(...xs) / C); i <= Math.floor(Math.max(...xs) / C); i++) for (let j = Math.floor(Math.min(...ys) / C); j <= Math.floor(Math.max(...ys) / C); j++) { const q = key(i, j); if (!grid.has(q)) grid.set(q, []); grid.get(q).push(k); } });
-  const covered = m => { if (m.wall || m.bridge) return false; const c = [m.outer.reduce((s, p) => s + p[0], 0) / m.outer.length, m.outer.reduce((s, p) => s + p[1], 0) / m.outer.length];
-    return (grid.get(key(Math.floor(c[0] / C), Math.floor(c[1] / C))) || []).some(k => ATTerrain.inside(c, bag[k].outer)); };
-  const kept = buildings.filter(m => !covered(m));
-  return { buildings: kept.concat(bag), n: bag.filter(b => b.lod2).length, all: bag.length, replaced: buildings.length - kept.length };
-}
 // The roof-shape triangles of a LoD2 building at the heights given (foot of the walls, ground at the middle); an edited
 // height stretches the shape.
 export function lodTris(b, low, base) {

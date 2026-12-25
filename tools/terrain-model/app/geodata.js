@@ -5,6 +5,9 @@ import { cells, contours, CUT, cutPolys, nodes } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, imgCredit, lcRamp, MAPS, paint, slrClasses, slrLevels } from './paint.js';
 import { ha } from './report.js';
+import { beside } from './beside.js';
+import { JOBS } from './jobs.js';
+import { classOutlines, coverOutlines, groundOutlines, riseOutlines } from './outlines.js';
 import { base, clipLine, clipSquare, whiteOut } from './export.js';
 import { isOwn, PARCEL } from './files.js';
 
@@ -33,29 +36,29 @@ export function geoTiffCells(arr, n) {
   const Lc = ATUtm.local(M.site), nw = Lc.ll(-M.half, M.half), st = 2 * M.half / n, ins = cells(n, M.half);
   return ATExport.geotiff(Float32Array.from(arr, (v, q) => (isNaN(v) || (ins && !ins[q]) ? -9999 : v)), n, n, nw.lng, nw.lat, st / ATUtm.mpd(M.site.lat)[0], st / ATUtm.mpd(M.site.lat)[1]);
 }
-// Outlines of the flood bands, catchments and sea level rise, as polygons in local metres (cached per model).
-export function slrPolys(sel) {
-  const key = 'slrp' + sel; if (M.cache[key]) return M.cache[key];
-  return (M.cache[key] = M.sea ? slrLevels(sel).map(l => ({ ...l, polys: cutPolys(ATTerrain.plateRegions(M.T0, 0.5, Float32Array.from(ATTerrain.inundate(M.T0, M.sea, l.rise)))) })) : []);
-}
-export function analysisPolys() {
-  if (M.cache.polys) return M.cache.polys;
-  const T = M.T0, N = T.z.length, A = M.A, neg = new Float32Array(N);
-  for (let k = 0; k < N; k++) neg[k] = M.sea && M.sea[k] ? -1e5 : -A.hand[k];
-  const flood = [1, 2, 5].map(L => ({ level: L, polys: cutPolys(ATTerrain.plateRegions(T, -L, neg)) }));
-  const basins = A.basins.map(b => { const ind = new Float32Array(N); for (let k = 0; k < N; k++) ind[k] = A.basin[k] === b.id ? 1 : 0; return { ...b, polys: cutPolys(ATTerrain.plateRegions(T, 0.5, ind)) }; });
-  return (M.cache.polys = { flood, basins, slr: ['2050', '2100'].flatMap(slrPolys) });
-}
-// Land cover outlines (nine classes) and, once read, the change and burn outlines (cached per model).
-export function lcPolys() {
-  if (!M.lc) return [];
-  return M.cache.lcPolys || (M.cache.lcPolys = ATCover.vectorize(M.lc, { minArea: Math.max(150, MS() * MS() / 1e5) }).map(c => ({ ...c, polys: cutPolys(c.polys) })).filter(c => c.polys.length));
-}
+// Outlines of the flood bands, catchments, sea level rise and land cover (nine classes), and, once read, of the change and
+// the burn, as polygons in local metres (outlines.js), kept with the model. On a large area they take up to a minute, so
+// outlinesReady() works them out beside the page before they are asked for; asked for without it, they are made at once.
+const kept = (key, make) => M.cache[key] || (M.cache[key] = make());
+export const slrPolys = sel => kept('slrp' + sel, () => riseOutlines(M, slrLevels(sel)));
+export const analysisPolys = () => kept('polys', () => ({ ...groundOutlines(M), slr: ['2050', '2100'].flatMap(slrPolys) }));
+export const lcPolys = () => (M.lc ? kept('lcPolys', () => coverOutlines(M)) : []);
 export function extraPolys(kind) {
   const r = M.extra[kind]; if (!r || !r.cls) return [];
   const key = 'xp' + kind; if (M.cache[key] && M.cache[key].r === r) return M.cache[key].p;
-  const p = ATCover.regions(r, [1, 2, 3, 4, 5], { minArea: Math.max(200, MS() * MS() / 5e4) }).map(g => ({ ...g, polys: cutPolys(g.polys), name: MAPS[kind].labels[g.id - 1] })).filter(g => g.polys.length);
-  M.cache[key] = { r, p }; return p;
+  const p = classOutlines(r, M.half, MAPS[kind].labels); M.cache[key] = { r, p }; return p;
+}
+// → { done, stop } as beside(); done gives nothing: the outlines are then with the model.
+export function outlinesReady() {
+  const m = M, c = m.cache, sel = $('slrSel').value, rise = [...new Set(['2050', '2100', sel])].filter(s => !c['slrp' + s]);
+  const extra = ['change', 'burn'].filter(k => m.extra[k] && m.extra[k].cls && !(c['xp' + k] && c['xp' + k].r === m.extra[k]));
+  const lack = { ground: !c.polys, cover: !!m.lc && !c.lcPolys, rise: rise.map(s => [s, slrLevels(s)]), extra: extra.map(k => [k, m.extra[k], MAPS[k].labels]) };
+  if (!lack.ground && !lack.cover && !rise.length && !extra.length) return { done: Promise.resolve(), stop() {} };
+  const j = beside('outlines', [{ half: m.half, area: m.area, T0: m.T0, A: { hand: m.A.hand, basin: m.A.basin, basins: m.A.basins }, sea: m.sea, lc: m.lc }, lack], () => {}, JOBS.outlines);
+  return { stop: j.stop, done: j.done.then(r => {
+    r.rise.forEach(([s, p]) => { c['slrp' + s] = p; }); if (r.cover) c.lcPolys = r.cover; r.extra.forEach(([k, p]) => { c['xp' + k] = { r: m.extra[k], p }; });
+    if (r.ground) c.polys = { ...r.ground, slr: ['2050', '2100'].flatMap(s => c['slrp' + s]) };
+  }) };
 }
 export function geoJson() { const g = geoFeatures(); return JSON.stringify({ type: 'FeatureCollection', name: base(), attribution: g.attribution, features: g.features }); }
 function geoFeatures() {

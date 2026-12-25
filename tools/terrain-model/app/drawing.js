@@ -2,15 +2,15 @@
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, rad, segVal, MS } from './site.js';
 import { contours, CUT, spans } from './area.js';
-import { dlg, result } from './frame.js';
+import { busyWhile, dlg, result } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
-import { sunTz } from './view.js';
+import { heavy, sunTz } from './view.js';
 import { layoutNames, NAME, NAME_COLOR, named, namedPieces, spotOf } from './labels.js';
 import { fmtH } from './inspect.js';
 import { seasonText } from './report.js';
-import { analysisPolys, lcPolys, slrPolys } from './geodata.js';
+import { analysisPolys, lcPolys, outlinesReady, slrPolys } from './geodata.js';
 import { laserInfo, laserUi, sheetWH } from './laser.js';
 import { PARCEL, UNDER } from './files.js';
 import { sectionSize, sectionSvg } from './sectiondraw.js';
@@ -56,8 +56,12 @@ export const sheetSvg = () => (cutting() ? sectionSvg() : planSvg());
 // The sheet as it will be saved, small, on the page; it follows the paper, the scale and the cut.
 let prevT = 0, prevUrl = '';
 export function previewSoon() { clearTimeout(prevT); prevT = setTimeout(preview, 350); }
-function preview() {
-  if (!M || PROG !== 'plan' || $('pWhat').value === 'view') return;
+async function preview() {
+  const on = () => M && PROG === 'plan' && $('pWhat').value !== 'view'; if (!on()) return;
+  if (heavy()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
+  show();
+}
+function show() {
   try { const url = URL.createObjectURL(new Blob([sheetSvg()], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
 }
 $('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img class="sheet" src="${$('sheetImg').src}" alt="The sheet"><button type="button" class="btn qt wide" data-close>Close</button>`); });

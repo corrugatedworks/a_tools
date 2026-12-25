@@ -19,6 +19,28 @@ export const app = $('app');
 // ---------- Messages over the view, and windows ----------
 // msg('Title.', 'One more sentence.', { warn, ic, links: [['Undo', fn]], close: fn, ms }): two at most, they go by themselves
 // unless they hold a link. The notes about missing data (#dataNote, build.js) stay above them.
+// A window over the whole page while long work runs: nothing else can be pressed until it ends, so that a press is not lost
+// or done twice. It comes after a moment, or at once (now) for work that is done here and holds the page up. The work gets
+// { tell(share done), stop(how to stop it) }; a Cancel button comes when it takes longer and can be stopped.
+const BUSY = [];
+export async function busyWhile(title, work, { now = false } = {}) {
+  const me = { title, share: null, stop: null, seen: now, late: false };
+  const show = () => {
+    const b = BUSY.filter(x => x.seen).pop(), el = $('busy'); el.hidden = !b; if (!b) return;
+    $('busyT').textContent = b.title; $('busyN').textContent = b.share == null ? '' : Math.min(99, Math.round(b.share * 100)) + ' %';
+    $('busyB').hidden = b.share == null; $('busyB').firstElementChild.style.width = Math.min(99, 100 * (b.share || 0)) + '%';
+    $('busyL').textContent = b.late ? 'A large area takes longer. You can leave this page open and come back.' : 'Please wait a moment.'; $('busyX').hidden = !(b.late && b.stop);
+  };
+  BUSY.push(me); show();
+  const t = [setTimeout(() => { me.seen = true; show(); }, 300), setTimeout(() => { me.late = true; show(); }, 5000)];
+  if (now) await painted();
+  try { return await work({ tell: f => { me.share = f; show(); }, stop: f => { me.stop = f; show(); } }); }
+  finally { t.forEach(clearTimeout); BUSY.splice(BUSY.indexOf(me), 1); show(); }
+}
+// Once the page has been drawn again (a page in the background is not drawn: then after a moment).
+export const painted = () => new Promise(r => { const t = setTimeout(r, 250); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); setTimeout(r); })); });
+$('busyX').addEventListener('click', () => { const b = BUSY.filter(x => x.seen).pop(); if (b && b.stop) b.stop(); });
+addEventListener('keydown', e => { if ($('busy').hidden || $('busy').contains(e.target)) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.key === 'Tab' && !$('busyX').hidden) $('busyX').focus(); }, true);
 export function msg(title, text = '', o = {}) {
   const m = document.createElement('div'); m.className = 'm' + (o.warn ? ' w' : ''); if (o.id) m.dataset.id = o.id;
   m.innerHTML = `${ic(o.warn ? 'info' : o.ic || 'ok')}<div><b></b><p></p>${(o.links || []).map(([t], i) => `<button type="button" class="link" data-l="${i}">${t}</button>`).join('')}</div><button type="button" class="ib" aria-label="Close">${ic('x')}</button>`;

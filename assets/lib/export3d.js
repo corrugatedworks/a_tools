@@ -13,9 +13,13 @@ let rhinoP = null;
 // The script is loaded once; each export gets a fresh module instance, because rhino3dm 8.17 can leave its heap
 // corrupted after a file with block definitions, and the next export in the same instance then crashes the page.
 function rhinoFactory() {
+  const SRI = 'sha384-Ay9JCMdzpOK7vq/eFRwM4CfkB9hS6oIMoIWQ5Cjg+q9KIooJCKMkZSXx+4nO5x+o';   // the exact 8.17.0 file
+  if (!rhinoP && typeof document === 'undefined') rhinoP = fetch(RHINO + 'rhino3dm.min.js', { integrity: SRI, credentials: 'omit' })   // in a worker there is no script tag
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }).then(t => { importScripts(URL.createObjectURL(new Blob([t], { type: 'text/javascript' }))); return self.rhino3dm; })
+    .catch(e => { throw Object.assign(e, { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }); });
   if (!rhinoP) rhinoP = new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = RHINO + 'rhino3dm.min.js'; s.crossOrigin = 'anonymous';
-    s.integrity = 'sha384-Ay9JCMdzpOK7vq/eFRwM4CfkB9hS6oIMoIWQ5Cjg+q9KIooJCKMkZSXx+4nO5x+o';   // the exact 8.17.0 file
+    s.integrity = SRI;
     s.onload = () => res(window.rhino3dm);
     s.onerror = () => rej(Object.assign(new Error('rhino3dm'), { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }));
     document.head.appendChild(s);

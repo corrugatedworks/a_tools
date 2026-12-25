@@ -8,6 +8,9 @@
 //   site.js     shared state (site, SIZE, AREA, DETAIL, M = the built model), site picker, progress card
 //   build.js    Build model: loads every source, puts the model together (M); water history; sources that did not
 //               answer, Retry and the late OpenStreetMap answer; coverage of the building outlines
+//   shape.js    the loaded data turned into the model: layers, shaped ground, buildings, analysis, trees
+//   beside.js   hands long work to a worker (work.js), which runs what jobs.js lists: the loading of large sources,
+//               shape.js, solids.js (3D print), outlines.js (outlines, edges) and the writers of the 3D files
 //   paint.js    looks (Clay, Atlas, Ink, Satellite) and map colours, 3DBAG buildings, the plan painted on the
 //               ground
 //   view.js     3D scene, sun, views and sections, mouse and trackpad, how the model is fitted
