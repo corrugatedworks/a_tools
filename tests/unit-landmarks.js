@@ -141,3 +141,24 @@ const { open, vol } = require('./unit-mesh.js');
     `landmark twins: the tower keeps its own ${kule.height} m and the hotel beside it stays ${otel.height} m (${otel.est}); an item named by a wikidata tag goes to that building (${han.height} m), not to the one its point falls in`);
   ok(ch && ch.height <= 18 && ch.towerH === 60, `a church outline with a dome part keeps below it (${ch && Math.round(ch.height)} m), its 60 m Wikidata height goes to the towers`);
 }
+
+// Tall landmarks mapped by their parts. A church outline split into several open member ways (Sagrada Família) is one
+// outline, not a sliver for each way; its Wikidata height stays with its towers and never lands on a pillar of the same
+// relation; what the parts leave open stays as a low body. building:part=no (the Shard's outline) is no volume.
+{
+  const site = { lat: 41.4036, lng: 2.1744 }, P = ([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 83000 }), g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(P);
+  const ring = [[0, 0], [60, 0], [90, 0], [90, 40], [40, 40], [0, 40], [0, 0]].map(P), part = (id, x, y, w, h, tags) => ({ type: 'way', id, tags: { 'building:part': 'yes', ...tags }, geometry: g(x, y, w, h) });
+  const church = (tags, pillar) => ({ type: 'relation', id: 1, tags: { type: 'multipolygon', building: 'church', name: 'Bazilika', wikidata: 'Q1', ...tags }, members: [...(pillar ? [g(-8, 0, 2, 2)] : []), ring.slice(0, 3), ring.slice(4).reverse(), ring.slice(2, 5)].map(geometry => ({ type: 'way', role: 'outer', geometry })) });
+  const run = (tags, parts) => F.masses({ elements: [church(tags, true), ...parts] }, site, 200, { heritage: [{ id: 'Q1', x: 45, y: 20, height: 172.5, name: 'Bazilika', kind: 'church' }] });
+  // Stacked parts count more than once: 30 × 40 m five times over is 1.7 times the outline, and leaves two thirds of it open.
+  const stack = [170, 150, 130, 110, 100].map((h, i) => part(10 + i, 30, 0, 30, 40, { height: '' + h })), ms = run({}, stack), body = ms.filter(b => !b.part), ar = b => Math.abs(F.signedArea(b.outer));
+  const pillar = body.find(b => ar(b) < 5), rest = body.filter(b => b !== pillar);
+  ok(body.length === 3 && pillar.height < 20 && rest.every(b => near(ar(b), 1200, 20) && b.est === 'landmark rule' && b.height >= 20 && b.height <= 32) && new Set(ms.map(b => b.gid)).size > 2,
+    `a church outline in three ways: one body around its towers (${rest.map(b => Math.round(ar(b)) + ' m², ' + Math.round(b.height) + ' m').join('; ')}), its pillar ${pillar && pillar.height} m, nothing at the 172.5 m of its tower`);
+  const tall = run({ height: '172' }, stack).filter(b => !b.part && ar(b) > 5), low = run({ height: '24' }, stack).filter(b => !b.part && ar(b) > 5);
+  ok(tall.every(b => b.height <= 32 && !b.known) && low.every(b => b.height === 24 && b.known), 'a mapped height that is the tower\'s does not lift the body of the church; a lower one is its own and is kept');
+  const full = run({}, [part(20, 0, 0, 70, 40, { height: '60' })]);
+  ok(full.filter(b => !b.part).length === 1 && full.find(b => !b.part).height < 20, 'parts that cover most of the outline draw the church alone, and its Wikidata height goes nowhere else');
+  const no = F.masses({ elements: [{ type: 'way', id: 30, tags: { 'building:part': 'no', height: '310', 'roof:shape': 'pyramidal' }, geometry: g(0, 0, 60, 60) }, { type: 'way', id: 31, tags: { building: 'commercial', 'building:part': 'no', height: '20' }, geometry: g(80, 0, 20, 20) }, part(32, 0, 0, 30, 60, { height: '252' })] }, site, 200);
+  ok(no.length === 2 && !no.some(b => b.height === 310), 'building:part=no adds no volume of its own; a building with that tag stays a building');
+}

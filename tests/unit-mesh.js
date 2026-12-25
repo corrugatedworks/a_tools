@@ -77,6 +77,12 @@ ok(near(vol(t), 800 * 6, 0.01) && !open(t), 'courtyard building is closed, hole 
   ok(rib.lod2 && !open(solid(rib)) && near(top(rib), 155, 1e-6) && solid(rib).flat().filter(p => near(p[2], 155, 1e-6)).every(p => near(p[0], 4 / 3, 1e-6) && near(p[1], 1, 1e-6)), 'a thin triangular rib rises to one point over its centre, closed');
   const hi = mk({ 'building:part': 'yes', height: '30', min_height: '25', 'roof:height': '20', 'roof:shape': 'gabled' }, 30); F.roofs([hi]);
   ok(hi.lod2 && !open(solid(hi)) && Math.min(...solid(hi).flat().filter(p => p[2] > 0.05).map(p => p[2])) > 25, 'a roof taller than a high part leaves its walls above the part\'s floor (no solid turned inside out)');
+  // The glass facets of a tower (the Shard): a slope with a mapped direction lies over a triangle or a notched outline too,
+  // from the ground to its tip; without a direction a notched outline keeps its flat top. The direction may be a compass point.
+  const facet = (outer, tags) => { const m = mk({ 'building:part': 'yes', height: '252', 'roof:height': '252', 'roof:shape': 'skillion', ...tags }, 252, outer); F.roofs([m]); return m; };
+  const tri = [[0, 0], [20, 0], [10, 20]], hook = [[0, 0], [20, 0], [20, 6], [8, 6], [8, 20], [0, 20]], fa = facet(tri, { 'roof:direction': '180' }), fb = facet(hook, { 'roof:direction': 'S' }), fc = facet(hook, {});
+  ok([fa, fb].every(m => m.lod2 && !open(solid(m)) && near(top(m), 252, 1e-6) && solid(m).flat().filter(p => near(p[2], 252, 1e-6)).every(p => near(p[1], 20, 1e-6)) && near(Math.min(...solid(m).flat().filter(p => p[2] > 0.05).map(p => p[2])), 2.5, 1e-6)) && !fc.lod2,
+    'glass facets: a slope with a direction leans from 2.5 m to the 252 m tip over a triangle and a notched outline, closed; without a direction the notched one stays flat');
   const notch = mk({ building: 'yes', height: '30', 'roof:height': '12', 'roof:shape': 'pyramidal' }, 30, [[0, 0], [10, 0], [10, 4], [6, 4], [6, 2], [4, 2], [4, 6], [10, 6], [10, 10], [0, 10]]); F.roofs([notch]);
   ok(!notch.lod2 && near(notch.z1, 18 + 4, 1e-6), `a mapped pyramid on a notched outline: a flat top at ${notch.z1} m (eaves 18 m + a third of 12 m)`);
   const hs = mk({ building: 'house' }, 6.5), ap = mk({ building: 'apartments' }, 6.5), big = mk({ building: 'house' }, 24);
