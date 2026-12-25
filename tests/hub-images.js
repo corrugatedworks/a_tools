@@ -80,10 +80,10 @@ async function siteModel(b, place, size, dark) {
 const JOBS = {
   async urban(b) {
     const p = await open(b, 'tools/urban-map/index.html', KADIKOY);
-    await p.click('#scale [data-s="2000"]'); await p.click('#run');
+    await p.click('#run');
     await until(p, () => typeof data !== 'undefined' && data && !document.getElementById('run').disabled);
-    const r = await p.evaluate(() => ({ svg: sheetSvg('landuse'), w: PAGE.w, A: PAGE.A, blk: PAGE.blocks[0] }));
-    await sheetPart(b, r.svg, r.w, 'urban', [r.A.x, r.A.y, r.blk.x - r.A.x - 2, r.A.h]);
+    const r = await p.evaluate(() => ({ svg: sheetSvg('landuse'), w: PAGE.w, A: PAGE.A }));
+    await sheetPart(b, r.svg, r.w, 'urban', [r.A.x, r.A.y, r.A.w, r.A.h]);
     await p.context().close();
   },
   async climate(b) {

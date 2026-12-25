@@ -719,5 +719,5 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
   return { n, guessed: g };
 }
 
-window.ATFabric = { underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { joinRings, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();
