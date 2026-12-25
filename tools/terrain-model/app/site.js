@@ -1,5 +1,5 @@
 // Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
-import { app, ic, msg, narrow } from './frame.js';
+import { app, clearMsg, ic, msg, narrow } from './frame.js';
 import { areaText, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
 import { PLACES } from './places.js';
@@ -41,6 +41,23 @@ pick.zoomControl.setPosition('bottomright');
   setTimeout(ready, 12000);
   $('q').disabled = false; $('go').disabled = false; hint(); }
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#b8452c', fillOpacity: 1 }).addTo(pick);
+// The background of the map: the drawn map, or a satellite picture of the whole world without clouds. It is read only when
+// it is asked for: no key, CC BY 4.0 (the 2016 edition; most later ones are not free for every use). A pixel is 10 m, so
+// there are no tiles closer than zoom 14, and the map steps back to where the picture is still clear.
+const drawn = []; pick.eachLayer(l => { if (l instanceof L.TileLayer) drawn.push(l); });
+let picture = null;
+seg('mapKind', v => {
+  if (v !== 'sat') { clearMsg('sat'); if (picture) picture.remove(); drawn.forEach(l => l.addTo(pick)); return; }
+  if (!picture) {
+    let got = 0; picture = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', { maxZoom: 21, maxNativeZoom: 14,
+      attribution: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://maps.eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>' });
+    picture.on('tileload', () => { got++; });
+    picture.on('tileerror', () => { if (got || !pick.hasLayer(picture)) return; document.querySelector('#mapKind [data-v="map"]').click(); msg('The satellite picture did not answer.', 'The drawn map is back. Try the picture again in a minute.', { warn: 1, id: 'sat' }); });
+  }
+  if (pick.hasLayer(picture)) return;
+  picture.addTo(pick); drawn.forEach(l => l.remove()); if (!drawing && pick.getZoom() > 15) { fitMap(); pick.setZoom(15, { animate: false }); }
+  msg('The satellite picture is from 2016.', 'It shows the land, the water and the towns, but it is not sharp enough for single houses.', { ic: 'info', id: 'sat' });
+});
 // The area that will be built: a dashed outline in the accent colour with a light fill.
 const areaInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#e07a5c' : '#b8452c';
 export const square = L.polygon([[0, 0], [0, 1], [1, 0]], { color: areaInk(), weight: 2.5, fill: true, fillOpacity: 0.09, dashArray: '9 7' }).addTo(pick);

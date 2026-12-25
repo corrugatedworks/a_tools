@@ -66,5 +66,16 @@ module.exports = async browser => {
     await p.reload(); ok(lost && !safe && /\.atools-terrain$/.test(dl.suggestedFilename()) && p.asked === 1, `Site Model asks before the page is left with a changed height, and not after the project was saved (${dl.suggestedFilename()}, asked ${p.asked}) ${warn}`);
     await p.close();
   }
+  // 8c. The satellite picture behind the map: it comes with its credit, the drawn map comes back, and when it does not
+  //     answer the drawn map comes back by itself with a message.
+  {
+    const p = await open(), see = () => p.evaluate(() => ({ sat: document.querySelectorAll('#pick img[src*="s2cloudless_3857/"]').length, map: document.querySelectorAll('#pick img[src*="openstreetmap"]').length, credit: document.querySelector('#pick .leaflet-control-attribution').innerText, on: document.querySelector('#mapKind .on').dataset.v, msg: document.getElementById('msg').innerText, at: document.getElementById('where').textContent }));
+    const a = await see(); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(600); const gone = await see();
+    await p.route(/s2cloudless_3857\//, r => r.fulfill({ path: DEM, contentType: 'image/png' })); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(600); const sat = await see();
+    await p.click('#mapKind [data-v="map"]'); await p.waitForTimeout(300); const back = await see();
+    ok(a.on === 'map' && !a.sat && gone.on === 'map' && !gone.sat && /did not answer/.test(gone.msg) && sat.on === 'sat' && sat.sat > 0 && !sat.map && /EOX/.test(sat.credit) && /CC BY 4\.0/.test(sat.credit) && /2016/.test(sat.msg) && back.on === 'map' && !back.sat && /OpenStreetMap/.test(back.credit) && !/EOX/.test(back.credit) && back.at === a.at,
+      `Site Model, satellite picture behind the map: ${sat.sat} tiles with the credit "${sat.credit.trim()}"; without an answer the drawn map comes back and a message says so; the place stays (${back.at})`);
+    await p.close();
+  }
   await ctx.close();
 };
