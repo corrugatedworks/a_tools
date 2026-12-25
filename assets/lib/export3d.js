@@ -485,7 +485,7 @@ function writeIfc(X, { file = 'site.ifc' } = {}) {
 // ---------- GeoTIFF: one float32 band, rows from the north, EPSG:4326 ----------
 function geotiff(data, w, h, west, north, dLng, dLat, nodata = -9999) {
   const tags = [], extra = [];
-  const ascii = 'a_tools terrain model\0', nod = String(nodata) + '\0';
+  const ascii = 'a_tools Site Model\0', nod = String(nodata) + '\0';
   const dataOff = 8, dataLen = w * h * 4;
   // Layout: header, pixel data (one strip), then extra arrays, then the IFD.
   let off = dataOff + dataLen;

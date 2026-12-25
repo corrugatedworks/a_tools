@@ -258,6 +258,19 @@ function sizeMarks() {
   // furthest to the left, and are left out when the model is seen from above. Where two numbers would meet, one goes.
   const v = camera.position.clone().sub(controls.target).normalize(), [rx, ry] = [-v.y, v.x], flat = v.z > 0.97, ns = flat || v.y < 0.05 ? 'S' : 'N', ew = flat || v.x < 0.05 ? 'W' : 'E', left = ['NW', 'NE', 'SE', 'SW'].reduce((a, b) => { const f = c => (c[1] === 'E' ? rx : -rx) + (c[0] === 'N' ? ry : -ry); return f(b) < f(a) - 1e-3 ? b : a; }), on = new Set([ns, ew, flat ? '' : left]);
   parts.frame.children.forEach(o => { const { at, on: s } = o.userData; o.visible = !hide && on.has(s) && !(at && ((at === left && !flat && phone()) || (at === ns + ew && s === ew))); if (o.isSprite) o.scale.set(k * o.userData.aspect, k, 1); });
+  clearMarks();
+}
+// Seen at a flat angle, as under Section, the numbers of one side run into each other: of two that would meet on the screen
+// only one stays, and the numbers at the ends of the sides go first.
+function clearMarks() {
+  const W = renderer.domElement.clientWidth, H = renderer.domElement.clientHeight, high = MARK_PX * 1.5, kept = [], v = new THREE.Vector3();
+  camera.updateMatrixWorld(); parts.frame.updateMatrixWorld();
+  parts.frame.children.filter(o => o.isSprite && o.visible).sort((a, b) => !a.userData.at - !b.userData.at).forEach(o => {
+    o.getWorldPosition(v).project(camera);
+    // The letters fill the middle of the picture of a number: 12 of 64 px are left free at each side, more above and below.
+    const w = high * o.userData.aspect, x = (v.x + 1) / 2 * W - o.center.x * w, y = (1 - v.y) / 2 * H - (1 - o.center.y) * high, box = [x + high * 0.19 - 3, y + high * 0.2, x + w - high * 0.19 + 3, y + high * 0.8];
+    if (kept.some(q => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) o.visible = false; else kept.push(box);
+  });
 }
 // ---------- Sun ----------
 export const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);

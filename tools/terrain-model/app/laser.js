@@ -522,9 +522,11 @@ function placeNotes(blocks, p) {
 }
 // The names in the view: each at the top of its landmark.
 function nameMarks(blocks, top) {
-  const names = M.laserNames = [], seen = new Set();   // two buildings of one name carry it once
-  landmarksIn(blocks).forEach(xs => {
-    const text = landmarkName(xs[0]), big = xs.reduce((a, x) => (x.areaMm > a.areaMm ? x : a)); if (text !== KIND[xs[0].kind] && seen.size === seen.add(text).size) return; names.push({ name: text, tier: text === KIND[xs[0].kind] ? 3 : 2, at: [big.c[0], big.c[1], top(big) + big.h], box: [...frameOf(xs, 0), Math.min(...xs.map(top)), Math.max(...xs.map(x => top(x) + x.h))] });
+  // Every name stands once, also "Castle walls" for the many stretches of a wall: at the largest landmark that carries it.
+  const names = M.laserNames = [], by = new Map(), size = xs => xs.reduce((a, x) => a + x.areaMm, 0);
+  landmarksIn(blocks).forEach(xs => { const n = landmarkName(xs[0]), was = by.get(n); if (!was || size(xs) > size(was)) by.set(n, xs); });
+  by.forEach((xs, text) => {
+    const big = xs.reduce((a, x) => (x.areaMm > a.areaMm ? x : a)); names.push({ name: text, tier: text === KIND[xs[0].kind] ? 3 : 2, at: [big.c[0], big.c[1], top(big) + big.h], box: [...frameOf(xs, 0), Math.min(...xs.map(top)), Math.max(...xs.map(x => top(x) + x.h))] });
   });
 }
 // The pieces of the laser-cut buildings (blocks), each footprint as many times as it has layers. Every piece carries
