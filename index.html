@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://cdn.jsdelivr.net https://gc.zgo.at; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>a_tools · Open Data Site Analysis</title>
-<meta name="description" content="Free tools that show architects, planners and students what is on a site and around it, from open data, in the browser.">
+<meta name="description" content="Free tools that turn open data into 3D models, drawings and analyses of any site, in your browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..700&family=Schibsted+Grotesk:wght@500..800&display=swap">
 <link rel="stylesheet" href="assets/atools.css">
@@ -19,7 +19,7 @@
 <main class="hub">
   <div class="h-wrap h-head">
     <h1>Open Data Site Analysis</h1>
-    <p class="h-soft">These free tools show architects, planners and students what is on a site and around it. They work in the browser and need no account.</p>
+    <p class="h-soft">These free tools turn open data into 3D models, drawings and analyses of any site, in your browser.</p>
   </div>
 
   <div class="h-wrap"><section class="h-site" aria-labelledby="hSite">
@@ -35,25 +35,24 @@
       <h3>What you can make from the model</h3>
       <div role="group" aria-label="What you can make from the model">
         <button type="button" class="h-out on" data-out="model" aria-pressed="true"><img class="h-light" src="assets/hub/site-model-small.webp" alt="" width="76" height="60" loading="lazy"><img class="h-dark" src="assets/hub/site-model-dark-small.webp" alt="" width="76" height="60" loading="lazy"><b>3D model</b><small>Rhino, SketchUp, CAD, BIM</small></button>
-        <button type="button" class="h-out" data-out="plan" aria-pressed="false"><img src="assets/hub/site-plan-small.webp" alt="" width="76" height="60"><b>Drawings</b><small>.pdf .svg .png</small></button>
-        <button type="button" class="h-out" data-out="laser" aria-pressed="false"><img class="h-light" src="assets/hub/site-laser-small.webp" alt="" width="76" height="60" loading="lazy"><img class="h-dark" src="assets/hub/site-laser-dark-small.webp" alt="" width="76" height="60" loading="lazy"><b>Laser cutter</b><small>.dxf .lbrn2 .pdf .svg</small></button>
-        <button type="button" class="h-out" data-out="print" aria-pressed="false"><img class="h-light" src="assets/hub/site-print-small.webp" alt="" width="76" height="60" loading="lazy"><img class="h-dark" src="assets/hub/site-print-dark-small.webp" alt="" width="76" height="60" loading="lazy"><b>3D print</b><small>.3mf .stl</small></button>
+        <button type="button" class="h-out" data-out="plan" aria-pressed="false"><img src="assets/hub/site-plan-small.webp" alt="" width="76" height="60"><b>Drawings</b><small>Plan, section, isometric</small></button>
+        <button type="button" class="h-out" data-out="laser" aria-pressed="false"><img class="h-light" src="assets/hub/site-laser-small.webp" alt="" width="76" height="60" loading="lazy"><img class="h-dark" src="assets/hub/site-laser-dark-small.webp" alt="" width="76" height="60" loading="lazy"><b>Laser cutter</b><small>Ground and buildings</small></button>
+        <button type="button" class="h-out" data-out="print" aria-pressed="false"><img class="h-light" src="assets/hub/site-print-small.webp" alt="" width="76" height="60" loading="lazy"><img class="h-dark" src="assets/hub/site-print-dark-small.webp" alt="" width="76" height="60" loading="lazy"><b>3D print</b><small>One or several colours</small></button>
         <button type="button" class="h-out" data-out="maps" aria-pressed="false"><img class="h-light" src="assets/hub/site-maps-small.webp" alt="" width="76" height="60" loading="lazy"><img class="h-dark" src="assets/hub/site-maps-dark-small.webp" alt="" width="76" height="60" loading="lazy"><b>Maps</b><small>QGIS, Google Earth</small></button>
       </div>
     </div>
-    <div class="h-cap"><span id="hSay" aria-live="polite">The model opens in Rhino, SketchUp, AutoCAD, Revit, Archicad and Blender.</span><small>The pictures show Mardin, a square of 500 m. © OpenStreetMap contributors, Copernicus</small></div>
+    <div class="h-cap"><span id="hSay" aria-live="polite">Export the model as .3dm, .dae, .dxf, .ifc, .glb or .obj.</span><small>The pictures show Mardin, a square of 500 m. © OpenStreetMap contributors, Copernicus</small></div>
   </section></div>
 
   <section class="h-wrap h-tools">
-    <h2>Other tools</h2>
-    <p class="h-soft">These are smaller tools for single tasks.</p>
+    <h2>Analyses</h2>
     <div class="h-cols">
-      <div><h3>Surroundings</h3>
+      <div><h3>Context</h3>
       <a class="htool" href="tools/urban-map/index.html"><img src="assets/hub/urban.jpg" alt="" width="88" height="66" loading="lazy"><div><b>Urban Analysis</b><span>See the uses, the streets and the green areas on maps drawn to scale.</span></div></a>
       <a class="htool" href="tools/walkability/index.html"><img src="assets/hub/walk.jpg" alt="" width="88" height="66" loading="lazy"><div><b>Walkability</b><span>See what people can reach on foot in 5, 10 and 15 minutes.</span></div></a>
       <a class="htool" href="tools/climate/index.html"><img src="assets/hub/climate.jpg" alt="" width="88" height="66" loading="lazy"><div><b>Climate</b><span>See the temperature, the rain, the wind and the sun over a year.</span></div></a>
       </div>
-      <div><h3>Plot</h3>
+      <div><h3>Site</h3>
       <a class="htool" href="tools/sun-study/index.html"><img src="assets/hub/sun.jpg" alt="" width="88" height="66" loading="lazy"><div><b>Sun Study</b><span>See the shadows and the hours of sun around a building.</span></div></a>
       <a class="htool" href="tools/zoning/index.html"><img src="assets/hub/zoning.jpg" alt="" width="88" height="66" loading="lazy"><div><b>Zoning</b><span>Enter the rules of the plot and see how much can be built.</span></div></a>
       <a class="htool" href="tools/site-section/index.html"><img src="assets/hub/section.jpg" alt="" width="88" height="66" loading="lazy"><div><b>Site Section</b><span>Cut through the ground and the buildings along a line.</span></div></a>
@@ -67,8 +66,8 @@
   </section>
 
   <section class="h-base"><div class="h-wrap h-two">
-    <div><h2>Where the data comes from</h2><p>The ground comes from Copernicus, the buildings and streets from OpenStreetMap and Overture, and the satellite pictures from Sentinel-2. Many building heights are estimates. The report in Site Model says how good the data is at your place.</p><a class="h-link" href="sources.html">See all data sources</a></div>
-    <div><h2>Tell us what to improve</h2><p>a_tools is still being tested with architects, planners and students. Write to us if something is wrong or missing.</p><button type="button" class="h-link" data-feedback>Send feedback</button></div>
+    <div><h2>Open Data Sources</h2><p>The ground comes from Copernicus, the buildings and streets from OpenStreetMap and Overture, and the satellite pictures from Sentinel-2. Many building heights are estimates. The report in Site Model says how good the data is at your place.</p><a class="h-link" href="sources.html">See all data sources</a></div>
+    <div><h2>Tell me what to improve</h2><p>a_tools is still being tested. Write to me about what you needed and could not do here, and what was missing or did not work.</p><button type="button" class="h-link" data-feedback>Send feedback</button></div>
   </div></section>
 </main>
 <footer class="h-foot"><div class="h-wrap">a_tools, © 2026 Utku Coşkuner</div></footer>

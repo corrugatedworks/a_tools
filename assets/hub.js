@@ -1,12 +1,12 @@
 // The hub: the block of the Site Model shows what is made from one model. A button brings its picture and its sentence.
-// Pictures: assets/hub/site-<output>.webp and -dark.webp, made by tests/hub-images.js (which prints the numbers of the plates).
+// Pictures: assets/hub/site-<output>.webp and -dark.webp, made by tests/hub-images.js.
 {
   const SAY = {
-    model: 'The model opens in Rhino, SketchUp, AutoCAD, Revit, Archicad and Blender.',
-    plan: 'Plans, sections and isometric views are drawn to scale, from A4 to A0.',
-    laser: 'At 1:1000 this site is 38 plates of 5 mm, on 18 sheets of 70 × 100 cm.',
-    print: 'At 1:5000 this site is a print of 10 × 10 cm.',
-    maps: 'The slope, the heights and the outlines open in QGIS and Google Earth.'
+    model: 'Export the model as .3dm, .dae, .dxf, .ifc, .glb or .obj.',
+    plan: 'Export drawings to scale, from A4 to A0, as .pdf, .svg or .png.',
+    laser: 'Export laser cutting files that are nearly ready to cut, as .dxf, .lbrn2, .pdf or .svg.',
+    print: 'Export a print in several colours as .3mf, or in one colour as .stl.',
+    maps: 'Export the elevation, slope, contours, buildings, roads, water, trees, land cover and flood areas as map layers, in .geojson, .shp, .tif, .kmz or .kml.'
   };
   const ALT = { model: '3D model of the old town of Mardin on its slope', plan: 'Line plan of the same part of Mardin', laser: 'The same site built from laser cut plates', print: 'The same site as a 3D print', maps: 'The same site with the slope of the ground in colour' };
   const pics = document.getElementById('hPics'), say = document.getElementById('hSay'), outs = [...document.querySelectorAll('.h-out')];

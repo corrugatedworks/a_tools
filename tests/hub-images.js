@@ -78,8 +78,7 @@ const JOBS = {
     await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(1500);
     await shot(p.locator('#map'), 'walk'); await p.context().close();
   },
-  // The block of the Site Model: one place, the five things made from it, in light and dark. The numbers of the laser page
-  // are printed: the sentence about the plates in assets/hub.js follows them.
+  // The block of the Site Model: one place, the five things made from it, in light and dark.
   async site(b) {
     for (const dark of [false, true]) {
       const p = await open(b, 'tools/terrain-model/index.html', MARDIN, { w: 2000, h: 1250, dpr: 1, dark }), ev = (f, a) => p.evaluate(f, a);
@@ -94,7 +93,7 @@ const JOBS = {
       await ev(() => { TM.job('export'); TM.setProg('print'); }); await keep('print', 3000);
       await ev(() => { const t = document.getElementById('lThick'); t.value = 5; for (const e of ['input', 'change']) t.dispatchEvent(new Event(e, { bubbles: true })); TM.setProg('laser'); });
       await p.waitForTimeout(3000); await until(p, () => !document.querySelector('dialog[open]') && /\d+\s*plates/.test(document.getElementById('lInfo').textContent) && !/…/.test(document.getElementById('lInfo').textContent));
-      console.log('  laser:', (await ev(() => document.getElementById('lInfo').innerText)).replace(/\s+/g, ' ').slice(0, 70)); await keep('laser', 2000);
+      await keep('laser', 2000);
       await p.context().close();
     }
   },
