@@ -251,11 +251,14 @@ const VIEW_IDS = ['mapOn', 'under', 'glOver', 'satSrc', 'slrSel', 'cInt', 'vx', 
 const snap = () => ({ ids: Object.fromEntries(VIEW_IDS.map(id => { const e = $(id); return [id, e.type === 'checkbox' ? e.checked : e.value]; })), segs: Object.fromEntries(VIEW_SEGS.map(id => [id, segVal(id)])), sun: sunUsed, ci: ciMore });
 const DEFAULT_VIEW = snap();
 const camAt = () => ({ p: camera.position.clone(), t: controls.target.clone(), z: camera.zoom, dirty });
+// Is the model to be drawn anew? Not for the hour of the sun, the place of the section or the heights (built above).
+const redraws = (a, b) => a.segs.style !== b.segs.style || VIEW_IDS.some(id => !['sunTime', 'secPos', 'vx'].includes(id) && a.ids[id] !== b.ids[id]);
 function restore(s, cam) {
   if ($('measureBtn').classList.contains('on')) $('measureBtn').click(); select(null);
+  const was = snap();
   const vx = $('vx').value !== s.ids.vx; VIEW_IDS.forEach(id => { const e = $(id); if (e.disabled && id !== 'sShadow') return; if (e.type === 'checkbox') { if (e.checked !== s.ids[id]) { e.checked = s.ids[id]; e.dispatchEvent(new Event('change', { bubbles: true })); } } else e.value = s.ids[id]; });
   VIEW_SEGS.forEach(id => id === 'sunDay' ? setDay(s.segs[id]) : press(id, s.segs[id])); useSun(s.sun); ciMore = s.ci;
-  if (vx) buildScene(); repaint(); updateSun(); glDraw();
+  if (vx) buildScene(); if (redraws(was, snap())) repaint(); updateSun(); glDraw();
   if (cam) { go(cam.p, cam.t, cam.z); if (cam.dirty) touched(); } else fit(DIR0);
   sync(); queueHash();
 }

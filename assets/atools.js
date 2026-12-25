@@ -286,7 +286,7 @@
       maxZoom: 21, maxNativeZoom: 19, className: 'atools-tiles',
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
-    L.control.scale({ metric: true, imperial: false }).addTo(map);
+    L.control.scale({ metric: true, imperial: false, maxWidth: 160 }).addTo(map);
     // A small map in the tool panel opens full size over the drawing area: at the start (opts.start) and from its ⤢ button.
     const box = map.getContainer();
     if (box.closest('.panel')) {

@@ -42,8 +42,11 @@ module.exports = async ({ ctx, p }) => {
     const cv = await (await p.$('#stage canvas')).boundingBox(), px1 = await labPx();
     await p.mouse.move(cv.x + cv.width / 2, cv.y + cv.height / 2); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(120); }
     await p.waitForTimeout(300); const px2 = await labPx();
-    await p.evaluate(() => document.getElementById('viewAll').click()); await p.waitForTimeout(700);
-    await p.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6); await p.waitForTimeout(500);
+    await p.evaluate(() => document.getElementById('viewAll').click());
+    // The click has to find the view at rest and nothing over it, and its note comes a moment later.
+    await p.waitForFunction(() => { const c = TM.camera, now = [...c.position.toArray(), ...TM.controls.target.toArray(), c.zoom].join(), still = now === window.camWas; window.camWas = now; return still && document.getElementById('busy').hidden; }, null, { polling: 250, timeout: 30000 });
+    await p.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6);
+    await p.waitForFunction(() => { const e = document.getElementById('vInfo'); return !e.hidden && e.innerText.trim(); }, null, { timeout: 30000 }).catch(() => {});
     const info = await p.evaluate(() => !document.getElementById('vInfo').hidden && document.getElementById('vInfo').innerText);
     await p.click('#measureBtn'); await p.mouse.click(cv.x + cv.width * 0.4, cv.y + cv.height * 0.6); await p.waitForTimeout(150); await p.mouse.click(cv.x + cv.width * 0.6, cv.y + cv.height * 0.5); await p.waitForTimeout(300);
     await p.evaluate(() => { TM.M.places = TM.M.places.filter(q => !/^(Place|Outside) \d/.test(q.name)); TM.requestRender(); });
