@@ -79,6 +79,7 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 .hub .h-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent); }
 .h-link:hover { text-decoration: underline; }
 .h-foot { background: var(--surface-2); padding-bottom: 28px; font-size: 14px; color: var(--ink-2); }
+.h-foot p { margin: 4px 0 0; }
 
 @media (max-width: 1180px) {
   .h-intro { left: 28px; width: 300px; }
