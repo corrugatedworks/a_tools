@@ -1,20 +1,19 @@
 // Site Model: the section drawn to scale, where the cut stands in the view. The list of parts is in ../app.js.
-import './drawing.js';   // first, so that the parts run in the order of ../app.js
+import { BUILT, fifth, hotHouses, planNames, planParts, sheetSty, TREE_INK } from './drawing.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, segVal } from './site.js';
-import { CUT, cutLine, extents, inCut } from './area.js';
-import { coverClause, ownCredit } from './build.js';
-import { sty } from './paint.js';
+import { contours, CUT, cutLine, extents, inCut } from './area.js';
+import { contourInterval, coverClause, ownCredit } from './build.js';
 import { buildingTris, VX } from './view.js';
 
 // The cut runs along u and is looked at from the front; d is the distance behind it. An east–west cut looks north, a
 // north–south cut looks east, as in the view, where the part behind the cut stays.
-function frameOf() {
-  const ew = segVal('secDir') === 'ew', half = M.half, c = +$('secPos').value * half * 0.98, [w, e, s, n] = extents(half);
-  return ew ? { ew, c, u: p => -p[1], d: p => p[0] - c, at: (u, d) => [c + d, -u], u0: -n, u1: -s, deep: e - c, ends: ['N', 'S'], look: 'east', name: 'north–south' }
-    : { ew, c, u: p => p[0], d: p => p[1] - c, at: (u, d) => [u, c + d], u0: w, u1: e, deep: n - c, ends: ['W', 'E'], look: 'north', name: 'east–west' };
+function frameOf(dir = segVal('secDir'), pos = +$('secPos').value) {
+  const ew = dir === 'ew', half = M.half, c = pos * half * 0.98, [w, e, s, n] = extents(half);
+  return ew ? { ew, c, u: p => -p[1], d: p => p[0] - c, at: (u, d) => [c + d, -u], u0: -n, u1: -s, deep: e - c, far: c - w, ends: ['N', 'S'], look: 'east', name: 'north–south' }
+    : { ew, c, u: p => p[0], d: p => p[1] - c, at: (u, d) => [u, c + d], u0: w, u1: e, deep: n - c, far: c - s, ends: ['W', 'E'], look: 'north', name: 'east–west' };
 }
 const FOOT = 0.03;   // the ground shown under the lowest point of the cut, as a share of the width
-const heights = F => { const vx = VX(); let lo = Infinity, hi = M.T.max * vx; const n = 200; for (let i = 0; i <= n; i++) { const p = F.at(F.u0 + (F.u1 - F.u0) * i / n, 0); if (inCut(...p)) lo = Math.min(lo, ATTerrain.at(M.T, p[0], p[1]) * vx); } if (lo === Infinity) lo = M.T.min * vx; M.buildings.forEach(b => { if (F.d(b.outer[0]) > -30) hi = Math.max(hi, b.z0 * vx + b.z1 - b.z0); }); const w = F.u1 - F.u0; return [lo - Math.max(3, FOOT * w), hi]; };
+const heights = (F, vx = VX()) => { let lo = Infinity, hi = M.T.max * vx; const n = 200; for (let i = 0; i <= n; i++) { const p = F.at(F.u0 + (F.u1 - F.u0) * i / n, 0); if (inCut(...p)) lo = Math.min(lo, ATTerrain.at(M.T, p[0], p[1]) * vx); } if (lo === Infinity) lo = M.T.min * vx; M.buildings.forEach(b => { if (F.d(b.outer[0]) > -30) hi = Math.max(hi, b.z0 * vx + b.z1 - b.z0); }); const w = F.u1 - F.u0; return [lo - Math.max(3, FOOT * w), hi]; };
 // The size of the drawing in metres: its width, and its height with the levels.
 export function sectionSize() { const F = frameOf(), [lo, hi] = heights(F); return [F.u1 - F.u0, hi - lo]; }
 
@@ -47,15 +46,44 @@ function cutLoops(tris, F) {
   for (const [s, l] of next) while (l.length) { const r = [pts.get(s)]; let k = l.pop(), n = 0; while (k !== s && n++ < 5000) { r.push(pts.get(k)); const m = next.get(k); if (!m || !m.length) break; k = m.pop(); } if (r.length > 1) res.push(r); }
   return res;
 }
+// The parts of a building that the cut goes through, as loops of [u, z].
+function cutParts(b, F, vx) {
+  const ds = b.outer.map(F.d); if (Math.max(...ds) <= 0 || Math.min(...ds) >= 0) return [];
+  const z0 = b.z0 * vx, z1 = z0 + b.z1 - b.z0, lift = M.zRef * vx; let l = b.lod2 ? cutLoops([...buildingTris(b, vx)], F) : [];
+  if (!l.length || l.some(r => r.length < 3)) l = spans(b, F).map(([p, q]) => [[p, z0 - lift], [q, z0 - lift], [q, z1 - lift], [p, z1 - lift]]);
+  return l.map(r => r.map(([u, z]) => [u, z + lift]));
+}
+// The ground along a line at a distance d behind the cut: its pieces inside the area, as [[u, z, place], …].
+const groundAt = (F, d, st, vx) => cutLine([F.at(F.u0, d), F.at(F.u1, d)]).map(([a, b]) => { const ua = F.u(a), ub = F.u(b), n = Math.max(1, Math.ceil(Math.abs(ub - ua) / st)); return Array.from({ length: n + 1 }, (_, i) => { const p = lerp(a, b, i / n); return [F.u(p), ATTerrain.at(M.T, p[0], p[1]) * vx, p]; }); });
+// The height of each building over its cut, on the roof: the widest first, where there is room for the number.
+function roofNumbers(cut, X, Y) {
+  const by = new Map(); cut.forEach(({ b, r }) => { if (b.bridge || b.merlon) return; const g = b.grp || b, us = r.map(p => +X(p[0])), o = by.get(g) || by.set(g, { x0: Infinity, x1: -Infinity, y: Infinity, all: b.grp ? b.grp.pieces : [b] }).get(g); o.x0 = Math.min(o.x0, ...us); o.x1 = Math.max(o.x1, ...us); o.y = Math.min(o.y, ...r.map(p => +Y(p[1]))); });
+  const l = [...by.values()], set = []; let s = '';
+  l.slice().sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0)).forEach(o => {
+    const c = (o.x0 + o.x1) / 2, h = Math.max(...o.all.map(b => b.z1)) - Math.min(...o.all.map(b => b.z0)); if (o.x1 - o.x0 < 2.4 || h < 1 || set.some(v => Math.abs(v - c) < 13)) return;
+    set.push(c); const y = Math.min(...l.filter(q => q.x1 > c - 5 && q.x0 < c + 5).map(q => q.y));   // over the neighbours too
+    s += `<path d="M${c.toFixed(2)},${(y - 2.4).toFixed(2)}V${(o.y - 0.4).toFixed(2)}"/><text x="${c.toFixed(2)}" y="${(y - 3.2).toFixed(2)}" text-anchor="middle" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" paint-order="stroke">${Math.round(h)} m</text>`;
+  });
+  return s;
+}
+// The plan over the section, as wide as it and turned the same way, with the line of the cut (in the middle, if the
+// area reaches as far). h: its height in mm.
+const LETTERS = 17, FOOTER = 8, STRIP = 40;   // mm: between the plan and the section, under the section, the lowest plan
+function planStrip(F, mm, ox, y0, h, W) {
+  const d0 = Math.min(F.deep - h / mm, Math.max(-F.far, -h / mm / 2)), w = W * mm, at = p => [ox + (F.u(p) - F.u0) * mm, y0 + h - (F.d(p) - d0) * mm], st = sheetSty(), ci = contourInterval() || M.interval;
+  const keep = r => { let a = Infinity, b = -Infinity; for (const p of r) { const d = F.d(p); if (d < a) a = d; if (d > b) b = d; } return b > d0 && a < d0 + h / mm; }, part = planParts(at, mm, st, keep), yc = (y0 + h + d0 * mm).toFixed(2), box = `x="${ox.toFixed(2)}" y="${y0.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}"`, g = (body, a = '') => `<g ${a}>${body}</g>`;
+  return `<defs><clipPath id="strip"><rect ${box}/></clipPath>${CUT ? `<clipPath id="stripArea"><path d="${part.d(CUT)}Z"/></clipPath>` : ''}</defs><g clip-path="url(#strip)">` + g(`<rect ${box} fill="${st.ground}"/>` + part.cover() + part.water() + part.contours(contours(M.Tx, ci), fifth(ci)) + part.roads() + g(part.trees(), TREE_INK) + g(part.buildings(hotHouses()), `fill="${BUILT}"`), CUT ? 'clip-path="url(#stripArea)"' : '') +
+    `<path d="M${ox.toFixed(2)},${yc}h${w.toFixed(2)}" stroke="#ffffff" stroke-width="1.8"/><path d="M${ox.toFixed(2)},${yc}h${w.toFixed(2)}" stroke="#111111" stroke-width="0.7" stroke-dasharray="6 1.5 1 1.5"/>` + g(planNames(at, ox, y0, w, h), 'stroke-linejoin="round" stroke-linecap="round"') + (CUT ? `<path d="${part.d(CUT)}Z" fill="none" stroke="#1b1b19" stroke-width="0.35"/>` : '') + `</g><rect ${box} fill="none" stroke="#1b1b19" stroke-width="0.3"/>`;
+}
 const mix = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
 
 export function sectionSvg() {
-  const [pw, ph] = ATSheet.size($('pPaper').value, $('pOrient').value), scale = +$('pScale').value, mm = 1000 / scale, vx = VX(), T = M.T, F = frameOf(), [lo, hi] = heights(F), W = F.u1 - F.u0, poche = segVal('style') === 'sat' ? '#3b3934' : sty().section;
-  const A = ATSheet.area(pw, ph, { legend: true }), ox = A.x + (A.w - W * mm) / 2, oy = A.y + (A.h + (hi - lo) * mm) / 2, X = u => (ox + (u - F.u0) * mm).toFixed(2), Y = z => (oy - (z - lo) * mm).toFixed(2);
+  const [pw, ph] = ATSheet.size($('pPaper').value, $('pOrient').value), scale = +$('pScale').value, mm = 1000 / scale, vx = VX(), T = M.T, F = frameOf(), [lo, hi] = heights(F), W = F.u1 - F.u0, ink0 = '#1b1b19';
+  const A = ATSheet.area(pw, ph, { legend: true }), ox = A.x + (A.w - W * mm) / 2, tall = (hi - lo) * mm, room = Math.min((F.deep + F.far) * mm, A.h - tall - LETTERS - FOOTER), hs = room >= STRIP ? room : 0;
+  const oy = hs ? A.y + (A.h - hs - LETTERS - tall - FOOTER) / 2 + hs + LETTERS + tall : A.y + (A.h + tall) / 2, X = u => (ox + (u - F.u0) * mm).toFixed(2), Y = z => (oy - (z - lo) * mm).toFixed(2);
   const path = (r, close = true) => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('') + (close ? 'Z' : ''), layer = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
   const ink = d => { const t = Math.min(1, Math.max(0, d / Math.max(1, F.deep))); return `stroke="${mix('#2b2a27', '#aaa69d', Math.sqrt(t))}" stroke-width="${(0.2 - 0.12 * Math.sqrt(t)).toFixed(2)}"`; };
-  // The ground along a line at a distance d behind the cut: its pieces inside the area, as [[u, z], …].
-  const st = Math.max(T.step, W / 400), ground = d => cutLine([F.at(F.u0, d), F.at(F.u1, d)]).map(([a, b]) => { const ua = F.u(a), ub = F.u(b), n = Math.max(1, Math.ceil(Math.abs(ub - ua) / st)); return Array.from({ length: n + 1 }, (_, i) => { const p = lerp(a, b, i / n); return [F.u(p), ATTerrain.at(T, p[0], p[1]) * vx, p]; }); });
+  const st = Math.max(T.step, W / 400), ground = d => groundAt(F, d, st, vx);
   const fill = g => path([...g, [g[g.length - 1][0], lo], [g[0][0], lo]]);
   // Everything behind the cut, from the back to the front: slices of the ground (they hide what stands lower behind
   // them), the walls of the buildings that face the eye, buildings with a roof shape as a whole, and trees.
@@ -65,7 +93,7 @@ export function sectionSvg() {
   if ($('sBuild').checked) M.buildings.forEach(b => { try {
     const ds = b.outer.map(F.d), dmin = Math.min(...ds), dmax = Math.max(...ds); if (dmax <= 0) return;
     const z0 = b.z0 * vx, z1 = z0 + b.z1 - b.z0, lift = M.zRef * vx;
-    if (dmin < 0) { const tris = [...buildingTris(b, vx)]; let l = b.lod2 ? cutLoops(tris, F) : []; if (!l.length || l.some(r => r.length < 3)) l = spans(b, F).map(([p, q]) => [[p, z0 - lift], [q, z0 - lift], [q, z1 - lift], [p, z1 - lift]]); l.forEach(r => cut.push(r.map(([u, z]) => [u, z + lift]))); }
+    if (dmin < 0) cutParts(b, F, vx).forEach(r => cut.push({ b, r }));
     if (b.lod2) { const tris = buildingTris(b, vx).map(t => t.map(p => [p[0], p[1], p[2] + lift])), seen = tris.map(t => behind(t, F.d)).filter(Boolean).map(r => r.map(p => [F.u(p), p[2]])), d = Math.max(0.01, ds.reduce((a, v) => a + Math.max(0, v), 0) / ds.length);
       items.push([d, `<path d="${union(seen).map(r => path(r)).join('')}" ${ink(d)}/>${creases(tris, F).filter(([p, q]) => F.d(p) > 0 && F.d(q) > 0).map(l => `<path d="${path(l.map(p => [F.u(p), p[2]]), false)}" ${ink(d)}/>`).join('')}`]); return; }
     const foot = b.lift != null ? z0 + b.lift : z0, R = b.outer, n = R.length;
@@ -91,12 +119,27 @@ export function sectionSvg() {
   s += layer('Sheet', title(pw, ph, scale, F, vx, lev));
   s += layer('Levels', levels.map(z => `<path d="M${X(F.u0)},${Y(z * vx)}H${X(F.u1)}" stroke-dasharray="1.2 1.2"/><path d="M${X(F.u0)},${Y(z * vx)}h-2M${X(F.u1)},${Y(z * vx)}h2"/><text x="${(+X(F.u0) - 3).toFixed(2)}" y="${(+Y(z * vx) + 0.75).toFixed(2)}" text-anchor="end" stroke="none">${z} m</text>`).join(''), 'stroke="#a8a398" stroke-width="0.1" fill="#4a4945" font-size="2.2"');
   s += layer('Behind the cut', (sky.length > 1 ? `<path d="${fill(sky)}" stroke="#aaa69d" stroke-width="0.1"/>` : '') + items.map(i => i[1]).join(''), 'fill="#ffffff" stroke-linejoin="round" stroke-linecap="round"');
-  s += layer('Water', wat.map(r => (r.some(q => q[1] < -0.3) ? `<path d="${path([...r, [r[r.length - 1][0], 0], [r[0][0], 0]])}" fill="#bcd3e0" stroke="none"/>` : `<path d="${path(r, false)}" fill="none" stroke="#4f8fb8" stroke-width="1.1"/>`)).join(''));
-  s += layer('Cut ground', line.map(g => `<path d="${fill(g)}"/>`).join(''), `fill="${poche}" stroke="${poche}" stroke-width="0.35" stroke-linejoin="round"`);
-  s += layer('Cut buildings', cut.map(r => `<path d="${path(r)}"/>`).join(''), `fill="${poche}" stroke="${poche}" stroke-width="0.35" stroke-linejoin="round"`);
-  s += layer('Metres', foot.map(v => `<path d="M${X(F.u0 + v)},${Y(lo)}v2"/><text x="${X(F.u0 + v)}" y="${(+Y(lo) + 5).toFixed(2)}" text-anchor="middle" stroke="none">${v}</text>`).join('') + [F.u0, F.u1].map((u, i) => `<text x="${X(u)}" y="${(+Y(hi) - 4).toFixed(2)}" text-anchor="middle" stroke="none" font-size="4" font-weight="700">${F.ends[i]}</text>`).join(''), 'stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"');
+  s += layer('Water', wat.map(r => (r.some(q => q[1] < -0.3) ? `<path d="${path([...r, [r[r.length - 1][0], 0], [r[0][0], 0]])}" fill="#bcd3e0" stroke="none"/>` : `<path d="${path(r, false)}" transform="translate(0 -0.7)" fill="none" stroke="#4f8fb8" stroke-width="0.9"/>`)).join(''));
+  s += layer('Cut ground', HATCH('hatch', 1.6) + line.map(g => `<path d="${fill(g)}" fill="url(#hatch)" stroke-width="0.25"/><path d="${path(g, false)}" fill="none" stroke-width="0.7"/>`).join(''), `stroke="${ink0}" stroke-linejoin="round" stroke-linecap="round"`);
+  s += layer('Cut buildings', cut.map(c => `<path d="${path(c.r)}"/>`).join(''), `fill="${ink0}" stroke="${ink0}" stroke-width="0.35" stroke-linejoin="round"`);
+  s += layer('Heights of the buildings', roofNumbers(cut, X, Y), `stroke="${ink0}" stroke-width="0.2" fill="${ink0}" font-size="3" font-weight="600"`);
+  s += layer('Metres', foot.map(v => `<path d="M${X(F.u0 + v)},${Y(lo)}v2"/><text x="${X(F.u0 + v)}" y="${(+Y(lo) + 5).toFixed(2)}" text-anchor="middle" stroke="none">${v}</text>`).join('') + [F.u0, F.u1].map((u, i) => `<text x="${X(u)}" y="${(+Y(hi) - 7.5).toFixed(2)}" text-anchor="middle" stroke="none" font-size="4" font-weight="700">${F.ends[i]}</text>`).join(''), 'stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"');
+  if (hs) s += layer('Plan with the cut', planStrip(F, mm, ox, oy - tall - LETTERS - hs, hs, W));
   return s + '</svg>\n';
 }
+// The section of the report: through the middle of the area from west to east, true to scale, or with the heights drawn
+// larger on flat ground (times). Behind it stand the buildings of the next 15 % of the depth, as plain outlines.
+export function miniSection() {
+  const F = frameOf('ns', 0), W = F.u1 - F.u0, st = Math.max(M.T.step, W / 200), line = groundAt(F, 0, st, 1).filter(g => g.length > 1); if (!line.length) return null;
+  const zs = line.flatMap(g => g.map(q => q[1])), low = Math.min(...zs), high = Math.max(...zs), cut = [], back = [];
+  M.buildings.forEach(b => { if (b.bridge) return; const ds = b.outer.map(F.d), a = Math.min(...ds), e = Math.max(...ds); if (e <= 0 || a > 0.15 * W) return; if (a < 0) { cutParts(b, F, 1).forEach(r => cut.push(r)); return; } const us = b.outer.map(F.u); back.push([a, Math.min(...us), Math.max(...us), b.z0, b.z1]); });
+  const top = Math.max(high, ...cut.flatMap(r => r.map(p => p[1])), ...back.map(q => q[4])), times = [1, 2, 3, 5, 10].find(v => (top - low) * v >= 0.07 * W) || 10, mm = 300 / W, foot = 14, H = (top - low) * times * mm + foot + 3;
+  const P = ([u, z]) => `${((u - F.u0) * mm).toFixed(1)},${(H - foot - (z - low) * times * mm).toFixed(1)}`, path = (r, end = 'Z') => 'M' + r.map(P).join('L') + end, close = g => path(g, `L${P(g[g.length - 1]).split(',')[0]},${H}L${P(g[0]).split(',')[0]},${H}Z`);
+  const svg = `<svg viewBox="0 0 300 ${H.toFixed(1)}" role="img" aria-label="Section of the ground from west to east">${HATCH('hatchR', 4, 'var(--s2)', 'var(--i2)', 0.5)}<g fill="var(--s2)" stroke="var(--i2)" stroke-width="0.4" stroke-opacity="0.7">${back.sort((a, b) => b[0] - a[0]).slice(-600).map(([, a, b, z0, z1]) => `<path d="${path([[a, z0], [a, z1], [b, z1], [b, z0]])}"/>`).join('')}</g>${line.map(g => `<path d="${close(g)}" fill="url(#hatchR)"/><path d="${path(g, '')}" fill="none" stroke="var(--ink)" stroke-width="1.4" stroke-linejoin="round"/>`).join('')}<path d="${cut.map(r => path(r)).join('')}" fill="var(--ink)"/></svg>`;
+  return { svg, low, high, times, cut: cut.length };
+}
+// The hatch of the cut ground: fine lines at 45 degrees on a light tone.
+const HATCH = (id, d, paper = '#ece6da', line = '#8f8674', w = 0.22) => `<defs><pattern id="${id}" width="${d}" height="${d}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${d}" height="${d}" fill="${paper}" stroke="none"/><path d="M0 0V${d}" stroke="${line}" stroke-width="${w}"/></pattern></defs>`;
 // Where the cut passes through the outline of a building: pairs along u.
 function spans(b, F) {
   const x = []; [b.outer, ...b.holes].forEach(r => r.forEach((p, i) => { const q = r[(i + 1) % r.length], a = F.d(p), c = F.d(q); if ((a > 0) !== (c > 0)) x.push(F.u(lerp(p, q, a / (a - c)))); }));
@@ -109,5 +152,5 @@ function title(pw, ph, scale, F, vx, lev) {
   const legend = `<path d="${ring(sq)}" fill="#ffffff" stroke="#1b1b19" stroke-width="0.25"/><path d="${M.buildings.map(x => ring(x.outer)).join('')}" fill="#8d877b"/><path d="M${pa}L${pb}${tip(pa)}${tip(pb)}" fill="none" stroke="#c8553d" stroke-width="0.6"/><text y="65" font-size="2.7">The cut, seen towards the ${F.look}</text>`;
   const src = [`Elevation: ${M.T.src}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)}` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, ownCredit(), coverClause()].filter(Boolean).join('; ');
   return ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · section', title: M.site.name || 'Site', subtitle: `Section ${F.name}, seen towards the ${F.look}.${vx === 1 ? '' : ` The ground is raised × ${vx}, the buildings are not.`}`, site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, north: false,
-    legend, legendW: 80, legendH: 68, paper: '#ffffff', notes: [`Heights are in metres above the sea, with a line every ${lev} m.`, `The numbers under the drawing are metres from the ${{ W: 'west', N: 'north' }[F.ends[0]]} end.`], sources: src + '. Made with a_tools.' }).svg.replace(/^<svg[^>]*>/, '');
+    legend, legendW: 80, legendH: 68, paper: '#ffffff', notes: [`Heights are in metres above the sea, with a line every ${lev} m.`, `The numbers under the drawing are metres from the ${{ W: 'west', N: 'north' }[F.ends[0]]} end.`, 'The numbers over the buildings are their heights.'], sources: src + '. Made with a_tools.' }).svg.replace(/^<svg[^>]*>/, '');
 }

@@ -290,7 +290,7 @@ function satImage(src = $('satSrc').value) {
   if (src === 'satlas') {
     if (M.satlas && M.satlas.rgb) return M.satlas;
     if (!M.satlas) { const m0 = M; m0.satlas = { loading: true }; $('status').textContent = 'Loading the Satlas 2.5 m image…';
-      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Small details can be wrong, so check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; if (coarse) noPic('The satellite picture of 2.5 m', e); else msg('The satellite picture could not be loaded.', 'Atlas shows its map colours instead.', { warn: 1, id: 'nopic' }); }).then(() => { if (M === m0) { repaint(); report(); } }); }
+      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Small details can be wrong, so check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; noPic('The satellite picture of 2.5 m', e); }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
   if (src === 'eox') {
     if (M.eox && M.eox.rgb) return M.eox;

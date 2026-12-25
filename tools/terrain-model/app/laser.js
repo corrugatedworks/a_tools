@@ -17,7 +17,7 @@ import { barUi, laserOn } from './layout.js';
 // Three kinds of sheets, each in its own material: the ground plates, the base plate (when it is another material) and
 // the buildings (laser-cut layers, wood blocks or none; 3D printed ones go to an .stl).
 // Plates and blocks are drawn in these tones in the exploded preview; no material is chosen, only thicknesses.
-const TONE = { water: '#3d7fae', plates: ['#d8c29b', '#e6d4b2'], base: ['#c49f73'], blocks: ['#fbfaf7'], wood: ['#c9a676'] };
+const TONE = { water: '#3d7fae', plates: ['#d8c29b', '#e6d4b2'], base: ['#c49f73'], blocks: ['#fbfaf7'], wood: ['#c9a676'], mark: '#d9532c' };
 var hollowT = null;   // the plan of a hollowed plate waits until the settings stop changing (var: laserInfo may run before this line)
 // A sheet select: 'W×H' in mm or 'custom' with its two fields (id + W, id + H).
 export function sheetWH(id) {
@@ -405,16 +405,23 @@ export function explode() {
     if (p.make !== 'off' && $('lExpBld').checked) {
       // A block stands on top of its plate and rises to its true height. Cut as a hole, the piece that fell out is back
       // in the hole under it, so the block is drawn from the bottom of the hole.
-      const B = [], BP = [];
-      L.blocks.forEach(x => { const top = (L.base + (x.plate + 1) * L.stepM - M.zRef) * vx + x.plate * gap, z0 = x.hole ? top - L.stepM * vx : top, z1 = top + Math.max(0.5, x.h + x.foot * L.stepM * vx); try { [...ATModel.walls([x.ring], z0, z1), ...ATModel.cap([x.ring], z1, true)].forEach(t => t.forEach(q => (x.print ? BP : B).push(q[0], q[1], q[2]))); } catch (e) {} });
-      add(B, p.make === 'wood' ? TONE.wood[0] : TONE.blocks[0]); add(BP, '#8fb8de');
-      nameFrames(L.blocks, x => (L.base + (x.plate + 1) * L.stepM - M.zRef) * vx + x.plate * gap, p, gr);
+      const B = [], BP = [], LB = [], LP = [];   // the landmarks (L…) apart: they take the colour of landmarks
+      L.blocks.forEach(x => { const top = (L.base + (x.plate + 1) * L.stepM - M.zRef) * vx + x.plate * gap, z0 = x.hole ? top - L.stepM * vx : top, z1 = top + Math.max(0.5, x.h + x.foot * L.stepM * vx); try { [...ATModel.walls([x.ring], z0, z1), ...ATModel.cap([x.ring], z1, true)].forEach(t => t.forEach(q => (x.kind ? (x.print ? LP : LB) : x.print ? BP : B).push(q[0], q[1], q[2]))); } catch (e) {} });
+      const plain = p.make === 'wood' ? TONE.wood[0] : TONE.blocks[0], printed = '#8fb8de';
+      add(B, plain); add(BP, printed); [[LB, plain], [LP, printed]].forEach(([l, c]) => { if (!l.length) return; add(l, c); gr.children[gr.children.length - 1].userData.plain = c; });
+      nameMarks(L.blocks, x => (L.base + (x.plate + 1) * L.stepM - M.zRef) * vx + x.plate * gap);
     }
-    parts.plates = gr; world.add(gr);
+    parts.plates = gr; world.add(gr); marks();
   }
   if (laserOn()) barUi(); requestRender();
 }
 $('lExplode').addEventListener('change', explode);
+// The landmarks in the view: coloured and named (labels.js, plateNames), or like the other buildings.
+function marks() {
+  $('lMarkRow').hidden = !(M.laserNames || []).length; if (!parts.plates) return;
+  parts.plates.children.forEach(o => { if (o.userData.plain) o.material.color.set($('lMarks').checked ? TONE.mark : o.userData.plain); }); requestRender();
+}
+$('lMarks').addEventListener('change', () => { if (M) marks(); });
 let gapT = null; $('lGap').addEventListener('input', () => { clearTimeout(gapT); gapT = setTimeout(explode, 120); });
 ['lScale', 'lThick', 'lVx', 'lBld', 'lSheet', 'lRoad', 'lHollow', 'lRim', 'lMake', 'lBase', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lThinB', 'lThinW'].forEach(id => $(id).addEventListener('change', () => { if ($('lExplode').checked) explode(); }));
 // Buildings for the laser: numbered from the north-west corner row by row, footprint at the scale, height at the
@@ -507,21 +514,18 @@ function wallBlocks(p) {
   });
   M.wallBlocks = { key, list }; return list;
 }
-// Rectangles with the names of the landmarks where they stand: on the model in millimetres for the files, and in the view.
+// Rectangles with the names of the landmarks where they stand, on the model in millimetres, for the files.
 function landmarksIn(blocks) { const by = new Map(); blocks.forEach(x => { if (!x.kind) return; const g = x.b.grp || x.b; (by.get(g) || by.set(g, []).get(g)).push(x); }); return [...by.values()]; }
 const frameOf = (xs, pad) => { const r = xs.flatMap(x => x.ring), X = r.map(q => q[0]), Y = r.map(q => q[1]); return [Math.min(...X) - pad, Math.min(...Y) - pad, Math.max(...X) + pad, Math.max(...Y) + pad]; };
 function placeNotes(blocks, p) {
   const at = onPlate(p); return landmarksIn(blocks).map(xs => { const f = frameOf(xs, 2 / p.mm), [x, y] = at([f[0], f[1]]), [x1, y1] = at([f[2], f[3]]); return { x, y, w: Math.max(12, x1 - x), h: y1 - y + 5, text: landmarkName(xs[0]) }; });
 }
-function nameFrames(blocks, top, p, group) {
-  const P = [], names = M.laserNames = [];
+// The names in the view: each at the top of its landmark.
+function nameMarks(blocks, top) {
+  const names = M.laserNames = [], seen = new Set();   // two buildings of one name carry it once
   landmarksIn(blocks).forEach(xs => {
-    const pad = 2 / p.mm, f = frameOf(xs, pad), z = Math.max(...xs.map(top)) + 0.6 / p.mm, c = [[f[0], f[1]], [f[2], f[1]], [f[2], f[3]], [f[0], f[3]]];
-    c.forEach((a, i) => { const b = c[(i + 1) % 4]; P.push(a[0], a[1], z, b[0], b[1], z); });
-    const text = landmarkName(xs[0]); names.push({ name: text, tier: text === KIND[xs[0].kind] ? 3 : 2, at: [(f[0] + f[2]) / 2, (f[1] + f[3]) / 2, Math.max(...xs.map(x => top(x) + x.h))] });
+    const text = landmarkName(xs[0]), big = xs.reduce((a, x) => (x.areaMm > a.areaMm ? x : a)); if (text !== KIND[xs[0].kind] && seen.size === seen.add(text).size) return; names.push({ name: text, tier: text === KIND[xs[0].kind] ? 3 : 2, at: [big.c[0], big.c[1], top(big) + big.h], box: [...frameOf(xs, 0), Math.min(...xs.map(top)), Math.max(...xs.map(x => top(x) + x.h))] });
   });
-  if (!P.length) return;
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true })); ln.renderOrder = 9; ln.name = 'names'; group.add(ln);
 }
 // The pieces of the laser-cut buildings (blocks), each footprint as many times as it has layers. Every piece carries
 // its number engraved inside its outline (the first one also the count, ×6, or a wood block its height in mm), so no

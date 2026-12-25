@@ -103,7 +103,9 @@ module.exports = async ({ p, satlasHits }) => {
     const maps = await p.evaluate(async () => { const out = {}; for (const k of ['tri', 'tpi', 'curv', 'flood', 'basins', 'slr', 'slope']) { const s = document.getElementById('mapOn'); s.value = k; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 120)); out[k] = document.getElementById('legend').children.length + (document.getElementById('legTitle').textContent ? 1 : 0); } const A = TM.M.A; out.basinCount = A.basins.length; out.hand = A.hand.length === TM.M.T.z.length; return out; });
     ok(['tri', 'tpi', 'curv', 'flood', 'basins', 'slr'].every(k => maps[k] >= 2) && maps.basinCount >= 1 && maps.hand, `Site Model: analysis maps draw with legends ${JSON.stringify(maps)}`);
     for (const v of ['iso', 'plan', 'section', 'persp']) await p.evaluate(x => document.querySelector(`#view button[data-v="${x}"]`).click(), v);
-    for (const v of ['atlas', 'ink', 'sat', 'clay']) await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v);
+    const looks = [], legendNow = () => p.evaluate(async () => { await new Promise(r => setTimeout(r, 250)); return { edges: TM.parts.lines.visible && TM.parts.lines.children.length === 3, ramp: [...document.querySelectorAll('#legend i')].map(i => i.style.background).join() }; });
+    looks.push(await legendNow()); for (const v of ['atlas', 'ink', 'sat', 'clay']) { await p.evaluate(x => document.querySelector(`#style button[data-v="${x}"]`).click(), v); looks.push(await legendNow()); }
+    ok(looks.map(l => +l.edges).join('') === '11101' && looks[0].ramp && looks[4].ramp === looks[0].ramp && looks[2].ramp !== looks[0].ramp, `Site Model: thin edges on Clay, Atlas and Linework, and the map on Clay has the same colours after a change of style ${JSON.stringify(looks)}`);
     ok(!p.errs.length, `Site Model: views and styles switch without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     // The frame after the build: the four steps, the layer pictures, the viewer's mouse and the dark view.
     const ui = await p.evaluate(async () => {

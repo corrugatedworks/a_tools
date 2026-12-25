@@ -54,18 +54,18 @@ module.exports = async browser => {
     ok(/pin/.test(g0.c) && /(Ground, [\d.-]+ m above the sea|The sea)/.test(g0.t) && /Elevation: /.test(g0.t) && Math.hypot(g1.x - g0.x, g1.y - g0.y) > 3 && m0.t === 'Now click the second point.' && /m on the plan/.test(m1.t) && /Slope \d+ %, [\d.]+ m (up|down)/.test(m1.t),
       `Site Model notes: the ground under a click with the value of the map (${g0.t.replace(/\n+/g, ' | ')}), the note moves with its point; Measure: ${m1.t.replace(/\n+/g, ' | ')}`);
   }
-  // 9e. The report: what matters says what the numbers say, the bars, people (its source is offline here: Retry), your parcel.
+  // 9e. The report: the figures at the top, the highlights say what the numbers say, the bars, people (its source is offline here: Retry), your parcel.
   {
     const r = await p.evaluate(async () => {
       const M = TM.M, $ = id => document.getElementById(id), T = id => $(id).textContent, b = M.buildings.find(TM.editable), again = () => { TM.setHeight(b, (b.height || 5) + 1); return [...document.querySelectorAll('#matters b')].map(e => e.textContent); };
-      document.querySelector('[data-job="report"]').click(); const keep = [M.rep.classes, M.rep.aspects, M.site.lat], out = { bars: [...document.querySelectorAll('#slopeBars div')].map(d => d.lastElementChild.textContent), sum: Math.round(100 * M.rep.classes.reduce((a, v) => a + v, 0)), nums: T('nums'), more: T('numsMore'), people: T('context'), retry: !!$('context').querySelector('button'), dq: document.querySelectorAll('#dq .dq-row .dq-pill').length };
+      document.querySelector('[data-job="report"]').click(); const keep = [M.rep.classes, M.rep.aspects, M.site.lat], out = { bars: [...document.querySelectorAll('#slopeBars div')].map(d => d.lastElementChild.textContent), sum: Math.round(100 * M.rep.classes.reduce((a, v) => a + v, 0)), nums: T('nums'), more: T('numsMore'), people: T('context'), retry: !!$('context').querySelector('button'), dq: document.querySelectorAll('#dq .dq-row .dq-pill').length, figs: [...document.querySelectorAll('.fig h3')].map(e => e.textContent), drawn: document.querySelectorAll('#figCut svg path').length, cover: document.querySelectorAll('#figCover .cov i').length, sun: !!document.querySelector('#figSun .sunp path'), bad: /NaN|undefined/.test(document.querySelector('#figCut').innerHTML + $('figSun').innerHTML) };
       const S8 = k => { const a = new Array(9).fill(0.05); a[k] = 0.6; return a; };
       M.rep.classes = [0.1, 0.1, 0.1, 0.1, 0.6]; M.rep.aspects = S8(4); out.steep = again(); out.south = T('matters'); M.site.lat = -M.site.lat; out.flip = (again(), T('matters')); M.site.lat = keep[2];
       M.rep.classes = [0.9, 0.1, 0, 0, 0]; M.rep.aspects = [0, 0, 0, 0, 0, 0, 0, 0, 1]; out.flat = again(); [M.rep.classes, M.rep.aspects] = keep;
       M.parcel = { area: 1234, ring: [] }; again(); out.parcel = T('nums'); M.parcel = null; M.people = { square: 4633, near: 40 }; again(); out.folk = T('nums'); TM.resetEdits(); document.querySelector('[data-job="explore"]').click(); return out;
     });
-    ok(r.bars.length === 5 && r.bars.every(t => /^\d+ %$/.test(t)) && Math.abs(r.sum - 100) <= 1 && /Buildings/.test(r.nums) && /Average slope/.test(r.more) && r.dq >= 6 && /could not be loaded/.test(r.people) && r.retry && r.steep.includes('The ground is very steep.') && /mostly south\..*good for winter sun/.test(r.south) && /mostly south\..*little sun in winter/.test(r.flip) && r.flat.includes('The ground is almost flat.') && !r.flat.some(t => /slopes face/.test(t)) && /m²Your parcel/.test(r.parcel) && /4,600People in the square/.test(r.folk) && /Under 100People within 1 km/.test(r.folk),
-      `Site Model report: what matters follows the ground, the sun and the side of the world, people with Retry, the parcel ${JSON.stringify(r)}`);
+    ok(r.bars.length === 5 && r.bars.every(t => /^\d+ %$/.test(t)) && Math.abs(r.sum - 100) <= 1 && /Buildings/.test(r.nums) && /Average slope/.test(r.more) && r.dq >= 6 && r.figs[0] === 'The ground, west to east' && r.figs.at(-1) === 'Sun and wind' && r.drawn > 3 && r.sun && !r.bad && (!r.cover || r.figs[1] === 'Ground cover') && /could not be loaded/.test(r.people) && r.retry && r.steep.includes('The ground is very steep.') && /mostly south\..*good for winter sun/.test(r.south) && /mostly south\..*little sun in winter/.test(r.flip) && r.flat.includes('The ground is almost flat.') && !r.flat.some(t => /slopes face/.test(t)) && /m²Your parcel/.test(r.parcel) && /4,600People in the square/.test(r.folk) && /Under 100People within 1 km/.test(r.folk),
+      `Site Model report: the figures, the highlights follow the ground, the sun and the side of the world, people with Retry, the parcel ${JSON.stringify(r)}`);
   }
   // 9f. Export: the size said before a download is close to the size of the file; the plan on its paper; changed heights.
   {
@@ -76,7 +76,7 @@ module.exports = async browser => {
       TM.setProg('plan'); await W(50); const t = () => $('planNote').textContent; out.plan = [t()]; for (const v of ['A4', 'A1']) { document.querySelector(`[data-for="pPaper"] [data-v="${v}"]`).click(); await W(50); out.plan.push(t()); } document.querySelector('[data-for="pPaper"] [data-v="A2"]').click(); URL.createObjectURL = O; TM.setProg(null); document.querySelector('[data-job="explore"]').click(); return out;
     });
     const near = ([t, named, mb]) => named && (/under/.test(t) ? mb < 1.3 : (v => v < 2 * mb && v > mb / 2)(+t.match(/\d+/)[0]));
-    ok(r.plain && r.note === 'The files have the height you changed on 1 building.' && [r.obj, r.glb, r.dae, r.dxf].every(near) && /^25 × 25 cm.*1:2000\D.*A2/.test(r.plan[0]) && /A4/.test(r.plan[1]) && /^50 × 50 cm.*1:1000\D.*A1/.test(r.plan[2]),
+    ok(r.plain && r.note === 'The files have the height you changed on 1 building.' && [r.obj, r.glb, r.dae, r.dxf].every(near) && /^25 × 25 cm.*1:2000\D.*A3/.test(r.plan[0]) && /A4/.test(r.plan[1]) && /^50 × 50 cm.*1:1000\D.*A1/.test(r.plan[2]),
       `Site Model export: the size said before the download, the plan on its paper, the note on changed heights ${JSON.stringify(r)}`);
   }
   // 9d. On a phone the card opens in the panel, with a way back.

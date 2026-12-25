@@ -323,15 +323,20 @@ $('sunPlay').addEventListener('click', () => {
   playing = requestAnimationFrame(stepF); playUi();
 });
 // Wind rose of the chosen season: eight petals, length by frequency, colour by mean speed.
-export function drawRose() {
-  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<p class="soft">The wind data could not be loaded. Build the model again to retry.</p>' : ''; return; }
-  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ['#b7d3d6', '#8cb9be', '#5f9aa1', '#3a777f', '#1d525a'][Math.min(4, Math.floor(v / 1.5))], c = 80;
+export function roseSvg(season) {
+  if (!M || !M.wind) return '';
+  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths(season, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ['#b7d3d6', '#8cb9be', '#5f9aa1', '#3a777f', '#1d525a'][Math.min(4, Math.floor(v / 1.5))], c = 80;
   const at = (r, d) => `${(c + r * Math.sin(d * rad)).toFixed(1)} ${(c - r * Math.cos(d * rad)).toFixed(1)}`;
   let svg = `<svg viewBox="0 0 160 160" role="img" aria-label="Wind rose"><circle cx="80" cy="80" r="62" fill="none" stroke="#dcd8cf"/><circle cx="80" cy="80" r="31" fill="none" stroke="#dcd8cf"/>`;
   R.freq.forEach((f, k) => { if (f <= 0) return; const r = 5 + 57 * f / mx; svg += `<path d="M80 80L${at(r, k * 45 - 19)}A${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${at(r, k * 45 + 19)}Z" fill="${col(R.speed[k])}" stroke="#ffffff" stroke-width="0.8"/>`; });
   svg += ['N', 'E', 'S', 'W'].map((t, k) => `<text x="${80 + 72 * Math.sin(k * Math.PI / 2)}" y="${85 - 72 * Math.cos(k * Math.PI / 2)}" font-size="13" text-anchor="middle" fill="#6d6a63">${t}</text>`).join('') + '</svg>';
+  return svg;
+}
+export function drawRose() {
+  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<p class="soft">The wind data could not be loaded. Build the model again to retry.</p>' : ''; return; }
+  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat));
   const top = R.freq.indexOf(Math.max(...R.freq)), mean = R.freq.reduce((a, f, k) => a + f * R.speed[k], 0) / Math.max(1e-6, R.freq.reduce((a, f) => a + f, 0)), when = { summer: `in the summer of ${M.wind.year}`, equinox: `in the spring and autumn of ${M.wind.year}`, winter: `in the winter of ${M.wind.year}`, year: `of ${M.wind.year}` }[$('season').value];
-  el.innerHTML = svg + `<div><b>The wind comes mostly from the ${DIR8[top]}.</b><p class="soft">That is ${Math.round(100 * R.freq[top])} % of the hours ${when}. It blows ${mean.toFixed(1)} m/s on average and is calm for ${Math.round(100 * R.calm)} % of the time. Longer petals mean more frequent wind. Darker colours mean stronger wind.</p></div>`;
+  el.innerHTML = roseSvg($('season').value) + `<div><b>The wind comes mostly from the ${DIR8[top]}.</b><p class="soft">That is ${Math.round(100 * R.freq[top])} % of the hours ${when}. It blows ${mean.toFixed(1)} m/s on average and is calm for ${Math.round(100 * R.calm)} % of the time. Longer petals mean more frequent wind. Darker colours mean stronger wind.</p></div>`;
 }
 // The names' anchors: the ground under each place, read again on every draw (the list can change).
 function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }
