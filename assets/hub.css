@@ -117,3 +117,28 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
   .h-base .h-two { grid-template-columns: minmax(0, 1fr); gap: 24px; }
 }
 @media (prefers-reduced-motion: reduce) { .h-pics img { transition: none; } }
+
+/* The first screen on a computer: the card of the Site Model takes the height that is left, so that "Analyses" and the upper
+   half of its first tools are in sight too. --k is 0 on a screen 650 px high and 300 px from 950 px on; the sizes grow with it.
+   --rest is everything above and below the picture that has to be in sight with it. */
+@media (min-width: 821px) {
+  .hub { --k: clamp(0px, 100vh - 650px, 300px); --rest: calc(422px + var(--k) * .42); }
+  .h-head { padding-top: calc(14px + var(--k) * .05); padding-bottom: calc(14px + var(--k) * .04); }
+  .h-head h1 { font-size: min(4.6vw, 40px + var(--k) * .067); }
+  .h-head p { margin-top: calc(4px + var(--k) * .02); font-size: calc(16px + var(--k) * .0067); }
+  .h-stage { overflow: hidden; height: clamp(230px, 100vh - var(--rest), 540px); }
+  .h-pics { inset: -2% 0 -2% 32%; }
+  .h-intro h2 { font-size: calc(32px + var(--k) * .04); }
+  .hub .h-intro p { margin: calc(6px + var(--k) * .013) 0 calc(14px + var(--k) * .027); font-size: calc(15px + var(--k) * .0067); }
+  .h-open { min-height: 44px; }
+  .hub .h-out { min-height: calc(62px + var(--k) * .06); padding-top: 6px; padding-bottom: 6px; }
+  .h-out img { justify-self: center; width: calc(61px + var(--k) * .05); height: calc(48px + var(--k) * .04); }
+  .h-out small { text-wrap: balance; }
+  .h-cap { min-height: 50px; padding-top: 4px; padding-bottom: 4px; }
+  .h-tools { padding-top: calc(18px + var(--k) * .073); }
+  .h-tools > h2 { font-size: calc(30px + var(--k) * .033); }
+  .h-cols { margin-top: calc(10px + var(--k) * .04); }
+  .h-cols h3 { padding-bottom: 8px; }
+  .h-cols .htool:first-of-type { padding-top: 12px; }
+}
+@media (min-width: 1181px) { .hub .h-out { grid-template-columns: calc(61px + var(--k) * .05) minmax(0, 1fr); } }
