@@ -86,4 +86,10 @@ module.exports = async browser => {
       `Site Model, Place on a phone of ${width} × ${height}: the map has ${a.map} % of the screen, after the build ${b.map} %; hidden: "${a.seen}${b.seen}"; satellite credit "${s.text}", ${s.credit} px, whole behind the i; note gone by itself (${later.notes}); sheet ${a.sheet} px, pulled up ${up && up.sheet} ${errs.join(' ')}`);
     await ctx.close();
   }
+  // 12z2. The legend of a map stands under Change location, on a wide screen and on a phone.
+  {
+    const { ctx, errs, open, built } = await place(browser), p = await open(), out = []; await p.click('#build'); await built(p); await p.evaluate(() => document.querySelector('#glList [data-k="elev"]').click());
+    for (const [width, height] of [[1366, 900], [1000, 700], [393, 660], [734, 340]]) { await p.setViewportSize({ width, height }); await p.waitForTimeout(300); out.push(await p.evaluate(() => { const a = document.getElementById('chgPlace').getBoundingClientRect(), b = document.getElementById('legBox').getBoundingClientRect(); return a.height > 0 && b.height > 0 ? Math.round(b.top - a.bottom) : null; })); }
+    ok(out.every(d => d !== null && d >= 4 && d <= 30) && !errs.length, `Site Model: the legend stands under Change location at four screen sizes (${out.join(', ')} px between them) ${errs.join(' ')}`); await ctx.close();
+  }
 };
