@@ -38,5 +38,7 @@ export const PLACES = [
   ['giza', 'Giza Pyramids', 29.9758, 31.1317, 'Three pyramids with their temples and cemeteries, built between about 2600 and 2500 BC at the edge of the desert. Look at their size against the houses of the city beside them.',
     W('Giza_pyramid_complex'), 'Robster1983', ZERO, F('Giza-pyramids.JPG')],
   ['mont-saint-michel', 'Mont-Saint-Michel', 48.6361, -1.5115, 'A tidal island of 7 hectares, about a kilometre off the coast, with an abbey and a village of 23 people. Look at how the buildings climb the rock.',
-    W('Mont-Saint-Michel'), 'Giladtop', CC('by-sa/4.0'), F('Mont Saint Michel at sunset, April 2025.jpg')]
+    W('Mont-Saint-Michel'), 'Giladtop', CC('by-sa/4.0'), F('Mont Saint Michel at sunset, April 2025.jpg')],
+  ['shard', 'The Shard, London', 51.5079, -0.0850, 'The tallest building in the United Kingdom, a glass pyramid 309.6 metres high designed by Renzo Piano. Look at how it narrows towards its tip, and at the tower across the Thames that does the opposite and grows wider.',
+    W('The_Shard'), 'Daniel Chapman', CC('by/2.0'), F('London from a hot air balloon.jpg')]
 ].map(([id, name, lat, lng, text, src, by, lic, page]) => ({ id, name, lat, lng, text, src, by, lic, page }));
