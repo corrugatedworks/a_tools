@@ -16,8 +16,8 @@ setSite(site, false);
 pick.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); pick.setView([s.lat, s.lng], 11); setSite(s); }
-  catch { alert('Search failed. Tap the map instead.'); }
+  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); pick.setView([s.lat, s.lng], 11); setSite(s); }
+  catch { alert('The search did not work. Tap the map instead.'); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 const lastYear = new Date().getFullYear() - 1;
@@ -27,7 +27,7 @@ const yearSum = () => { $('loadSum').textContent = $('year').value; }; yearSum()
 // ---------- Data ----------
 async function load() {
   const y = $('year').value;
-  $('status').innerHTML = '<span class="spinner"></span>Downloading 8,760 hours of weather…';
+  $('status').innerHTML = '<span class="spinner"></span>Loading the weather of the year…';
   $('load').disabled = true;
   try {
     data = await ATClimate.fetchYear(site, y);
@@ -50,7 +50,7 @@ async function extras() {
   const ab = add('cAir', 'Air quality, last three months', 'Daily means from the Copernicus Atmosphere Monitoring Service (CAMS, about 11 km in Europe, 40 km elsewhere), against the WHO 2021 guidelines');
   const [A, Qs, Fs] = await Promise.allSettled([ATClimate.fetchAir(site), ATHazards.quakes(site, 150), ATHazards.faults(site, 150)]);
   // The projection is a heavy request for the weather server: only on demand.
-  fb.innerHTML = '<button class="btn" type="button" id="futLoad">Load the projection</button> <span class="hint">A large download; the weather server allows only a few an hour.</span>';
+  fb.innerHTML = '<button class="btn" type="button" id="futLoad">Load the projection</button> <span class="hint">This is a large download. The weather server allows only a few an hour.</span>';
   $('futLoad').onclick = async () => { fb.innerHTML = '<span class="spinner"></span>Loading…'; future(await ATClimate.fetchFuture(site).then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }))); };
   if (Qs.status === 'fulfilled' || Fs.status === 'fulfilled') { const q = Qs.status === 'fulfilled' ? Qs.value : [], f = Fs.status === 'fulfilled' ? Fs.value : [];
     hb.innerHTML = `<div style="display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:18px;align-items:start">${ATHazards.svg(q, f, 150)}<ul class="notes">${ATHazards.notes(q, f).map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('')}</ul></div>`
@@ -59,12 +59,12 @@ async function extras() {
   const future = F => {
   if (F.status === 'fulfilled') { const f = F.value, d = f.fut.t - f.base.t;
     fb.innerHTML = ATClimate.chartFuture(f) + `<ul class="notes" style="margin-top:10px"><li data-i="1"><span><b>${d >= 0 ? '+' : ''}${r1(d)} °C</b> warmer on average in 2041–2050 than in 2005–2014 (${r1(f.base.t)} → ${r1(f.fut.t)} °C).</span></li>`
-      + `<li data-i="2"><span><b>${Math.round(f.base.hot)} → ${Math.round(f.fut.hot)}</b> days a year over 30 °C. ${f.fut.hot - f.base.hot > 10 ? 'Plan for shade, night cooling and heat-safe outdoor space.' : 'Overheating stays a summer question; keep shading in the design.'}</span></li>`
-      + `<li data-i="3"><span>Rain ${Math.round(f.base.rain)} → ${Math.round(f.fut.rain)} mm a year. One model and one scenario: read it as a direction, not a forecast.</span></li></ul>`; }
+      + `<li data-i="2"><span><b>${Math.round(f.base.hot)} → ${Math.round(f.fut.hot)}</b> days a year over 30 °C. ${f.fut.hot - f.base.hot > 10 ? 'The building will need shade, cooling at night and cool places outdoors.' : 'There will be few extra hot days, but the windows still need shade.'}</span></li>`
+      + `<li data-i="3"><span>Rain ${Math.round(f.base.rain)} → ${Math.round(f.fut.rain)} mm a year. This comes from one climate model and one scenario, so the numbers are only a guide.</span></li></ul>`; }
   else fb.textContent = ATools.errorText(F.reason, 'the climate projection');
   };
   if (A.status === 'fulfilled' && A.value.length) { const a = A.value, worst = a.slice().sort((x, y) => y.mean / y.year - x.mean / x.year)[0];
-    ab.innerHTML = ATClimate.chartAir(a) + `<p class="hint">${worst.mean > worst.year ? `${worst.name} is the main concern here (${Math.round(worst.mean)} µg/m³, WHO annual guideline ${worst.year}). Keep air intakes and bedrooms away from the busiest road; consider filtered ventilation.` : 'All four pollutants are within the WHO annual guidelines on average.'} Three months of one season: the yearly picture can differ.</p>`; }
+    ab.innerHTML = ATClimate.chartAir(a) + `<p class="hint">${worst.mean > worst.year ? `${worst.name} is the main concern here (${Math.round(worst.mean)} µg/m³, WHO annual guideline ${worst.year}). Keep bedrooms and air intakes away from the busiest road, and think about filtering the air.` : 'All four pollutants are within the WHO annual guidelines on average.'} These are only three months, so the average of the year can be different.</p>`; }
   else ab.textContent = ATools.errorText(A.reason, 'air quality data');
 }
 
@@ -82,7 +82,7 @@ function render() {
   $('kSun').textContent = Math.round(d.sun).toLocaleString('en-US') + ' kWh/m²';
 
   $('sheet').innerHTML = `
-    <div class="card wide"><h3>Design notes</h3><p class="sub">What this climate suggests for form, openings and materials · ${d.year}</p><ul class="notes" id="notes"></ul></div>
+    <div class="card wide"><h3>Design notes</h3><p class="sub">Notes on the form, the openings and the materials, from the weather of ${d.year}</p><ul class="notes" id="notes"></ul></div>
     <div class="card"><h3>Temperature by month</h3><p class="sub">Mean daily min–max band, monthly mean line, comfort zone 18–26 °C</p>${chartTemp(ms)}
       <div class="legend"><span><i style="background:#f3c9bd"></i>Daily min–max</span><span><i style="background:#c8553d"></i>Mean</span><span><i style="background:#e6efe0"></i>Comfort</span></div></div>
     <div class="card"><h3>Wind rose</h3><p class="sub">Share of hours from each direction, by wind speed (m/s)</p>

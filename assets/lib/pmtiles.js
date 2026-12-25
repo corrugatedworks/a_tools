@@ -82,7 +82,8 @@ function value(pb) {
   }
   return v;
 }
-function decode(bytes, z, x, y) {
+// flat: the points as shares of the tile (0 to 1 from its top left corner), for drawing, instead of longitude and latitude.
+function decode(bytes, z, x, y, flat) {
   const pb = new Pbf(bytes), layers = {}, n = Math.pow(2, z);
   while (pb.p < bytes.length) {
     const k = pb.varint();
@@ -97,8 +98,8 @@ function decode(bytes, z, x, y) {
       else if (f === 5) ext = pb.varint();
       else pb.skip(k2 & 7);
     }
-    const lng = px => (x + px / ext) / n * 360 - 180;
-    const lat = py => { const t = Math.PI * (1 - 2 * (y + py / ext) / n); return Math.atan(Math.sinh(t)) * 180 / Math.PI; };
+    const lng = flat ? px => px / ext : px => (x + px / ext) / n * 360 - 180;
+    const lat = flat ? py => py / ext : py => { const t = Math.PI * (1 - 2 * (y + py / ext) / n); return Math.atan(Math.sinh(t)) * 180 / Math.PI; };
     layers[name] = feats.map(([s, e]) => {
       pb.p = s; const ft = { id: 0, type: 0, props: {}, geom: null }; let tags = [], g = [];
       while (pb.p < e) {

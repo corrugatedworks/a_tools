@@ -64,7 +64,7 @@ module.exports = async browser => {
       M.rep.classes = [0.9, 0.1, 0, 0, 0]; M.rep.aspects = [0, 0, 0, 0, 0, 0, 0, 0, 1]; out.flat = again(); [M.rep.classes, M.rep.aspects] = keep;
       M.parcel = { area: 1234, ring: [] }; again(); out.parcel = T('nums'); M.parcel = null; M.people = { square: 4633, near: 40 }; again(); out.folk = T('nums'); TM.resetEdits(); document.querySelector('[data-job="explore"]').click(); return out;
     });
-    ok(r.bars.length === 5 && r.bars.every(t => /^\d+ %$/.test(t)) && Math.abs(r.sum - 100) <= 1 && /Buildings/.test(r.nums) && /Average slope/.test(r.more) && r.dq >= 6 && /did not answer/.test(r.people) && r.retry && r.steep.includes('The ground is very steep.') && /mostly south\..*good for winter sun/.test(r.south) && /mostly south\..*little sun in winter/.test(r.flip) && r.flat.includes('The ground is almost flat.') && !r.flat.some(t => /slopes face/.test(t)) && /m²Your parcel/.test(r.parcel) && /4,600People in the square/.test(r.folk) && /Under 100People within 1 km/.test(r.folk),
+    ok(r.bars.length === 5 && r.bars.every(t => /^\d+ %$/.test(t)) && Math.abs(r.sum - 100) <= 1 && /Buildings/.test(r.nums) && /Average slope/.test(r.more) && r.dq >= 6 && /could not be loaded/.test(r.people) && r.retry && r.steep.includes('The ground is very steep.') && /mostly south\..*good for winter sun/.test(r.south) && /mostly south\..*little sun in winter/.test(r.flip) && r.flat.includes('The ground is almost flat.') && !r.flat.some(t => /slopes face/.test(t)) && /m²Your parcel/.test(r.parcel) && /4,600People in the square/.test(r.folk) && /Under 100People within 1 km/.test(r.folk),
       `Site Model report: what matters follows the ground, the sun and the side of the world, people with Retry, the parcel ${JSON.stringify(r)}`);
   }
   // 9f. Export: the size said before a download is close to the size of the file; the plan on its paper; changed heights.
@@ -76,7 +76,7 @@ module.exports = async browser => {
       TM.setProg('plan'); await W(50); const t = () => $('planNote').textContent; out.plan = [t()]; for (const v of ['A4', 'A1']) { document.querySelector(`[data-for="pPaper"] [data-v="${v}"]`).click(); await W(50); out.plan.push(t()); } document.querySelector('[data-for="pPaper"] [data-v="A2"]').click(); URL.createObjectURL = O; TM.setProg(null); document.querySelector('[data-job="explore"]').click(); return out;
     });
     const near = ([t, named, mb]) => named && (/under/.test(t) ? mb < 1.3 : (v => v < 2 * mb && v > mb / 2)(+t.match(/\d+/)[0]));
-    ok(r.plain && r.note === 'Every file has the height you changed on 1 building.' && [r.obj, r.glb, r.dae, r.dxf].every(near) && /^25 × 25 cm.*1:2000\D.*A2/.test(r.plan[0]) && /A4/.test(r.plan[1]) && /^50 × 50 cm.*1:1000\D.*A1/.test(r.plan[2]),
+    ok(r.plain && r.note === 'The files have the height you changed on 1 building.' && [r.obj, r.glb, r.dae, r.dxf].every(near) && /^25 × 25 cm.*1:2000\D.*A2/.test(r.plan[0]) && /A4/.test(r.plan[1]) && /^50 × 50 cm.*1:1000\D.*A1/.test(r.plan[2]),
       `Site Model export: the size said before the download, the plan on its paper, the note on changed heights ${JSON.stringify(r)}`);
   }
   // 9d. On a phone the card opens in the panel, with a way back.

@@ -23,7 +23,7 @@ module.exports = async browser => {
     if (hasBtn) { await p.click('#osmUpdate'); await p.waitForTimeout(200); }
     const after = await p.evaluate(() => ({ fb: data && data.fallback || null, n: data && data.buildings.length, st: document.getElementById('status').textContent, note: !document.getElementById('osmNote').hidden }));
     if (label === 'waits') ok(!first.fb && first.n > 100 && calls === 4 && !p.errs.length, `OpenStreetMap busy for a moment: the Urban Map waits and tries again rather than drawing from the stand-in (${calls} requests, ${first.n} buildings, "${first.toast.slice(0, 50)}")`);
-    else ok(first.fb === 'openfreemap' && /stand-in/.test(noteBefore) && kept === 'openfreemap' && hasBtn && !after.fb && after.n > first.n && /OpenStreetMap\)/.test(after.st) && !after.note && !p.errs.length, `OpenStreetMap busy for longer: the Urban Map draws from the stand-in (${first.n} buildings) and says so in the card; when OpenStreetMap answers it keeps the sheets until “Update the sheets” is pressed (${after.n}) ${p.errs.slice(0, 2).join(' ')}`);
+    else ok(first.fb === 'openfreemap' && /less detail/.test(noteBefore) && kept === 'openfreemap' && hasBtn && !after.fb && after.n > first.n && /OpenStreetMap\)/.test(after.st) && !after.note && !p.errs.length, `OpenStreetMap busy for longer: the Urban Map draws from the stand-in (${first.n} buildings) and says so in the card; when OpenStreetMap answers it keeps the sheets until “Update the sheets” is pressed (${after.n}) ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 

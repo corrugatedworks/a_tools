@@ -36,8 +36,8 @@ drawFrame(true);
 map.on('click', e => { if (tab !== 'map') return; site = { lat: e.latlng.lat, lng: e.latlng.lng, name: site.name }; ATools.setSite(site); drawFrame(); });
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); site = s; ATools.setSite(s); drawFrame(true); }
-  catch { alert('Search failed. Tap the map instead.'); }
+  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); site = s; ATools.setSite(s); drawFrame(true); }
+  catch { alert('The search did not work. Tap the map instead.'); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 document.querySelectorAll('#scale button').forEach(b => b.onclick = () => {
@@ -109,7 +109,7 @@ async function run() {
     const onOsm = async j2 => {
       if (run0 !== RUNS || !data || !data.fallback) return;
       const g = await ghP; ATools.toast('OpenStreetMap answered: update the sheets with its data from the card.');
-      note('<b>OpenStreetMap answered.</b> Its data has more detail than the stand-in these sheets were drawn from.', () => {
+      note('<b>The data from OpenStreetMap has arrived.</b> It has more detail than the map these sheets were drawn from.', () => {
         data = build(j2, o, w, h, g); data.fallback = j2.fallback; note('');
         $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks (OpenStreetMap).`;
         $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`; if (tab !== 'map') showTab(tab);
@@ -120,9 +120,9 @@ async function run() {
     $('status').innerHTML = '<span class="spinner"></span>Classifying…';
     await new Promise(r => setTimeout(r, 20));
     data = build(j, o, w, h, gh); data.fallback = j.fallback;
-    if (!data.buildings.length && !data.roads.length) { data = null; card.open(false); $('um').classList.remove('with-card'); showTab('map'); document.querySelectorAll('#tabs button').forEach(b => b.disabled = b.dataset.t !== 'map'); $('printAll').disabled = true; $('status').textContent = 'Nothing is mapped in OpenStreetMap inside this frame. Move the frame or pick a larger scale.'; $('run').disabled = false; return; }
+    if (!data.buildings.length && !data.roads.length) { data = null; card.open(false); $('um').classList.remove('with-card'); showTab('map'); document.querySelectorAll('#tabs button').forEach(b => b.disabled = b.dataset.t !== 'map'); $('printAll').disabled = true; $('status').textContent = 'OpenStreetMap has nothing inside this rectangle. Move it, or choose a scale that shows a larger area.'; $('run').disabled = false; return; }
     $('status').textContent = `${fmt(data.buildings.length)} buildings, ${fmt(data.roads.length)} street segments, ${fmt(data.stops.length)} stops, ${data.marks.length} landmarks.`;
-    if (data.fallback && $('osmNote').hidden) note(`<b>Drawn from ${data.fallback === 'overture' ? 'Overture Maps' : 'OpenFreeMap'}</b>, a stand-in with less detail (land use, stops, landmarks), because OpenStreetMap is busy. It is asked again in the background; a button here updates the sheets when it answers.`);
+    if (data.fallback && $('osmNote').hidden) note(`<b>OpenStreetMap is busy</b>, so these sheets use ${data.fallback === 'overture' ? 'Overture Maps' : 'OpenFreeMap'}, which has less detail for land use, stops and landmarks. When OpenStreetMap answers, a button here will let you update the sheets.`);
     document.querySelectorAll('#tabs button').forEach(b => b.disabled = false);
     $('printAll').disabled = false;
     $('rcTitle').textContent = $('title').value.trim() || o.name || 'Sheets'; $('rcMeta').textContent = `1:${S} · ${fmt(data.buildings.length)} bldgs`;
@@ -415,7 +415,7 @@ function legend(kind, x, y, P) {
   if (kind === 'landuse') {
     const lu = landuseStats(); head('Building use'); sub('buildings · footprint');
     lu.rows.forEach(r => row(box(r.k), LUN[r.k], `${fmt(r.n)} · ${Math.round(100 * r.a / lu.area)}%`));
-    yy += 3; head('Reading the map');
+    yy += 3; head('Notes on the map');
     const topU = lu.rows.filter(r => r.k !== 'unknown')[0], unk = lu.rows.find(r => r.k === 'unknown');
     o += para(x, yy, [`${fmt(D.buildings.length)} buildings, ${fmt(lu.area / 1e4, 1)} ha of footprint.`, topU ? `Largest use: ${LUN[topU.k].toLowerCase()} (${Math.round(100 * topU.a / lu.area)}% of footprint).` : '',
       `${fmt(D.pois.filter(p => POI_COM(p.t)).length)} shops, cafés, offices and services mapped as points.`, unk ? `${Math.round(100 * unk.a / lu.area)}% of footprint has no use in OSM: survey these.` : ''], st);
@@ -429,29 +429,29 @@ function legend(kind, x, y, P) {
     yy += 3; head('Public transport'); sub('in frame');
     Object.keys(STOPL).forEach(kk => { const n = D.stopsU.filter(s => s.kind === kk).length; if (n) row(dot(st.stop[kk], STOPL[kk]), STOPN[kk], n); });
     if (!D.stopsU.length) o += para(x, yy, ['No stops are mapped in this frame.'], st), yy = para.y;
-    yy += 3; head('Reading the map');
+    yy += 3; head('Notes on the map');
     o += para(x, yy, ['Line weight follows the OSM road class, the usual proxy for traffic.', 'Count vehicles and people on site at peak hours to confirm.'], st);
   } else if (kind === 'open') {
     const os = openStats(); head('Open space'); sub('ha · % of frame');
     os.forEach(r => row(box(r.key), r.n, `${fmt(r.a / 1e4, 2)} · ${fmt(100 * r.a / (D.w * D.h), 1)}%`));
     row(st.f.tree.map(([c, op = 1]) => `<circle cx="${x + 3}" cy="${yy + 1.8}" r="1.3" fill="${c}" fill-opacity="${op}" style="mix-blend-mode:multiply"/>`).join(''), 'Trees mapped', fmt(D.trees.length));
-    yy += 3; head('Reading the map');
+    yy += 3; head('Notes on the map');
     const bArea = D.buildings.reduce((a, b) => a + b.area, 0);
     o += para(x, yy, [`Built footprint covers ${fmt(100 * bArea / (D.w * D.h), 0)}% of the frame.`, `Green and squares cover ${fmt(100 * os.reduce((a, r) => a + (/^water/.test(r.key) ? 0 : r.a), 0) / (D.w * D.h), 1)}%.`, 'Trees are only those mapped in OSM.'], st);
   } else if (kind === 'density') {
     const ds = densityStats(); head('Height in floors'); sub('buildings · footprint');
     ds.rows.forEach(r => row(box(r.k), r.n, `${fmt(r.c)} · ${Math.round(100 * r.a / Math.max(1, ds.area))}%`));
     if (ds.est) { row(`<rect x="${x}" y="${yy}" width="6" height="3.6" fill="none" stroke="${st.faint}" stroke-width="0.15"/>`, 'Floors estimated (GHSL), grey edge', fmt(ds.est)); }
-    yy += 3; head('Reading the map');
+    yy += 3; head('Notes on the map');
     o += para(x, yy, [`About ${fmt(ds.gfa / 1e4, 1)} ha of floor area on ${fmt(ds.area / 1e4, 1)} ha of footprint: a floor area ratio of ${fmt(ds.gfa / (D.w * D.h), 2)} over the whole frame and ${fmt(ds.gfa / Math.max(1, ds.area), 1)} floors on average.`,
       ds.est ? `${Math.round(100 * ds.est / Math.max(1, D.buildings.length))}% of buildings have no floors in OSM; their floors are estimated from the GHSL average building height (EC JRC 2018) and drawn with a grey edge.` : '',
-      ds.unk ? `${fmt(ds.unk)} buildings have no height at all: survey these.` : '',
+      ds.unk ? `${fmt(ds.unk)} buildings have no height at all. Check them on site.` : '',
       D.gap > 0.15 ? `OSM misses buildings here: ${Math.round(100 * D.gap)}% of the areas GHSL shows as built have no mapped footprint, so the floor area ratio is a minimum.` : ''], st); yy = para.y;
   } else if (kind === 'figure') {
     const area = D.buildings.reduce((a, b) => a + b.area, 0), med = D.buildings.map(b => b.area).sort((a, b) => a - b)[D.buildings.length >> 1] || 0;
     head('Figure-ground'); row(box('fig'), 'Buildings', fmt(D.buildings.length));
-    yy += 3; head('Reading the map');
-    o += para(x, yy, [`Built coverage ${fmt(100 * area / (D.w * D.h), 0)}% of the frame.`, `Median footprint ${fmt(med, 0)} m²: ${!med ? '–' : med < 150 ? 'a fine grain of small plots' : med < 600 ? 'a medium grain' : 'a coarse grain of large blocks'}.`, 'Black is built, white is open: streets, courtyards, parks and water read as one void.'], st); yy = para.y;
+    yy += 3; head('Notes on the map');
+    o += para(x, yy, [`Built coverage ${fmt(100 * area / (D.w * D.h), 0)}% of the frame.`, `Median footprint ${fmt(med, 0)} m²: ${!med ? '–' : med < 150 ? 'a fine grain of small plots' : med < 600 ? 'a medium grain' : 'a coarse grain of large blocks'}.`, 'Buildings are black. Everything else is white, including streets, courtyards, parks and water.'], st); yy = para.y;
   } else {
     head('Landmarks'); yy -= 1;
     D.marks.slice(0, 30).forEach((mk, i) => { row(`<circle cx="${x + 3}" cy="${yy + 1.8}" r="1.7" fill="${mk.listed ? st.markListed : st.mark}"/><text x="${x + 3}" y="${yy + 2.6}" font-size="2" font-weight="700" fill="#fff" text-anchor="middle">${i + 1}</text>`, (mk.name.length > 34 ? mk.name.slice(0, 33) + '…' : mk.name)); o += `<text x="${x + 8}" y="${yy + 0.8}" font-size="2.1" fill="${st.faint}">${esc(mk.kind)}</text>`; yy += 2; });
@@ -481,7 +481,7 @@ function atlasSvg() {
   const asp = D.w / D.h, cw = (A.w - gap * (nc - 1)) / nc, ch = (A.h - gap * (nr - 1)) / nr - cap;
   // The small maps take the first standard scale at which they fit (1:5000, not 1:4230).
   const sc = ATSheet.nice(D.w * 1000 / Math.min(cw, ch * asp)), gw = D.w * 1000 / sc, gh = gw / asp;
-  const f = ATSheet.frame({ w: PAGE.w, h: PAGE.h, kicker: '00 — Urban analysis', title: 'Analysis atlas', subtitle: 'Six readings of one frame. Full legends on the single sheets.', site: $('title').value.trim() || D.o.name || '', coords: ATSheet.coords(D.o.lat, D.o.lng),
+  const f = ATSheet.frame({ w: PAGE.w, h: PAGE.h, kicker: '00 — Urban analysis', title: 'Analysis atlas', subtitle: 'Six maps of the same area. The full legends are on the single sheets.', site: $('title').value.trim() || D.o.name || '', coords: ATSheet.coords(D.o.lat, D.o.lng),
     scale: sc, scaleBar: { scale: sc }, sheet: '00', of: '07', sources: sources(D), accent: st.accent, ink: st.ink, paper: st.paper });
   let o = f.svg + `<defs>${patterns(P, st.ink)}</defs>`;
   kinds.forEach((kd, i) => {
@@ -539,7 +539,7 @@ function counts(kind) {
 
 // ---------- Exports ----------
 $('run').onclick = run;
-const STYLE_HINT = { atlas: 'Muted flat colour on a pale ground, white party walls, one red accent.', riso: 'Three overprinted inks (yellow, blue, pink) like a risograph print. Mixed uses show as mixed inks.', ink: 'Black and white hatches and dot screens: photocopies cleanly and works next to pen drawings.' };
+const STYLE_HINT = { atlas: 'Quiet colours on a pale background, white lines between buildings and one red.', riso: 'Yellow, blue and pink printed over each other, like a risograph print. Buildings with mixed uses get mixed colours.', ink: 'Black and white hatches and dots. It is good for photocopies and next to drawings made with a pen.' };
 function setStyle(v) {
   style = v; try { localStorage.setItem('atools.um.style', v); } catch {}
   document.querySelectorAll('#style button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); $('styleHint').textContent = STYLE_HINT[v];

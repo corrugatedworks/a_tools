@@ -36,7 +36,7 @@
   <aside class="panel staged">
     <div class="panel-body">
       <h1>Site Section</h1>
-      <p class="lead">Cut a section through your site: terrain with spot levels, the buildings you cut in black, and the buildings behind as an elevation. Draw across a street for a street section, along it for a street elevation.</p>
+      <p class="lead">This tool draws a section along a line on the map. It shows the ground with its levels, the buildings that are cut and the buildings behind them. A line across a street gives a street section, and a line along it gives a street elevation.</p>
       <div class="group" id="gLine">
         <p class="group-title"><span class="step">1</span>Section line</p>
         <div class="row">
@@ -44,7 +44,7 @@
           <button id="go" class="btn" style="flex:0 0 auto">Go</button>
         </div>
         <button id="draw" class="btn block" style="margin-top:10px">Draw section line</button>
-        <p class="hint" id="drawHint">Tap the start (A) and the end (B) on the map. Drag A or B to adjust. Up to 1 km.</p>
+        <p class="hint" id="drawHint">Tap the start (A) and the end (B) on the map. You can drag them later. The line can be up to 1 km.</p>
         <div class="row" style="margin-top:8px">
           <button id="flip" class="btn" disabled>Look the other way</button>
           <button id="swap" class="btn" disabled>Swap A and B</button>
@@ -60,7 +60,7 @@
         <p class="label" style="margin:0 0 6px">Vertical scale</p>
         <div class="seg" id="vex"><button data-v="1" class="on">True</button><button data-v="2">2 ×</button><button data-v="5">5 ×</button></div>
       </div>
-      <p class="hint">Buildings and streets © OpenStreetMap contributors; heights come from OSM tags (height, levels × 3 m) or the default. Terrain: the terrain engine of the Site Model (Mapterhorn or AWS terrain tiles, 30 m or finer; Open-Meteo's 90 m model if they fail), so small level changes and retaining walls do not show. Flat roofs.</p>
+      <p class="hint">Buildings and streets © OpenStreetMap contributors. The heights come from OpenStreetMap, or are estimated or set by you if missing. The ground comes from the same data as in Site Model, with a point every 30 m or less. If that data cannot be loaded, a 90 m model is used. Retaining walls and small level changes do not show. All roofs are flat.</p>
     </div>
     <div class="action-bar">
       <p class="hint" id="status" aria-live="polite">Draw a line first.</p>

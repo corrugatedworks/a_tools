@@ -20,8 +20,8 @@ function setSite(s, save = true) { site = s; marker.setLatLng([s.lat, s.lng]); i
 map.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); setSite(s); map.setView([s.lat, s.lng], 15); }
-  catch { alert('Search failed. Tap the map instead.'); }
+  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); setSite(s); map.setView([s.lat, s.lng], 15); }
+  catch { alert('The search did not work. Tap the map instead.'); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 document.querySelectorAll('#speed button').forEach(b => b.onclick = () => {
@@ -51,7 +51,7 @@ async function load() {
   catch (e) { $('status').textContent = ATools.errorText(e, 'the street network'); }
   if (j) {
     try { analyse(j, maxM); showCard(); }
-    catch (e) { console.error(e); $('status').textContent = 'The street network loaded but could not be analysed here. Try another start point.'; }
+    catch (e) { console.error(e); $('status').textContent = 'The walking distances could not be calculated from this point. Try another point.'; }
   }
   $('load').disabled = false;
 }
@@ -236,7 +236,7 @@ function walkPlan() {
   o += `<g transform="translate(${-R + 6 * k} ${R - 6 * k})"><rect width="${bar / 2}" height="${k}" fill="#1b1b19"/><rect x="${bar / 2}" width="${bar / 2}" height="${k}" fill="#fff" stroke="#1b1b19" stroke-width="${k / 8}"/><text y="${-k}" font-size="${3 * k}">0</text><text x="${bar}" y="${-k}" font-size="${3 * k}" text-anchor="middle">${bar} m</text></g>`;
   return o + '</svg>';
 }
-$('print').onclick = () => { if (!last) return alert('Analyse a start point first.'); ATSheet.fromPage({ title: 'Walkability', kicker: 'Walkability · 15 minutes', name: 'walkability-sheet', root: document.createElement('div'), statsRoot: document.getElementById('results'),
+$('print').onclick = () => { if (!last) return alert('First press "Analyse walkability".'); ATSheet.fromPage({ title: 'Walkability', kicker: 'Walkability · 15 minutes', name: 'walkability-sheet', root: document.createElement('div'), statsRoot: document.getElementById('results'),
   subtitle: () => `Walking at ${speed} km/h along the street network: 5, 10 and 15 minutes.`,
   notes: () => [`${$('score').textContent} services within 15 minutes: ${$('scoreT').textContent}.`, ...last.results.map(r => `${r.cat.name}: ${r.counts[0]} within 5′, ${r.counts[1]} within 10′, nearest ${isFinite(r.nearest) ? Math.max(1, Math.round(r.nearest)) + ' min' : 'none'}.`)],
   panels: () => [{ title: 'Walking network', sub: 'Streets by walking time, places reached, rings at 5, 10 and 15 minutes as the crow flies', body: walkPlan() }],

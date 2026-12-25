@@ -69,12 +69,75 @@ module.exports = async browser => {
   // 8c. The satellite picture behind the map: it comes with its credit, the drawn map comes back, and when it does not
   //     answer the drawn map comes back by itself with a message.
   {
-    const p = await open(), see = () => p.evaluate(() => ({ sat: document.querySelectorAll('#pick img[src*="s2cloudless_3857/"]').length, map: document.querySelectorAll('#pick img[src*="openstreetmap"]').length, credit: document.querySelector('#pick .leaflet-control-attribution').innerText, on: document.querySelector('#mapKind .on').dataset.v, msg: document.getElementById('msg').innerText, at: document.getElementById('where').textContent }));
+    const p = await open(), see = () => p.evaluate(() => ({ sat: document.querySelectorAll('#pick img[src*="s2cloudless-2025_3857/"]').length, map: document.querySelectorAll('#pick img[src*="openstreetmap"]').length, credit: document.querySelector('#pick .leaflet-control-attribution').innerText, on: document.querySelector('#mapKind .on').dataset.v, msg: document.getElementById('msg').innerText, at: document.getElementById('where').textContent }));
     const a = await see(); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(600); const gone = await see();
-    await p.route(/s2cloudless_3857\//, r => r.fulfill({ path: DEM, contentType: 'image/png' })); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(600); const sat = await see();
+    await p.route(/s2cloudless-2025_3857\//, r => r.fulfill({ path: DEM, contentType: 'image/png' })); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(600); const sat = await see();
     await p.click('#mapKind [data-v="map"]'); await p.waitForTimeout(300); const back = await see();
-    ok(a.on === 'map' && !a.sat && gone.on === 'map' && !gone.sat && /did not answer/.test(gone.msg) && sat.on === 'sat' && sat.sat > 0 && !sat.map && /EOX/.test(sat.credit) && /CC BY 4\.0/.test(sat.credit) && /2016/.test(sat.msg) && back.on === 'map' && !back.sat && /OpenStreetMap/.test(back.credit) && !/EOX/.test(back.credit) && back.at === a.at,
+    ok(a.on === 'map' && !a.sat && gone.on === 'map' && !gone.sat && /could not be loaded/.test(gone.msg) && sat.on === 'sat' && sat.sat > 0 && !sat.map && /EOX/.test(sat.credit) && /CC BY-NC-SA 4\.0/.test(sat.credit) && /2025/.test(sat.msg) && back.on === 'map' && !back.sat && /OpenStreetMap/.test(back.credit) && !/EOX/.test(back.credit) && back.at === a.at,
       `Site Model, satellite picture behind the map: ${sat.sat} tiles with the credit "${sat.credit.trim()}"; without an answer the drawn map comes back and a message says so; the place stays (${back.at})`);
+    await p.close();
+  }
+  // 8d. "Drawing on top": a switch that is there only with the satellite picture. The lines come from a hand-made vector tile
+  //     (a building, a main road, a small street and a name, the same in every tile); from far away only the main road and the
+  //     name stay; the credit names OpenStreetMap; without an answer the switch goes off by itself and the picture stays.
+  {
+    const p = await open(), vi = v => { const o = []; while (v > 127) { o.push((v & 127) | 128); v = Math.floor(v / 128); } o.push(v); return o; }, zz = v => (v << 1) ^ (v >> 31), len = (f, b) => [...vi(f * 8 + 2), ...vi(b.length), ...b], str = t => [...Buffer.from(t)];
+    const feat = (type, geom, tag) => len(2, [...len(2, [0, tag]), 24, type, ...len(4, geom.flatMap(vi))]), layer = (name, key, vals, ...f) => len(3, [120, 2, ...len(1, str(name)), ...f.flat(), ...len(3, str(key)), ...vals.flatMap(v => len(4, len(1, str(v)))), 40, ...vi(4096)]);
+    const line = y => [9, zz(0), zz(y), 10, zz(4096), 0], square = [9, zz(1024), zz(1024), 26, zz(1024), 0, 0, zz(1024), zz(-1024), 0, 15];
+    const tile = Buffer.from([...layer('building', 'class', ['x'], feat(3, square, 0)), ...layer('transportation', 'class', ['primary', 'minor'], feat(2, line(3000), 0), feat(2, line(3600), 1))]);
+    await p.route(/s2cloudless-2025_3857\//, r => r.fulfill({ path: DEM, contentType: 'image/png' }));
+    // How much of the drawing has a colour near the given one.
+    const see = () => p.evaluate(() => { const c = document.querySelector('#pick .overdraw'), b = document.querySelector('#over button'), k = document.getElementById('mapKind').getBoundingClientRect(), o = b.parentElement.getBoundingClientRect(), n = { road: 0, street: 0, house: 0 };
+      if (c) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; const near = (r, g, b) => Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 12; if (near(255, 207, 77)) n.road++; else if (near(255, 238, 187)) n.street++; else if (Math.min(d[i], d[i + 1], d[i + 2]) > 140 && Math.abs(d[i] - d[i + 2]) < 8) n.house++; } }
+      return { ...n, canvas: !!c, there: o.width > 0, text: b.innerText.trim(), on: b.getAttribute('aria-pressed'), high: Math.abs(o.height - k.height) < 1 && o.right <= k.left && o.top === k.top, credit: document.querySelector('#pick .leaflet-control-attribution').innerText, msg: document.getElementById('msg').innerText, kind: document.querySelector('#mapKind .on').dataset.v }; });
+    const a = await see(); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(300); const off = await see(); await p.click('#over button'); await p.waitForTimeout(600); const gone = await see();
+    await p.route('https://tiles.openfreemap.org/**', r => r.request().url().endsWith('/planet') ? json(r, { tiles: ['https://tiles.openfreemap.org/planet/x/{z}/{x}/{y}.pbf'] }) : r.fulfill({ body: tile, contentType: 'application/x-protobuf' }));
+    await p.click('#over button'); await p.waitForTimeout(900); const on = await see(); for (let i = 0; i < 4; i++) { await p.click('#pick .leaflet-control-zoom-out'); await p.waitForTimeout(400); } await p.waitForTimeout(500); const far = await see();
+    await p.click('#mapKind [data-v="map"]'); await p.waitForTimeout(300); const map = await see(); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(600); const again = await see(); await p.click('#over button'); await p.waitForTimeout(200); const last = await see();
+    ok(!a.there && off.there && off.on === 'false' && off.text === 'Drawing on top' && off.high && !off.canvas && !/OpenStreetMap/.test(off.credit) && gone.on === 'false' && gone.kind === 'sat' && /drawing could not be loaded/.test(gone.msg) && on.on === 'true' && on.road > 300 && on.street > 300 && on.house > 300 && /EOX/.test(on.credit) && /OpenFreeMap.*OpenMapTiles.*OpenStreetMap/.test(on.credit)
+      && far.road > 300 && !far.street && !far.house && !map.there && !map.canvas && again.canvas && again.road > 300 && last.on === 'false' && !last.canvas && last.kind === 'sat' && !/OpenFreeMap/.test(last.credit) && !errs.length,
+      `Site Model, "Drawing on top" of the satellite picture: ${JSON.stringify([on.road, on.street, on.house])} pixels of road, street and house, from far ${JSON.stringify([far.road, far.street, far.house])}; only there with Satellite; off by itself without an answer; "${on.credit.trim().slice(-70)}" ${errs.join(' ')}`);
+    await p.close();
+  }
+  // 8d2. Map, Satellite and "Drawing on top" change what is drawn, not where the map stands: a small area, the map dragged
+  //      aside, seen from close by and from as close as it goes.
+  {
+    const p = await open(); await p.route(/s2cloudless-2025_3857\//, r => r.fulfill({ path: DEM, contentType: 'image/png' }));
+    await p.route('https://tiles.openfreemap.org/**', r => r.request().url().endsWith('/planet') ? json(r, { tiles: ['https://tiles.openfreemap.org/planet/x/{z}/{x}/{y}.pbf'] }) : r.fulfill({ status: 404, body: '' }));
+    // The outline of the area on the screen: its middle tells where the map stands, its width the zoom.
+    const at = () => p.evaluate(() => { const r = [...document.querySelectorAll('#pick .leaflet-overlay-pane path')].map(e => e.getAttribute('d')).join(), n = document.querySelector('#pick .leaflet-map-pane').getBoundingClientRect(), v = r.match(/-?[\d.]+/g).map(Number), xs = v.filter((_, i) => !(i % 2)), ys = v.filter((_, i) => i % 2); return [n.x + Math.min(...xs), n.x + Math.max(...xs), n.y + Math.min(...ys), n.y + Math.max(...ys)].map(Math.round).join(); });
+    await p.click('#size [data-v="250"]'); await p.waitForTimeout(500); const fit = await at(); await p.mouse.move(900, 600); await p.mouse.down(); await p.mouse.move(840, 560, { steps: 4 }); await p.waitForTimeout(200); await p.mouse.up(); await p.waitForTimeout(500);
+    const seen = []; for (const nearer of [0, 5]) {
+      for (let i = 0; i < nearer; i++) { await p.click('#pick .leaflet-control-zoom-in', { force: true }); await p.waitForTimeout(400); }
+      const row = [await at()]; for (const b of ['#mapKind [data-v="sat"]', '#over button', '#over button', '#over button', '#mapKind [data-v="map"]', '#mapKind [data-v="sat"]', '#mapKind [data-v="map"]']) { await p.click(b); await p.waitForTimeout(350); row.push(await at()); } await p.click('#mapKind [data-v="sat"]'); await p.click('#over button'); await p.click('#mapKind [data-v="map"]'); seen.push(row);
+    }
+    ok(seen.every(r => new Set(r).size === 1) && seen[0][0] !== fit && seen[1][0] !== seen[0][0] && !errs.length, `Site Model, Map / Satellite and "Drawing on top" keep the place and the zoom of the map (${seen.map(r => [...new Set(r)].join(' > ')).join(' and ')}) ${errs.join(' ')}`);
+    await p.close();
+  }
+  // 8d3. Out as far as the map goes, by the buttons and by the wheel, on a wide screen and on a phone, at the equator and
+  //      far north: the scale bar never reads more than 2000 km. A search and the dice still bring their place close.
+  {
+    const p = await open(), bar = () => p.evaluate(() => { const t = document.querySelector('#pick .leaflet-control-scale-line').textContent, v = parseFloat(t); return / km$/.test(t) ? v : v / 1000; });
+    const reach = [], near = [];
+    for (const [w, h] of [[1440, 800], [390, 844]]) for (const where of ['0, 10', '60, 10']) {
+      await p.setViewportSize({ width: 1440, height: 800 }); await p.waitForTimeout(500); await p.fill('#q', where); await p.press('#q', 'Enter'); await p.waitForTimeout(600); near.push(await bar()); await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400);
+      for (let i = 0; i < 16 && !await p.$('#pick .leaflet-control-zoom-out.leaflet-disabled'); i++) { await p.evaluate(() => document.querySelector('#pick .leaflet-control-zoom-out').click()); await p.waitForTimeout(350); }
+      const button = await bar(); await p.mouse.move(w > 800 ? 900 : 200, 250); for (let i = 0; i < 3; i++) { await p.mouse.wheel(0, 600); await p.waitForTimeout(400); }
+      reach.push(button, await bar());
+    }
+    await p.setViewportSize({ width: 1440, height: 800 }); await p.waitForTimeout(300); await p.click('#roll'); await p.waitForTimeout(600); near.push(await bar());
+    ok(reach.every(v => v <= 2000) && reach[0] === 2000 && near.every(v => v < 2) && !errs.length, `Site Model, the map goes out until the scale bar reads 2000 km and no further (${reach.join(', ')} km), a searched or rolled place is close (${near.join(', ')} km) ${errs.join(' ')}`);
+    await p.close();
+  }
+  // 8e. The dice beside the coordinates: another of the places of the first visit, never the same one twice in a row; nothing
+  //     is built; on a phone it is in the sheet, which goes down so that the place is seen.
+  {
+    const p = await open(), names = fs.readFileSync(path.join(__dirname, '..', 'tools', 'terrain-model', 'app', 'places.js'), 'utf8'), now = () => p.evaluate(() => ({ name: document.getElementById('placeName').textContent, at: document.getElementById('where').textContent, busy: document.getElementById('build').disabled, model: !!TM.M }));
+    const btn = await p.evaluate(() => { const r = document.getElementById('roll'), a = r.getBoundingClientRect(), b = document.getElementById('where').getBoundingClientRect(), q = document.getElementById('q').getBoundingClientRect(); return { name: r.getAttribute('aria-label'), right: a.left >= b.right && a.top < b.bottom && a.bottom > b.top && a.top >= q.bottom }; });
+    await p.hover('#roll'); await p.waitForTimeout(900); const tip = await p.evaluate(() => { const t = document.getElementById('tip'); return t.hidden ? '' : t.textContent; });
+    const list = [await now()]; for (let i = 0; i < 12; i++) { await p.click('#roll'); list.push(await now()); }
+    await p.setViewportSize({ width: 393, height: 720 }); await p.waitForTimeout(300); await p.click('#startGrip'); await p.waitForTimeout(400); const high = await p.evaluate(() => document.getElementById('start').getBoundingClientRect().height); await p.click('#roll'); await p.waitForTimeout(400); list.push(await now()); const low = await p.evaluate(() => document.getElementById('start').getBoundingClientRect().height);
+    ok(btn.name === 'Roll another site' && btn.right && tip === 'Roll another site' && list.every((l, i) => !i || (l.at !== list[i - 1].at && names.includes(`'${l.name}'`) && !l.busy && !l.model)) && low < high && !errs.length, `Site Model, the dice: ${list.slice(0, 5).map(l => l.name).join(', ')} …, nothing is built; tooltip "${tip}"; on a phone the sheet goes from ${Math.round(high)} to ${Math.round(low)} px ${errs.join(' ')}`);
     await p.close();
   }
   await ctx.close();

@@ -56,7 +56,7 @@ function agree() { AGREED = { m: M, n: plateCount(laserParams()) }; STOPPED = ''
 function askMany(p) {
   const n = tooMany(p), key = [+M.built, p.stepM].join(); if (!n || ASKED === key || $('dlg').open) return; ASKED = key;
   const t = BOARDS.find(v => v > p.t && plateCount({ ...p, t: v, stepM: v / 1000 * p.scale / p.vx }) <= MANY);
-  const d = dlg(`<h2>This model needs ${num(n)} plates</h2><p>Every plate is ${p.t} mm thick and stands for ${p.stepM.toFixed(p.stepM < 1 ? 2 : 1)} m of height. It takes long to work out, cut and glue so many plates.${t ? ` With ${t} mm material there are ${plateCount({ ...p, t, stepM: t / 1000 * p.scale / p.vx })}.` : ' A smaller scale needs fewer.'}</p><button type="button" class="btn pri" data-many="yes" data-close>Continue with ${num(n)} plates</button>${t ? `<button type="button" class="btn qt" data-many="less" data-close>Use ${t} mm material</button>` : '<button type="button" class="btn qt" data-close>Go back to the settings</button>'}`);
+  const d = dlg(`<h2>This model needs ${num(n)} plates</h2><p>Every plate is ${p.t} mm thick and shows ${p.stepM.toFixed(p.stepM < 1 ? 2 : 1)} m of height. It takes a long time to prepare, cut and glue so many plates.${t ? ` With ${t} mm material there are ${plateCount({ ...p, t, stepM: t / 1000 * p.scale / p.vx })}.` : ' With a smaller scale you need fewer.'}</p><button type="button" class="btn pri" data-many="yes" data-close>Continue with ${num(n)} plates</button>${t ? `<button type="button" class="btn qt" data-many="less" data-close>Use ${t} mm material</button>` : '<button type="button" class="btn qt" data-close>Go back to the settings</button>'}`);
   d.querySelector('[data-many="yes"]').onclick = agree; if (t) d.querySelector('[data-many="less"]').onclick = () => put('lThick', t);
 }
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-make]')) agree(); });
@@ -65,7 +65,7 @@ export function laserInfo() {
   if (!M) { $('lInfo').textContent = ''; return; }
   const p = laserParams(), nPl = plateCount(p), state = plan(), hold = state === 'ask' || state === 'stopped', [SW, SH] = sizeMm(p), warn = [], done = [], r0 = Math.round;
   LONG.push(`There are ${nPl} plates of ${p.t} mm, one for every ${p.stepM < 1 ? p.stepM.toFixed(2) : p.stepM.toFixed(1)} m of height. The ground is ${r0(nPl * p.t + (p.base ? p.base.t - p.t : 0))} mm tall.`);
-  if (hold) warn.push(`${num(nPl)} plates are not worked out yet. <button type="button" class="link" data-make>Work them out</button>`); else if (nPl > MANY) warn.push(`${num(nPl)} plates take long to cut and glue. Thicker material or a smaller scale needs fewer.`); else if (nPl < 3) warn.push('The land is flat, so there are few plates. Thinner sheets show more steps.');
+  if (hold) warn.push(`${num(nPl)} plates are needed, but not worked out yet. <button type="button" class="link" data-make>Work them out</button>`); else if (nPl > MANY) warn.push(`It takes long to cut and glue ${num(nPl)} plates. Thicker material or a smaller scale needs fewer.`); else if (nPl < 3) warn.push('The land is flat, so there are few plates. Thinner material shows more steps.');
   // A plate that reaches all four edges is as large as the model: say when it, or two of them, cannot lie on a sheet.
   const two = (a, b) => 2 * SW + 12 <= a && SH + 8 <= b || SW + 8 <= a && 2 * SH + 12 <= b, one = (a, b) => SW + 8 <= a && SH + 8 <= b;
   if (!one(p.W, p.H) && !one(p.H, p.W)) warn.push('The largest plate does not fit on the sheet. Choose a smaller scale or a larger sheet.');
@@ -92,7 +92,7 @@ ABOUT.laser = () => [...LONG, 'There is one file for each material.', 'Red lines
   $('lMake').value === 'print' || $('lMake').value === 'off' ? '' : 'Castle walls, towers and minarets are made too, without their teeth and points. A long wall is cut into parts, and a part keeps one height.', $('lMake').value === 'print' || $('lMake').value === 'off' ? '' : 'The dome or the point of a landmark becomes a flat top, at the height that keeps its volume.',
   `Landmarks such as castle walls, mosques, churches, towers and monuments lie together on the sheets. In the .dxf they are on their own layers, and the white layer ${ATLaser.NOTES_LAYER} draws a rectangle with the name around each of them. It is not for cutting, so switch it off first.`,
   'Every building piece carries its number, and the first piece shows how many there are, for example ×6. Pieces that are too small for a number have it only on the preview.', 'Building pieces are cut mirrored. Turn each piece over before you glue it, and the number is hidden.',
-  'When buildings are cut as holes, the piece that falls out goes back into the hole as the first layer of its building.', 'Check the files before you cut them.'];
+  'If the buildings stand in holes, keep the pieces that fall out. Each one goes back into its hole as the first layer of the building.', 'Check the files before you cut them.'];
 // The plates and sheets for the settings as they are, made once and kept: the view, the number of sheets and the
 // download share them. Fitting the pieces on the sheets takes time, so it runs a little later, and stops when a setting
 // changes in between.

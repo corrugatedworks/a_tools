@@ -106,13 +106,13 @@
   const MAX_HALF = 2500;
   const clampHalf = h => Math.min(MAX_HALF, Math.max(1, +h || 0));
   const sleep = t => new Promise(r => setTimeout(r, t));
-  const hopeless = e => /too big/.test((e && e.why) || '') || navigator.onLine === false;
+  const hopeless = e => /too (big|large)/.test((e && e.why) || '') || navigator.onLine === false;
   // An answer that is a page, a runtime error or has no elements counts as a failure.
   function checkAnswer(j) {
-    if (!j || !Array.isArray(j.elements)) throw Object.assign(new Error('no elements'), { why: 'The data server answered without data.' });
+    if (!j || !Array.isArray(j.elements)) throw Object.assign(new Error('no elements'), { why: 'The data server sent an empty answer.' });
     // Overpass reports its own timeouts inside a 200 response.
     if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark))
-      throw Object.assign(new Error(j.remark), { why: 'The area is too big or the server too busy for this query.' });
+      throw Object.assign(new Error(j.remark), { why: 'The area is too large, or the server is too busy right now.' });
     return j;
   }
   async function overpassOnce(q, ms, first, onFail) {
@@ -167,7 +167,7 @@
     let stand = first.standIn;
     if (stand === undefined) stand = (await bk).standIn;
     if (!stand) { const r = first.r || await chain; if (r.j) return done(r.j); throw r.last; }
-    toast(stand.fallback === 'openfreemap' ? 'OpenStreetMap is slow to answer, so this map starts with OpenFreeMap (updated weekly, with less detail).' : 'OpenStreetMap is slow to answer, so this map starts with Overture Maps data.', 9000);
+    toast(stand.fallback === 'openfreemap' ? 'OpenStreetMap is slow right now, so this map uses OpenFreeMap. It has less detail and is updated once a week.' : 'OpenStreetMap is slow to answer, so this map starts with Overture Maps data.', 9000);
     (first.r ? Promise.resolve(first.r) : chain).then(r => {
       if (r.j && !hopeless(r.last)) Promise.resolve(done(r.j)).then(opts.onOsm || (() => {}));
       else if (opts.onGiveUp) opts.onGiveUp();
@@ -209,7 +209,7 @@
     el.textContent = text; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), ms);
   }
   // One-line message for a failed load, e.g. errorText(e, 'buildings').
-  const errorText = (e, what) => `Could not load ${what}. ${(e && e.why) || 'Something went wrong.'} Try again in a minute${/too big/.test((e && e.why) || '') ? ' or pick a smaller area' : ''}.`;
+  const errorText = (e, what) => `${what[0].toUpperCase() + what.slice(1)} could not be loaded. ${e && e.why ? e.why + ' ' : ''}Please try again in a minute${/too (big|large)/.test((e && e.why) || '') ? ' or pick a smaller area' : ''}.`;
 
   // Place search: Nominatim, with Photon (komoot, the same OpenStreetMap data) as a stand-in when Nominatim fails,
   // finds nothing, or has not answered within GEO_SLOW; then whichever finds the place first. → { lat, lng, name, by }
@@ -257,7 +257,7 @@
     try { hit = await (first === 'slow' ? firstHit([n, p]) : firstHit([p])); }
     catch (e) { if (first === null) return null; throw first instanceof Error ? first : e; }
     if (hit && hit.by === 'photon')
-      toast(first === null ? 'Nominatim found nothing, so this place was found with Photon (OpenStreetMap data).' : 'The place search (Nominatim) is busy, so this place was found with Photon (OpenStreetMap data).', 7000);
+      toast(first === null ? 'This place was found with a second search service, Photon (OpenStreetMap data).' : 'The place search (Nominatim) is busy, so this place was found with Photon (OpenStreetMap data).', 7000);
     return hit;
   }
 
@@ -286,7 +286,7 @@
       maxZoom: 21, maxNativeZoom: 19, className: 'atools-tiles',
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
-    L.control.scale({ metric: true, imperial: false }).addTo(map);
+    L.control.scale({ metric: true, imperial: false, maxWidth: 160 }).addTo(map);
     // A small map in the tool panel opens full size over the drawing area: at the start (opts.start) and from its ⤢ button.
     const box = map.getContainer();
     if (box.closest('.panel')) {
@@ -326,7 +326,7 @@
       d = document.createElement('dialog'); d.id = 'atFeedback'; d.className = 'fb';
       d.innerHTML = `<form method="dialog" class="fb-form">
         <h2>Feedback</h2>
-        <p class="fb-lead">a_tools is new. Tell us what worked, what broke and what you wish it did.</p>
+        <p class="fb-lead">a_tools is still being tested. Write to me about what worked, what did not and what was missing.</p>
         <label>Tool</label><div class="fb-tool"></div>
         <label>How useful was it?</label>
         <div class="fb-rate" role="radiogroup">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="rate" value="${n}"><span>${n}</span></label>`).join('')}</div>
@@ -337,7 +337,7 @@
         <textarea id="fbMsg" name="msg" rows="5" required placeholder="What did you try? What was missing or wrong?"></textarea>
         <label for="fbMail">E-mail <span class="unit">optional, if you want an answer</span></label>
         <input id="fbMail" name="mail" type="email" autocomplete="email" aria-describedby="fbMailNote">
-        <p class="fb-lead" id="fbMailNote">Your e-mail address is only used to answer you, never for anything else. Feedback is delivered by <a href="https://web3forms.com" target="_blank" rel="noopener">Web3Forms</a>.</p>
+        <p class="fb-lead" id="fbMailNote">I use your e-mail address only to answer you. The message is sent through <a href="https://web3forms.com" target="_blank" rel="noopener">Web3Forms</a>.</p>
         <p class="fb-note" aria-live="polite"></p>
         <div class="fb-actions"><button class="btn" value="cancel" formnovalidate>Close</button><button class="btn primary" value="send">Send</button></div>
       </form>`;
@@ -348,7 +348,7 @@
         const f = ev.target, note = f.querySelector('.fb-note'), btn = ev.submitter;
         const data = { tool: toolName(), rating: (f.rate.value || '–') + ' / 5', role: f.role.value || '–', message: f.msg.value.trim(),
           email: f.mail.value.trim(), page: location.pathname, site: (getSite() || {}).name || '–' };
-        if (!data.message) { note.textContent = 'Please write a few words first.'; return; }
+        if (!data.message) { note.textContent = 'Please write a message first.'; return; }
         if (!CONFIG.feedbackKey) {   // no inbox yet: hand over to a prefilled GitHub issue
           const body = `**Tool:** ${data.tool}\n**Useful:** ${data.rating}\n**Role:** ${data.role}\n\n${data.message}`;
           window.open(`https://github.com/${CONFIG.repo}/issues/new?labels=feedback&title=${encodeURIComponent('Feedback: ' + data.tool)}&body=${encodeURIComponent(body)}`, '_blank', 'noopener');
@@ -361,8 +361,8 @@
           const j = await r.json().catch(() => ({}));
           if (!r.ok || j.success === false) throw new Error();
           track('feedback/sent'); d.dataset.done = '1';
-          f.innerHTML = '<h2>Thank you</h2><p class="fb-lead">Your feedback reached us. It helps decide what to build next.</p><div class="fb-actions"><button class="btn primary" value="cancel">Close</button></div>';
-        } catch (e) { note.textContent = 'Could not send. Check your connection and try again.'; }
+          f.innerHTML = '<h2>Thank you</h2><p class="fb-lead">I have received your message. Thank you for writing to me.</p><div class="fb-actions"><button class="btn primary" value="cancel">Close</button></div>';
+        } catch (e) { note.textContent = 'The message was not sent. Check your connection and try again.'; }
         btn.disabled = false;
       });
     }

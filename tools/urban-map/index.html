@@ -43,14 +43,14 @@
   <aside class="panel staged">
     <div class="panel-body">
       <h1>Urban Analysis</h1>
-      <p class="lead">Analysis sheets for the same frame: land use, transport, open space, landmarks, density and figure-ground. Each prints at a true scale on the paper you choose, with a legend and counts.</p>
+      <p class="lead">This tool draws maps of land use, transport, open space, landmarks, density and figure-ground for the same area. You can print each map to scale, with a legend and the numbers.</p>
       <div class="group" id="gFrame">
         <p class="group-title"><span class="step">1</span>Frame</p>
         <div class="row">
           <input id="q" type="text" placeholder="Search a place">
           <button id="go" class="btn" style="flex:0 0 auto">Go</button>
         </div>
-        <p class="hint">The dashed rectangle is the map window of the sheet. Tap the map to move it.</p>
+        <p class="hint">The dashed rectangle shows what will be on the sheet. Tap the map to move it.</p>
         <p class="label" style="margin:12px 0 6px">Scale</p>
         <div class="seg" id="scale"><button data-s="500">1:500</button><button data-s="1000" class="on">1:1000</button><button data-s="2000">1:2000</button><button data-s="5000">1:5000</button></div>
         <p class="label" style="margin:12px 0 6px">Paper <span class="unit" id="extentNote"></span></p>
@@ -97,7 +97,7 @@
               <p class="label" id="cntTitle" style="margin:12px 0 6px">Counts</p>
               <table class="cnt" id="cnt"></table>
             </div>
-            <p class="hint rc-none">Open one of the sheets to see its counts.</p>
+            <p class="hint rc-none">Open a sheet to see its numbers.</p>
           </div>
           <div class="rc-pane" data-tab="drawing">
             <div id="fgGroup" hidden>
@@ -109,9 +109,9 @@
                 <label class="switch"><input type="checkbox" id="fgGreen">Parks and green</label>
                 <label class="switch"><input type="checkbox" id="fgSite" checked>Mark the site</label>
               </div>
-              <p class="hint">Context: the buildings in grey and the site's own block picked out, for a location plan.</p>
+              <p class="hint">Context shows the buildings in grey and the building on your site in colour, for a location plan.</p>
             </div>
-            <p class="hint rc-none">The figure-ground sheet has its own drawing options; the style and title of every sheet are in the panel.</p>
+            <p class="hint rc-none">These options are only for the figure-ground sheet. The style and the title of all the sheets are in the panel.</p>
           </div>
           <div class="rc-pane" data-tab="export">
             <div class="exports" style="margin-top:12px">
@@ -122,7 +122,7 @@
               <button id="print1" class="btn" disabled>This sheet · PDF</button>
               <button id="printAll" class="btn" disabled>All sheets · PDF</button>
             </div>
-            <p class="hint">Data © OpenStreetMap contributors. What is not mapped in OSM is missing here, so walk the site and correct the drawing. Road class stands in for traffic: count traffic on site for real numbers. The print dialog takes the paper size from the sheet; no margins, 100% scale.</p>
+            <p class="hint">Data © OpenStreetMap contributors. Things that are not in OpenStreetMap are missing here too, so check the drawing on site. The thickness of a road shows its class and not the real traffic. When you print, use no margins and a scale of 100 %.</p>
           </div>
         </div>
       </section>

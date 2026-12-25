@@ -42,8 +42,11 @@ module.exports = async ({ ctx, p }) => {
     const cv = await (await p.$('#stage canvas')).boundingBox(), px1 = await labPx();
     await p.mouse.move(cv.x + cv.width / 2, cv.y + cv.height / 2); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(120); }
     await p.waitForTimeout(300); const px2 = await labPx();
-    await p.evaluate(() => document.getElementById('viewAll').click()); await p.waitForTimeout(700);
-    await p.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6); await p.waitForTimeout(500);
+    await p.evaluate(() => document.getElementById('viewAll').click());
+    // The click has to find the view at rest and nothing over it, and its note comes a moment later.
+    await p.waitForFunction(() => { const c = TM.camera, now = [...c.position.toArray(), ...TM.controls.target.toArray(), c.zoom].join(), still = now === window.camWas; window.camWas = now; return still && document.getElementById('busy').hidden; }, null, { polling: 250, timeout: 30000 });
+    await p.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6);
+    await p.waitForFunction(() => { const e = document.getElementById('vInfo'); return !e.hidden && e.innerText.trim(); }, null, { timeout: 30000 }).catch(() => {});
     const info = await p.evaluate(() => !document.getElementById('vInfo').hidden && document.getElementById('vInfo').innerText);
     await p.click('#measureBtn'); await p.mouse.click(cv.x + cv.width * 0.4, cv.y + cv.height * 0.6); await p.waitForTimeout(150); await p.mouse.click(cv.x + cv.width * 0.6, cv.y + cv.height * 0.5); await p.waitForTimeout(300);
     await p.evaluate(() => { TM.M.places = TM.M.places.filter(q => !/^(Place|Outside) \d/.test(q.name)); TM.requestRender(); });
@@ -99,7 +102,7 @@ module.exports = async ({ ctx, p }) => {
       out.rose = !!document.querySelector('#rose svg path');
       for (const k of ['sunh', 'irr', 'wind']) {
         set('mapOn', k); await new Promise(r => setTimeout(r, 300));
-        for (let t = 0; t < 300 && /Tracing/.test(document.getElementById('legend').textContent); t++) await new Promise(r => setTimeout(r, 100));
+        for (let t = 0; t < 300 && /Calculating/.test(document.getElementById('legend').textContent); t++) await new Promise(r => setTimeout(r, 100));
         await new Promise(r => setTimeout(r, 200)); out[k] = document.getElementById('legend').querySelectorAll('i').length;
       }
       set('mapOn', 'sunh'); await new Promise(r => setTimeout(r, 200));
@@ -142,7 +145,7 @@ module.exports = async ({ ctx, p }) => {
     const opened = await p.evaluate(() => ({ lat: TM.M.site.lat, lng: TM.M.site.lng, size: 2 * TM.M.half, mapOn: document.getElementById('mapOn').value, row: (document.querySelector('#glList .gl-row.on') || {}).dataset?.k, cInt: document.getElementById('cInt').value, style: document.querySelector('#style button.on').dataset.v, cam: TM.camera.position.toArray(), hash: location.hash, note: document.getElementById('projNote').textContent }));
     const camOff = Math.max(...opened.cam.map((v, i) => Math.abs(v - shared.cam[i])));
     ok(/mapOn=slope/.test(shared.auto) && /cam=/.test(shared.auto) && /link is copied|Copy the address/.test(shared.toast) && /not in the link/.test(shared.toast), `Site Model: the address follows the layer and the camera, and Share copies it (${shared.url.length} characters) "${shared.toast.slice(0, 40)}"`);
-    ok(Math.abs(opened.lat - (lat0 + 0.002)) < 1e-5 && Math.abs(opened.lng - (lng0 + 0.002)) < 1e-5 && opened.size === 1000 && opened.mapOn === 'slope' && opened.row === 'slope' && opened.cInt === '2' && opened.style === 'atlas' && camOff < 0.2 && /shared link/.test(opened.note), `Site Model: a shared link opens in a fresh load to the same site, size, layer, settings and view (camera within ${camOff.toFixed(2)} m) ${JSON.stringify({ ...opened, cam: undefined, hash: undefined })}`);
+    ok(Math.abs(opened.lat - (lat0 + 0.002)) < 1e-5 && Math.abs(opened.lng - (lng0 + 0.002)) < 1e-5 && opened.size === 1000 && opened.mapOn === 'slope' && opened.row === 'slope' && opened.cInt === '2' && opened.style === 'atlas' && camOff < 0.2 && /shared model/.test(opened.note), `Site Model: a shared link opens in a fresh load to the same site, size, layer, settings and view (camera within ${camOff.toFixed(2)} m) ${JSON.stringify({ ...opened, cam: undefined, hash: undefined })}`);
     // Links carry the detail level; one from before Fine was the default has none and keeps its Standard grid.
     await p.waitForTimeout(1000);   // the page writes its own address 0.4 s after the link has opened
     const det = await p.evaluate(async () => { const on = () => document.querySelector('#detail button.on').dataset.v, r = { link: new URLSearchParams(location.hash.slice(1)).get('detail'), n: TM.M.T.n }; location.hash = location.hash.replace(/&detail=\d+/, ''); for (let i = 0; i < 300 && (on() !== '401' || TM.applying || TM.M.T.n !== 401); i++) await new Promise(q => setTimeout(q, 200)); r.old = TM.M.T.n; return r; });

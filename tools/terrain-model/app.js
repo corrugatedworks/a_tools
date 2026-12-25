@@ -6,6 +6,7 @@
 //   area.js     areas that are not a square (circle, polygon, rectangle): their size and code in links, and cutting
 //               lines, polygons and the ground to them
 //   site.js     shared state (site, SIZE, AREA, DETAIL, M = the built model), site picker, progress card
+//   overlay.js  the drawn map as lines over the satellite picture where the place is chosen
 //   build.js    Build model: loads every source, puts the model together (M); water history; sources that did not
 //               answer, Retry and the late OpenStreetMap answer; coverage of the building outlines
 //   shape.js    the loaded data turned into the model: layers, shaped ground, buildings, analysis, trees

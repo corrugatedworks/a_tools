@@ -138,7 +138,7 @@ function swMap(kind) {
     const S = swSurface(), R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths(season, M.site.lat));
     return (M.sw[key] = { n: S.n, v: ATSunWind.exposure(S, R, { reach: Math.min(400, Math.max(150, MS() / 4)) }), rose: R, season });
   }
-  const m0 = M; m0.sw[key] = { loading: true, msg: 'Tracing the sun over the ground, buildings and trees…' };
+  const m0 = M; m0.sw[key] = { loading: true, msg: 'Calculating the sun and the shadows…' };
   setTimeout(async () => {
     try {
       const S = swSurface(), r = await ATSunWind.sun(S, m0.site.lat, m0.site.lng, ATSunWind.seasonDays(season, new Date().getFullYear(), m0.site.lat), { tz: ATSun.guessTz(m0.site.lat, m0.site.lng), stepMin: MS() > 2000 ? 30 : 20, onStep: tick });
@@ -293,7 +293,7 @@ function satImage(src = $('satSrc').value, coarse = true) {
   if (src === 'satlas') {
     if (M.satlas && M.satlas.rgb) return M.satlas;
     if (!M.satlas) { const m0 = M; m0.satlas = { loading: true }; $('status').textContent = 'Loading the Satlas 2.5 m image…';
-      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'Satlas 2023: Sentinel-2 sharpened by AI to about 2.5 m. Small details can be invented; check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; if (coarse) noPic('The satellite picture of 2.5 m', e); else msg('The satellite picture could not be loaded.', 'Atlas shows its map colours instead.', { warn: 1, id: 'nopic' }); }).then(() => { if (M === m0) { repaint(); report(); } }); }
+      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Small details can be wrong, so check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; if (coarse) noPic('The satellite picture of 2.5 m', e); else msg('The satellite picture could not be loaded.', 'Atlas shows its map colours instead.', { warn: 1, id: 'nopic' }); }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
   if (src === 'eox') {
     if (M.eox && M.eox.rgb) return M.eox;

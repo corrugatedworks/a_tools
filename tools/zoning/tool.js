@@ -5,7 +5,7 @@ let lang = 'intl';
 
 const TERMS = {
   intl: { cov: 'Site coverage', far: 'FAR', hmax: 'Height limit', ex: 'FAR-exempt area', use: 'FAR used', gfa: 'Achievable floor area',
-          exHint: 'Area allowed on top of FAR (stairs, shafts, parking, etc.) where local rules permit. Leave 0 if unsure.' },
+          exHint: 'Some local rules do not count stairs, shafts or parking in the FAR. Type the extra area here, or leave 0 if unsure.' },
   tr:   { cov: 'TAKS', far: 'KAKS (Emsal)', hmax: 'Hmax', ex: 'Emsal dışı alan', use: 'Emsal used', gfa: 'Emsal area + exempt',
           exHint: 'Under the Planned Areas Zoning Regulation, areas excluded from emsal (stairs, lifts, shafts, parking, shelters…) are capped at 30% of the emsal area.' }
 };
@@ -162,7 +162,7 @@ function usePar(p, save = true) {
   if (p && !poly) { $('pNote').textContent = 'The file has no closed outline: draw the parcel on the map instead.'; }
   else if (p) { $('pNote').textContent = `${p.name || 'Parcel'}: ${poly.length} corners, ${m2(Math.abs(ATParcel.area(poly)))}.`; if (save) { const s0 = ATools.getSite() || {}; ATools.setSite({ lat: O.lat, lng: O.lng, name: s0.name || p.name || 'Parcel' }); } }
   $('front').innerHTML = poly ? ATParcel.edges(poly).map(e => `<option value="${e.i}"${e.i === front ? ' selected' : ''}>Edge ${e.i + 1} · ${fmt1(e.len)} m · faces ${dir(e.bearing)}</option>`).join('') : '';
-  $('ctxNote').textContent = 'The envelope is then drawn on the real ground with its neighbours (OpenStreetMap, heights as in the other tools).';
+  $('ctxNote').textContent = 'The largest possible building is then shown on the real ground, with the buildings around it from OpenStreetMap.';
   showPar(); render();
 }
 function setMode(m) {
@@ -216,7 +216,7 @@ $('ctxLoad').onclick = async () => {
   if (J.status === 'fulfilled') ms = ATFabric.masses(J.value, O, R, { ground, ghsl: C.value && C.value.ghsl, heritage: C.value && C.value.heritage }).filter(m => !ATParcel.inside(ATParcel.centroid(m.outer), poly));
   const zs = poly.map(([x, y]) => ground(x, y)), zmin = Math.min(...zs), zmax = Math.max(...zs);
   CTX = { T: t, ms, ground, zmin, zmax, R };
-  $('ctxNote').textContent = (t ? `Ground ${Math.round(zmin)}–${Math.round(zmax)} m on the parcel: ${zmax - zmin < 1 ? 'flat' : `it falls ${fmt1(zmax - zmin)} m across the plot`}. ` : 'The terrain could not be loaded, so the ground is flat. ')
+  $('ctxNote').textContent = (t ? (zmax - zmin < 1 ? `The ground of the parcel is flat, at ${Math.round(zmin)}–${Math.round(zmax)} m. ` : `The ground of the parcel is at ${Math.round(zmin)}–${Math.round(zmax)} m and falls ${fmt1(zmax - zmin)} m across it. `) : 'The terrain could not be loaded, so the ground is flat. ')
     + (J.status === 'fulfilled' ? `${ms.length} buildings around, existing buildings on the parcel left out.` : ATools.errorText(J.reason, 'buildings'));
   $('ctxLoad').disabled = false; render();
 };

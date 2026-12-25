@@ -50,7 +50,7 @@ function planNote() {
   const what = $('pWhat').value; previewSoon();
   if (what === 'view') { if ($('pFile').value === 'svg') return result('planNote', { nums: [['A3 or smaller', 'size']] }); const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
   const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(), over = !inPaper(s);
-  result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [`The ${what} is larger than the paper. Choose a smaller scale or larger paper.`] : [] });
+  result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [`The ${what} does not fit on this paper. Choose a smaller scale or a larger paper size.`] : [] });
 }
 export const sheetSvg = () => (cutting() ? sectionSvg() : planSvg());
 // The sheet as it will be saved, small, on the page; it follows the paper, the scale and the cut.

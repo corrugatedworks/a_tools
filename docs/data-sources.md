@@ -9,7 +9,7 @@ Generated from `assets/lib/sources.js`; the plain-words list is [sources.html](h
 | Overpass API (overpass.openstreetmap.fr) | ODbL | https://overpass.openstreetmap.fr |
 | Overpass API (overpass-api.de) | ODbL | https://overpass-api.de |
 | Overpass API (maps.mail.ru) | ODbL | https://maps.mail.ru |
-| OpenFreeMap | ODbL | https://tiles.openfreemap.org |
+| OpenFreeMap, also for the drawing over the satellite picture (© OpenMapTiles) | ODbL | https://tiles.openfreemap.org |
 | Overture Maps (PMTiles bucket) | ODbL · CDLA Permissive 2.0 | https://overturemaps-extras-us-west-2.s3.amazonaws.com |
 | Nominatim (place search) | ODbL | https://nominatim.openstreetmap.org |
 | Photon (place search stand-in, komoot) | ODbL | https://photon.komoot.io |
@@ -33,7 +33,8 @@ Generated from `assets/lib/sources.js`; the plain-words list is [sources.html](h
 | Earth Search STAC (Sentinel-2) | Copernicus, free and open | https://earth-search.aws.element84.com |
 | Sentinel-2 COG bucket | Copernicus, free and open | https://sentinel-cogs.s3.us-west-2.amazonaws.com |
 | Satlas super-resolution 2023 (Allen Institute for AI) | ODC-By 1.0 | https://se-tile-api.allen.ai |
-| Sentinel-2 cloudless 2016 (EOX), as the ground picture and behind the map where the place is chosen | CC BY 4.0 | https://tiles.maps.eox.at |
+| Sentinel-2 cloudless 2016 (EOX), as the ground picture | CC BY 4.0 | https://tiles.maps.eox.at |
+| Sentinel-2 cloudless 2025 (EOX), only behind the map where the place is chosen, never in the model or in a file | CC BY-NC-SA 4.0 (non-commercial use) | https://tiles.maps.eox.at |
 | Meta / WRI Global Canopy Height v2 (open copy on Source Cooperative) | CC BY 4.0 | https://data.source.coop |
 | JRC Global Surface Water | © EC JRC / Google, free use with credit | https://storage.googleapis.com |
 | OpenAerialMap catalogue | per image | https://api.openaerialmap.org |
