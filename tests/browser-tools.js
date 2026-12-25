@@ -110,8 +110,11 @@ module.exports = async browser => {
     ok(new Set(seen.map(s => s.split('|')[1])).size === 9 && new Set(seen.map(s => s.split('|')[2])).size === 5 && seen.every(s => /^1\|assets.*\|1$/.test(s)) && fb && side <= 0, `Hub: five outputs of the Site Model, each with its picture (light and dark) and its sentence; Send feedback opens the window, which says what the e-mail address is for; fits a phone ${JSON.stringify(seen.map(s => s.split('|')[1].replace('assets/hub/', '')))}`);
     // The first screen on a computer: the card leaves room for "Analyses" and the upper half of the first tools.
     const first = []; for (const [width, height] of [[1366, 650], [1440, 800], [1920, 950]]) { await p.setViewportSize({ width, height }); first.push(await p.evaluate(() => { scrollTo(0, 0); const q = s => document.querySelector(s).getBoundingClientRect(), i = q('a.htool img'), s = q('.h-stage'), t = q('.h-intro'); return i.top + i.height / 2 <= innerHeight && t.top >= s.top && t.bottom <= s.bottom; })); }
+    // Fonts differ from one computer to the next: it holds with wider letters too.
+    await p.setViewportSize({ width: 1366, height: 650 }); const css = await p.addStyleTag({ content: '.hubpage * { letter-spacing: .04em !important }' });
+    first.push(await p.evaluate(() => { scrollTo(0, 0); const i = document.querySelector('a.htool img').getBoundingClientRect(); return i.top + i.height / 2 <= innerHeight; })); await css.evaluate(e => e.remove());
     await p.setViewportSize({ width: 1366, height: 900 });
-    ok(first.every(Boolean), `Hub: the first screen shows "Analyses" and the upper half of its first tools at 1366 × 650, 1440 × 800 and 1920 × 950 (${first})`);
+    ok(first.every(Boolean), `Hub: the first screen shows "Analyses" and the upper half of its first tools at 1366 × 650, 1440 × 800 and 1920 × 950, and at 1366 × 650 with wider letters (${first})`);
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
