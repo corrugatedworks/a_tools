@@ -12,8 +12,8 @@ const lineLayer = L.layerGroup().addTo(map);
 let mA = null, mB = null;
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); map.setView([s.lat, s.lng], 17); site = s; ATools.setSite(s); }
-  catch { alert('Search failed. Move the map instead.'); }
+  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); map.setView([s.lat, s.lng], 17); site = s; ATools.setSite(s); }
+  catch { alert('The search did not work. Move the map instead.'); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 
@@ -49,7 +49,7 @@ function clamp(which) {
 function changed() {
   const ok = A && B && lengthAB() >= 10;
   $('run').disabled = !ok; $('flip').disabled = $('swap').disabled = !ok;
-  $('status').textContent = ok ? `Line ${Math.round(lengthAB())} m. Cut the section.` : 'Draw a line first.';
+  $('status').textContent = ok ? `The line is ${Math.round(lengthAB())} m. Press "Cut section".` : 'Draw a line first.';
   $('runSum').textContent = ok ? `${Math.round(lengthAB())} m` : '';
 }
 $('draw').onclick = () => {
@@ -130,7 +130,7 @@ async function run() {
   // Terrain along the line (flat at 0 if the elevation service failed).
   // The elevation model rides over roofs in dense blocks: openProfile strips those bumps.
   let zs = ter.status === 'fulfilled' ? ATFabric.openProfile(ter.value, L0 / (NS - 1)) : null;
-  if (!zs) { zs = Array(NS).fill(0); notes.push(ATools.errorText(ter.reason, 'terrain') + ' Drawn on flat ground.'); }
+  if (!zs) { zs = Array(NS).fill(0); notes.push(ATools.errorText(ter.reason, 'terrain') + ' The ground is drawn flat.'); }
   const zAt = t => { const f = Math.max(0, Math.min(NS - 1, t / L0 * (NS - 1))), i = Math.min(NS - 2, Math.floor(f)), w = f - i; return zs[i] * (1 - w) + zs[i + 1] * w; };
 
   let cut = [], beyond = [], roads = [];
@@ -165,7 +165,7 @@ async function run() {
         }
       }
     });
-  } else notes.push(ATools.errorText(osm.reason, 'buildings') + ' Terrain only.');
+  } else notes.push(ATools.errorText(osm.reason, 'buildings') + ' Only the ground is drawn.');
 
   // Ground under the buildings behind: one extra elevation call for their centres.
   if (zs && ter.status === 'fulfilled' && beyond.length) {
@@ -178,7 +178,7 @@ async function run() {
   beyond = beyond.filter(x => !x.cutToo || x.s < depth).sort((a, b) => b.s - a.s);   // far first
 
   if (osm.status === 'fulfilled' && !cut.length && beyond.length < 3 && L0 > 150)
-    notes.push('OpenStreetMap has few or no buildings mapped along this line, so the section may be missing buildings. Check on an aerial photo.');
+    notes.push('OpenStreetMap has few buildings along this line, so some may be missing in the section. Compare it with an aerial photo.');
   // Street H/W: the main road crossed and the first buildings either side of it.
   let hw = null;
   // Only streets the line crosses at more than 45°: a line along a street would measure its length, not its width.

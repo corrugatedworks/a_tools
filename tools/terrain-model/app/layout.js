@@ -112,13 +112,13 @@ export function buildState() {
   const b = $('build'), done = !!M && builtSig != null, dirtySig = done && buildSig() !== builtSig, back = done && !dirtySig;
   $('buildLabel').textContent = !done ? 'Build model' : back ? 'Back to the model' : placeSig() === builtPlace ? 'Build again' : 'Build the new place';
   $('buildSum').textContent = back ? '' : eta()[0]; $('buildAgain').hidden = !back;
-  const kept = done && ED.h.size && placeSig() !== builtPlace && !sameSite(ED.site, site); $('buildWarn').hidden = !kept; if (kept) $('buildWarn').textContent = `A new model does not keep the height you changed on ${ED.h.size === 1 ? '1 building' : ED.h.size + ' buildings'}.`;
+  const kept = done && ED.h.size && placeSig() !== builtPlace && !sameSite(ED.site, site); $('buildWarn').hidden = !kept; if (kept) $('buildWarn').textContent = `If you build the new place, you lose the ${ED.h.size === 1 ? 'height you changed on 1 building' : `heights you changed on ${ED.h.size} buildings`}.`;
   b.classList.toggle('pri', !back); b.classList.toggle('qt', back); b.classList.toggle('dirty', dirtySig);
 }
 export function buildSum() { $('placeSize').textContent = sizeText(); }
 onSync(() => { buildState(); buildSum(); if (M) { notes(); barUi(); } fileUi(); });
 function fileUi() {
-  const ed = M ? editedCount() : 0; $('expNote').hidden = !ed; $('expNote').textContent = ed ? `Every file has the height you changed on ${ed === 1 ? '1 building' : ed + ' buildings'}.` : '';
+  const ed = M ? editedCount() : 0; $('expNote').hidden = !ed; $('expNote').textContent = ed ? `The files have the ${ed === 1 ? 'height you changed on 1 building' : `heights you changed on ${ed} buildings`}.` : '';
   if (!PROG) return;
   const k = fileKind(), x = document.querySelector(`[data-x="${k}"]`); all('[data-fmt]').forEach(g => all('[data-v]', g).forEach(b => { const on = b.dataset.v === FMT[g.dataset.fmt]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }));
   all('[data-res]').forEach(e => { e.hidden = !e.dataset.res.split(' ').includes(PROG); }); const zip = PROG === 'laser' && $('lInfo').dataset.zip;
@@ -145,10 +145,10 @@ $('dlSend').addEventListener('click', () => sendKind(fileKind()));
 const GL = [
   ['terrain', 'Terrain', [['', 'Plain', 'The model in its own colours.'], ['elev', 'Elevation', 'Equal steps of height above the sea.'], ['slope', 'Slope', 'How steep the ground is, in per cent.'], ['aspect', 'Aspect', 'The way each slope faces.'], ['tri', 'Roughness', 'Smooth to rugged ground.'], ['tpi', 'Ridges and valleys', 'High and low ground against its surroundings.'], ['curv', 'Curvature', 'Where the ground bulges and where it hollows.']]],
   ['water', 'Water', [['wet', 'Wetness', 'Where rain water gathers.'], ['flood', 'Flood', 'Height above streams and water.'], ['basins', 'Catchments', 'Where each drop of rain drains to.'], ['slr', 'Sea level rise', 'Land that lies under a higher sea.'], ['hist', 'Water history', 'Ground that was under water between 1984 and 2021.']]],
-  ['veg', 'Vegetation', [['ndvi', 'Vegetation', 'How green the ground is, from satellite.'], ['lc', 'Land cover', 'Nine kinds of ground, sorted by rule.'], ['leaf', 'Evergreen and deciduous', 'Trees that stay green in winter and trees that do not.'], ['chm', 'Tree height', 'Height of the tree crowns, from satellite.'], ['ndmi', 'Moisture', 'Water in leaves and soil.'], ['ndwi', 'Water index', 'Open water and wet ground.'], ['ndbi', 'Built-up', 'Roofs, paving and bare rock.'], ['wc', 'ESA WorldCover', 'Land cover of 2021, to compare.']]],
-  ['change', 'Change', [['change', 'Change since 2017', 'New building, and green that was lost or gained.'], ['burn', 'Burn scars', 'Fires of the last year or two.']]],
+  ['veg', 'Vegetation', [['ndvi', 'Vegetation', 'How green the ground is, from satellite.'], ['lc', 'Land cover', 'Nine kinds of ground, such as trees and fields.'], ['leaf', 'Evergreen and deciduous', 'Which trees stay green in winter.'], ['chm', 'Tree height', 'Height of the tree crowns, from satellite.'], ['ndmi', 'Moisture', 'Water in leaves and soil.'], ['ndwi', 'Water index', 'Open water and wet ground.'], ['ndbi', 'Built-up', 'Roofs, paving and bare rock.'], ['wc', 'ESA WorldCover', 'Land cover of 2021, to compare.']]],
+  ['change', 'Change', [['change', 'Change since 2017', 'New buildings, and plants that were lost or gained.'], ['burn', 'Burn scars', 'Fires of the last year or two.']]],
   ['sun', 'Sun & wind', [['sunh', 'Sun hours', 'Hours of direct sun on the ground.'], ['irr', 'Irradiation', 'Energy of the sun with a clear sky.'], ['wind', 'Wind exposure', 'Sheltered and open ground.']]],
-  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'Picture of 2023, sharpened by AI. Small details are guesses.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:eox', 'Satellite 2016', 'A cloudless picture put together in 2016.'], ['img:oam', 'Aerial picture', 'Where there is one in the open archive.']]],
+  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'Picture of 2023, sharpened by AI. Small details are guesses.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:eox', 'Satellite 2016', 'A picture without clouds, from 2016.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
 ];
 export const GL_ROWS = Object.fromEntries(GL.flatMap(([cat, , rows]) => rows.map(([k, name, desc]) => [k, { cat, name, desc }])));
 // What kind of data each map is: measured (read from a survey or an image), derived (computed from measured data),
@@ -157,7 +157,7 @@ const GL_KIND = { elev: 'measured', 'img:s2': 'measured', 'img:eox': 'measured',
   slope: 'derived', aspect: 'derived', tri: 'derived', tpi: 'derived', curv: 'derived', wet: 'derived', flood: 'derived', basins: 'derived', sunh: 'derived', irr: 'derived', chm: 'derived', wc: 'derived',
   'img:satlas': 'estimate', lc: 'estimate', leaf: 'estimate', change: 'estimate', burn: 'estimate', wind: 'estimate', slr: 'estimate' };
 const DQ_NAME = { measured: 'Measured', derived: 'Derived', estimate: 'Estimate', partial: 'Partial', none: 'No data' };
-const DQ_TIP = { measured: 'This was read from a survey, a satellite picture or a map.', derived: 'This was computed from measured data.', estimate: 'This is a rule, a model or a forecast. Check it on the site.', partial: 'Part of this is measured and part is estimated.', none: 'There is no data for this place.' };
+const DQ_TIP = { measured: 'This was read from a survey, a satellite picture or a map.', derived: 'This was computed from measured data.', estimate: 'This is an estimate or a forecast, so check it on site.', partial: 'Part of this is measured and part is estimated.', none: 'There is no data for this place.' };
 export const dqPill = k => `<span class="pill ${k === 'estimate' || k === 'partial' ? 'e ' : ''}dq-pill ${k}" title="${DQ_TIP[k]}">${DQ_NAME[k]}</span>`;
 function glKind(k) {
   if (!k) return null;
@@ -237,7 +237,7 @@ $('sMetro').addEventListener('change', e => {
   setTimeout(() => { $('sMetro').checked = false; repaint(); sync(); }, 350); if (e.isTrusted) msg('There is no metro here.', 'Metro lines show in cities that have one.', { ic: 'info', id: 'nometro' });
 });
 onSync(() => { const n = M ? editedCount() : 0; $('nh').hidden = !n; if (n) $('nh').querySelector('small').textContent = `You changed the height of ${n === 1 ? '1 building' : n + ' buildings'}.`; });
-$('nhReset').addEventListener('click', () => { resetEdits(); msg('All heights are as they were.', '', { ic: 'undo', ms: 9000, id: 'height', links: [['Undo', undo]] }); });
+$('nhReset').addEventListener('click', () => { resetEdits(); msg('All buildings have their first height again.', '', { ic: 'undo', ms: 9000, id: 'height', links: [['Undo', undo]] }); });
 export function filesStep() { foldSums(); }
 // After a build: the model is there, so the panel opens at Explore.
 export function layoutAfterBuild(stay = false) {   // stay: only your own file changed
@@ -261,12 +261,12 @@ function restore(s, cam) {
 }
 function home() {
   const s = snap(), c = camAt(), n = editedCount(); restore(DEFAULT_VIEW); step(() => restore(s, c), () => restore(DEFAULT_VIEW));
-  msg('This is the default view.', n ? `The height you changed on ${n === 1 ? '1 building' : n + ' buildings'} stays.` : '', { ms: 9000, links: [['Undo', undo]], id: 'home' });
+  msg('The default view is back.', n ? n === 1 ? 'The building you changed keeps its new height.' : `The ${n} buildings you changed keep their new height.` : '', { ms: 9000, links: [['Undo', undo]], id: 'home' });
 }
 $('viewHome').addEventListener('click', home);
 
 // ---------- One place for the buttons that only open something ----------
-const ABOUT = `<h2>About the data</h2><p class="soft">Ground: open elevation data, measured from satellites and aeroplanes. Roads, buildings and water: OpenStreetMap and Overture Maps. Building heights: European Commission. Pictures: Sentinel-2 and Satlas. Wind: ERA5.</p><a class="btn sec" href="../../sources.html" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">See all sources</a><button type="button" class="btn qt" data-close>Close</button><p class="soft sm credit" style="margin-top:12px">a_tools · ${ATools.CREDIT}</p>`;
+const ABOUT = `<h2>About the data</h2><p class="soft">The ground comes from open elevation data. The roads, buildings and water come from OpenStreetMap and Overture Maps, and missing building heights from the European Commission. The satellite pictures are from Sentinel-2 and Satlas, and the wind data is ERA5.</p><a class="btn sec" href="../../sources.html" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">See all sources</a><button type="button" class="btn qt" data-close>Close</button><p class="soft sm credit" style="margin-top:12px">a_tools · ${ATools.CREDIT}</p>`;
 const ACT = {
   share: () => dlg(`<h2>Share this model</h2><p class="soft">The link opens the same place, size and view. Your own files are not in it.</p><button type="button" class="btn pri" data-close data-do="link">Copy the link</button>${navigator.share ? `<button type="button" class="btn sec" data-close data-do="sendlink">${ic('share')}Send with another app</button>` : ''}<button type="button" class="btn qt" data-close>Close</button>`),
   link: copyLink, sendlink: () => navigator.share({ title: 'Site Model, ' + (site.name || ''), url: location.href.split('#')[0] + '#' + linkHash() }).catch(() => {}),

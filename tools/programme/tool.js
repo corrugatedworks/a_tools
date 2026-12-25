@@ -65,7 +65,7 @@ Object.entries(TEMPLATES).forEach(([k, t]) => $('template').add(new Option(t.nam
 function precLink() { const k = $('template').value; $('precLink').href = '../precedents/index.html' + (k && k !== 'blank' ? '?type=' + k : ''); }
 $('template').addEventListener('change', precLink); setTimeout(precLink);
 $('template').onchange = () => {
-  if (!confirm('Replace your current list with this template?')) { $('template').value = P.template || 'blank'; return; }
+  if (!confirm('Would you like to replace your list with this template?')) { $('template').value = P.template || 'blank'; return; }
   P = fromTemplate($('template').value); renderAll(true);
 };
 function renderRooms() {

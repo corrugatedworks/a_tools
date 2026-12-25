@@ -44,7 +44,7 @@ const m1 = v => (+v).toFixed(1).replace(/\.0$/, '');
 // What is known about a building, as short lines for its card.
 function factsOf(b, p) {
   const t = b.tags || {}, h = b.height || b.z1 - b.z0, f = [], add = x => { if (x) f.push(x); };
-  if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} pieces, so its heights stay as the data gives them`);
+  if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} parts, so its height cannot be changed`);
   if (t['building:levels']) add(`${t['building:levels']} ${t['building:levels'] === '1' ? 'floor' : 'floors'} in OpenStreetMap`);
   if (b.roof) add(`${ROOFS[b.roof.shape] || 'Roof shape: ' + b.roof.shape}, ${m1(b.roof.h)} m high, ${b.roof.guessed ? 'a guess' : 'from the data'}`);
   if (b.use) add(b.use === 'residential' ? 'Mostly homes, from satellite data' : 'Mostly not homes, from satellite data');
@@ -87,7 +87,7 @@ function card(html, ev) {
 let measuring = false, mA = null, clickT = 0;
 $('measureBtn').addEventListener('click', () => {
   measuring = !measuring; mA = null; clearPins(); select(null);
-  $('measureBtn').classList.toggle('on', measuring); stage.classList.toggle('measuring', measuring); if (measuring) msg(phone() ? 'Tap two points on the model.' : 'Click two points on the model.', phone() ? '' : 'You get the distance, the height and the slope between them.', { ic: 'meas', id: 'measure' }); else clearMsg('measure');
+  $('measureBtn').classList.toggle('on', measuring); stage.classList.toggle('measuring', measuring); if (measuring) msg(phone() ? 'Tap two points on the model.' : 'Click two points on the model.', phone() ? '' : 'The distance, the height difference and the slope between them will be shown.', { ic: 'meas', id: 'measure' }); else clearMsg('measure');
   requestRender();
 });
 // A click is a press and release that hardly moved; a double-click (focus) cancels the info of its first click.

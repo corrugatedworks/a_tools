@@ -71,7 +71,7 @@ module.exports = async browser => {
       const out = { share: M.outlineCover && M.outlineCover.share, gap: M.outlineCover && M.outlineCover.gap.length, note: [...note().querySelectorAll('b,p,.link')].map(e => e.textContent).join(' '), hidden: note().hidden, row: row ? row.textContent : '', pill: row ? row.querySelector('.dq-pill').className : '', enabled: !g.disabled, attr: gj.attribution, dxf: TM.exportScene().note, step: document.getElementById('p-ghsls').textContent };
       g.checked = true; g.dispatchEvent(new Event('change', { bubbles: true })); const painted = TM.paint(512).getContext('2d').getImageData(0, 0, 512, 512).data; let orange = 0; for (let i = 0; i < painted.length; i += 4) if (painted[i] > 180 && painted[i + 1] < 140 && painted[i + 2] < 100) orange++;
       out.orange = orange; g.checked = false; g.dispatchEvent(new Event('change', { bubbles: true })); const dis = document.querySelector('#dataNote [data-gap="dismiss"]'); if (dis) dis.click(); out.after = note().hidden || !/incomplete/.test(note().innerText); return out; });
-    ok(cover.share > 0 && cover.share < 0.5 && cover.gap > 100 && /^\s*Buildings are incomplete here\.\s+Only about \d+ % of the built-up area has an outline in (OpenStreetMap|Overture|OpenStreetMap and Overture)\.\s/.test(cover.note) && /Show where/.test(cover.note) && cover.after,
+    ok(cover.share > 0 && cover.share < 0.5 && cover.gap > 100 && /^\s*Some buildings are missing here\.\s+Only about \d+ % of the built-up area has building outlines in (OpenStreetMap|Overture|OpenStreetMap and Overture)\.\s/.test(cover.note) && /Show where/.test(cover.note) && cover.after,
       `Site Model coverage check: ${Math.round(100 * cover.share)} % of the built-up land has an outline, a dismissable note says so ("${cover.note.split('\n')[0]}"), ${cover.gap} gap cells`);
     ok(/About \d+ % of the built-up area has a building outline/.test(cover.row) && /partial|estimate/.test(cover.pill) && cover.enabled && cover.orange > 500 && /incomplete here/.test(cover.attr) && /incomplete here/.test(cover.dxf) && /m² of building/.test(cover.step),
       `Site Model coverage check: the report row says it (${cover.pill.replace('dq-pill ', '')}), the gap layer paints ${cover.orange} px, the .geojson and the 3D file notes carry a clause`);
@@ -209,7 +209,7 @@ module.exports = async browser => {
         `Site Model, your building outlines: 10 outlines from a GeoJSON file are in the model (heights ${[...new Set(a.ownH)].join(', ')} m), ${before.map - a.map} map buildings under them left out, the note says "${a.note.slice(0, 70)}…"`);
       ok(ui.gj === 10 && /your file/.test(ui.attr) && /from your file/.test(ui.row) && ui.proj === 10 && /your file/.test(ui.dxf), 'Site Model, your building outlines: marked in the GeoJSON, its credit, the report row, the 3D file note and saved in the project file');
       ok(/^https:\/\/www\.openstreetmap\.org\/edit#map=18\/[\d.]+\/[\d.]+$/.test(ui.link), `Site Model: the incomplete-buildings note links to the OpenStreetMap editor at the site (${ui.link})`);
-      ok(ui.quiet.length >= 1 && ui.quiet.every(t => /did not answer.*Retry$/.test(t.trim())) && ui.dqQuiet >= 1, `Site Model: a source that did not answer says what is missing in a plain sentence with a quiet Retry beside it ("${(ui.quiet[0] || '').trim().slice(0, 90)}")`);
+      ok(ui.quiet.length >= 1 && ui.quiet.every(t => /could not be loaded.*Retry$/.test(t.trim())) && ui.dqQuiet >= 1, `Site Model: a source that did not answer says what is missing in a plain sentence with a quiet Retry beside it ("${(ui.quiet[0] || '').trim().slice(0, 90)}")`);
       await p.evaluate(() => { const e = document.getElementById('ownOnly'); e.checked = true; e.dispatchEvent(new Event('change', { bubbles: true })); });
       await p.waitForFunction(() => TM.M.from.ownDropped > 0 && TM.M.buildings.filter(b => !b.wall && !b.bridge && !b.spire && !(b.tags && b.tags['atools:source'] === 'own file')).length === 0, null, { timeout: 120000 }).catch(e => p.errs.push('own only: ' + e.message)); await wait();
       const only = await stat();
@@ -224,7 +224,7 @@ module.exports = async browser => {
       const late = await p.evaluate(async () => {
         const out = {}, note = () => document.querySelector('#dataNote [data-late="use"]'), rep = () => document.querySelector('#dq [data-late="use"]'), d = () => document.getElementById('osmAsk'), frame = () => new Promise(r => setTimeout(r, 50));
         const M0 = TM.M; out.none = !note() && !rep();
-        TM.askLate(); out.says = /still take the new data later/.test(d().textContent); d().dispatchEvent(new Event('cancel', { cancelable: true })); await frame();
+        TM.askLate(); out.says = /use the new data later/.test(d().textContent); d().dispatchEvent(new Event('cancel', { cancelable: true })); await frame();
         out.esc = !d() && !!note() && !!rep() && TM.M === M0;
         document.querySelector('#dataNote [data-late="hide"]').click(); out.hidden = !note() && !!rep();
         const t = document.getElementById('dTrees') || document.querySelector('#gData input[type="checkbox"]'); t.checked = !t.checked; rep().click(); await frame(); out.changed = TM.M === M0 && !document.getElementById('build').disabled && !!rep(); t.checked = !t.checked;

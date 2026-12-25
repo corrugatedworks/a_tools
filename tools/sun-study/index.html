@@ -63,7 +63,7 @@
   <aside class="panel staged">
     <div class="panel-body">
       <h1>Sun Study</h1>
-      <p class="lead">Your building among its neighbours: shadows at any hour, hours of sun on the ground around it, and sun and solar heat on every facade through the year.</p>
+      <p class="lead">This tool shows the shadows of your building and its neighbours at any hour, the hours of sun on the ground around it, and how much sun and heat each facade gets in a year.</p>
     <div class="group noprint" id="gSite">
       <p class="group-title"><span class="step">1</span>Site and building</p>
       <div class="row">
@@ -75,7 +75,7 @@
         <button id="pick" class="btn">Pick a mapped building</button>
         <button id="clear" class="btn" style="flex:0 0 auto">Clear</button>
       </div>
-      <p class="hint" id="drawHint">Draw: tap the corners, then the first corner (or Finish). Pick: tap an existing building. Or tap the map to study the ground without a building.</p>
+      <p class="hint" id="drawHint">To draw a building, tap its corners and then tap the first corner again. You can also choose a building that is already on the map, or tap the map to study only the ground.</p>
       <div class="grid-2" style="margin-top:10px">
         <div class="field"><label for="h">Height <span class="unit">m</span></label><input id="h" type="number" min="1" max="500" step="0.5" value="15"></div>
         <div class="field"><label for="defH">Others, if unknown <span class="unit">m</span></label><input id="defH" type="number" min="2" max="200" step="0.5" value="9"></div>
@@ -110,7 +110,7 @@
           <p class="group-title"><span class="step">2</span>Area and day</p>
         <div class="field"><span class="label">Size of the square</span>
           <div class="seg" id="radius"><button data-r="75">150 m</button><button data-r="100" class="on">200 m</button><button data-r="150">300 m</button></div>
-          <p class="hint">The square starts over your building; drag its ✥ corner to move it.</p>
+          <p class="hint">The square starts over your building. Drag the corner marked ✥ to move it.</p>
         </div>
         <div class="chips" id="hPresets"><button class="chip" data-d="12-21">21 Dec</button><button class="chip on" data-d="03-20">20 Mar</button><button class="chip" data-d="06-21">21 Jun</button></div>
         <div class="field"><label for="hDate">Date</label><input id="hDate" type="date"></div>
@@ -122,7 +122,7 @@
           <div class="field"><label for="ruleH">At least <span class="unit">hours of sun</span></label><input id="ruleH" type="number" min="0.5" max="12" step="0.5" value="2"></div>
           <div class="field"><label for="ruleP">On at least <span class="unit">% of open ground</span></label><input id="ruleP" type="number" min="1" max="100" step="5" value="50"></div>
         </div>
-        <p class="hint">UK BRE guide: at least half of a garden or open space should get 2 hours of sun on 20 March. Set your own numbers for local rules.</p>
+        <p class="hint">The BRE guide (UK) says that at least half of a garden or open space should get 2 hours of sun on 20 March. You can type other numbers for local rules.</p>
       </div>
       </div>
 
@@ -133,7 +133,7 @@
         </div>
       </div>
     <div class="group noprint">
-      <p class="hint">Buildings and heights © OpenStreetMap contributors (or OpenFreeMap / Overture when OpenStreetMap is busy); heights are often missing and are estimated from GHS-BUILT-H and GHS-BUILT-C (EC JRC, CC BY 4.0) and Wikidata landmarks, else the default. Tap a grey building to set its real height. Radiation: Open-Meteo, ERA5. Flat roofs, no trees. Early design guidance.</p>
+      <p class="hint">Buildings and heights © OpenStreetMap contributors (or OpenFreeMap / Overture when OpenStreetMap is busy). Many heights are missing and are estimated from GHS-BUILT-H and GHS-BUILT-C (EC JRC, CC BY 4.0) and Wikidata landmarks, else the default. Tap a grey building to type its real height. Radiation comes from Open-Meteo (ERA5). All roofs are flat and trees are not included. This is for early design.</p>
     </div>
     </div>
     <div class="action-bar noprint">
@@ -147,7 +147,7 @@
         <div class="action-more" style="margin-top:8px"><button type="button" id="png" disabled>Map · PNG</button><button type="button" id="hPrint">Sheet · PDF</button></div>
       </div>
       <div class="mode" data-mode="facades" hidden>
-        <p class="hint" id="fStatus">Draw or pick a building first.</p>
+        <p class="hint" id="fStatus">First draw or choose a building.</p>
         <button id="runFacades" class="btn primary main" disabled>Analyse facades</button>
         <div class="action-more" style="margin-top:8px"><button type="button" id="fSvg" disabled>Diagram · SVG</button><button type="button" id="fCsv" disabled>Table · CSV</button><button type="button" id="fPrint" disabled>Sheet · PDF</button></div>
       </div>
@@ -184,7 +184,7 @@
           <div class="stat"><b id="s0h">–</b><span>Open ground in shade all day</span></div>
           <div class="stat hero" id="ruleBox"><b id="sRule">–</b><span id="sRuleL">Rule check</span></div>
         </div>
-            <p class="hint">Calculated for the chosen square and day; the map shows the hours of sun.</p>
+            <p class="hint">The numbers are for the chosen square and day. The map shows the hours of sun.</p>
           </div>
           <div class="mode" data-mode="facades" hidden>
       <div class="rc-block" id="resGroup" hidden>
@@ -198,7 +198,7 @@
       </div>
       <div class="rc-block" id="monthGroup" hidden><p class="label rc-h" id="monthTitle">Solar radiation by month</p><div id="heat"></div></div>
       <div class="rc-block" id="notesGroup" hidden><p class="label rc-h">Design notes</p><ul class="notes" id="notes"></ul></div>
-            <p class="hint rc-none">Analyse the facades to see their sun, heat and design notes.</p>
+            <p class="hint rc-none">Analyse the facades to see how much sun and heat they get.</p>
           </div>
         </div>
       </section>

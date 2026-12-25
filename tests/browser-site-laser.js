@@ -37,7 +37,7 @@ module.exports = async browser => {
     await p.click('#lCancel'); await p.waitForTimeout(400);
     for (let i = 0; i < 20 && cutting(); i++) await p.waitForTimeout(250);   // a browser gives a worker that is busy about two seconds
     const r = await p.evaluate(() => ({ hidden: document.getElementById('lWait').hidden, thick: +document.getElementById('lThick').value, scale: +document.getElementById('lScale').value, plates: !!TM.parts.plates })), left = cutting();
-    ok(same && shown && first && late && /Working out the plates \d+ % This takes longer than usual\. Cancel/.test(at[0]) && at[1] === before && ran === 1, `Site Model laser: the plates are worked out beside the page, the same as at once (${at[0]}; longest stop of the page ${longest} ms)`);
+    ok(same && shown && first && late && /Preparing the plates \d+ % This is taking longer than usual\. Cancel/.test(at[0]) && at[1] === before && ran === 1, `Site Model laser: the plates are worked out beside the page, the same as at once (${at[0]}; longest stop of the page ${longest} ms)`);
     ok(r.hidden && r.thick === 2 && r.scale === 1000 && r.plates && !left && longest < 2500, `Site Model laser: Cancel stops the work and brings the earlier settings back ${JSON.stringify({ ...r, left, longest })}`);
   }
   // 13c. Material of 0.5 mm is offered. More than 150 plates are not refused: a window says how many there are, and the

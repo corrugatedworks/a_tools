@@ -37,7 +37,7 @@ $('fParcel').addEventListener('change', async e => {
     PARCEL = await ATImport.boundary(f, M ? M.site : site); PARCEL.polygon = true;   // a parcel closes on itself
     ATools.setParcel({ name: f.name.replace(/\.\w+$/, ''), rings: PARCEL.rings, source: 'file' });   // shared with Zoning, Section, Sun Study
     const P = parcelLocal(M ? M.site : site), h = (M ? M.half : SIZE / 2), out = P.rings.every(r => r.every(([x, y]) => Math.abs(x) > h || Math.abs(y) > h || (M && M.area && !inCut(x, y))));
-    $('parcelNote').textContent = `${f.name}: ${P.rings.length} outline${P.rings.length === 1 ? '' : 's'}${P.area ? ', ' + ha(P.area) : ''}.` + (out ? ' It lies outside the area. Move the site to where the parcel is, or check the coordinates of the file.' : '');
+    $('parcelNote').textContent = `${f.name}: ${P.rings.length} outline${P.rings.length === 1 ? '' : 's'}${P.area ? ', ' + ha(P.area) : ''}.` + (out ? ' The parcel is outside the area. Choose the place where the parcel is, or check the coordinates in the file.' : '');
     if (M) { M.parcel = P; repaint(); report(); }
   } catch (err) { PARCEL = null; unread(f, err); }
   filesUi();
@@ -56,7 +56,7 @@ export function ownNoteText() {
   if (built && M.from.ownBuildings === 0) lines.push('None of them lies inside the area. Choose another kind of coordinates below, or move the site to where the file is.');
   else if (built) { const d = M.from.ownDropped, mb = `${d.toLocaleString('en-US')} map building${d === 1 ? '' : 's'}`;
     lines.push(`${M.from.ownBuildings.toLocaleString('en-US')} lie inside the area and are in the model; ${$('ownOnly').checked ? `${mb} ${d === 1 ? 'was' : 'were'} left out because only your file is used` : `${mb} under them ${d === 1 ? 'was' : 'were'} left out`}.`); }
-  else lines.push(M ? 'They are used in the model once it is rebuilt.' : 'They are used when the model is built.');
+  else lines.push(M ? 'They will be in the model after you build it again.' : 'They are used when the model is built.');
   return lines.join(' ');
 }
 async function loadOwn(f) {
@@ -74,7 +74,7 @@ function ownChanged() { if (M && !$('build').disabled) build({ redo: new Set(), 
 $('fOwn').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadOwn(f); });
 $('ownCrs').addEventListener('change', () => { if (OWN_FILE) loadOwn(OWN_FILE); });
 $('ownOnly').addEventListener('change', () => { if (OWN) ownChanged(); });
-export function clearOwn() { OWN = null; OWN_FILE = null; $('fOwn').value = ''; $('ownOnly').checked = false; $('ownNote').textContent = 'Your own building outlines replace the map\'s buildings under them. Heights are read from height, levels or floors when the file has them.'; filesUi(); ownChanged(); }
+export function clearOwn() { OWN = null; OWN_FILE = null; $('fOwn').value = ''; $('ownOnly').checked = false; $('ownNote').textContent = 'Your building outlines replace the buildings of the map in the same place. If the file has a field called height, levels or floors, the heights are read from it.'; filesUi(); ownChanged(); }
 // The cadastral parcel at the site centre from the national parcel service (TKGM in Türkiye), read live on request.
 $('tkgmBtn').addEventListener('click', async () => {
   const a = ATOpen.national(site).find(n => n.parcel); if (!a) return;
@@ -111,7 +111,7 @@ export async function loadRef(f) {
       if (!meshes.length && (t === rh.ObjectType.Brep || t === rh.ObjectType.Extrusion)) skipped++;
       meshes.forEach(m => { try { obj.add(new THREE.Mesh(loader.parse(m.toThreejsJSON()), mat)); } catch (e) { skipped++; } });
     }
-    if (skipped) note = ` ${skipped} polysurface${skipped === 1 ? ' was' : 's were'} saved without render meshes and left out: shade them in Rhino before saving, or export a mesh.`;
+    if (skipped) note = ` ${skipped} ${skipped === 1 ? 'polysurface is missing, because it has no render mesh. Shade it' : 'polysurfaces are missing, because they have no render meshes. Shade them'} in Rhino before you save, or export a mesh.`;
   } else throw Object.assign(new Error('type'), { why: 'Use .3dm, .obj or .glb.' });
   obj.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = o.receiveShadow = true; } });
   const inner = new THREE.Group(); inner.add(obj);
@@ -139,7 +139,7 @@ $('fRef').addEventListener('change', async e => {
   try {
     if (REF) { refRoot.remove(REF.inner); disposeGroup(REF.inner); }
     REF = await loadRef(f); refRoot.add(REF.inner); placeRef();
-    $('refNote').textContent = `${f.name}: ${REF.size.x.toFixed(0)} × ${REF.size.y.toFixed(0)} × ${REF.size.z.toFixed(0)} m${REF.far ? ', moved from far-off coordinates to the site centre' : ''}. Shown for reference only; it is not in the downloads.${REF.note}`;
+    $('refNote').textContent = `${f.name}: ${REF.size.x.toFixed(0)} × ${REF.size.y.toFixed(0)} × ${REF.size.z.toFixed(0)} m${REF.far ? ', moved from far-off coordinates to the site centre' : ''}. It is shown only in the view and is not in the downloads.${REF.note}`;
   } catch (err) { console.error(err); REF = null; unread(f, err); }
   filesUi();
 });
@@ -272,8 +272,8 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     PRINT.clear(); (P.print || []).forEach(id => PRINT.add(String(id))); laserInfo();
     setPin(P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null);
     buildSum();
-    if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; msg(`This link opens ${P.site.name || 'a site'}, ${sizeText()}.`, 'It is a large area. Press Build model when you want to build it.', { ic: 'info', ms: 12000 }); return; }
-    $('projNote').textContent = `${note} Building it again from the live data${P.data && P.data.s2 ? `, with the same Sentinel-2 scenes (${P.data.s2.split('_')[2] || P.data.s2})` : ''}…`;
+    if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; msg(`This link opens ${P.site.name || 'a site'} (${sizeText()}).`, 'The area is large, so it does not start by itself. Press "Build model" to start.', { ic: 'info', ms: 12000 }); return; }
+    $('projNote').textContent = `${note} The model is being built again with today\'s data${P.data && P.data.s2 ? ` and the same satellite pictures (${P.data.s2.split('_')[2] || P.data.s2})` : ''}.`;
     await build();
     afterState(P, files);
     $('projNote').textContent = note;
@@ -293,7 +293,7 @@ export function afterState(P, files = true) {
 }
 export async function openProject(text) {
   const P = JSON.parse(text);
-  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This is not an a_tools Site Model project.' });
+  if (P.format !== 'atools-terrain') throw Object.assign(new Error('format'), { why: 'This file is not a Site Model project.' });
   await applyState(P, { note: `Opened ${P.site.name || 'the project'} saved ${(P.saved || '').slice(0, 10)}.` + (P.reference ? ` ${P.reference.note}` : '') });
 }
 $('projSave').addEventListener('click', () => {
@@ -312,7 +312,7 @@ export function queueHash() { clearTimeout(hashT); hashT = setTimeout(writeHash,
 ['click', 'change', 'input'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('#q')) queueHash(); }, true));
 export async function openLink(h) {
   const P = stateFromHash(h); if (!P) return false;
-  const big = +P.segs.size >= 3000, note = `Opened a shared link to ${P.site.name || 'a site'}. Your own files (parcel, underlay, reference model) are not in links.`;
+  const big = +P.segs.size >= 3000, note = `This is the shared model of ${P.site.name || 'a site'}. The files that the sender added, such as a parcel or a plan, are not in the link.`;
   try { await applyState(P, { files: false, ask: big, note }); } catch (err) { console.error(err); $('projNote').textContent = 'The link could not be opened: ' + (err.why || err.message); }
   return true;
 }
@@ -327,7 +327,7 @@ export async function copyLink() {
   clearTimeout(hashT); writeHash();
   const done = await copyText(location.href);
   if (done && !(OWN || UNDER || REF || PRINT.size)) saved();
-  msg(done ? 'The link is copied.' : 'Copy the address in the address bar.', 'It opens the same place, size and view. Your own files are not in the link. Save a project to keep them.', { ms: 9000 });
+  msg(done ? 'The link is copied.' : 'Copy the address in the address bar.', 'It opens the same place, size and view. The files you added are not in the link.', { ms: 9000 });
   ATools.track('terrain-model/share');
 }
 

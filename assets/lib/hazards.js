@@ -48,7 +48,7 @@ function notes(Q, F) {
   const f = F[0];
   if (f) out.push(`<b>Nearest active fault ${f.km < 1 ? 'under the site' : Math.round(f.km * 10) / 10 + ' km away'}</b>${f.name ? ': ' + f.name : ''}${f.slip ? ' (' + f.slip.toLowerCase().replace(/_/g, ' ') + ')' : ''}${f.rate ? `, slipping about ${f.rate} mm a year` : ''}.`);
   else out.push('No mapped active fault within 150 km.');
-  if ((f && f.km < 25) || big.some(q => q.km < 50)) out.push('Check the official seismic hazard map and ground class for the plot (in Türkiye, AFAD\'s TDTH map) before structure and massing decisions.');
+  if ((f && f.km < 25) || big.some(q => q.km < 50)) out.push('Before you decide on the structure and the massing, check the official earthquake map and the ground class (in Türkiye, the TDTH map of AFAD).');
   return out;
 }
 const api = { quakes, faults, nearFaults, svg, notes, GEM };

@@ -112,19 +112,19 @@ function km(a, b) {
 
 async function run() {
   const f = filters();
-  if ($('near').checked && !site) return $('status').textContent = 'Set your site first: tap the map.';
+  if ($('near').checked && !site) return $('status').textContent = 'First tap the map to choose your site.';
   // While it searches the button reads Cancel; pressed, the query stops and the last results stay.
   const ctl = new AbortController(); search = ctl; $('run').firstChild.textContent = 'Cancel'; $('status').innerHTML = '<span class="spinner"></span>Searching Wikidata…';
   try {
     const j = await ATools.fetchJson(WDQS + '?' + new URLSearchParams({ query: sparql(f), format: 'json' }), { headers: { Accept: 'application/sparql-results+json' }, signal: ctl.signal }, 60000);
     items = (j.results && j.results.bindings || []).map(parseRow);
     items.forEach(it => it.dist = km(site, it));
-    $('status').textContent = items.length ? `${items.length} found${items.length === LIMIT ? ' (the best known ' + LIMIT + ')' : ''}.` : 'Nothing found. Loosen a filter: wider years, any type, or allow results without a photo.';
+    $('status').textContent = items.length ? `${items.length} found${items.length === LIMIT ? ' (the best known ' + LIMIT + ')' : ''}.` : 'No buildings were found. Try more years, any type, or results without a photo.';
     ATools.track && ATools.track('precedents/search');
   } catch (e) {
     if (ctl.signal.aborted) { search = null; $('run').firstChild.textContent = 'Find precedents'; $('status').textContent = 'Search cancelled.'; return; }
     items = [];
-    $('status').textContent = ATools.errorText(e, 'results from Wikidata') + ' Fewer filters at once can help.';
+    $('status').textContent = ATools.errorText(e, 'results from Wikidata') + ' Try again with fewer filters.';
   }
   search = null; $('run').firstChild.textContent = 'Find precedents';
   render();

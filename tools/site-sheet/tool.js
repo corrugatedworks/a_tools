@@ -16,8 +16,8 @@ setSite(site, false);
 pick.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); pick.setView([s.lat, s.lng], 14); setSite(s); }
-  catch { alert('Search failed. Tap the map instead.'); }
+  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); pick.setView([s.lat, s.lng], 14); setSite(s); }
+  catch { alert('The search did not work. Tap the map instead.'); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 document.querySelectorAll('#radius button').forEach(b => b.onclick = () => {
@@ -101,15 +101,15 @@ async function make() {
 
   // Notes: site fabric and sun first, then climate.
   const notes = [];
-  if (st) notes.push(`<b>${st.grain} grain, ${Math.round(st.coverage * 100)}% built.</b> ${st.coverage > .35 ? 'A dense fabric: read the street wall, courtyards and gaps before placing the building.' : st.coverage > .15 ? 'A mixed fabric with room between buildings: consider how the new building completes or opens the block.' : 'An open setting: the building will be seen from far away, so the long views and the landscape matter.'}`);
+  if (st) notes.push(`<b>Buildings cover ${Math.round(st.coverage * 100)} % of the area.</b> ${st.coverage > .35 ? 'The buildings are close together. Look at the street fronts, courtyards and gaps before you place the new one.' : st.coverage > .15 ? 'There is space between the buildings. The new one can close the block or leave it open.' : 'There is much open space. The new building will be seen from far away, so views and landscape matter.'}`);
   notes.push(sun.lowNoon > 3
     ? `<b>Sun.</b> At noon the sun stands ${Math.round(sun.highNoon)}° high in summer and only ${Math.round(sun.lowNoon)}° in winter, so winter noon shadows are about ${r1(1 / Math.tan(sun.lowNoon * Math.PI / 180))} times the height of the building casting them.`
-    : `<b>Sun.</b> The winter sun barely rises (${Math.round(sun.lowNoon)}° at noon); daylight, not shading, drives the design for much of the year.`);
+    : `<b>Sun.</b> The winter sun is very low (${Math.round(sun.lowNoon)}° at noon). For much of the year, daylight is more important than shade.`);
   if (d) notes.push(...ATClimate.notes(d));
   $('notes').innerHTML = notes.map((t, i) => `<li data-i="${i + 1}"><span>${t}</span></li>`).join('');
   $('bFoot').textContent = `Sources: © OpenStreetMap contributors${G ? ` · ${ATGhsl.names(G)} 2018, EC JRC (heights not in OSM)` : ''} · Open-Meteo, ERA5 reanalysis ${year} · sun position computed. Early design guidance, not for permits or engineering. Made with a_tools.`;
 
-  $('status').textContent = geo && d ? 'Sheet ready.' : 'Sheet made without ' + [geo ? '' : `the buildings (${ATools.errorText(fab.reason, 'buildings')})`, d ? '' : `the wind and climate panels (${ATools.errorText(cli.reason, 'weather data')})`].filter(Boolean).join(' and ') + '. Press "Make sheet" again to retry.';
+  $('status').textContent = geo && d ? 'Sheet ready.' : 'The sheet is ready without ' + [geo ? '' : `the buildings (${ATools.errorText(fab.reason, 'buildings')})`, d ? '' : `the wind and climate panels (${ATools.errorText(cli.reason, 'weather data')})`].filter(Boolean).join(' and ') + '. Press "Make sheet" to try again.';
   $('make').disabled = false;
   READY = { fg: !!geo, axo: !!geo, sun: true, wind: !!d, temp: !!d, rain: !!d, keys: KEYS.length > 0 }; META = { year, G: G ? { cells: G.cells, cls: !!G.cls } : null };
   ['print', 'svg', 'png'].forEach(id => $(id).disabled = false);

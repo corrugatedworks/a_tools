@@ -79,10 +79,10 @@ module.exports = async browser => {
     const ask = async m => { mode = m; const res = await p.evaluate(async () => { const el = document.getElementById('atToast'); if (el) el.textContent = ''; const s = await ATools.geocode('Kars Kalesi'); return { s, toast: (document.getElementById('atToast') || {}).textContent || '' }; }); return res; };
     const A = await ask('ok'), nA = photon, B = await ask('down'), C = await ask('none'), D = await ask('slow');
     mode = 'down'; const K = await p.evaluate(() => ATools.geocode('Kadıköy'));
-    ok(A.s.by === 'nominatim' && !nA && !A.toast && B.s.by === 'photon' && B.s.name === 'Kars Kalesi, Kaleiçi' && /busy.*Photon/.test(B.toast) && C.s.by === 'photon' && /found nothing.*Photon/.test(C.toast) && D.s.by === 'photon' && Math.abs(D.s.lat - 40.6134) < 1e-6 && K.lng === 29.02 && !p.errs.length,
+    ok(A.s.by === 'nominatim' && !nA && !A.toast && B.s.by === 'photon' && B.s.name === 'Kars Kalesi, Kaleiçi' && /busy.*Photon/.test(B.toast) && C.s.by === 'photon' && /second search service, Photon/.test(C.toast) && D.s.by === 'photon' && Math.abs(D.s.lat - 40.6134) < 1e-6 && K.lng === 29.02 && !p.errs.length,
       `Place search: Nominatim when it answers (Photon not asked); Photon when Nominatim is down, finds nothing or is slow, with a toast ("${B.toast}"); Photon's "Kadıköy" is the town, not the village (${K.name})`);
     mode = 'none'; await p.route(/photon/, r => r.abort());
-    ok(await p.evaluate(() => ATools.geocode('nowhere')) === null, 'Place search: nothing found anywhere gives null ("Place not found")');
+    ok(await p.evaluate(() => ATools.geocode('nowhere')) === null, 'Place search: nothing found anywhere gives null ("This place was not found")');
     await ctx.close();
   }
 
@@ -105,7 +105,7 @@ module.exports = async browser => {
     const seen = []; for (const dark of [false, true]) { if (dark) await p.click('.theme-btn'); for (const k of ['model', 'plan', 'laser', 'print', 'maps']) { await p.click(`.h-out[data-out=${k}]`);
       await p.waitForFunction(([k, d]) => { const on = document.querySelectorAll('#hPics img.on'); return on.length === 1 && on[0].naturalWidth && on[0].getAttribute('src') === `assets/hub/site-${k}${d && k !== 'plan' ? '-dark' : ''}.webp`; }, [k, dark], { timeout: 5000 }).catch(() => {});
       seen.push(await p.evaluate(() => { const on = [...document.querySelectorAll('#hPics img.on')]; return [on.length, on[0] && on[0].naturalWidth ? on[0].getAttribute('src') : '', document.getElementById('hSay').textContent, document.querySelectorAll('.h-out[aria-pressed=true]').length].join('|'); })); } }
-    await p.click('.theme-btn'); await p.click('[data-feedback]'); const fb = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = d.open && /only used to answer you/.test(d.querySelector('#fbMail + p').textContent) && !!d.querySelector('a[href="https://web3forms.com"][rel=noopener]'); d.close(); return on; });
+    await p.click('.theme-btn'); await p.click('[data-feedback]'); const fb = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = d.open && /only to answer you/.test(d.querySelector('#fbMail + p').textContent) && !!d.querySelector('a[href="https://web3forms.com"][rel=noopener]'); d.close(); return on; });
     await p.setViewportSize({ width: 375, height: 800 }); const side = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.setViewportSize({ width: 1366, height: 900 });
     ok(new Set(seen.map(s => s.split('|')[1])).size === 9 && new Set(seen.map(s => s.split('|')[2])).size === 5 && seen.every(s => /^1\|assets.*\|1$/.test(s)) && fb && side <= 0, `Hub: five outputs of the Site Model, each with its picture (light and dark) and its sentence; Send feedback opens the window, which says what the e-mail address is for; fits a phone ${JSON.stringify(seen.map(s => s.split('|')[1].replace('assets/hub/', '')))}`);
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));

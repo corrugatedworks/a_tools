@@ -29,7 +29,7 @@ export async function busyWhile(title, work, { now = false } = {}) {
     const b = BUSY.filter(x => x.seen).pop(), el = $('busy'); el.hidden = !b; if (!b) return;
     $('busyT').textContent = b.title; $('busyN').textContent = b.share == null ? '' : Math.min(99, Math.round(b.share * 100)) + ' %';
     $('busyB').hidden = b.share == null; $('busyB').firstElementChild.style.width = Math.min(99, 100 * (b.share || 0)) + '%';
-    $('busyL').textContent = b.late ? 'A large area takes longer. You can leave this page open and come back.' : 'Please wait a moment.'; $('busyX').hidden = !(b.late && b.stop);
+    $('busyL').textContent = b.late ? 'A large area takes longer. You can come back later, but keep this page open.' : 'Please wait a moment.'; $('busyX').hidden = !(b.late && b.stop);
   };
   BUSY.push(me); show();
   const t = [setTimeout(() => { me.seen = true; show(); }, 300), setTimeout(() => { me.late = true; show(); }, 5000)];

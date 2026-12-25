@@ -204,22 +204,22 @@ function notes(d) {
   const sumRH = avg(summer.map(i => ms[i].RH));
   const hotHours = avg(ms.map(m => m.hot)), coldHours = avg(ms.map(m => m.cold));
   if (d.hdd > 2 * d.cdd && d.hdd > 1500)
-    out.push(`<b>Heating-dominated.</b> ${Math.round(d.hdd)} heating degree days against ${Math.round(d.cdd)} cooling. Favour a compact form, good insulation and most glazing on the ${south} side to collect winter sun.`);
+    out.push(`<b>Heating matters most here</b> (${Math.round(d.hdd)} heating degree days, ${Math.round(d.cdd)} cooling). A compact building with good insulation suits this climate, with most windows on the ${south} side for winter sun.`);
   else if (d.cdd > d.hdd)
-    out.push(`<b>Cooling-dominated.</b> ${Math.round(d.cdd)} cooling degree days against ${Math.round(d.hdd)} heating. Shade glazing, especially west-facing, and keep roofs light-coloured or ventilated.`);
+    out.push(`<b>Cooling matters most here</b> (${Math.round(d.cdd)} cooling degree days, ${Math.round(d.hdd)} heating). Windows need shade, above all on the west side. A light-coloured or ventilated roof helps.`);
   else
-    out.push(`<b>Mixed climate.</b> ${Math.round(d.hdd)} heating and ${Math.round(d.cdd)} cooling degree days. ${south[0].toUpperCase() + south.slice(1)}-facing glazing with fixed overhangs works both ways: sun in winter, shade in summer.`);
+    out.push(`<b>The building needs both heating and cooling.</b> ${Math.round(d.hdd)} heating and ${Math.round(d.cdd)} cooling degree days. ${south[0].toUpperCase() + south.slice(1)} windows with a fixed overhang get sun in winter and shade in summer.`);
   if (d.range >= 10)
-    out.push(`<b>Large daily swing (${r1(d.range)} °C).</b> Heavy materials with exposed thermal mass and night-time ventilation can flatten indoor temperatures.`);
+    out.push(`<b>Days are much warmer than nights</b> (${r1(d.range)} °C of difference). Heavy materials inside the building and fresh air at night keep the indoor temperature steady.`);
   else if (sumRH > 70 && hotHours > .15)
-    out.push(`<b>Warm and humid summers (${Math.round(sumRH)}% mean humidity).</b> Thermal mass helps little; prioritise cross-ventilation, raised floors and permeable shading.`);
+    out.push(`<b>Summers are warm and humid</b> (${Math.round(sumRH)} % humidity). Heavy materials help little. Cross-ventilation, raised floors and shading that lets air through work better.`);
   const pw = prevailing(d, localSeason(lat, 'summer')), ww = prevailing(d, localSeason(lat, 'winter'));
-  out.push(`<b>Wind.</b> Summer winds come mostly from the ${pw.dir} (${Math.round(pw.share * 100)}% of hours); winter winds from the ${ww.dir} (${Math.round(ww.share * 100)}%). Align openings for cross-ventilation with the summer wind and shelter entrances and outdoor spaces from the winter wind.`);
-  if (d.rain > 1000) out.push(`<b>Wet (${Math.round(d.rain)} mm/year).</b> Plan generous roof overhangs, covered outdoor routes and surface-water drainage.`);
-  else if (d.rain < 400) out.push(`<b>Dry (${Math.round(d.rain)} mm/year).</b> Consider rainwater collection, courtyards and drought-tolerant planting.`);
+  out.push(`<b>Wind.</b> Summer winds come mostly from the ${pw.dir} (${Math.round(pw.share * 100)}% of hours); winter winds from the ${ww.dir} (${Math.round(ww.share * 100)}%). Place the openings so that the summer wind can blow through the building, and protect the entrances and outdoor spaces from the winter wind.`);
+  if (d.rain > 1000) out.push(`<b>It rains a lot</b> (${Math.round(d.rain)} mm a year). Wide roof overhangs, covered paths and good drainage are useful here.`);
+  else if (d.rain < 400) out.push(`<b>It rains little</b> (${Math.round(d.rain)} mm a year). Rain water tanks, courtyards and plants that need little water suit this place.`);
   else out.push(`<b>Moderate rainfall (${Math.round(d.rain)} mm/year).</b> Wettest month is ${MONTH_NAMES[ms.reduce((b, m, i) => m.rain > ms[b].rain ? i : b, 0)]}.`);
-  out.push(`<b>Solar resource ${Math.round(d.sun).toLocaleString('en-US')} kWh/m² per year.</b> ${d.sun > 1500 ? 'Strong: roof PV and solar water heating are well worth it, and shading matters.' : d.sun > 1100 ? 'Good: roof PV pays back; keep the roof free of clutter.' : 'Moderate: maximise daylight and keep glazing unobstructed.'}`);
-  out.push(`<b>Comfort.</b> ${Math.round((1 - hotHours - coldHours) * 100)}% of hours fall between 18 and 26 °C outdoors. ${coldHours > hotHours ? 'Cold hours dominate the rest.' : 'Hot hours dominate the rest.'}`);
+  out.push(`<b>Solar resource ${Math.round(d.sun).toLocaleString('en-US')} kWh/m² per year.</b> ${d.sun > 1500 ? 'This is a lot of sun. Solar panels and solar water heating work well, and windows need shade.' : d.sun > 1100 ? 'This is enough sun for solar panels, so keep the roof free for them.' : 'There is little sun here, so keep the windows free of shade.'}`);
+  out.push(`<b>Comfort.</b> ${Math.round((1 - hotHours - coldHours) * 100)}% of hours fall between 18 and 26 °C outdoors. ${coldHours > hotHours ? 'Most of the other hours are colder.' : 'Most of the other hours are hotter.'}`);
   return out;
 }
 

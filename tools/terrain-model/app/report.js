@@ -70,7 +70,7 @@ export function legend() {
   }
   if (GRID_KINDS.includes(kind)) {
     const gm = gridMap(kind);
-    if (!gm || gm.loading || gm.error) { el.innerHTML = `<p class="say">${!gm && kind === 'chm' ? ($('dChm').checked && $('dTrees').checked ? 'The tree height tiles were not read: build again to retry. Trees keep rule-of-thumb heights.' : 'Turn on Data › Measured tree heights (and Trees) and build again.') : !gm ? 'Needs the Sentinel-2 scene: tick Satellite and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</p>`; return; }
+    if (!gm || gm.loading || gm.error) { el.innerHTML = `<p class="say">${!gm && kind === 'chm' ? ($('dChm').checked && $('dTrees').checked ? 'The tree heights could not be loaded, so the trees have a usual height. Build again to retry.' : 'Switch on "Measured tree heights" and "Trees" under "What to load", and build again.') : !gm ? 'Switch on "Satellite pictures and maps" under "What to load", and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</p>`; return; }
     const c = new Array(gm.ramp.length).fill(0), ic2 = cells(gm.n, M.half), N2 = many(gm.n * gm.n, ic2); for (let q = 0; q < gm.n * gm.n; q++) { if (ic2 && !ic2[q]) continue; const k = gm.cls(q); if (k >= 0 && k < c.length) c[k]++; }
     rows = gm.ramp.map((col, i) => [col, gm.labels[i], (Math.round(1000 * c[i] / N2) / 10) + '%']);
     if (kind === 'lc' || kind === 'wc' || kind === 'change' || kind === 'burn') rows = rows.map((r, i) => [...r, c[i] * (gm.n === M.s2.n ? M.s2.step ** 2 : 1)]).map(r => [r[0], r[1], ha(r[3])]);
@@ -82,25 +82,25 @@ export function legend() {
     rows = m.ramp.map((col, i) => [col, m.labels[i], (Math.round(100 * c[i] / N2 * 10) / 10) + '%']);
   }
   el.innerHTML = rows.map(([c, t, v]) => `<p><i style="background:${c}"></i><span>${t}</span><span>${v}</span></p>`).join('');
-  setMapNote({ tri: 'Mean height difference to the ground 10 m around. Under 1 m is smooth; over 4 m is broken, rocky or terraced ground.',
-      tpi: `The ground against its surroundings within ${Math.round(A.tpiRadius)} m. Valleys gather water and cold air; ridges get the wind and the views.`,
-      curv: 'Hollows gather water and soil; crests shed them.',
-      flood: `How high the ground stands above the nearest stream, lake, sea or flow line draining over ${Math.round(Math.max(25e4, MS() * MS() / 16) / 1e4)} ha. Ground under 2 m beside a stream is likely flood plain. A screening map from the elevation model, not an official flood map.`,
-      basins: `${A.basins.length} catchment${A.basins.length === 1 ? '' : 's'} inside the square, each draining to one point: a stream junction, the edge of the square or the sea. Uncoloured strips along the edge drain straight out.`,
-      slr: SLR[$('slrSel').value] ? `IPCC AR6 global mean sea level rise by ${$('slrSel').value} against 1995–2014, on land connected to the sea. Land sinking, storm surges and the metre-scale accuracy of the elevation model are not included.` : 'The sea raised by this much, for example a rise plus a storm surge, on land connected to the sea.',
-      elev: 'Equal height bands across the site.', slope: 'Under 5% builds without terraces; over 15% needs retaining walls or stepped sections.', aspect: 'The direction each slope faces. South faces get the most sun in the northern hemisphere.', wet: 'High values gather water: valley floors, hollows. Read with the flow lines.', ndvi: `Sentinel-2, ${M.s2 ? M.s2.date : ''}. Dense, healthy green reads above 0.55.`,
-      ndmi: `Water in the leaves and the soil, Sentinel-2 ${M.s2 ? M.s2.date : ''} (near infrared against short-wave infrared). Low values in summer mark dry grass and fire-prone ground.`,
-      ndwi: `Open water and wet ground, Sentinel-2 ${M.s2 ? M.s2.date : ''} (green against near infrared).`,
-      ndbi: `Roofs, paving and bare rock reflect more short-wave than near infrared, Sentinel-2 ${M.s2 ? M.s2.date : ''}. Bare soil reads high too; the land cover map tells them apart.`,
-      lc: M.lc ? `Classified by rule on the 10 m grid from Sentinel-2 ${M.lc.date}${M.lc.winterDate ? ' and ' + M.lc.winterDate : ''} (NDVI, NDWI, NDBI, scene classes), slope and wetness, with mapped buildings, roads, water, woods and fields from OpenStreetMap and Overture. Not a trained land cover product: check it on site.` : '',
-      sunh: `Direct sun on ${seasonText()}, from the terrain, buildings and tree crowns, on a ${Math.round(2 * M.half / Math.min(200, Math.ceil(MS() / 5)))} m grid. Clear sky; clouds are not counted. Tree tops count as lit; the ground beside them gets their shade.`,
-      irr: `Sun energy reaching the ground and roofs on ${seasonText()}, clear sky (Meinel beam, isotropic diffuse sky), with slope, orientation and shading. Real days with cloud receive less.`,
-      wind: (r => r && r.rose ? `Wind speed against open ground, from how high the slopes, buildings and trees upwind stand (horizon angle within ${Math.round(Math.min(400, Math.max(150, MS() / 4)))} m), weighted by the ${M.wind.year} winds of ${seasonText(true)}. A rule of thumb, not CFD: it does not model gusts, channelling between buildings or turbulence.` : '')(M.sw['wind:' + $('season').value]),
-      chm: M.chm ? `Canopy height from Meta and WRI Global Canopy Height v2 (1 m, CC BY 4.0), read ${M.chm.via === 'proxy' ? 'through your proxy' : 'from the open copy on Source Cooperative'} on a ${M.chm.res.toFixed(1)} m grid. ${M.chmNote ? `${M.chmNote.changed.toLocaleString('en-US')} trees took their measured height, ${M.chmNote.added.toLocaleString('en-US')} were added on tall canopy, ${M.chmNote.removed.toLocaleString('en-US')} placed by rule were dropped where it is bare.` : ''} The model is from imagery of a few years ago; check new planting and felling on site.` : '',
-      wc: (w => w ? `ESA WorldCover 2021 (10 m, CC BY 4.0), as the simplified land cover polygons of Overture Maps; water is not in it. It agrees with the land cover of this tool on ${Math.round(100 * w.agree)}% of the land${w.top.length ? '. Most differences: ' + w.top.join('; ') : ''}.` : 'Overture had no WorldCover polygons here, or Sentinel-2 is off.')(wcGrid()),
-      leaf: M.s2w ? `Trees and maquis that stay green in winter (Sentinel-2 ${M.s2w.date}) against those that drop their leaves. Evergreen ones are drawn as conifers in 3D.` : 'No clear winter scene was found, so the leaf type is not known.',
-      change: (r => r && r.from ? `Sentinel-2 ${r.from} against ${r.to}, both summer scenes. NDVI change over 0.22, with roofs, roads or a rise in NDBI for new building. Crops and dry years also change NDVI.` : '')(M.extra.change),
-      burn: (r => r && r.to ? (r.single ? `Normalised burn ratio of ${r.to} alone (no earlier clear scene): only fresh, dark burnt ground shows.` : `dNBR: burn ratio of ${r.from} minus ${r.to} (near against short-wave infrared, USGS classes). Fires of the last year or two show; harvests and clearings can read as burnt.`) : '')(M.extra.burn), hist: 'Share of months the ground was under water, 1984–2021 (Landsat).' }[kind]);
+  setMapNote({ tri: 'This is the average height difference to the ground 10 m around. Under 1 m is smooth. Over 4 m is rocky, broken or terraced ground.',
+      tpi: `This compares the ground with its surroundings within ${Math.round(A.tpiRadius)} m. Water and cold air collect in valleys. Ridges get the wind and the views.`,
+      curv: 'Water and soil collect in hollows and run off the crests.',
+      flood: `This is the height of the ground above the nearest stream, lake, sea or flow line that drains over ${Math.round(Math.max(25e4, MS() * MS() / 16) / 1e4)} ha. Ground under 2 m beside a stream is probably flood plain. It is calculated from the elevation data and does not replace the official flood map.`,
+      basins: `${A.basins.length === 1 ? 'There is 1 catchment in the area. It' : `There are ${A.basins.length} catchments in the area. Each one`} drains to one point: where two streams meet, the edge of the area or the sea. The strips with no colour drain straight out of the area.`,
+      slr: SLR[$('slrSel').value] ? `This uses the IPCC (AR6) forecasts of the sea level in ${$('slrSel').value}, against 1995–2014, on land connected to the sea. Sinking land, storm surges and errors in the elevation data are not included.` : 'This land would be under water if the sea were this much higher, for example in a storm surge.',
+      elev: 'Each colour covers the same height step.', slope: 'You can build without terraces under 5 %. Over 15 % you need retaining walls or a stepped building.', aspect: 'This map shows which way each slope faces. In the northern hemisphere, south slopes get the most sun.', wet: 'Rain water collects where the value is high, as in valley floors and hollows.', ndvi: `From Sentinel-2, ${M.s2 ? M.s2.date : ''}. Dense, healthy plants are above 0.55.`,
+      ndmi: `This map shows the water in leaves and soil, from the Sentinel-2 picture of ${M.s2 ? M.s2.date : ''}. Low values in summer mean dry grass, which burns easily.`,
+      ndwi: `This map shows open water and wet ground, from the Sentinel-2 picture of ${M.s2 ? M.s2.date : ''}.`,
+      ndbi: `This map shows roofs, paving and bare rock, from the Sentinel-2 picture of ${M.s2 ? M.s2.date : ''}. Bare soil has high values too. The land cover map shows them separately.`,
+      lc: M.lc ? `Every square of 10 m gets one of nine kinds of ground. This is decided by rules, from the Sentinel-2 picture${M.lc.winterDate ? 's' : ''} of ${M.lc.date}${M.lc.winterDate ? ' and ' + M.lc.winterDate : ''}, the slope, the wetness and the maps of OpenStreetMap and Overture. The rules can be wrong, so check it on site.` : '',
+      sunh: `This map shows how many hours of direct sun the ground gets on ${seasonText()}. The shade of the ground, the buildings and the trees is included, but clouds are not.`,
+      irr: `This map shows how much energy from the sun reaches the ground and the roofs on ${seasonText()} when the sky is clear. The slope and the shade are included. Cloudy days get less.`,
+      wind: (r => r && r.rose ? `This compares the wind speed with open ground, from the slopes, buildings and trees within ${Math.round(Math.min(400, Math.max(150, MS() / 4)))} m on the windy side and the winds of ${seasonText(true)}, ${M.wind.year}. It is a simple estimate and not a wind simulation (CFD). Gusts, turbulence and wind squeezed between buildings are not included.` : '')(M.sw['wind:' + $('season').value]),
+      chm: M.chm ? `Canopy height from Meta and WRI Global Canopy Height v2 (1 m, CC BY 4.0), read ${M.chm.via === 'proxy' ? 'through your proxy' : 'from the open copy on Source Cooperative'} on a ${M.chm.res.toFixed(1)} m grid. ${M.chmNote ? `${M.chmNote.changed.toLocaleString('en-US')} trees got their measured height, ${M.chmNote.added.toLocaleString('en-US')} were added where the data shows tall trees, and ${M.chmNote.removed.toLocaleString('en-US')} were removed where it shows none.` : ''} The pictures are a few years old, so trees that were planted or cut since then can be wrong.` : '',
+      wc: (w => w ? `ESA WorldCover 2021 (10 m, CC BY 4.0), as the simplified land cover polygons of Overture Maps; water is not in it. It matches the land cover map of Site Model on ${Math.round(100 * w.agree)} % of the land${w.top.length ? '. Largest differences: ' + w.top.join('; ') : ''}.` : 'Overture had no WorldCover polygons here, or Sentinel-2 is off.')(wcGrid()),
+      leaf: M.s2w ? `This shows which trees and shrubs stay green in winter (Sentinel-2, ${M.s2w.date}) and which lose their leaves. Evergreen trees are drawn as conifers in the model.` : 'No clear winter scene was found, so the leaf type is not known.',
+      change: (r => r && r.from ? `This compares two summer pictures of Sentinel-2, ${r.from} and ${r.to}. It shows new building or paving, and plants lost or gained. Crops and dry years can look like a change too.` : '')(M.extra.change),
+      burn: (r => r && r.to ? (r.single ? `Normalised burn ratio of ${r.to} alone (no earlier clear scene): only fresh, dark burnt ground shows.` : `This compares two Sentinel-2 pictures, ${r.from} and ${r.to}, to find burnt ground (dNBR, USGS classes). It shows fires of the last year or two. Harvested fields can look burnt too.`) : '')(M.extra.burn), hist: 'This is the share of months under water between 1984 and 2021 (Landsat).' }[kind]);
 }
 export const seasonText = (wind = false) => ({ summer: wind ? 'June to August' : '21 June', winter: wind ? 'December to February' : '21 December', equinox: wind ? 'spring and autumn' : 'the equinox', year: wind ? 'the whole year' : 'an average day of the year (21 June, the equinoxes and 21 December)' })[$('season').value];
 export const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');
@@ -115,9 +115,9 @@ const risen = () => { const s = M.sea ? slrClasses('2100') : null; return s ? s.
 // ---------- What matters on this site: a few sentences from the numbers, the most important first ----------
 function matters() {
   const r = M.rep, c = r.classes, out = [], add = (t, p) => out.push([t, p]), b = realB(), w = windFrom(), low = lowGround(), sea = risen(), lat = M.site.lat, h = v => `${Math.round(100 * v)} %`;
-  const cs = coverShare(); if (cs != null && cs < COVER_LOW) add(cs < 0.02 ? 'Buildings are missing here.' : 'Buildings are incomplete here.', `${coverSentence()}. The places without one are marked under Layers, Missing buildings.`);
-  if (c[4] > 0.3) add('The ground is very steep.', `${h(c[4])} of it is steeper than 25 %. Expect terraces and retaining walls.`);
-  else if (c[3] + c[4] > 0.3) add('The ground is steep.', `${h(c[3] + c[4])} of it is steeper than 15 %. Expect retaining walls or stepped sections.`);
+  const cs = coverShare(); if (cs != null && cs < COVER_LOW) add(cs < 0.02 ? 'Many buildings are missing here.' : 'Some buildings are missing here.', `${coverSentence()}. To see where, switch on "Missing buildings" under View, Layers.`);
+  if (c[4] > 0.3) add('The ground is very steep.', `${h(c[4])} of it is steeper than 25 %. You will need terraces and retaining walls.`);
+  else if (c[3] + c[4] > 0.3) add('The ground is steep.', `${h(c[3] + c[4])} of it is steeper than 15 %. You will probably need retaining walls or a stepped building.`);
   else if (c[0] > 0.7) add('The ground is almost flat.', `${h(c[0])} of it is flatter than 5 %. You can build without terraces, but plan where the rain water goes.`);
   else add('The ground slopes gently.', `Its average slope is ${Math.round(r.meanSlope)} %. ${c[3] + c[4] > 0.05 ? `Only ${h(c[3] + c[4])} of it is steeper than 15 %.` : 'Hardly any of it is steeper than 15 %.'}`);
   const face = r.aspects.slice(0, 8), k = face.indexOf(Math.max(...face)), wind = w ? `The wind comes mostly from the ${w.dir}.` : '';
@@ -125,9 +125,9 @@ function matters() {
     const d = DIR8[k], sunny = lat >= 0 ? /south/ : /north/, dark = lat >= 0 ? /north/ : /south/;
     add(`The slopes face mostly ${d}.`, [Math.abs(lat) < 20 ? '' : sunny.test(d) ? 'That is good for winter sun.' : dark.test(d) ? 'They get little sun in winter.' : d === 'east' ? 'They get the sun in the morning.' : 'They get the sun in the afternoon.', wind].filter(Boolean).join(' '));
   } else if (w) add(wind, `It does so for ${h(w.share)} of the hours of ${M.wind.year}.`);
-  if (low > 0.1) add('Some of the ground is low.', `${h(low)} of it is less than 2 m above a stream, a lake, the sea or a path of the rain water. Ask for the official flood map.`);
-  if (sea > 0) add('The sea may reach this ground.', `${ha(sea)} of the land would be under water by 2100 in a high forecast of the sea level (IPCC).`);
-  const g = b.filter(guessH).length; if (b.length && g / b.length > 0.5) add('Check the building heights.', `${g / b.length > 0.95 ? 'Almost all' : pc(g, b.length)} of them are estimates here.`);
+  if (low > 0.1) add('Some of the ground is low.', `${h(low)} of it is less than 2 m above a stream, a lake, the sea or the way the rain water runs. Check the official flood map.`);
+  if (sea > 0) add('The sea may reach this land.', `If the sea rises as much as the high forecast of the IPCC says, ${ha(sea)} of the land will be under water by 2100.`);
+  const g = b.filter(guessH).length; if (b.length && g / b.length > 0.5) add('Check the building heights.', `${g / b.length > 0.95 ? 'Almost all' : pc(g, b.length)} of the heights are estimates.`);
   $('matters').innerHTML = out.map(([t, p]) => `<div class="res"><b>${t}</b><p class="soft">${p}</p></div>`).join('');
 }
 // ---------- In numbers ----------
@@ -159,7 +159,7 @@ function numbers() {
   const ed = editedCount(); if (ed) add(fmt(ed), ed === 1 ? 'Building with a height you changed' : 'Buildings with a height you changed');
   const used = b.filter(x => x.use), other = used.filter(x => x.use === 'non-residential').length; if (used.length) { add(pc(used.length - other, used.length), 'Buildings used for housing, from satellite'); add(pc(other, used.length), 'Buildings with other uses, from satellite'); }
   $('nums').innerHTML = main.map(cell).join(''); $('numsMore').innerHTML = more.map(cell).join('');
-  $('context').innerHTML = !P ? 'The number of people is being read.' : P.square == null ? 'The number of people could not be read, because its source did not answer. <button type="button" class="quiet" data-do="people">Retry</button>' : ATContext.about;
+  $('context').innerHTML = !P ? 'The number of people is being read.' : P.square == null ? 'The number of people could not be loaded. <button type="button" class="quiet" data-do="people">Retry</button>' : ATContext.about;
 }
 export const askPeople = () => { const m = M; ATContext.load(m, m.area ? inCut : null, () => { if (M === m) numbers(); }); };
 $('context').addEventListener('click', e => { if (e.target.closest('[data-do="people"]')) { M.people = null; askPeople(); numbers(); } });
@@ -167,8 +167,8 @@ $('context').addEventListener('click', e => { if (e.target.closest('[data-do="pe
 export function dataQuality() {
   const rows = [], lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate', say = (...x) => x.filter(Boolean).join(' ');
   const T = M.T, lid = /lidar/.test(T.src);
-  rows.push(['Ground', lid ? 'measured' : T.ground === 'bare' ? 'derived' : 'measured', say(`The heights come from ${T.src}.`, lid ? '' : T.ground === 'bare' ? 'A model has taken the roofs and the trees out.' : 'In towns and woods, roofs and trees push the ground up a little.',
-    M.eased ? `Sudden jumps between neighbouring points are smoothed on ${(100 * M.eased / M.T.z.length).toFixed(1)} % of the points of the model, the 3D files, the 3D print and the laser files. The maps, the drawings and the GIS files keep the measured heights.` : '')]);
+  rows.push(['Ground', lid ? 'measured' : T.ground === 'bare' ? 'derived' : 'measured', say(`The heights come from ${T.src}.`, lid ? '' : T.ground === 'bare' ? 'The roofs and the trees were removed by calculation.' : 'In towns and woods, roofs and trees push the ground up a little.',
+    M.eased ? `In some places the measured ground jumps suddenly. These jumps are smoothed at ${(100 * M.eased / M.T.z.length).toFixed(1)} % of the points in the model, the 3D files, the 3D print and the laser files. The maps, the drawings and the GIS files keep the measured heights.` : '')]);
   rows.push(['Map data', M.mapSrc === 'OpenStreetMap' ? 'measured' : M.mapSrc === 'none' ? 'none' : 'partial', M.mapSrc === 'none' ? 'No map answered, so there are no roads, water, green areas or buildings.' : `Roads, water, green areas and buildings come from ${M.mapSrc || 'OpenStreetMap'}.`]);
   const b = realB(), n = b.length;
   if (n) {
@@ -184,7 +184,7 @@ export function dataQuality() {
   const tr = M.trees, nt = tr.length;
   if (nt) { const me = tr.filter(t => t.measured).length, osm = tr.filter(t => t.src === 'osm').length;
     rows.push(['Trees', osm / nt >= 0.8 ? 'measured' : me / nt >= 0.8 ? 'derived' : (osm + me) / nt >= 0.2 ? 'partial' : 'estimate', say(`${pc(osm, nt)} of the ${fmt(nt)} trees and shrubs are in OpenStreetMap.`, osm < nt ? 'The others are placed from satellite data.' : '', me ? `${pc(me, nt)} have a height from satellite data${me < nt ? ', the others a typical height' : ''}.` : 'They have a typical height.')]); }
-  rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Nine kinds of ground, told apart by rules in the satellite picture${M.s2 ? ` of ${M.s2.date}` : ''} (Sentinel-2).` : 'There is no satellite picture: its switch is off, or none was clear enough.']);
+  rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Rules sort the Sentinel-2 satellite picture${M.s2 ? ` of ${M.s2.date}` : ''} into nine kinds of ground, so it can be wrong in places.` : 'There is no satellite picture, because it was switched off or all of them were cloudy.']);
   const row = (t, k, x) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${x}</span></p>`;
   $('dq').innerHTML = rows.map(([t, k, x]) => row(t, k, escH(x) + (t === 'Map data' && LATE ? ' The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-late="use">Use the OpenStreetMap data</button>' : ''))).join('') +
     (M.failed || []).map(k => row(escH(SHORT[k] || k), 'none', `${escH(failText(k))} <button type="button" class="quiet" data-retry="${k}">Retry</button>`)).join('');

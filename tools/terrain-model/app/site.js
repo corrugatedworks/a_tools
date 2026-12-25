@@ -57,13 +57,13 @@ seg('mapKind', v => {
   if (v !== 'sat') { clearMsg('sat'); if (picture) picture.remove(); lines(); drawn.forEach(l => l.addTo(pick)); return; }
   if (!picture) {
     let got = 0; picture = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg', { maxZoom: 21, maxNativeZoom: 14,
-      attribution: '<span class="full"><a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://maps.eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2025), <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, commercial use: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">cloudless.eox.at</a></span>' + `<button type="button" class="short" aria-label="Whole credit of the map"><span>© EOX<span class="cop">, Copernicus</span> 2025, CC BY-NC-SA 4.0<span class="osm">, © OpenStreetMap</span></span>${ic('info')}</button>` });
+      attribution: '<span class="full"><a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://maps.eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2025), <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, commercial use: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">cloudless.eox.at</a></span>' + `<button type="button" class="short" aria-label="Show the full credit of the map"><span>© EOX<span class="cop">, Copernicus</span> 2025, CC BY-NC-SA 4.0<span class="osm">, © OpenStreetMap</span></span>${ic('info')}</button>` });
     picture.on('tileload', () => { got++; });
-    picture.on('tileerror', () => { if (got || !pick.hasLayer(picture)) return; document.querySelector('#mapKind [data-v="map"]').click(); msg('The satellite picture did not answer.', 'The drawn map is back. Try the picture again in a minute.', { warn: 1, id: 'sat' }); });
+    picture.on('tileerror', () => { if (got || !pick.hasLayer(picture)) return; document.querySelector('#mapKind [data-v="map"]').click(); msg('The satellite picture could not be loaded.', 'The map is shown instead. Please try again in a minute.', { warn: 1, id: 'sat' }); });
   }
   if (pick.hasLayer(picture)) return;
   picture.addTo(pick); drawn.forEach(l => l.remove()); lines(); if (!overOn() && !drawing && pick.getZoom() > 15) { fitMap(); pick.setZoom(15, { animate: false }); }
-  msg('The satellite picture is from 2025.', 'It is not sharp enough for single houses. “Drawing on top” adds the lines of the buildings and roads, and the names.', { ic: 'info', id: 'sat', ms: phone() ? 5000 : 0 });
+  msg('This satellite picture is from 2025.', 'Single houses are not clear in it. “Drawing on top” adds the lines of the buildings and roads, and the names.', { ic: 'info', id: 'sat', ms: phone() ? 5000 : 0 });
 });
 // The drawn map as lines over the picture: a switch beside Map / Satellite, there only with the picture.
 const overBtn = $('over').firstElementChild, overOn = () => overBtn.classList.contains('on');
@@ -74,7 +74,7 @@ function lines() {
   if (!over) {
     const pane = pick.createPane('lines'); pane.style.zIndex = 350; pane.style.pointerEvents = 'none';   // over the picture, under the area
     over = new Drawing({ pane: 'lines', clear: () => [marker.getLatLng()], attribution: '<span class="full lines">Drawing: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> contributors</span>' });
-    over.on('silent', () => { if (!overOn()) return; setOver(false); msg('The drawing did not answer.', 'The satellite picture is still there. Try the drawing again in a minute.', { warn: 1, id: 'over' }); });
+    over.on('silent', () => { if (!overOn()) return; setOver(false); msg('The drawing could not be loaded.', 'You can still use the satellite picture. Please try again in a minute.', { warn: 1, id: 'over' }); });
   }
   over.addTo(pick);
 }

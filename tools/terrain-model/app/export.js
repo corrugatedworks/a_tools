@@ -180,7 +180,7 @@ export const base = () => `terrain-${ATools.slug(M.site.name || `${M.site.lat.to
 let sending = false;
 export async function sendNext(run) { sending = true; try { await run(); } finally { sending = false; } }
 async function sendFile(name, data, type) {
-  const file = new File([data], name, { type }), ext = name.slice(name.lastIndexOf('.')), attach = () => { saveBlob(name, data, type); msg('The file is downloaded. Please attach it.', `This browser cannot hand a ${ext} file to another app. Open your e-mail or Drive and add ${name} from your downloads.`, { ic: 'info', id: 'send' }); };
+  const file = new File([data], name, { type }), ext = name.slice(name.lastIndexOf('.')), attach = () => { saveBlob(name, data, type); msg('The file is downloaded, but you have to attach it yourself.', `This browser cannot send a ${ext} file to another app. Open your e-mail or Drive and add ${name} from your downloads.`, { ic: 'info', id: 'send' }); };
   let can = false; try { can = !!navigator.canShare && navigator.canShare({ files: [file] }); } catch (e) { /* no share window */ } if (!can) return attach();
   const share = again => navigator.share({ files: [file], title: name }).then(() => { ATools.track('send/' + ext.slice(1)); }, e => {
     if (e.name === 'AbortError') return;   // closed by the person
@@ -224,7 +224,7 @@ async function write(kind, btn, b) {
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
       const k = $('mapOn').value, v = k ? mapValues(k) : null;
-      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'That map has no data yet (it may still be loading).' : 'Choose a map under Explore, Layers first.' });
+      if (!v) throw Object.assign(new Error('no map'), { why: k ? 'This map has no data yet. It may still be loading.' : 'First choose a map under View, Layers.' });
       saveBlob(base() + `-${k}.tif`, v.node ? geoTiff(v.data) : geoTiffCells(v.data, v.n), 'image/tiff');
     }
     if (kind === 'shp') saveBlob(base() + '-shapefiles.zip', await shapeZip(), 'application/zip');

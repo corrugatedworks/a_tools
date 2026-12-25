@@ -30,8 +30,8 @@ const centre = () => (footprint.length >= 3 ? (([lat, lng]) => ({ ...site, lat, 
 function setSite(s, save = true) { site = s; if (save) ATools.setSite(s); drawBox(); }
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('Place not found.'); map.setView([s.lat, s.lng], 18); setSite(s); afterMove(); }
-  catch { alert('Search failed. Move the map instead.'); }
+  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); map.setView([s.lat, s.lng], 18); setSite(s); afterMove(); }
+  catch { alert('The search did not work. Move the map instead.'); }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 
@@ -234,7 +234,7 @@ async function runHours() {
   let masses = others().map(m => ({ outer: mv(m.outer), holes: m.holes.map(mv), z1: nbHeight(m) }));
   if (footprint.length >= 3) masses.push({ outer: ATFabric.clean(footprint.map(p => toXY(p, s)), true), holes: [], z1: +$('h').value || 15, own: true });
   masses = masses.filter(m => m.outer.some(([x, y]) => Math.abs(x) < R + MARGIN && Math.abs(y) < R + MARGIN));
-  $('hStatus').innerHTML = '<span class="spinner"></span>Tracing the sun…'; await new Promise(r => setTimeout(r));
+  $('hStatus').innerHTML = '<span class="spinner"></span>Calculating the sun…'; await new Promise(r => setTimeout(r));
   const res = R <= 100 ? 1 : 1.5, N = Math.round(2 * R / res), steps = sunSteps(s.lat, s.lng, date), hoursPerStep = STEP / 60;
   const cv = document.createElement('canvas'); cv.width = cv.height = N;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -375,9 +375,9 @@ async function runFacades() {
   let W = wres.status === 'fulfilled' ? wres.value : null;
   if (W && !['shortwave_radiation', 'direct_radiation', 'diffuse_radiation'].every(k => Array.isArray(W[k]))) { W = null; notes.push('The weather data came back without solar radiation. Showing sun hours only.'); }
   if (wres.status !== 'fulfilled') notes.push(ATools.errorText(wres.reason, 'weather data') + ' Showing sun hours only.');
-  $('fStatus').innerHTML = '<span class="spinner"></span>Tracing the sun for every hour of the year…'; await new Promise(r => setTimeout(r, 30));
+  $('fStatus').innerHTML = '<span class="spinner"></span>Calculating the sun for every hour of the year…'; await new Promise(r => setTimeout(r, 30));
   try { facadeWork(s, Hb, W, yr0, notes); }
-  catch (e) { console.error(e); $('fStatus').textContent = 'The facades could not be analysed: ' + e.message + '. Try drawing the footprint instead.'; }
+  catch (e) { console.error(e); $('fStatus').textContent = 'The facades could not be calculated: ' + e.message + '. Try drawing the building yourself.'; }
   $('runFacades').disabled = false;
 }
 function facadeWork(s, Hb, W, yr0, notes) {
@@ -459,18 +459,18 @@ function heatSvg(Fs, useK) {
 function designNotes(r) {
   const { s, F: Fs } = r, useK = r.year != null, north = s.lat >= 0, out = [], eq = north ? 180 : 0, pole = north ? 0 : 180;
   const angle = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180), Y = r.year || y0;
-  const altS = ATSun.noonAltitude(s.lat, s.lng, Y, north ? 6 : 12, 21), altW = ATSun.noonAltitude(s.lat, s.lng, Y, north ? 12 : 6, 21), list = l => l.map(f => f.label).join(', ');
+  const altS = ATSun.noonAltitude(s.lat, s.lng, Y, north ? 6 : 12, 21), altW = ATSun.noonAltitude(s.lat, s.lng, Y, north ? 12 : 6, 21), list = l => l.map(f => f.label).join(', ').replace(/, (?=[^,]*$)/, ' and '), face = (l, to) => `Facade${l.length > 1 ? 's' : ''} ${list(l)} ${l.length > 1 ? 'face' : 'faces'} ${to}`;
   const sunny = Fs.filter(f => angle(f.az, eq) <= 35), west = Fs.filter(f => angle(f.az, 270) <= 35), east = Fs.filter(f => angle(f.az, 90) <= 35), shady = Fs.filter(f => angle(f.az, pole) <= 45);
   if (sunny.length && altS > 5) { const d = 1.5 / Math.tan(altS * rad), keep = Math.round(100 * (1 - Math.min(1, Math.tan(altW * rad) / Math.tan(altS * rad))));
-    out.push(`<b>${north ? 'South' : 'North'}-facing ${list(sunny)}.</b> High sun in summer, low in winter. An overhang about ${d.toFixed(1)} m deep over a 1.5 m tall window shades it at noon on the summer solstice and still lets about ${keep}% of the window see the winter noon sun.`); }
+    out.push(`<b>${face(sunny, north ? 'south' : 'north')}.</b> An overhang about ${d.toFixed(1)} m deep above a window of 1.5 m shades the window at noon in midsummer. At noon in midwinter about ${keep} % of the window still gets sun.`); }
   if (west.length) { const f = west[0], k = useK ? `${fmt([5, 6, 7].reduce((a, m) => a + f.kwhM[north ? m : (m + 6) % 12], 0))} kWh/m² in the three summer months` : `${fmt([5, 6, 7].reduce((a, m) => a + f.sunM[north ? m : (m + 6) % 12], 0))} hours of sun in the three summer months`;
-    out.push(`<b>West-facing ${list(west)}.</b> Afternoon sun when the air is hottest: ${k} on ${f.label}. Low sun gets under overhangs, so use vertical fins, deep reveals or external blinds, and keep glazing modest.`); }
-  if (east.length) out.push(`<b>East-facing ${list(east)}.</b> Morning sun, gentler than western sun. Good for bedrooms and breakfast rooms; adjustable shades handle the low angle.`);
-  if (shady.length) { const f = shady[0]; out.push(`<b>${north ? 'North' : 'South'}-facing ${list(shady)}.</b> Little direct sun (${fmt(f.sunYr)} h a year on ${f.label}, mostly early mornings and evenings in summer). Even daylight suits studios and workspaces; keep windows sized for daylight to limit winter heat loss.`); }
+    out.push(`<b>${face(west, 'west')}</b> and ${west.length > 1 ? 'get' : 'gets'} the hot afternoon sun: ${k} on ${f.label}. The low sun shines under an overhang, so vertical fins, deep openings or outside blinds work better. Keep the windows moderate in size.`); }
+  if (east.length) out.push(`<b>${face(east, 'east')}.</b> The morning sun is less hot than the afternoon sun and suits bedrooms and kitchens. The sun is low, so movable blinds work best.`);
+  if (shady.length) { const f = shady[0]; out.push(`<b>${face(shady, north ? 'north' : 'south')}</b> and ${shady.length > 1 ? 'get' : 'gets'} little direct sun (${fmt(f.sunYr)} h a year on ${f.label}, mostly early mornings and evenings in summer). The even light is good for studios and offices. Windows that are larger than needed lose heat in winter.`); }
   const blocked = Fs.filter(f => f.shaded > 0.35 && f.possYr > 300).sort((a, b) => b.shaded - a.shaded);
-  if (blocked.length) { const f = blocked[0]; out.push(`<b>Neighbours.</b> They take ${Math.round(100 * f.shaded)}% of the sun facade ${f.label} could get. Its ground floor gets ${fmt(f.sunGround)} h a year against ${fmt(f.sunTop)} h at the top: put rooms that need sun higher up, or use light shelves and pale surfaces opposite.`); }
+  if (blocked.length) { const f = blocked[0]; out.push(`<b>Neighbours.</b> They take ${Math.round(100 * f.shaded)}% of the sun facade ${f.label} could get. Its ground floor gets ${fmt(f.sunGround)} h a year against ${fmt(f.sunTop)} h at the top. Rooms that need sun should be on the upper floors.`); }
   const best = Fs.reduce((a, f) => (useK ? f.kwhYr : f.sunYr) > (useK ? a.kwhYr : a.sunYr) ? f : a, Fs[0]);
-  if (useK && best.kwhYr > 500) out.push(`<b>Solar facade.</b> ${best.label} collects ${fmt(best.kwhYr)} kWh/m² a year. Facade PV makes roughly 15–20% of that as electricity, so about ${fmt(best.kwhYr * 0.17)} kWh per m² of panel a year before losses.`);
+  if (useK && best.kwhYr > 500) out.push(`<b>Solar facade.</b> ${best.label} collects ${fmt(best.kwhYr)} kWh/m² a year. Solar panels turn about 15–20 % of this into electricity. That is about ${fmt(best.kwhYr * 0.17)} kWh a year for each m² of panel, before losses.`);
   if (r.notes.length) out.push(`<b>Data.</b> ${r.notes.join(' ')}`);
   return out;
 }
