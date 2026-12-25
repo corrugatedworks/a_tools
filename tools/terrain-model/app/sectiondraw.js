@@ -13,9 +13,38 @@ function frameOf(dir = segVal('secDir'), pos = +$('secPos').value) {
     : { ew, c, u: p => p[0], d: p => p[1] - c, at: (u, d) => [u, c + d], u0: w, u1: e, deep: n - c, far: c - s, ends: ['W', 'E'], look: 'north', name: 'east–west' };
 }
 const FOOT = 0.03;   // the ground shown under the lowest point of the cut, as a share of the width
-const heights = (F, vx = VX()) => { let lo = Infinity, hi = M.T.max * vx; const n = 200; for (let i = 0; i <= n; i++) { const p = F.at(F.u0 + (F.u1 - F.u0) * i / n, 0); if (inCut(...p)) lo = Math.min(lo, ATTerrain.at(M.T, p[0], p[1]) * vx); } if (lo === Infinity) lo = M.T.min * vx; M.buildings.forEach(b => { if (F.d(b.outer[0]) > -30) hi = Math.max(hi, b.z0 * vx + b.z1 - b.z0); }); const w = F.u1 - F.u0; return [lo - Math.max(3, FOOT * w), hi]; };
-// The size of the drawing in metres: its width, and its height with the levels.
-export function sectionSize() { const F = frameOf(), [lo, hi] = heights(F); return [F.u1 - F.u0, hi - lo]; }
+const heights = (F, vx = VX()) => { let lo = Infinity, hi = -Infinity; const n = 200; for (let i = 0; i <= n; i++) { const p = F.at(F.u0 + (F.u1 - F.u0) * i / n, 0); if (inCut(...p)) lo = Math.min(lo, ATTerrain.at(M.T, p[0], p[1]) * vx); } if (lo === Infinity) lo = M.T.min * vx;
+  for (let j = 0; j <= 60; j++) for (let i = 0; i <= n; i++) { const p = F.at(F.u0 + (F.u1 - F.u0) * i / n, F.deep * j / 60); if (inCut(...p)) hi = Math.max(hi, ATTerrain.at(M.T, p[0], p[1]) * vx); } if (hi === -Infinity) hi = M.T.max * vx;
+  M.buildings.forEach(b => { const d = F.d(b.outer[0]); if (d > -30 && d < F.deep + 30) hi = Math.max(hi, b.z0 * vx + b.z1 - b.z0); }); if ($('sTrees').checked) M.trees.forEach(t => { const d = F.d([t.x, t.y]); if (d > 0 && d < F.deep) hi = Math.max(hi, ATTerrain.at(M.T, t.x, t.y) * vx + t.h); });
+  const w = F.u1 - F.u0; return [lo - Math.max(3, FOOT * w), hi]; };
+// The cuts of the sheet, the farthest one first: the one in the view, or several at equal distances, one of which is the
+// one in the view. Of several, each shows what stands before the next one.
+function cuts() {
+  const n = +$('secN').value || 1; if (n < 2) return [frameOf()];
+  const cell = 2 / n, t = (+$('secPos').value + 1) % cell, all = Array.from({ length: n }, (_, k) => frameOf(undefined, -1 + t + k * cell));
+  all.forEach((f, k) => { if (all[k + 1]) f.deep = all[k + 1].c - f.c; }); return all.reverse();
+}
+const LETTERS = 12, FOOTER = 8, STRIP = 40, GAP = 10;   // mm: between the plan and the sections, under them, the lowest plan, between two sections
+// The size of the sections in metres at a scale: their width, and their heights with the space between them.
+export function sectionSize(s) { const l = cuts(), h = l.reduce((a, F) => { const [lo, hi] = heights(F); return a + hi - lo; }, 0); return [l[0].u1 - l[0].u0, h + (l.length - 1) * GAP * s / 1000]; }
+// The lowest plan, in mm: a strip around one cut, or all that lies between several cuts.
+const lowest = mm => { const l = cuts(); return l.length > 1 ? Math.max(STRIP, (l[0].c - l[l.length - 1].c) * mm + 12) : STRIP; };
+// The sizes the paper is chosen for, the best first: with the whole plan over several sections, up to a paper of a usual
+// size; with the lowest plan; without a plan.
+export function sectionNeeds(s) {
+  const [w, h] = sectionSize(s), F = frameOf(), add = v => [w, h + (v + LETTERS + FOOTER) * s / 1000];
+  return [...($('secPlan').checked ? [...(+$('secN').value > 1 ? [{ size: add((F.deep + F.far) * 1000 / s), most: 'A2' }] : []), { size: add(lowest(1000 / s)), ...(+$('secN').value > 1 ? { most: 'A1' } : {}) }] : []), { size: [w, h] }];
+}
+// Where things stand on the sheet, in mm: the plan takes the room that the sections leave; without a plan, or with room
+// to spare, the sections stand farther apart. All of it is in the middle of the paper.
+function layout() {
+  const [pw, ph] = ATSheet.size($('pPaper').value, $('pOrient').value), scale = +$('pScale').value, mm = 1000 / scale, vx = VX(), Fs = cuts(), F = frameOf(), W = F.u1 - F.u0, A = ATSheet.area(pw, ph, { legend: true }), n = Fs.length;
+  const zs = Fs.map(f => heights(f, vx)), tall = zs.map(([lo, hi]) => (hi - lo) * mm), free = A.h - FOOTER - tall.reduce((a, v) => a + v, 0), room = $('secPlan').checked ? Math.min((F.deep + F.far) * mm, free - (n - 1) * GAP - LETTERS) : 0, hs = room >= Math.min(lowest(mm), (F.deep + F.far) * mm) - 0.01 && room > 0 ? room : 0;
+  const left = free - (hs ? hs + LETTERS : 0), gap = n > 1 ? Math.max(GAP, Math.min(32, left / (n + 1))) : 0, all = (hs ? hs + LETTERS : 0) + tall.reduce((a, v) => a + v, 0) + (n - 1) * gap, top = A.y + Math.max(0, (A.h - all) / 2);
+  let y = top + (hs ? hs + LETTERS : 0); const oy = tall.map(h => { y += h; const v = y; y += gap; return v; });
+  return { pw, ph, scale, mm, vx, Fs, F, W, zs, oy, hs, top, ox: A.x + (A.w - W * mm) / 2, box: [top + (hs ? hs + LETTERS : 0), oy[n - 1]] };
+}
+export const planLeftOut = () => $('secPlan').checked && !layout().hs;   // the plan is asked for, but the paper has no room
 
 const lerp = (a, b, t) => a.map((v, i) => v + t * (b[i] - v));
 // The part of a triangle behind the cut.
@@ -58,22 +87,29 @@ function roofNumbers(cut, X, Y) {
   });
   return s;
 }
+const letter = (i, x, y) => `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" text-anchor="middle" font-size="3.4" font-weight="700" fill="#1b1b19">${'ABCDEFG'[i]}</text>`;   // the names of several sections
 // The plan over the section, as wide as it and turned the same way, with the line of the cut (in the middle, if the
 // area reaches as far). h: its height in mm.
-const LETTERS = 12, FOOTER = 8, STRIP = 40;   // mm: between the plan and the section, under the section, the lowest plan
-function planStrip(F, mm, ox, y0, h, W) {
-  const d0 = Math.min(F.deep - h / mm, Math.max(-F.far, -h / mm / 2)), w = W * mm, at = p => [ox + (F.u(p) - F.u0) * mm, y0 + h - (F.d(p) - d0) * mm], st = sheetSty(), ci = contourInterval() || M.interval, light = lightNow(), dim = $('sShadow').checked;
-  const keep = r => { let a = Infinity, b = -Infinity; for (const p of r) { const d = F.d(p); if (d < a) a = d; if (d > b) b = d; } return b > d0 && a < d0 + h / mm; }, part = planParts(at, mm, st, keep), yc = (y0 + h + d0 * mm).toFixed(2), box = `x="${ox.toFixed(2)}" y="${y0.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}"`, g = (body, a = '') => `<g ${a}>${body}</g>`;
+function planStrip(F, Fs, mm, ox, y0, h, W) {
+  const off = Fs.map(f => f.c - F.c), mid = (off[0] + off[off.length - 1]) / 2, d0 = Math.min(F.deep - h / mm, Math.max(-F.far, mid - h / mm / 2)), w = W * mm, at = p => [ox + (F.u(p) - F.u0) * mm, y0 + h - (F.d(p) - d0) * mm], st = sheetSty(), ci = contourInterval() || M.interval, light = lightNow(), dim = $('sShadow').checked;
+  const keep = r => { let a = Infinity, b = -Infinity; for (const p of r) { const d = F.d(p); if (d < a) a = d; if (d > b) b = d; } return b > d0 && a < d0 + h / mm; }, part = planParts(at, mm, st, keep), ycs = off.map(v => +(y0 + h - (v - d0) * mm).toFixed(2)), box = `x="${ox.toFixed(2)}" y="${y0.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}"`, g = (body, a = '') => `<g ${a}>${body}</g>`;
   return `<defs>${planDefs(mm, st)}<clipPath id="strip"><rect ${box}/></clipPath>${CUT ? `<clipPath id="stripArea"><path d="${part.d(CUT)}Z"/></clipPath>` : ''}</defs><g clip-path="url(#strip)">` + g(`<rect ${box} fill="${st.ground}"/>` + part.cover() + part.water() + part.contours(contours(M.Tx, ci), fifth(ci)) + part.roads() + (dim ? g(part.shadows(light), SHADE) : '') + g(part.trees(), leafAttrs(st)) + g(part.buildings(), roofAttrs(st, mm)) + (dim ? g(part.onRoofs(light), SHADE.replace('0.34', '0.2')) : ''), CUT ? 'clip-path="url(#stripArea)"' : '') +
-    `<path d="M${ox.toFixed(2)},${yc}h${w.toFixed(2)}" stroke="#ffffff" stroke-width="1.8"/><path d="M${ox.toFixed(2)},${yc}h${w.toFixed(2)}" stroke="#111111" stroke-width="0.7" stroke-dasharray="6 1.5 1 1.5"/>` + (CUT ? `<path d="${part.d(CUT)}Z" fill="none" stroke="#1b1b19" stroke-width="0.35"/>` : '') + `</g><rect ${box} fill="none" stroke="#1b1b19" stroke-width="0.3"/>`;
+    ycs.map(yc => `<path d="M${ox.toFixed(2)},${yc}h${w.toFixed(2)}" stroke="#ffffff" stroke-width="1.8"/><path d="M${ox.toFixed(2)},${yc}h${w.toFixed(2)}" stroke="#111111" stroke-width="0.7" stroke-dasharray="6 1.5 1 1.5"/>`).join('') + (CUT ? `<path d="${part.d(CUT)}Z" fill="none" stroke="#1b1b19" stroke-width="0.35"/>` : '') + `</g><rect ${box} fill="none" stroke="#1b1b19" stroke-width="0.3"/>` + (Fs.length > 1 ? ycs.map((y, i) => (y > y0 && y < y0 + h ? letter(i, ox - 4, y + 1.2) : '')).join('') : '');
 }
 const mix = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
 
 export function sectionSvg() {
-  const [pw, ph] = ATSheet.size($('pPaper').value, $('pOrient').value), scale = +$('pScale').value, mm = 1000 / scale, vx = VX(), T = M.T, F = frameOf(), [lo, hi] = heights(F), W = F.u1 - F.u0, ink0 = '#1b1b19';
-  const A = ATSheet.area(pw, ph, { legend: true }), ox = A.x + (A.w - W * mm) / 2, tall = (hi - lo) * mm, room = Math.min((F.deep + F.far) * mm, A.h - tall - LETTERS - FOOTER), hs = room >= STRIP ? room : 0;
-  const oy = hs ? A.y + (A.h - hs - LETTERS - tall - FOOTER) / 2 + hs + LETTERS + tall : A.y + (A.h + tall) / 2, X = u => (ox + (u - F.u0) * mm).toFixed(2), Y = z => (oy - (z - lo) * mm).toFixed(2);
-  const path = (r, close = true) => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('') + (close ? 'Z' : ''), layer = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
+  const L = layout(), { pw, ph, mm, W, ox, box } = L, l = L.Fs.map((F, i) => oneSection(F, L.zs[i], L.oy[i], L, L.Fs.length > 1 ? i : -1));
+  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" data-area="${ox.toFixed(2)} ${box[0].toFixed(2)} ${(W * mm).toFixed(2)} ${(box[1] - box[0]).toFixed(2)}" font-family="Inter, Arial, sans-serif">\n`;
+  s += `<defs>${sideDefs()}<linearGradient id="band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfdcdf"/><stop offset="1" stop-color="#cfdcdf" stop-opacity="0"/></linearGradient></defs>` + group('Sheet', title(L, l.flatMap(o => o.line)));
+  s += l.map(o => o.s).join(''); if (L.hs) s += group('Plan with the cut', planStrip(L.F, L.Fs, mm, ox, L.top, L.hs, W));
+  return s + '</svg>\n';
+}
+const group = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
+// One section as layers: its lowest line stands at oy on the sheet. nr: its place among several, which gives it a letter.
+function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
+  const T = M.T, ink0 = '#1b1b19', X = u => (ox + (u - F.u0) * mm).toFixed(2), Y = z => (oy - (z - lo) * mm).toFixed(2);
+  const path = (r, close = true) => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('') + (close ? 'Z' : ''), layer = (id, body, attrs) => group(nr < 0 ? id : id + ' ' + 'ABCDEFG'[nr], body, attrs);
   // What stands behind the cut gets lighter with the distance: buildings light grey, trees as soft crowns.
   const away = d => Math.sqrt(Math.min(1, Math.max(0, d / Math.max(1, F.deep)))), look = sheetSty(), tone = d => `fill="${mix('#d9d8d4', '#f4f4f2', away(d))}"`, ink = d => `stroke="${mix('#96948d', '#c9c7c1', away(d))}" stroke-width="${(0.13 - 0.07 * away(d)).toFixed(2)}"`;
   const st = Math.max(T.step, W / 400), ground = d => groundAt(F, d, st, vx);
@@ -84,7 +120,7 @@ export function sectionSvg() {
   for (let k = 1; k <= N; k++) { const d = F.deep * (k - 0.5) / N; ground(d).forEach(g => { items.push([d, `<path d="${fill(g)}" stroke="none"/>`]); g.forEach(([u, z]) => { const j = Math.round((u - F.u0) / st); if (!(top.get(j) >= z)) top.set(j, z); }); }); }
   const cut = [];
   if ($('sBuild').checked) M.buildings.forEach(b => { try {
-    const ds = b.outer.map(F.d), dmin = Math.min(...ds), dmax = Math.max(...ds); if (dmax <= 0) return;
+    const ds = b.outer.map(F.d), dmin = Math.min(...ds), dmax = Math.max(...ds); if (dmax <= 0 || dmin >= F.deep) return;
     const z0 = b.z0 * vx, z1 = z0 + b.z1 - b.z0, lift = M.zRef * vx;
     if (dmin < 0) cutParts(b, F, vx).forEach(r => cut.push({ b, r }));
     if (b.lod2) { const tris = buildingTris(b, vx).map(t => t.map(p => [p[0], p[1], p[2] + lift])), seen = tris.map(t => behind(t, F.d)).filter(Boolean).map(r => r.map(p => [F.u(p), p[2]])), d = Math.max(0.01, ds.reduce((a, v) => a + Math.max(0, v), 0) / ds.length);
@@ -97,7 +133,7 @@ export function sectionSvg() {
       const ua = F.u(a), uq = F.u(q), d = (da + dq) / 2, L = open[0] || turn((i + n - 1) % n, i), Q = open[1] || turn((i + 1) % n, i), line = `M${X(ua)},${Y(foot)}${L ? 'L' : 'M'}${X(ua)},${Y(z1)}L${X(uq)},${Y(z1)}${Q ? 'L' : 'M'}${X(uq)},${Y(foot)}L${X(ua)},${Y(foot)}`;
       items.push([d, `<path d="${path([[ua, foot], [ua, z1], [uq, z1], [uq, foot]])}" ${tone(d)} stroke="none"/><path d="${line}" fill="none" ${ink(d)}/>`]); });
   } catch (e) { console.warn(e); } });
-  if ($('sTrees').checked) M.trees.map(t => [F.d([t.x, t.y]), t]).filter(([d]) => d > 0).sort((a, b) => a[0] - b[0]).slice(0, 2500).forEach(([d, t]) => {
+  if ($('sTrees').checked) M.trees.map(t => [F.d([t.x, t.y]), t]).filter(([d]) => d > 0 && d < F.deep).sort((a, b) => a[0] - b[0]).slice(0, 2500).forEach(([d, t]) => {
     const u = F.u([t.x, t.y]), z = ATTerrain.at(T, t.x, t.y) * vx, h = t.h;
     items.push([d, sideTreeAt(t, X(u), Y(z), t.r * mm, h * mm, `fill="${mix(look.tree, '#e3e3df', 0.75 * away(d))}" stroke="none"`)]); });
   items.sort((a, b) => b[0] - a[0]);
@@ -108,8 +144,7 @@ export function sectionSvg() {
   // Water at the cut: a line on lakes, rivers and a flat sea; where the sea floor is modelled, the water stands over it.
   const wet = [...M.lay.sea, ...M.lay.water], isWet = p => wet.some(g => ATTerrain.inside(p, g.outer) && !(g.holes || []).some(h => ATTerrain.inside(p, h))), wat = [];
   if (wet.length) line.forEach(g => { let run = []; const end = () => { if (run.length > 1) wat.push(run); run = []; }; g.forEach(q => { if (isWet(q[2])) run.push(q); else end(); }); end(); });
-  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${pw}mm" height="${ph}mm" viewBox="0 0 ${pw} ${ph}" data-area="${ox.toFixed(2)} ${(oy - (hi - lo) * mm).toFixed(2)} ${(W * mm).toFixed(2)} ${((hi - lo) * mm).toFixed(2)}" font-family="Inter, Arial, sans-serif">\n`;
-  s += `<defs>${sideDefs()}</defs>` + layer('Sheet', title(pw, ph, scale, F, vx, line));
+  let s = '';
   // Heights and metres are layers that are switched off: the drawing has no text, and an .svg can show them.
   const off = 'style="display:none" ';
   s += layer('Levels', levels.map(z => `<path d="M${X(F.u0)},${Y(z * vx)}H${X(F.u1)}" stroke-dasharray="1.2 1.2"/><path d="M${X(F.u0)},${Y(z * vx)}h-2M${X(F.u1)},${Y(z * vx)}h2"/><text x="${(+X(F.u0) - 3).toFixed(2)}" y="${(+Y(z * vx) + 0.75).toFixed(2)}" text-anchor="end" stroke="none">${z} m</text>`).join(''), off + 'stroke="#a8a398" stroke-width="0.1" fill="#4a4945" font-size="2.2"');
@@ -119,12 +154,12 @@ export function sectionSvg() {
   // heavy line; on lakes and rivers of unknown depth it ends at the shore.
   const deepOf = r => r.some(q => q[1] < -0.3), pale = wat.filter(r => !deepOf(r)), hid = new Set(pale.flatMap(r => r.slice(1, -1))), solid = line.flatMap(g => { const out = []; let run = []; g.forEach(q => { if (hid.has(q)) { if (run.length > 1) out.push(run); run = []; } else run.push(q); }); if (run.length > 1) out.push(run); return out; });
   const white = r => `<path d="${path([...r, [r[r.length - 1][0], lo], [r[0][0], lo]])}" fill="#ffffff" stroke="none"/>`;
-  s += layer('Water', `<defs><linearGradient id="band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfdcdf"/><stop offset="1" stop-color="#cfdcdf" stop-opacity="0"/></linearGradient></defs>` + line.map(white).join('') + wat.map(r => { if (deepOf(r)) return `<path d="${path([...r, [r[r.length - 1][0], 0], [r[0][0], 0]])}" fill="#dbe5e7" stroke="none"/><path d="M${X(r[0][0])},${Y(0)}H${X(r[r.length - 1][0])}" stroke="#93a4a8" stroke-width="0.12"/>`; const y = Math.min(...r.map(q => +Y(q[1]))), x = +X(r[0][0]), w = +X(r[r.length - 1][0]) - x; return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="4" fill="url(#band)"/><path d="${path(r, false)}" fill="none" stroke="#93a4a8" stroke-width="0.15"/>`; }).join(''));
+  s += layer('Water', line.map(white).join('') + wat.map(r => { if (deepOf(r)) return `<path d="${path([...r, [r[r.length - 1][0], 0], [r[0][0], 0]])}" fill="#dbe5e7" stroke="none"/><path d="M${X(r[0][0])},${Y(0)}H${X(r[r.length - 1][0])}" stroke="#93a4a8" stroke-width="0.12"/>`; const y = Math.min(...r.map(q => +Y(q[1]))), x = +X(r[0][0]), w = +X(r[r.length - 1][0]) - x; return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="4" fill="url(#band)"/><path d="${path(r, false)}" fill="none" stroke="#93a4a8" stroke-width="0.15"/>`; }).join(''));
   s += layer('Cut ground', solid.map(g => `<path d="${path(g, false)}"/>`).join(''), `fill="none" stroke="${ink0}" stroke-width="${mm >= 0.9 ? 1 : 0.75}" stroke-linejoin="round" stroke-linecap="round"`);
   s += layer('Heights of the buildings', roofNumbers(cut, X, Y), off + `stroke="${ink0}" stroke-width="0.2" fill="${ink0}" font-size="3" font-weight="600"`);
   s += layer('Metres', foot.map(v => `<path d="M${X(F.u0 + v)},${Y(lo)}v2"/><text x="${X(F.u0 + v)}" y="${(+Y(lo) + 5).toFixed(2)}" text-anchor="middle" stroke="none">${v}</text>`).join('') + [F.u0, F.u1].map((u, i) => `<text x="${X(u)}" y="${(+Y(hi) - 7.5).toFixed(2)}" text-anchor="middle" stroke="none" font-size="4" font-weight="700">${F.ends[i]}</text>`).join(''), off + 'stroke="#1b1b19" stroke-width="0.18" fill="#1b1b19" font-size="2.2"');
-  if (hs) s += layer('Plan with the cut', planStrip(F, mm, ox, oy - tall - LETTERS - hs, hs, W));
-  return s + '</svg>\n';
+  if (nr >= 0) s += layer('Name', letter(nr, ox - 4, +Y(line.length ? line[0][0][1] : lo) + 1.2));
+  return { s, line };
 }
 // The section of the report: through the middle of the area from west to east, true to scale, or with the heights drawn
 // larger on flat ground (times). Behind it stand the buildings of the next 15 % of the depth, as plain outlines.
@@ -145,12 +180,12 @@ function spans(b, F) {
   x.sort((a, c) => a - c); const out = []; for (let i = 0; i + 1 < x.length; i += 2) out.push([x[i], x[i + 1]]); return out;
 }
 // The sheet around it, with a small plan that shows where the cut is.
-function title(pw, ph, scale, F, vx, line) {
+function title({ pw, ph, scale, F, Fs, vx }, line) {
   const half = M.half, k = 60 / (2 * half), P = p => `${((p[0] + half) * k).toFixed(1)},${((half - p[1]) * k).toFixed(1)}`, ring = r => 'M' + r.map(P).join('L') + 'Z', sq = CUT || [[-half, -half], [half, -half], [half, half], [-half, half]];
-  const a = F.at(F.u0, 0), b = F.at(F.u1, 0), g = F.ew ? [1, 0] : [0, -1], pa = P(a).split(',').map(Number), pb = P(b).split(',').map(Number), tip = q => `M${q[0]} ${q[1]}l${g[0] * 5} ${g[1] * 5}m${-g[0] * 1.8 - g[1] * 1.2} ${-g[1] * 1.8 - g[0] * 1.2}l${g[0] * 1.8 + g[1] * 1.2} ${g[1] * 1.8 + g[0] * 1.2}l${-g[0] * 1.8 + g[1] * 1.2} ${-g[1] * 1.8 + g[0] * 1.2}`;
-  const legend = `<path d="${ring(sq)}" fill="#ffffff" stroke="#1b1b19" stroke-width="0.25"/><path d="${M.buildings.map(x => ring(x.outer)).join('')}" fill="#c9c6bf"/><path d="M${pa}L${pb}${tip(pa)}${tip(pb)}" fill="none" stroke="#1b1b19" stroke-width="0.7"/><text y="65" font-size="2.7">The cut, seen towards the ${F.look}</text>`;
+  const n = Fs.length, g = F.ew ? [1, 0] : [0, -1], tip = q => `M${q[0]} ${q[1]}l${g[0] * 5} ${g[1] * 5}m${-g[0] * 1.8 - g[1] * 1.2} ${-g[1] * 1.8 - g[0] * 1.2}l${g[0] * 1.8 + g[1] * 1.2} ${g[1] * 1.8 + g[0] * 1.2}l${-g[0] * 1.8 + g[1] * 1.2} ${-g[1] * 1.8 + g[0] * 1.2}`;
+  const legend = `<path d="${ring(sq)}" fill="#ffffff" stroke="#1b1b19" stroke-width="0.25"/><path d="${M.buildings.map(x => ring(x.outer)).join('')}" fill="#c9c6bf"/>${Fs.map((f, i) => { const [pa, pb] = [f.u0, f.u1].map(u => P(f.at(u, 0)).split(',').map(Number)); return `<path d="M${pa}L${pb}${n > 1 ? '' : tip(pa) + tip(pb)}" fill="none" stroke="#1b1b19" stroke-width="0.7"/>` + (n > 1 ? letter(i, F.ew ? pb[0] : 63, F.ew ? 64.2 : pb[1] + 1.2) : ''); }).join('')}<text y="${n > 1 ? 70 : 65}" font-size="2.7">The ${n > 1 ? 'cuts' : 'cut'}, seen towards the ${F.look}</text>`;
   const zs = line.flatMap(g => g.map(q => q[1] / vx)), low = Math.round(Math.min(...zs)), high = Math.round(Math.max(...zs));
   const src = [`Elevation: ${M.T.src}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)}` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, ownCredit(), coverClause()].filter(Boolean).join('; ');
-  return ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · section', title: M.site.name || 'Site', subtitle: `Section ${F.name}, seen towards the ${F.look}.${vx === 1 ? '' : ` The ground is raised × ${vx}, the buildings are not.`}`, site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, north: false,
-    legend, legendW: 80, legendH: 68, paper: '#ffffff', notes: [low === high ? `The ground on this line is ${low} m above the sea.` : `The ground on this line is ${low} to ${high} m above the sea.`], sources: src + '. Made with a_tools.' }).svg.replace(/^<svg[^>]*>/, '');
+  return ATSheet.frame({ w: pw, h: ph, kicker: 'Terrain model · section', title: M.site.name || 'Site', subtitle: `${n > 1 ? n + ' sections' : 'Section'} ${F.name}, seen towards the ${F.look}.${vx === 1 ? '' : ` The ground is raised × ${vx}, the buildings are not.`}`, site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, north: false,
+    legend, legendW: 80, legendH: n > 1 ? 73 : 68, paper: '#ffffff', notes: [`The ground on ${n > 1 ? 'these lines' : 'this line'} is ${low === high ? low : `${low} to ${high}`} m above the sea.`, n > 1 && `The cuts are ${Math.round(Fs[0].c - Fs[1].c)} m apart. Each section shows what stands before the next cut.`].filter(Boolean), sources: src + '. Made with a_tools.' }).svg.replace(/^<svg[^>]*>/, '');
 }
