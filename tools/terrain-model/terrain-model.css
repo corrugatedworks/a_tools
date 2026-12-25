@@ -98,7 +98,7 @@ svg.i-more{stroke-width:3.4}.m b{margin-right:1.2rem}.m p:empty{display:none}@me
 #chips{display:grid;gap:0.8rem;justify-items:start}.chip{background:var(--sf);border-radius:1rem;box-shadow:var(--sh);display:flex;align-items:center;gap:0.6rem;padding:3px 0.4rem 3px 1.4rem;font-size:1.4rem;font-weight:600;white-space:nowrap}
 #bback{display:flex;gap:0.8rem;margin:0.4rem 0 0.8rem}#bback .btn{min-height:4rem;padding:0.4rem 1.2rem;font-size:1.5rem;flex:1}#nh .link{min-height:3.2rem}
 @media (max-width:820px),(max-height:480px){#tleft{left:1rem;top:1rem;gap:0.6rem}.cx{width:4rem;height:3.6rem}.chip{font-size:1.34rem;padding:0 0 0 1.1rem}.nm{font-size:1.2rem;max-width:10.4rem}#legBox .lt{margin:-0.6rem -0.8rem 0 0}#bback .btn{min-height:4.4rem}}
-.sl{height:4.2rem;border:1.5px solid var(--ln);border-radius:0.9rem;padding:0 0.8rem;background:var(--sf);max-width:100%;font-weight:500}.sl:focus-visible{outline:2px solid var(--ac)}.co{font-size:1.4rem;margin:0.6rem 2px 0;font-variant-numeric:tabular-nums}.own{border-bottom:1px solid var(--ln);margin-bottom:1.2rem;padding-bottom:0.6rem}.own input[type=range]{width:13rem}
+.sl{height:4.2rem;border:1.5px solid var(--ln);border-radius:0.9rem;padding:0 0.8rem;background:var(--sf);max-width:100%;font-weight:500}.sl:focus-visible{outline:2px solid var(--ac)}.co{font-size:1.4rem;margin:0.6rem 2px 0;font-variant-numeric:tabular-nums}#whereRow{display:flex;align-items:center;gap:0.4rem;margin-top:0.6rem}#where{margin-top:0}#roll{width:3.2rem;height:3.2rem;color:var(--i2);flex:none}#roll:hover{color:var(--ink)}#roll svg.i{width:2rem;height:2rem}@media (max-width:820px),(pointer:coarse){#roll{width:4.4rem;height:4.4rem}}.own{border-bottom:1px solid var(--ln);margin-bottom:1.2rem;padding-bottom:0.6rem}.own input[type=range]{width:13rem}
 .rose{display:flex;gap:1.4rem;align-items:center;margin-top:1.4rem}.rose svg{width:13.2rem;flex:none}.rose circle{fill:none;stroke:var(--ln)}.rose path{stroke:var(--sf);stroke-width:.8}.rose text{font-size:1.34rem;font-weight:600;text-anchor:middle;fill:var(--i2)}.rose p{font-size:1.4rem;margin-top:0.4rem}
 #bback .btn{white-space:nowrap;padding:0.4rem 0.8rem}[data-do=own]+.btn{margin-top:0.8rem}#dlg [data-own]{text-align:left}#dlg [data-own] small{text-align:right}
 @media (max-width:820px),(max-height:480px){#tleft{max-width:calc(100% - 11rem)}#chips{display:flex;flex-wrap:wrap;gap:0.6rem}}
@@ -178,8 +178,12 @@ input,.bars,.big,#pPct,#pLeft,#legend{font-variant-numeric:tabular-nums}#app.sta
 #app.chg #tleft{top:7.2rem}
 @media (max-width:820px),(max-height:480px){#chgPlace{left:1rem;top:1rem;padding:0 1.2rem;min-height:4rem}}
 @media (max-width:820px){#app.chg #msg{top:5.8rem}}
-#mapKind{position:absolute;right:2rem;top:1.4rem;z-index:1001;background:var(--sf);box-shadow:var(--sh)}#mapKind .on{background:var(--s2)}
-@media (max-width:820px){#mapKind{right:1rem;top:1rem}#app.drawing #mapKind{top:7rem}#app.start #pick .leaflet-control-attribution{padding-bottom:1.2rem}}
+#mapBar{position:absolute;right:2rem;top:1.4rem;z-index:1001;display:flex;gap:0.8rem}#mapBar .sg{background:var(--sf);box-shadow:var(--sh);flex-wrap:nowrap}#mapKind .on{background:var(--s2)}
+/* the drawing over the satellite picture: a switch with a box to tick, as tall as Map / Satellite */
+#over[hidden]{display:none}#over button{display:flex;align-items:center;gap:0.8rem;color:var(--ink);font-weight:600}#over i{width:1.8rem;height:1.8rem;border:2px solid var(--i2);border-radius:0.5rem;flex:none}#over .on,:root[data-theme="dark"] #over .on{background:var(--ac);color:var(--onac)}#over .on i{border-color:currentColor;background:linear-gradient(currentColor,currentColor) center/0.8rem 0.8rem no-repeat}.osm{display:none}
+/* the outline of the area gets a white edge there, so that it is not lost among the lines */
+#pick.lined .leaflet-overlay-pane path{stroke-width:4;filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px #fff)}
+@media (max-width:820px){#mapBar{right:1rem;top:1rem;gap:0.6rem}#app.drawing #mapBar{top:7rem}#app.start #pick .leaflet-control-attribution{padding-bottom:1.2rem}}
 #busy{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 45%,transparent);cursor:progress}#busy[hidden],#busy [hidden]{display:none!important}#busy .card{width:min(40rem,calc(100% - 3.2rem));padding:2.2rem;display:grid;gap:1.3rem;cursor:default}#busy .t{display:flex;align-items:center;gap:1.2rem}#busy .t span{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--i2)}#busy p{color:var(--i2)}#busy .b{height:0.8rem;border-radius:0.9rem;background:var(--ln);overflow:hidden}#busy .b i{display:block;height:100%;background:var(--ac)}
 #busy .spin{width:1.8rem;height:1.8rem;border-radius:50%;border:2px solid var(--ln);border-top-color:var(--ac);flex:none;animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
 /* ---------- Phones: the map and the model come first ----------
@@ -187,7 +191,7 @@ input,.bars,.big,#pPct,#pLeft,#legend{font-variant-numeric:tabular-nums}#app.sta
 .grip{display:none}.short{display:none}
 @media (max-width:820px),(max-height:480px){
  #start,[data-page="place"]:not([hidden]){display:flex;flex-direction:column}#start>*,#placeTop>*,[data-page="place"]>*{flex:none}#placeTop{display:contents}
- #found{order:1}#placeTop>.fld{order:2;margin:0.8rem 0!important}#placeTop>.fld>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#shapeBox{order:3;margin-bottom:0.8rem}#shapeBox>:first-child{margin-top:0}#buildRow{order:4}#placeAdv{order:5}#where{order:6;align-self:flex-start;margin-top:0.8rem}#start>p,[data-page="place"]>p{order:7;margin:0.4rem 0 0!important}[data-page="place"]>h2{display:none}
+ #found{order:1}#placeTop>.fld{order:2;margin:0.8rem 0!important}#placeTop>.fld>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#shapeBox{order:3;margin-bottom:0.8rem}#shapeBox>:first-child{margin-top:0}#buildRow{order:4}#placeAdv{order:5}#whereRow{order:6;margin-top:0.8rem}#where{margin-top:0}#start>p,[data-page="place"]>p{order:7;margin:0.4rem 0 0!important}[data-page="place"]>h2{display:none}
  .in{height:4.8rem}#q{text-overflow:ellipsis}#start #buildRow{margin:0 0 0.8rem}#found{max-height:13rem;overflow-y:auto}
  #start{left:0;right:0;bottom:0;top:auto;width:auto;border-radius:1.8rem 1.8rem 0 0;padding:0 1.6rem 1.6rem;max-height:max(24rem,38dvh);overscroll-behavior:contain}#start h1{font-size:1.7rem;margin-bottom:0.6rem}
  #start:has(#found:not([hidden]),#shapeBox:not([hidden])){max-height:max(35rem,38dvh)}#start.tall{max-height:88%}
@@ -197,10 +201,11 @@ input,.bars,.big,#pPct,#pLeft,#legend{font-variant-numeric:tabular-nums}#app.sta
  /* the credit of the satellite picture: one line, the whole of it behind the i */
  #pick .leaflet-control-attribution{font-size:1.2rem}.leaflet-control-attribution:has(.short):not(.all)>:not(.short),.leaflet-control-attribution:has(.short):not(.all) .full{display:none}
  .leaflet-control-attribution:not(.all) .short{display:inline-flex;align-items:center;gap:0.4rem;white-space:nowrap;color:inherit;font:inherit;min-height:2.4rem;position:relative}.short:after{content:"";position:absolute;inset:-1rem -0.8rem}.short svg.i{width:1.6rem;height:1.6rem}
- /* its note is small, beside Map / Satellite, and goes by itself; a touch closes it sooner */
- #app #msg:has(.m[data-id="sat"]:not(.w)){left:1rem;top:1rem;transform:none;width:auto;max-width:calc(100% - 16.5rem)}#app.drawing #msg:has(.m[data-id="sat"]:not(.w)){top:7rem;margin-top:0}
+ .leaflet-control-attribution:has(.lines):has(.short):not(.all){font-size:0!important}.leaflet-control-attribution:has(.lines) .short{font-size:1.2rem}.leaflet-control-attribution:has(.lines) .osm{display:inline}.leaflet-control-attribution:has(.lines) .cop{display:none}
+ /* its note is small, under the switches, and goes by itself; a touch closes it sooner */
+ #app #msg:has(.m[data-id="sat"]:not(.w)){left:auto;right:1rem;top:6.4rem;transform:none;width:auto;max-width:calc(100% - 2rem)}#app.drawing #msg:has(.m[data-id="sat"]:not(.w)){top:12.4rem;margin-top:0}
  #msg .m[data-id="sat"]:not(.w){position:relative;padding:0.6rem 1.2rem;font-size:1.34rem;line-height:1.35}#msg .m[data-id="sat"]:not(.w)>svg,#msg .m[data-id="sat"]:not(.w) p{display:none}#msg .m[data-id="sat"]:not(.w) b{margin:0;font-weight:500}#msg .m[data-id="sat"]:not(.w) .ib{position:absolute;inset:0;width:100%;height:100%;opacity:0}
- #app #msg:has(.m.w[data-id="sat"]),#app.inplace #msg{top:6.4rem}
+ #app #msg:has(.m.w:is([data-id="sat"],[data-id="over"])),#app.inplace #msg{top:6.4rem}
  /* a legend stands under Change location, not behind it; in a section Perspective / Orthographic takes its place */
  #app.chg #tleft{top:5.8rem}#app.chg:has(#proj:not([hidden])) #chgPlace{display:none}#app.chg:has(#proj:not([hidden])) #tleft{top:1rem}
  #dataNote .m>div{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.6rem}#dataNote .m>div>b{width:100%}#dataNote details{border:0}#dataNote details[open]{width:100%}
@@ -217,7 +222,7 @@ input,.bars,.big,#pPct,#pLeft,#legend{font-variant-numeric:tabular-nums}#app.sta
  #app.start{grid-template-rows:4.8rem minmax(0,1fr)}#app:not(.start){grid-template-rows:4.8rem minmax(0,1fr) 4.8rem;grid-template-columns:30rem minmax(0,1fr)}#app.shut:not(.start){grid-template-columns:0 1fr}#app:not(.start) #jobs{height:4.8rem;padding:0.3rem}#app:not(.start) #panel{height:auto}
  #start,#start:has(#found:not([hidden]),#shapeBox:not([hidden])){right:auto;top:0;width:30rem;border-radius:0;max-height:none;padding-top:1rem}.grip,#grip,#app.inplace #grip{display:none}#body{padding-top:1rem}
  #app.start #map .leaflet-bottom{bottom:0}#app.start #pick .leaflet-control-attribution{padding-bottom:2px;max-width:calc(100vw - 30rem)}#app.start #map .leaflet-bottom.leaflet-left,#app.start #map .leaflet-control-zoom{display:none}
- #app.start #msg{left:31rem;right:1rem;width:auto;transform:none}#app.start #msg:has(.m[data-id="sat"]:not(.w)){left:31rem;right:auto;max-width:calc(100% - 47.5rem)}
- #app:has(#proj:not([hidden])) #legBox{display:none}#dlMb{display:none}#mapKind{right:1rem;top:1rem}
+ #app.start #msg{left:31rem;right:1rem;width:auto;transform:none}#app.start #msg:has(.m[data-id="sat"]:not(.w)){left:auto;right:1rem;max-width:calc(100% - 32rem)}
+ #app:has(#proj:not([hidden])) #legBox{display:none}#dlMb{display:none}#mapBar{right:1rem;top:1rem}
  #load .card{max-height:calc(100% - 1.6rem);overflow:auto;padding:1.4rem 2rem;gap:0.9rem}#load ul{grid-template-columns:1fr 1fr}#load details,#load .link{display:none}#load .btn{min-height:4.4rem}
 }

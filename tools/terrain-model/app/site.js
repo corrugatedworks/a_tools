@@ -3,6 +3,7 @@ import { app, clearMsg, ic, msg, narrow, phone } from './frame.js';
 import { areaText, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
 import { PLACES } from './places.js';
+import { Drawing } from './overlay.js';
 import { laserInfo } from './laser.js';
 import { queueHash } from './files.js';
 import { buildState, buildSum } from './layout.js';
@@ -42,8 +43,9 @@ pick.zoomControl.setPosition('bottomright');
   $('q').disabled = false; $('go').disabled = false; hint(); }
 const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#b8452c', fillOpacity: 1 }).addTo(pick);
 // The background of the map: the drawn map, or a satellite picture of the whole world without clouds. It is read only when
-// it is asked for: no key, CC BY 4.0 (the 2016 edition; most later ones are not free for every use). A pixel is 10 m, so
-// there are no tiles closer than zoom 14, and the map steps back to where the picture is still clear.
+// it is asked for: no key, the 2025 edition, for non-commercial use only (CC BY-NC-SA 4.0), which this site is. So it stays
+// on this map: the model and the files, which people may use at work, keep the open pictures. A pixel is 10 m, so no tiles
+// are asked for closer than zoom 14, and the map steps back to where the picture is still clear.
 const drawn = []; pick.eachLayer(l => { if (l instanceof L.TileLayer) drawn.push(l); });
 let picture = null;
 // On a phone the credit is one line (.short, terrain-model.css); a touch shows the whole of it, the next one closes it.
@@ -51,17 +53,33 @@ const credit = pick.attributionControl.getContainer();
 credit.addEventListener('click', e => { if (!e.target.closest('a')) credit.classList.toggle('all', !!e.target.closest('.short')); });
 seg('mapKind', v => {
   credit.classList.remove('all');
-  if (v !== 'sat') { clearMsg('sat'); if (picture) picture.remove(); drawn.forEach(l => l.addTo(pick)); return; }
+  $('over').hidden = v !== 'sat';
+  if (v !== 'sat') { clearMsg('sat'); if (picture) picture.remove(); lines(); drawn.forEach(l => l.addTo(pick)); return; }
   if (!picture) {
-    let got = 0; picture = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', { maxZoom: 21, maxNativeZoom: 14,
-      attribution: '<span class="full"><a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://maps.eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>' + `<button type="button" class="short" aria-label="Whole credit of the satellite picture">© EOX, Copernicus Sentinel 2016, CC BY 4.0${ic('info')}</button>` });
+    let got = 0; picture = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg', { maxZoom: 21, maxNativeZoom: 14,
+      attribution: '<span class="full"><a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://maps.eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2025), <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, commercial use: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">cloudless.eox.at</a></span>' + `<button type="button" class="short" aria-label="Whole credit of the map"><span>© EOX<span class="cop">, Copernicus</span> 2025, CC BY-NC-SA 4.0<span class="osm">, © OpenStreetMap</span></span>${ic('info')}</button>` });
     picture.on('tileload', () => { got++; });
     picture.on('tileerror', () => { if (got || !pick.hasLayer(picture)) return; document.querySelector('#mapKind [data-v="map"]').click(); msg('The satellite picture did not answer.', 'The drawn map is back. Try the picture again in a minute.', { warn: 1, id: 'sat' }); });
   }
   if (pick.hasLayer(picture)) return;
-  picture.addTo(pick); drawn.forEach(l => l.remove()); if (!drawing && pick.getZoom() > 15) { fitMap(); pick.setZoom(15, { animate: false }); }
-  msg('The satellite picture is from 2016.', 'It shows the land, the water and the towns, but it is not sharp enough for single houses.', { ic: 'info', id: 'sat', ms: phone() ? 5000 : 0 });
+  picture.addTo(pick); drawn.forEach(l => l.remove()); lines(); if (!overOn() && !drawing && pick.getZoom() > 15) { fitMap(); pick.setZoom(15, { animate: false }); }
+  msg('The satellite picture is from 2025.', 'It is not sharp enough for single houses. “Drawing on top” adds the lines of the buildings and roads, and the names.', { ic: 'info', id: 'sat', ms: phone() ? 5000 : 0 });
 });
+// The drawn map as lines over the picture: a switch beside Map / Satellite, there only with the picture.
+const overBtn = $('over').firstElementChild, overOn = () => overBtn.classList.contains('on');
+let over = null;
+function lines() {
+  $('pick').classList.toggle('lined', overOn() && segVal('mapKind') === 'sat');
+  if (!overOn() || segVal('mapKind') !== 'sat') { if (over) over.remove(); clearMsg('over'); return; }
+  if (!over) {
+    const pane = pick.createPane('lines'); pane.style.zIndex = 350; pane.style.pointerEvents = 'none';   // over the picture, under the area
+    over = new Drawing({ pane: 'lines', clear: () => [marker.getLatLng()], attribution: '<span class="full lines">Drawing: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> contributors</span>' });
+    over.on('silent', () => { if (!overOn()) return; setOver(false); msg('The drawing did not answer.', 'The satellite picture is still there. Try the drawing again in a minute.', { warn: 1, id: 'over' }); });
+  }
+  over.addTo(pick);
+}
+function setOver(on) { overBtn.classList.toggle('on', on); overBtn.setAttribute('aria-pressed', on); lines(); }
+overBtn.addEventListener('click', () => { clearMsg('sat'); setOver(!overOn()); });
 // The area that will be built: a dashed outline in the accent colour with a light fill.
 const areaInk = () => document.documentElement.getAttribute('data-theme') === 'dark' ? '#e07a5c' : '#b8452c';
 export const square = L.polygon([[0, 0], [0, 1], [1, 0]], { color: areaInk(), weight: 2.5, fill: true, fillOpacity: 0.09, dashArray: '9 7' }).addTo(pick);
@@ -92,7 +110,7 @@ function drawSquare() {
   window.dispatchEvent(new Event('sm:area'));   // the points to drag and the boxes in the panel (draw.js)
 }
 export function setSite(s, save = true) {
-  site = s; marker.setLatLng([s.lat, s.lng]); drawSquare();
+  site = s; marker.setLatLng([s.lat, s.lng]); drawSquare(); if (over) over.redraw();
   ['where', 'topCo'].forEach(id => coords($(id), s)); $('placeName').textContent = s.name || 'Chosen on the map';
   if (save) { ATools.setSite(s); queueHash(); buildState(); } hint();
   nationalUi();
@@ -108,6 +126,11 @@ fitMap();
 export let drawing = '';   // the shape that is being drawn on the map (draw.js)
 export const setDrawing = v => { drawing = v; };
 pick.on('click', e => { if (!drawing) { $('found').hidden = true; sheet(false); setSite({ lat: e.latlng.lat, lng: e.latlng.lng }); } });
+// The dice: another of the places of the first visit, by chance and never the one the map shows. Nothing is built.
+$('roll').addEventListener('click', () => {
+  const left = PLACES.filter(p => p.name !== site.name && Math.hypot(p.lat - site.lat, p.lng - site.lng) > 1e-4), p = left[Math.floor(Math.random() * left.length)];
+  $('found').hidden = true; $('q').value = ''; sheet(false); setSite(bare(p)); fitMap();
+});
 // The places a search found: the first one is taken at once, the others stay on offer under the search box.
 function showFound(list) {
   const el = $('found'); el.hidden = list.length < 2; el.innerHTML = list.map((f, i) => `<button type="button" data-i="${i}" data-notip>${ic('place')}<span><b></b><small></small></span></button>`).join('');
