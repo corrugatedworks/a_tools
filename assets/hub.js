@@ -8,7 +8,7 @@
     print: 'Export a print in several colours as .3mf, or in one colour as .stl.',
     maps: 'Export the elevation, slope, contours, buildings, roads, water, trees, land cover and flood areas as map layers, in .geojson, .shp, .tif, .kmz or .kml.'
   };
-  const ALT = { model: '3D model of the old town of Mardin on its slope', plan: 'Line plan of the same part of Mardin', laser: 'The same site built from laser cut plates', print: 'The same site as a 3D print', maps: 'The same site with the slope of the ground in colour' };
+  const ALT = { model: '3D model of a part of Barcelona with its streets, trees and blocks', plan: 'Plan of the same part of Barcelona, with the buildings in black', laser: 'The same site built from laser cut plates', print: 'The same site as a 3D print', maps: '3D model of Hallstatt by its lake, with the slope of the ground in colour' };
   const pics = document.getElementById('hPics'), say = document.getElementById('hSay'), outs = [...document.querySelectorAll('.h-out')];
   let now = 'model';
   function show() {

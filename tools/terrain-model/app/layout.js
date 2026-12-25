@@ -90,7 +90,7 @@ $('stage').addEventListener('pointerdown', e => { if (e.target.matches('canvas.g
 let legOpen = false;
 export function notes() {
   const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
-  const ai = on && (sat ? src === 'satlas' : (under || segVal('style') === 'atlas' && !k) && M.satlas && M.satlas.rgb);
+  const ai = on && (sat ? src === 'satlas' : under && M.satlas && M.satlas.rgb);
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
   $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = GL_ROWS[k || (sat ? 'img:' + src : '')].name + (k === 'slope' ? ', per cent' : '');
   $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
@@ -127,7 +127,7 @@ function fileUi() {
   $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs'); $('dlInfo').hidden = !MORE[PROG];
   if (M && PROGS[PROG][1] == null && PROG !== 'print') result('modelNote', { nums: [[MS() < 1000 ? `${spans(M.half).map(Math.round).join(' × ')} m` : `${spans(M.half).map(v => +(v / 1000).toFixed(2)).join(' × ')} km`, 'area'], [new Set(M.buildings.map(b => b.grp || b)).size.toLocaleString('en-US'), 'buildings'], ...($('xTree').value === 'off' ? [] : [[M.trees.length.toLocaleString('en-US'), 'trees']])] });
   if (PROG === 'gis') result('gisNote', { warn: k === 'tifmap' && !$('mapOn').value ? ['There is no map on the model. Choose one under View, Layers.'] : [] });
-  const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = !cut; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
+  const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = $('secSet').hidden = !cut; $('secNote').textContent = +$('secN').value > 1 ? 'The sections are cut at equal distances. You see one of them in the view, and the slider under the model moves them all.' : 'The section is cut where you see it in the view. You can move it with the slider under the model.'; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
   // The view is a picture (.png) or a drawing in lines (.svg); the cut model has its drawing under Section.
   const see = what === 'view', cutView = see && segVal('view') === 'section', off = { pdf: see, svg: cutView, png: cut }; all('[data-v]', f).forEach(b => { b.hidden = !!off[b.dataset.v]; });
   if (off[$('pFile').value]) { $('pFile').value = see ? 'png' : 'pdf'; syncSoon(); } $('isoRow').hidden = !see || segVal('view') === 'iso'; $('viewSvgNote').hidden = !see || $('pFile').value !== 'svg';

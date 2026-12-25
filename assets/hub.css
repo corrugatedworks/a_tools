@@ -58,7 +58,7 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 .h-cap { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 54px; padding: 12px 24px; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.4; text-wrap: balance; }
 .h-cap small { flex: 0 1 340px; text-align: right; font-size: 13px; color: var(--ink-2); }
 :root:not([data-theme="dark"]) .h-dark, :root[data-theme="dark"] .h-light { display: none !important; }
-@media screen { :root[data-theme="dark"] .h-pics img.plan { filter: invert(1); mix-blend-mode: screen; } }
+@media screen { :root[data-theme="dark"] .h-pics img.plan { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; } }
 
 /* Analyses */
 .h-tools { padding-top: 56px; padding-bottom: 40px; }
