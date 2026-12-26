@@ -65,6 +65,8 @@ const S = [
     probe: { url: 'https://commons.wikimedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*' } },
   { id: 'wikipedia-summary', name: 'Wikipedia page summaries', licence: 'CC BY-SA', tools: ['precedents'],
     probe: { url: 'https://en.wikipedia.org/api/rest_v1/page/summary/S%C3%BCleymaniye_Mosque' } },
+  { id: 'wikipedia-search', name: 'Wikipedia search near a place (articles that name an architectural competition)', licence: 'CC BY-SA', tools: ['precedents'],
+    probe: { url: 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=nearcoord%3A5km%2C39.925%2C32.837%20%22architectural%20competition%22&srlimit=1&format=json&origin=*' } },
 
   // ---------- Ground and sea floor ----------
   { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'site-section'],
