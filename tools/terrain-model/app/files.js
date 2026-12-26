@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { $, AREA, fitMap, M, PRINT, rad, segVal, setArea, setSite, site, SIZE } from './site.js';
 import { decode, encode, extentOf, inCut, m2, sized, tooBig } from './area.js';
 import { build, setPin } from './build.js';
-import { ensureExtra } from './paint.js';
+import { ensureExtra } from './change.js';
 import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, setDay, updateSun, useSun, VX } from './view.js';
 import { ED, fmtH } from './inspect.js';
 import { ha, repaint, report } from './report.js';
@@ -190,7 +190,7 @@ addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.r
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
-const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'under', 'cInt', 'slrSel', 'vx', 'satSrc',
+const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'under', 'cInt', 'slrSel', 'chgFrom', 'chgTo', 'vx', 'satSrc',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xVx', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pWhat', 'pNames', 'secN', 'secPlan', 'pFile', 'pPaper', 'pOrient', 'pOwn', 'pScale',
   'lThinB', 'lThinW', 'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lMarks', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];

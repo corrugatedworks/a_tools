@@ -66,11 +66,15 @@ module.exports = async ({ ctx, p }) => {
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
           const q = j * n + i, wood = i < n / 2 || old, bare = !wood, decid = winter && j > n / 2;
           b.red[q] = wood && !decid ? 0.03 : 0.2; b.nir[q] = wood && !decid ? 0.35 : 0.25; b.green[q] = 0.06; b.swir16[q] = wood ? 0.15 : 0.3; b.swir22[q] = wood ? 0.08 : 0.25;
-          if (bare && opt.bands && opt.bands.includes('swir22') && !opt.season) b.swir22[q] = 0.05;
+          if (bare && opt.near && opt.near < new Date('2026-01-01') && opt.near.toISOString().slice(0, 10) !== '2025-08-09') b.swir22[q] = 0.05;
         }
         const rgb = new Uint8ClampedArray(N * 4).fill(140);
-        return ATSentinel.indices({ id: 'fake', date: old ? '2017-07-01' : winter ? '2026-01-10' : '2026-07-01', cloud: 0, siteCloud: 0, n, step: 2 * half / n, half, b, scl: new Uint8Array(N).fill(4), rgb });
+        return ATSentinel.indices({ id: 'fake', date: old ? '2017-07-01' : winter ? '2026-01-10' : opt.near ? opt.near.toISOString().slice(0, 10) : '2026-07-01', cloud: 0, siteCloud: 0, n, step: 2 * half / n, half, b, scl: new Uint8Array(N).fill(4), rgb });
       };
+      // One fire on record over the east half, and one demolished building and one building site on OpenStreetMap.
+      const get = ATools.fetchJson, O = TM.M.site, La = ATUtm.local(O), at = (x, y) => { const l = La.ll(x, y); return [l.lng, l.lat]; }, ring = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+      ATools.fetchJson = async (u, ...a) => (/effis/.test(u) ? { features: [{ properties: { FIREDATE: '2025-08-08 12:00:00', FINALDATE: '2025-08-09 12:00:00', AREA_HA: '990' }, geometry: { type: 'Polygon', coordinates: [ring(0, -200, 200, 200).map(q => at(...q))] } }] }
+        : /overpass|interpreter/.test(u) && /destroyed/.test(decodeURIComponent(a[0].body)) ? { elements: [[{ 'destroyed:building': 'yes' }, ring(-100, -100, -60, -60)], [{ landuse: 'construction' }, ring(-100, 60, -60, 100)]].map(([tags, r]) => ({ tags, geometry: r.map(q => ({ lon: at(...q)[0], lat: at(...q)[1] })) })) } : get(u, ...a));
       document.getElementById('buildAgain').click();
     });
     await p.waitForFunction(() => /Model ready|could not|failed/i.test(document.getElementById('status').textContent) && !document.getElementById('build').disabled, null, { timeout: 120000 }).catch(e => p.errs.push('build 2: ' + e.message));
@@ -82,13 +86,26 @@ module.exports = async ({ ctx, p }) => {
         await new Promise(r => setTimeout(r, 150)); out[k] = document.getElementById('legend').querySelectorAll('i').length;
       }
       out.trees = M.lc.count[1]; out.conifers = M.trees.filter(t => t.kind === 'conifer').length; out.broad = M.trees.filter(t => t.kind === 'broad').length;
-      out.change = M.extra.change.count && M.extra.change.count[2] + M.extra.change.count[1]; out.burn = M.extra.burn.count && M.extra.burn.count.slice(1, 5).reduce((a, v) => a + v, 0);
-      const g = JSON.parse(TM.geoJson()); out.lcFeatures = g.features.filter(f => f.properties.layer === 'landcover_s2').length; out.chFeatures = g.features.filter(f => f.properties.layer === 'change_since_2017').length;
+      out.change = M.extra.change.count && M.extra.change.count[7]; out.burn = M.extra.burn.count && M.extra.burn.count.slice(1, 5).reduce((a, v) => a + v, 0);
+      const g = JSON.parse(TM.geoJson()); out.lcFeatures = g.features.filter(f => f.properties.layer === 'landcover_s2').length; out.chFeatures = g.features.filter(f => f.properties.layer === 'change').length;
       out.svg = /Land cover \(Sentinel-2\)/.test(TM.planSvg()); out.scene = TM.exportScene().layers.filter(l => /^Land cover::/.test(l[0])).length;
       return out;
     });
     ok(['lc', 'leaf', 'ndmi', 'ndwi', 'ndbi', 'change', 'burn'].every(k => s2maps[k] >= 3) && s2maps.trees > 0 && s2maps.conifers > 0 && s2maps.broad > 0, `Site Model: Sentinel-2 maps (land cover, leaf type, NDMI, NDWI, NDBI, change, burn) draw with legends; evergreen woods give conifers ${JSON.stringify(s2maps)}`);
     ok(s2maps.change > 0 && s2maps.burn > 0 && s2maps.lcFeatures > 0 && s2maps.chFeatures > 0 && s2maps.svg && s2maps.scene >= 2, 'Site Model: land cover and change outlines go into GeoJSON, the plan SVG and the 3D layers');
+    // Change: two years, marks of the map, the slider and the sheet. Fires: one fire, then a year from the satellite.
+    const chg = await p.evaluate(async () => {
+      const $ = id => document.getElementById(id), nap = ms => new Promise(r => setTimeout(r, ms)), pick = async (id, v, k) => { const e = $(id); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); for (let t = 0; t < 60; t++) { await nap(100); const r = TM.M.extra[k]; if (r && !r.loading) return r; } return {}; }, out = {};
+      let r = await pick('mapOn', 'change', 'change'); out.marks = r.marks && [r.marks.nGone, r.marks.nWorks, r.count[6] > 0];
+      r = await pick('chgFrom', '2020', 'change'); out.years = [r.title, $('legTitle').textContent, r.count[7]]; r = await pick('chgFrom', '2017', 'change');
+      document.querySelector('#glCats [data-cat="change"]').click(); await nap(200); out.box = !$('chgBox').hidden && !$('chgSwipe').hidden && !$('chgSheet').hidden;
+      $('chgSwipe').click(); await nap(500); $('swpC').click(); $('swpAt').value = 20; $('swpAt').dispatchEvent(new Event('input')); out.swipe = [$('swp').querySelectorAll('canvas').length, $('swp').style.getPropertyValue('--at')]; $('dlg').close();
+      $('chgSheet').click(); await nap(900); out.sheet = (document.querySelector('dialog.at-sheet .pages') || {}).textContent || ''; out.sheet = [/Figures/.test(out.sheet), /Cleared or demolished/.test(out.sheet), / ha/.test(out.sheet)]; document.querySelector('dialog.at-sheet .sh-close').click();
+      r = await pick('mapOn', 'burn', 'burn'); out.all = [r.title, $('fireSel').options[1].textContent, $('chgSwipe').hidden]; r = await pick('fireSel', 'f0', 'burn'); out.fire = [r.title, r.from === '2025-08-08' && r.to === '2025-08-09', r.count.slice(1, 5).reduce((a, v) => a + v, 0)];
+      r = await pick('fireSel', 'y2026', 'burn'); out.year = [r.title, r.count.slice(1, 5).reduce((a, v) => a + v, 0) > 0]; return out;
+    });
+    ok(chg.marks && chg.marks.join() === '1,1,true' && chg.years[0] === 'Change 2020 to 2026' && chg.years[1] === chg.years[0] && chg.box && chg.swipe.join() === '2,20%' && chg.sheet.every(Boolean), `Site Model: change between two chosen years, with demolished buildings and works of the map, the two pictures under a slider and a sheet with figures ${JSON.stringify(chg)}`);
+    ok(chg.all[0] === 'Fires since 2016' && /8 August 2025, 990 ha/.test(chg.all[1]) && chg.all[2] && chg.fire[0] === 'Fire of 8 August 2025' && chg.fire[1] && chg.fire[2] > 0 && chg.year[1], 'Site Model: fires on record by date and hectares, how badly one of them burnt, and a year from the satellite alone');
     ok(!p.errs.length, `Site Model: Sentinel-2 maps without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
     await p.waitForTimeout(2600);
     ok(await p.evaluate(() => document.getElementById('progress').hidden && !document.getElementById('build').disabled), 'Site Model: after a second build the progress card goes away');

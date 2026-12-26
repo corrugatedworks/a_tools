@@ -99,6 +99,8 @@ const S = [
     probe: { url: 'https://data.source.coop/tge-labs/meta-chm-v2/chm/1203232232.tif', range: true } },
   { id: 'jrc-gsw', name: 'JRC Global Surface Water', licence: '© EC JRC / Google, free use with credit', tools: ['site-model'],
     probe: { url: 'https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png', tile: 10 } },
+  { id: 'effis', name: 'EFFIS burnt areas (Copernicus Emergency Management Service)', licence: 'CC BY 4.0', tools: ['site-model'],
+    probe: { url: 'https://maps.effis.emergency.copernicus.eu/effis?service=WFS&request=GetFeature&outputFormat=geojson&version=1.1.0&typename=ms:modis.ba.poly&srsName=EPSG:4326&bbox=26.42,40.09,26.45,40.12' } },
   { id: 'openaerialmap', name: 'OpenAerialMap catalogue', licence: 'per image', tools: ['site-model'],
     probe: { url: 'https://api.openaerialmap.org/meta?bbox=28.9,40.9,29.1,41.1&limit=1' },
     known: 'its API sends CORS only to map.openaerialmap.org; needs the Netlify proxy (netlify/README.md)' },

@@ -165,10 +165,19 @@ ok(fl[9 + 4] === 1 && fl[27 + 4] === 0 && fl[4] === 0, 'sea level rise: the shor
   ok(CV.clsAt(lcS, -100, 100) === 3 && CV.clsAt(lcS, 100, 100) === 3 && !lcS.cls.some((c, q) => q < 20 * nC && c === 1), `land cover: a green sports ground stays grass, never trees (${[CV.clsAt(lcS, -100, 100), CV.clsAt(lcS, 100, 100)]})`);
   const old = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.7, SW: -0.2, SE: 0.7 }), ndbi: quad({ NW: -0.3, NE: -0.3, SW: -0.5, SE: -0.3 }) };
   const now2 = { ...sum, ndvi: quad({ NW: 0.75, NE: 0.35, SW: -0.2, SE: 0.1 }) }, ch = CV.change(old, now2, cov);
-  ok(ch.cls[35 * nC + 35] === 1 && ch.cls[25 * nC + 25] === 1 && ch.cls[5 * nC + 30] === 2 && ch.cls[5 * nC + 5] === 0, `change: green turned to roofs and paving is new building, thinned woods are vegetation lost (${ch.count})`);
+  ok(ch.cls[35 * nC + 35] === 1 && ch.cls[25 * nC + 25] === 7 && ch.cls[5 * nC + 30] === 2 && ch.cls[5 * nC + 5] === 0, `change: green turned to a mapped building is new building, to bare ground is works, thinned woods are vegetation lost (${ch.count})`);
+  // Cleared ground: a mapped block that turns much brighter; not a single bright cell, not fields; marks of the map count.
+  {
+    const flat = v => new Float32Array(N2).fill(v), on = q => q % nC >= 31 && q % nC < 38 && q >= 31 * nC && q < 38 * nC, lone = 32 * nC + 5, band = (a, b) => Float32Array.from({ length: N2 }, (_, q) => (on(q) || q === lone ? b : a));
+    const s0 = { ...sum, ndvi: flat(0.1), ndwi: flat(-0.2), ndbi: flat(0.05), b: { red: flat(0.12), nir: flat(0.16), swir16: flat(0.18) } }, s1 = { ...s0, b: { red: band(0.12, 0.25), nir: band(0.16, 0.3), swir16: band(0.18, 0.35) } };
+    const all = { at: () => 12 }, marks = { gone: Uint8Array.from({ length: N2 }, (_, q) => (q === 0 ? 1 : 0)), works: Uint8Array.from({ length: N2 }, (_, q) => (q === 2 ? 1 : 0)) }, c = CV.change(s0, s1, all, { marks });
+    ok(c.cls[34 * nC + 34] === 6 && c.cls[lone] === 0 && c.cls[0] === 6 && c.cls[2] === 7 && c.count[6] === 46, `change: a block that turned bright is cleared, one lone cell is not, demolished buildings and works of the map count (${c.count})`);
+    const dry = { ...s0, ndvi: flat(0.6) }; ok(CV.change(dry, s0, { at: () => 1 }).count[7] === 0 && CV.change(dry, s0, { at: () => 0 }).count[7] === N2, 'change: a harvested field is no change, other green ground that went bare is works');
+  }
   const pre = { ...sum, nbr: quad({ NW: 0.55, NE: 0.6, SW: 0, SE: 0 }) }, post = { ...sum, nbr: quad({ NW: 0.5, NE: -0.2, SW: 0, SE: 0 }) };
   const bu = CV.burn(pre, post, cov);
   ok(bu.cls[5 * nC + 30] === 4 && bu.cls[5 * nC + 5] === 0, 'burn: dNBR 0.8 is high severity, 0.05 is unburnt');
+  ok(CV.burn(pre, post, cov, { only: q => q % nC < 25 }).count[4] < bu.count[4] / 2 && CV.burn(pre, post, cov, { fields: () => true }).valid === 0, 'burn: only inside the edge of a fire, and never on fields');
 }
 // Sea floor: the bathymetry under the sea mask, never above -0.5 m, deepening off the shore; land untouched.
 {

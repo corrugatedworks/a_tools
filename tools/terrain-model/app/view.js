@@ -9,6 +9,7 @@ import { boundsOf, CUT, cutMesh } from './area.js';
 import { $, M, rad, seg, segVal, site, MS } from './site.js';
 import { contourInterval } from './build.js';
 import { isDark, lineLook, lodTris, paint, sty, viewBg, viewSty } from './paint.js';
+import { tint } from './change.js';
 import { drawNames, namedPieces } from './labels.js';
 import { clearPins, placeArrow, section, select, selOutline } from './inspect.js';
 import { seasonText } from './report.js';
@@ -141,13 +142,13 @@ function blockOf(b) {
 }
 export function buildingGeometry() {
   const vx = VX(), all = M.buildings.map(b => { if (!b.lod2) return blockOf(b).f; try { return buildingTris(b, vx).flat(2); } catch (e) { return []; } });
-  const n = all.reduce((a, f) => a + f.length, 0), P = new Float32Array(n), C = new Float32Array(n); let q = 0;
+  const n = all.reduce((a, f) => a + f.length, 0), P = new Float32Array(n), C = new Float32Array(n), at = new Uint32Array(M.buildings.length); let q = 0;
   M.buildings.forEach((b, i) => {
-    const f = all[i], q0 = q; if (b.lod2) for (let k = 0; k < f.length; k++) P[q++] = f[k];
+    const f = all[i], q0 = q; at[i] = q / 3; if (b.lod2) for (let k = 0; k < f.length; k++) P[q++] = f[k];
     else { const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0); for (let k = 0; k < f.length; k += 3) { P[q++] = f[k]; P[q++] = f[k + 1]; P[q++] = f[k + 2] ? z1 : z0; } }
     C.fill(0.86 + 0.14 * ((i * 0.618) % 1), q0, q);   // the tone: each wood block a little different
   });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return finish(g);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.userData.at = at; return finish(g);
 }
 // The normals and the ball around a geometry, as computeVertexNormals and computeBoundingSphere give them, in a fifth of the
 // time: one pass over the numbers. Also what the first drawing of a large model spent most of its time on.
@@ -177,7 +178,7 @@ export function dress() {
   if (!parts.ground) return;
   const st = viewSty(), ln = lineLook(), face = isDark() ? 0x1b1c1e : 0xffffff, cl = { clippingPlanes: [clip] };
   const put = (o, color, more = {}) => { const old = o.material; o.material = ln ? new THREE.MeshBasicMaterial({ color: more.map ? 0xffffff : face, map: more.map || null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5, ...cl }) : new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, clipShadows: true, ...cl, ...more }); old.map = null; worn.push(old); };
-  put(parts.ground, 0xffffff, { map: parts.ground.material.map }); put(parts.base, st.base, { side: THREE.DoubleSide }); put(parts.buildings, st.house, { vertexColors: segVal('style') === 'wood' });
+  put(parts.ground, 0xffffff, { map: parts.ground.material.map }); put(parts.base, st.base, { side: THREE.DoubleSide }); put(parts.buildings, st.house, { vertexColors: tint(parts.buildings) || segVal('style') === 'wood' });
   parts.trees.children.filter(o => o.userData.hull).forEach(o => { parts.trees.remove(o); o.geometry.dispose(); worn.push(o.material); });
   if (ln) [...parts.trees.children].forEach(o => { put(o, 0); parts.trees.add(hull(o)); });
   edges(); shadows();

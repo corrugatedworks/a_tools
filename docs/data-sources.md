@@ -37,6 +37,7 @@ Generated from `assets/lib/sources.js`; the plain-words list is [sources.html](h
 | Sentinel-2 cloudless 2025 (EOX), only behind the map where the place is chosen, never in the model or in a file | CC BY-NC-SA 4.0 (non-commercial use) | https://tiles.maps.eox.at |
 | Meta / WRI Global Canopy Height v2 (open copy on Source Cooperative) | CC BY 4.0 | https://data.source.coop |
 | JRC Global Surface Water | © EC JRC / Google, free use with credit | https://storage.googleapis.com |
+| EFFIS burnt areas (Copernicus Emergency Management Service) | CC BY 4.0 | https://maps.effis.emergency.copernicus.eu |
 | OpenAerialMap catalogue | per image | https://api.openaerialmap.org |
 | Open-Meteo ERA5 archive | CC BY 4.0 | https://archive-api.open-meteo.com |
 | Open-Meteo climate projections | CC BY 4.0 | https://climate-api.open-meteo.com |

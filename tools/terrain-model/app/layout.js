@@ -4,7 +4,7 @@ import { areaText, CUT, decode, encode, spans, tooBig } from './area.js';
 import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
-import { paint } from './paint.js';
+import { MAPS, paint } from './paint.js';
 import { buildScene, camera, controls, DIR0, dirty, dayText, dress, fit, go, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
@@ -92,7 +92,7 @@ export function notes() {
   const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
   const ai = on && (sat ? src === 'satlas' : under && M.satlas && M.satlas.rgb);
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
-  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = GL_ROWS[k || (sat ? 'img:' + src : '')].name + (k === 'slope' ? ', per cent' : '');
+  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = (k === 'change' || k === 'burn' ? MAPS[k].title : GL_ROWS[k || (sat ? 'img:' + src : '')].name) + (k === 'slope' ? ', per cent' : '');
   $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
   const c = [], chip = (t, a, n) => c.push(`<div class="chip"><span>${t}</span><button type="button" class="cx" data-do="${a}" data-name="${n}" aria-label="${n}">${ic('x')}</button></div>`);
   if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
@@ -153,7 +153,7 @@ const GL = [
   ['terrain', 'Terrain', [['', 'Plain', 'The model in its own colours.'], ['elev', 'Elevation', 'Equal steps of height above the sea.'], ['slope', 'Slope', 'How steep the ground is, in per cent.'], ['aspect', 'Aspect', 'The way each slope faces.'], ['tri', 'Roughness', 'Smooth to rugged ground.'], ['tpi', 'Ridges and valleys', 'High and low ground against its surroundings.'], ['curv', 'Curvature', 'Where the ground bulges and where it hollows.']]],
   ['water', 'Water', [['wet', 'Wetness', 'Where rain water gathers.'], ['flood', 'Flood', 'Height above streams and water.'], ['basins', 'Catchments', 'Where each drop of rain drains to.'], ['slr', 'Sea level rise', 'Land that lies under a higher sea.'], ['hist', 'Water history', 'Ground that was under water between 1984 and 2021.']]],
   ['veg', 'Vegetation', [['ndvi', 'Vegetation', 'How green the ground is, from satellite.'], ['lc', 'Land cover', 'Nine kinds of ground, such as trees and fields.'], ['leaf', 'Evergreen and deciduous', 'Which trees stay green in winter.'], ['chm', 'Tree height', 'Height of the tree crowns, from satellite.'], ['ndmi', 'Moisture', 'Water in leaves and soil.'], ['ndwi', 'Water index', 'Open water and wet ground.'], ['ndbi', 'Built-up', 'Roofs, paving and bare rock.'], ['wc', 'ESA WorldCover', 'Land cover of 2021, to compare.']]],
-  ['change', 'Change', [['change', 'Change since 2017', 'New buildings, and plants that were lost or gained.'], ['burn', 'Burn scars', 'Fires of the last year or two.']]],
+  ['change', 'Change', [['change', 'Change between two years', 'New buildings, cleared or demolished ground, works, and plants that were lost or gained.'], ['burn', 'Fires', 'The fires on record since 2016, and how badly each one burnt.']]],
   ['sun', 'Sun & wind', [['sunh', 'Sun hours', 'Hours of direct sun on the ground.'], ['irr', 'Irradiation', 'Energy of the sun with a clear sky.'], ['wind', 'Wind exposure', 'Sheltered and open ground.']]],
   ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'Picture of 2023, sharpened by AI. Small details are guesses.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:eox', 'Satellite 2016', 'A picture without clouds, from 2016.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
 ];

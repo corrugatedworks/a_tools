@@ -59,8 +59,7 @@ export const MAPS = {
   wind: { title: 'Wind exposure (speed against open ground)', breaks: [0.5, 0.75, 0.9, 1.05], labels: ['< 50% sheltered', '50–75%', '75–90%', '90–105% open', '> 105% exposed'], ramp: ['#6f9b88', '#a9c4ae', '#e8ebe0', '#e6c7a4', '#cf8a68'] },
   chm: { title: 'Tree height, m', breaks: [2, 5, 10, 15, 20], labels: ['1–2 m', '2–5 m', '5–10 m', '10–15 m', '15–20 m', '> 20 m'], ramp: ['#e7ead8', '#cdd8b6', '#a9c193', '#86a874', '#628b5a', '#476f47'] },
   wc: { title: 'ESA WorldCover 2021 (via Overture)', labels: ['Trees', 'Shrubland', 'Grassland', 'Cropland', 'Wetland', 'Bare, sparse vegetation', 'Built-up'] },
-  change: { title: 'Change since 2017', labels: ['New building or paving', 'Vegetation lost', 'Vegetation gained', 'Became water', 'Water receded'], ramp: ['#b8664a', '#dca97a', '#8fae7a', '#5f93ba', '#cbbd9e'] },
-  burn: { title: 'Burn scars', labels: ['Low severity (dNBR 0.10–0.27)', 'Moderate-low (0.27–0.44)', 'Moderate-high (0.44–0.66)', 'High severity (> 0.66)', 'Regrowth (dNBR < −0.25)'], ramp: ['#ecd29f', '#dfa36f', '#c46b46', '#8f3b2c', '#a3c48f'] },
+  change: { title: 'Change', labels: [], ramp: [] }, burn: { title: 'Fires', labels: [], ramp: [] },   // filled by change.js for the years or the fire chosen
 };
 // The analysis ramps are drawn as above in every style but one: Ink in greys by lightness (with the class order kept).
 Object.values(MAPS).forEach(m => { if (m.ramp) m.base = m.ramp.slice(); });
@@ -145,19 +144,6 @@ function swMap(kind) {
     if (M === m0) repaint();
   }, 30);
   return m0.sw[key];
-}
-// Change and burn maps need more scenes: read them the first time the map is chosen.
-export function ensureExtra(kind) {
-  if (!M || !M.s2 || (kind !== 'change' && kind !== 'burn') || M.extra[kind]) return;
-  const m0 = M, s = M.s2, d = new Date(s.date), opt = { rgb: false, near: d, tries: 3 };
-  m0.extra[kind] = { loading: true };
-  const job = kind === 'change'
-    ? ATSentinel.load(m0.site, m0.half, { ...opt, from: new Date('2017-05-01'), to: new Date('2017-10-15'), bands: ['red', 'nir', 'green', 'swir16'] })
-      .catch(() => ATSentinel.load(m0.site, m0.half, { ...opt, from: new Date('2018-05-01'), to: new Date('2018-10-15'), bands: ['red', 'nir', 'green', 'swir16'] }))
-      .then(old => ({ ...ATCover.change(old, s, m0.cover), scene: old }))
-    : ATSentinel.load(m0.site, m0.half, { ...opt, from: new Date(d - 790 * 864e5), to: new Date(d - 300 * 864e5), bands: ['nir', 'swir22', 'red'] })
-      .then(pre => ({ ...ATCover.burn(pre, s, m0.cover), scene: pre }), () => ATCover.burn(null, s, m0.cover));
-  job.then(r => { m0.extra[kind] = r; }, e => { m0.extra[kind] = { error: e.why || 'The earlier scene could not be read.' }; }).then(() => { if (M === m0) repaint(); });
 }
 // IPCC AR6 WGI Table 9.9: global mean sea level rise against 1995–2014, metres.
 export const SLR = {
