@@ -108,6 +108,17 @@ module.exports = async browser => {
     await p.click('.theme-btn'); await p.click('[data-feedback]'); const fb = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = d.open && /only to answer you/.test(d.querySelector('#fbMail + p').textContent) && !!d.querySelector('a[href="https://web3forms.com"][rel=noopener]'); d.close(); return on; });
     await p.setViewportSize({ width: 375, height: 800 }); const side = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.setViewportSize({ width: 1366, height: 900 });
     ok(new Set(seen.map(s => s.split('|')[1])).size === 9 && new Set(seen.map(s => s.split('|')[2])).size === 5 && seen.every(s => /^1\|assets.*\|1$/.test(s)) && fb && side <= 0, `Hub: five outputs of the Site Model, each with its picture (light and dark) and its sentence; Send feedback opens the window, which says what the e-mail address is for; fits a phone ${JSON.stringify(seen.map(s => s.split('|')[1].replace('assets/hub/', '')))}`);
+    // Under "3D model" the places take turns, with their names; each picture is loaded when its turn comes, and they stay
+    // still for those who ask for less motion.
+    {
+      const q = await page(browser, 'index.html'), read = () => q.evaluate(() => { const on = document.querySelector('#hPics img.on'), b = document.querySelector('#hPics').getBoundingClientRect(); return [on && on.getAttribute('src').replace('assets/hub/', ''), document.querySelector('.h-place').textContent, document.querySelectorAll('#hPics img').length, Math.round(b.width) + 'x' + Math.round(b.height)]; });
+      await q.waitForSelector('#hPics img.on'); const a = await read(); await q.waitForFunction(() => document.querySelector('.h-place').textContent !== 'Barcelona', null, { timeout: 12000 }).catch(() => {}); const b = await read();
+      await q.emulateMedia({ reducedMotion: 'reduce' }); await q.reload(); await q.waitForSelector('#hPics img.on'); await q.waitForTimeout(7500); const c = await read();
+      const all = require('fs').readFileSync(path.join(__dirname, '..', 'assets', 'hub.js'), 'utf8').match(/^    \['[\w-]+'/gm).map(t => t.slice(6, -1));
+      const files = all.every(id => ['', '-dark'].every(d => require('fs').existsSync(path.join(__dirname, '..', 'assets', 'hub', `site-model-${id}${d}.webp`))));
+      ok(a[0] === 'site-model.webp' && a[1] === 'Barcelona' && a[2] === 1 && b[0] === 'site-model-mont-saint-michel.webp' && b[1] === 'Mont-Saint-Michel' && a[3] === b[3] && c[1] === 'Barcelona' && c[2] === 1 && all.length === 5 && files && !q.errs.length, `Hub: the models of six places take turns, one loaded at a time, still with reduced motion ${JSON.stringify([a, b, c])}`);
+      await q.context().close();
+    }
     // The first screen on a computer: the card leaves room for "Analyses" and the upper half of the first tools.
     const first = []; for (const [width, height] of [[1366, 650], [1440, 800], [1920, 950]]) { await p.setViewportSize({ width, height }); first.push(await p.evaluate(() => { scrollTo(0, 0); const q = s => document.querySelector(s).getBoundingClientRect(), i = q('a.htool img'), s = q('.h-stage'), t = q('.h-intro'); return i.top + i.height / 2 <= innerHeight && t.top >= s.top && t.bottom <= s.bottom; })); }
     // Fonts differ from one computer to the next: it holds with wider letters too.
