@@ -128,7 +128,7 @@ function mapLayer(kind, bx, sc, P, pre = '') {
       d += path([m]); r.forEach((p, i) => { const j = (i + 1) % r.length, q = [p, r[j], m[j], m[i]]; d += path([ATFabric.signedArea(q) > 0 ? q : q.reverse()]); }); });
     add('Shadows', `<path d="${d}" fill="${st.over ? st.ink : '#3a3933'}" fill-opacity="${st.over ? 0.3 : 0.2}"/>`);
   }
-  const keyOf = b => (kind === 'landuse' ? b.cls : kind === 'density' ? flKey(b.fl) + (b.flEst ? '~' : '') : fig ? 'fig' : kind === 'landmarks' && (b.t.heritage || (b.t.historic && b.t.historic !== 'no')) ? 'heritage' : (kind === 'transport' && someFar(D.N.toStop) && !b.stop) || (open && someFar(D.N.toGreen) && !b.green) ? 'far' : 'bldLight');
+  const keyOf = b => (kind === 'landuse' ? b.cls + (b.guess ? '~' : '') : kind === 'density' ? flKey(b.fl) + (b.flEst ? '~' : '') : fig ? 'fig' : kind === 'landmarks' && (b.t.heritage || (b.t.historic && b.t.historic !== 'no')) ? 'heritage' : (kind === 'transport' && someFar(D.N.toStop) && !b.stop) || (open && someFar(D.N.toGreen) && !b.green) ? 'far' : 'bldLight');
   // Solid edges only: Chrome's PDF writer turns every dash into geometry (a land-use sheet went from 3 MB to 120 KB without them).
   const full = `stroke="${st.house}" stroke-width="${lineW(k)}" stroke-linejoin="round"`, edge = key => (fig ? '' : !st.house ? (/unknown|flU/.test(key) ? `stroke="${st.faint}" stroke-width="0.12"` : '') : kind === 'transport' || /unknown|flU|~/.test(key) ? `stroke="${st.pale}" stroke-width="${lineW(k)}" stroke-linejoin="round"` : full);
   const groups = byKey(bs, keyOf); let houses = '';
@@ -241,7 +241,7 @@ function geoText() {
   const shut = r => { const c = r.map(ll), a = c[0], b = c[c.length - 1]; if (a[0] !== b[0] || a[1] !== b[1]) c.push(a); return c; }, turn = (r, ccw) => ((ATFabric.signedArea(r) > 0) === ccw ? r : r.slice().reverse());
   const poly = (layer, rs, p) => { const outer = rs.filter((r, i) => !rs.some((o, j) => j !== i && ATFabric.inside(r[0], o))); add(layer, 'MultiPolygon', outer.map(o => [shut(turn(o, true)), ...rs.filter(r => r !== o && !outer.includes(r) && ATFabric.inside(r[0], o)).map(r => shut(turn(r, false)))]), p); };
   poly('area', [D.ring], { name: siteName() });
-  D.buildings.forEach(b => poly('buildings', b.r, { id: b.id, use: LUN[b.cls], floors: b.fl, floors_estimated: !!b.flEst, footprint_m2: Math.round(b.area), in_area: b.in, stop_within_400m: b.stop, green_within_300m: b.green, name: b.t.name }));
+  D.buildings.forEach(b => poly('buildings', b.r, { id: b.id, use: LUN[b.cls], use_estimated: !!b.guess, floors: b.fl, floors_estimated: !!b.flEst, footprint_m2: Math.round(b.area), in_area: b.in, stop_within_400m: b.stop, green_within_300m: b.green, name: b.t.name }));
   D.roads.filter(r => r.line.length > 1).forEach(r => add('streets', 'LineString', r.line.map(ll), { class: r.k, name: r.t.name })); D.rails.filter(r => r.line.length > 1).forEach(r => add('railways', 'LineString', r.line.map(ll), { class: r.k }));
   D.green.forEach(g => poly('green spaces', g.r, { kind: g.kind, name: g.t.name })); D.squares.forEach(g => poly('squares', g.r, { name: g.t.name })); D.water.forEach(g => poly('water', g.r, { name: g.t.name, sea: g.t.natural === 'sea' }));
   D.stopsU.forEach(s => add('stops', 'Point', ll(s.p), { kind: s.kind, name: s.name })); D.marks.forEach((m, i) => add('landmarks', 'Point', ll(m.p), { number: i + 1, name: m.name, kind: m.kind, listed: m.listed, wikidata: m.wd || undefined })); D.trees.forEach(t => add('trees', 'Point', ll(t)));

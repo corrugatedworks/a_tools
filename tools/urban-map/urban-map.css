@@ -52,7 +52,7 @@
 
 @media (max-width: 820px) {
   body.um { overflow: hidden; }
-  .um .topbar { gap: 10px; padding: 0 12px; }
+  .um .topbar { gap: 5px; padding: 0 12px; }
   .um .spacer { min-width: 0; }
   #um.tool { display: block; height: calc(100dvh - 52px); }
   #um .um-canvas { position: absolute; inset: 0; bottom: calc(var(--low) - 12px); }
@@ -69,13 +69,13 @@
   #um .action-bar .credit { display: none; }
   #um:not(.tall) .um-files { display: none; }
   #um .hint#status:empty { display: none; }
-  .um-pull { display: block; flex: none; height: 22px; border: 0; background: none; cursor: pointer; touch-action: none; }
+  .um-pull { display: block; flex: none; height: 30px; border: 0; background: none; cursor: pointer; touch-action: none; }
   .um-pull::after { content: ""; display: block; width: 40px; height: 4px; margin: 0 auto; border-radius: 4px; background: var(--muted); opacity: .6; }
   .um .leaflet-bottom { margin-bottom: 14px; }
   .um .leaflet-bottom.leaflet-left { margin-bottom: 38px; }
   .um-tabs { padding: 8px 10px; }
   .um-sheet { margin: 0 8px 18px; }
-  .um .seg button { min-height: 34px; }
+  .um .um-link { min-height: 44px; }
 }
 @media (max-width: 400px) { .um .brand { font-size: 14px; } .um .crumb { font-size: 13px; } }
 .um-group td:has(svg) { padding-left: 28px; }

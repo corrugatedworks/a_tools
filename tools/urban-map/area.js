@@ -29,7 +29,14 @@ function problem(a) {
 }
 
 // ---------- On the map ----------
-let AREA = { t: 'square', s: 500 }, drawing = false, corners = [];
+// The area is kept for the Site Model, and the one chosen there is used here (ATools.getArea).
+const toCode = a => (a.t === 'square' ? 's' + Math.round(a.s) : a.t === 'circle' ? 'c' + Math.round(a.s / 2) : a.t === 'rect' ? `r${Math.round(a.w)}x${Math.round(a.h)}` : 'p' + a.p.map(q => q.map(Math.round).join(',')).join(';'));
+function fromCode(c) {
+  const n = (c.match(/-?\d+/g) || []).map(Number), a = { s: () => ({ t: 'square', s: n[0] }), c: () => ({ t: 'circle', s: 2 * n[0] }), r: () => (n[0] === n[1] && n[0] <= MAX ? { t: 'square', s: n[0] } : { t: 'rect', w: n[0], h: n[1] }), p: () => ({ t: 'poly', p: c.slice(1).split(';').map(q => q.split(',').map(Number)) }) }[c[0]];
+  const g = a && a(); return g && !problem(g) ? g : null;
+}
+const keepArea = () => { if (!problem(AREA)) ATools.setArea(toCode(AREA)); };
+let AREA = fromCode(ATools.getArea()) || { t: 'square', s: 500 }, drawing = false, corners = [];
 const mPer = () => ATUtm.mpd(site.lat), toLL = ([x, y]) => [site.lat + y / mPer()[1], site.lng + x / mPer()[0]], toXY = ll => [(ll.lng - site.lng) * mPer()[0], (ll.lat - site.lat) * mPer()[1]];
 const map = ATools.baseMap('map', [site.lat, site.lng], 15);
 map.zoomControl.setPosition('bottomright');
@@ -57,12 +64,12 @@ function fitArea() { map.invalidateSize(); map.fitBounds(L.latLngBounds(ringOf(A
 // A polygon keeps its site in the middle of its box, so that the sheet stands around it.
 function setArea(a, centre) {
   if (a.t === 'poly' && centre) { const [w, e, s, n] = boundsOf(a.p), c = [(w + e) / 2, (s + n) / 2], [lat, lng] = toLL(c); moveSite({ lat, lng }); a = { t: 'poly', p: a.p.map(([x, y]) => [x - c[0], y - c[1]]) }; }
-  AREA = a; pickScale(); areaUi(true); showArea();
+  AREA = a; keepArea(); pickScale(); areaUi(true); showArea();
 }
 // The name of the place stays with the point as long as it is near it.
 function moveSite({ lat, lng }) {
   const far = Math.hypot((lat - named.lat) * mPer()[1], (lng - named.lng) * mPer()[0]) > 1500;
-  site = { lat, lng, name: far ? '' : named.name }; ATools.setSite(site); placeUi();
+  site = { lat, lng, name: far ? '' : named.name }; ATools.setSite(site); keepArea(); placeUi();
 }
 map.on('click', e => {
   if (!drawing) { moveSite(e.latlng); showArea(); return; }

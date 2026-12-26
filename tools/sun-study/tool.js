@@ -28,13 +28,9 @@ const centroid = pts => {
 // The point studied: the middle of your building, else the site you tapped.
 const centre = () => (footprint.length >= 3 ? (([lat, lng]) => ({ ...site, lat, lng }))(centroid(footprint)) : { ...site });
 let tzTyped = false;   // the UTC offset follows the place and the day until it is typed
-function setSite(s, save = true) { site = s; tzTyped = false; if (save) ATools.setSite(s); drawBox(); }
-$('go').onclick = async () => {
-  const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); map.setView([s.lat, s.lng], 18); setSite(s); afterMove(); }
-  catch { alert('The search did not work. Move the map instead.'); }
-};
-$('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+function setSite(s, save = true) { site = s; tzTyped = false; if (save) { ATools.setSite(s); place.show(s); } drawBox(); }
+const place = ATPlace.mount({ map, zoom: 18, free: () => !drawing && !picking && footprint.length < 3, onChange: s => { setSite(s, false); clearHours(); afterMove(); } });
+ATools.inLink('building', () => (footprint.length >= 3 ? footprint.map(p => p.map(v => v.toFixed(6)).join(',')).join(';') : ''), t => { const r = t.split(';').map(p => p.split(',').map(Number)); if (r.length > 2 && r.length < 200 && r.flat().every(isFinite)) setFootprint(r); });
 
 // ---------- Modes ----------
 function setMode(m) {
@@ -88,7 +84,7 @@ $('pick').onclick = async () => {
 $('clear').onclick = () => { stopModes(); pickLayer.clearLayers(); setFootprint([]); };
 map.on('click', e => {
   if (picking) return;
-  if (!drawing) { if (footprint.length < 3) { setSite({ lat: e.latlng.lat, lng: e.latlng.lng }); clearHours(); afterMove(); } return; }
+  if (!drawing) return;
   if (draft.length >= 3) { const a = map.latLngToContainerPoint(draft[0]), b = map.latLngToContainerPoint(e.latlng); if (a.distanceTo(b) < 14) return finishDraw(); }
   draft.push([e.latlng.lat, e.latlng.lng]); draftLayer.clearLayers();
   L.polyline(draft, { color: '#c8553d', dashArray: '4 4' }).addTo(draftLayer);
@@ -281,7 +277,7 @@ async function runHours() {
   $('sDay').textContent = f1(dayH) + ' h'; $('sMean').textContent = open ? f1(total / open) + ' h' : '–';
   $('s2h').textContent = open ? Math.round(100 * two / open) + '%' : '–'; $('s2hL').textContent = `Open ground with ${ruleH} h+ sun`;
   const pass = open && 100 * two / open >= ruleP;
-  $('sRule').textContent = !open ? '–' : pass ? 'Passes' : 'Fails'; $('sRuleL').textContent = `${ruleP}% of open ground needs ${ruleH} h of sun on ${date}`;
+  $('sRule').textContent = !open ? '–' : pass ? 'Reached' : 'Not reached'; $('sRuleL').textContent = `At least ${ruleP}% of the open ground in the square has ${ruleH} h of sun on ${date}`;
   $('ruleBox').style.background = !open ? '' : pass ? '#3f6b26' : '#a5402d';
   $('s0h').textContent = open ? Math.round(100 * zero / open) + '%' : '–';
   if (mode === 'hours') showHoursLegend(); $('png').disabled = false;
@@ -493,7 +489,7 @@ function facadeSvg(bare = false) {
   const P = ([x, y]) => [(cx + (x - (x0 + x1) / 2) * Sc).toFixed(1), (cy - (y - (ya + yb) / 2) * Sc).toFixed(1)];
   let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Hh}" font-family="Inter, sans-serif"><rect width="${W}" height="${Hh}" fill="#fff"/>`;
   o += `<text x="40" y="44" font-size="20" font-weight="700" fill="#1b1b19">Facade sun</text><text x="40" y="66" font-size="12" fill="#4a4945">${(r.s.name || '').replace(/[<&]/g, '')} · ${r.H} m tall · ${useK ? 'solar radiation ' + r.year + ', kWh/m²' : 'direct sun, hours a year'}</text>`;
-  o += `<polygon points="${r.F.map(f => P(f.p).join(',')).join(' ')}" fill="#f4f2ed" stroke="#1b1b19" stroke-width="1"/>`;
+  o += `<polygon points="${r.F.map(f => P(f.p).join(',')).join(' ')}" fill="#ffffff" stroke="#1b1b19" stroke-width="1"/>`;
   r.F.forEach(f => {
     const [a, b] = [P(f.p), P(f.q)], mid = [(f.p[0] + f.q[0]) / 2, (f.p[1] + f.q[1]) / 2], lab = P([mid[0] + f.nx * 28 / Sc, mid[1] + f.ny * 28 / Sc]), vp = P([mid[0] + f.nx * 52 / Sc, mid[1] + f.ny * 52 / Sc]);
     o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${colour(val(f) / vmax)}" stroke-width="14"/><circle cx="${lab[0]}" cy="${lab[1]}" r="11" fill="#1b1b19"/><text x="${lab[0]}" y="${+lab[1] + 4}" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">${f.label}</text>`;
@@ -513,7 +509,7 @@ function shadowPlan() {
   const times = S.multi ? [540, 720, 900] : [mins], cols = S.multi ? ['#4a6fa5', '#26344f', '#6b4a8a'] : ['#26344f'];
   const P = p => p[0].toFixed(1) + ' ' + (-p[1]).toFixed(1), ring = r => 'M' + r.map(P).join('L') + 'Z';
   const mine = footprint.length >= 3 ? footprint.map(p => toXY(p, c)) : null, list = nb.at ? others() : [], at = m => m.map(p => toXY(toLL(p, nb.at), c));
-  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-R} ${-R} ${2 * R} ${2 * R}" font-family="Inter, sans-serif"><rect x="${-R}" y="${-R}" width="${2 * R}" height="${2 * R}" fill="#f4f2ed"/>`;
+  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-R} ${-R} ${2 * R} ${2 * R}" font-family="Inter, sans-serif"><rect x="${-R}" y="${-R}" width="${2 * R}" height="${2 * R}" fill="#ffffff"/>`;
   times.forEach((tm, i) => {
     const sn = ATSun.position(sDate(tm), c.lat, c.lng), sh = [];
     list.forEach(m => prismShadow(at(m.outer), nbHeight(m), sn, c).forEach(q => sh.push(q.map(ll => toXY(ll, c)))));
@@ -555,7 +551,7 @@ function sunSheet() {
 
 // ---------- Start ----------
 $('sDate').value = new Date().getFullYear() + '-12-21';
-hPreset('03-20');
+hPreset('03-21');
 setMode(['shadows', 'hours', 'facades'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'shadows');
 afterMove();
 window.SS = { setFootprint, setMode, runHours, runFacades, get nb() { return nb; }, get H() { return H; }, get F() { return F; }, shadowCount: () => shadowLayer.getLayers().length };

@@ -10,12 +10,7 @@ let A = null, B = null, look = 1, vex = 1, drawing = false, result = null, usedG
 const map = ATools.baseMap('map', [site.lat, site.lng], 17);
 const lineLayer = L.layerGroup().addTo(map);
 let mA = null, mB = null;
-$('go').onclick = async () => {
-  const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); map.setView([s.lat, s.lng], 17); site = s; ATools.setSite(s); }
-  catch { alert('The search did not work. Move the map instead.'); }
-};
-$('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+ATPlace.mount({ map, zoom: 17, free: () => !drawing, onChange: s => { site = s; } });
 
 const ll2m = (p, o) => [(p.lng - o.lng) * ATUtm.mpd(o.lat)[0], (p.lat - o.lat) * ATUtm.mpd(o.lat)[1]];
 const m2ll = ([x, y], o) => L.latLng(o.lat + y / ATUtm.mpd(o.lat)[1], o.lng + x / ATUtm.mpd(o.lat)[0]);
@@ -61,6 +56,10 @@ map.on('click', e => {
   if (!A) { A = e.latlng; drawLine(); return; }
   B = e.latlng; clamp('B'); drawing = false; map.getContainer().style.cursor = ''; $('draw').textContent = 'Redraw section line';
   drawLine(); changed();
+});
+ATools.inLink('line', () => (A && B ? [A.lat, A.lng, B.lat, B.lng].map(v => v.toFixed(6)).concat(look).join(',') : ''), t => {
+  const v = t.split(',').map(Number); if (v.length !== 5 || !v.every(isFinite)) return;
+  A = L.latLng(v[0], v[1]); B = L.latLng(v[2], v[3]); look = v[4] < 0 ? -1 : 1; drawLine(); clamp('B'); drawLine(); changed(); $('draw').textContent = 'Redraw section line'; map.fitBounds([A, B], { padding: [40, 40] });
 });
 $('flip').onclick = () => { look = -look; drawLine(); if (result) run(); };
 $('swap').onclick = () => { [A, B] = [B, A]; look = -look; drawLine(); if (result) run(); };
@@ -214,8 +213,8 @@ function sectionSvg(r, { W = 1100, forPrint = null } = {}) {
   o += `<rect width="${Wd}" height="${H}" fill="#fff"/>`;
   // Elevation behind: far to near, lighter when further away.
   r.beyond.forEach(x => {
-    const k = r.depth ? Math.min(1, x.s / r.depth) : 0, g = Math.round(205 + 35 * k);
-    o += `<rect x="${X(x.t0).toFixed(2)}" y="${Y(x.z + x.h).toFixed(2)}" width="${((x.t1 - x.t0) * sx).toFixed(2)}" height="${(x.h * sy + (Y(base) - Y(x.z)) * 0).toFixed(2)}" fill="rgb(${g},${g - 2},${g - 8})" stroke="#8a8882" stroke-width="${sw * .5}"/>`;
+    const k = r.depth ? Math.min(1, x.s / r.depth) : 0, g = Math.round(110 + 80 * k);   // white, with a line that is lighter the further away it is
+    o += `<rect x="${X(x.t0).toFixed(2)}" y="${Y(x.z + x.h).toFixed(2)}" width="${((x.t1 - x.t0) * sx).toFixed(2)}" height="${(x.h * sy + (Y(base) - Y(x.z)) * 0).toFixed(2)}" fill="#fff" stroke="rgb(${g},${g - 2},${g - 8})" stroke-width="${sw * .5}"/>`;
   });
   // Ground: hatched below the terrain line.
   const terr = r.zs.map((z, i) => [X(r.L0 * i / (r.zs.length - 1)), Y(z)]);
@@ -226,8 +225,8 @@ function sectionSvg(r, { W = 1100, forPrint = null } = {}) {
   const boxes = [], tw = (s, k) => String(s).length * fs * k * .56;
   const claim = (x0, x1, y0, y1) => { if (boxes.some(b => x0 < b[1] && x1 > b[0] && y0 < b[3] && y1 > b[2])) return false; boxes.push([x0, x1, y0, y1]); return true; };
   r.cut.forEach(c => {
-    o += `<rect x="${X(c.t0).toFixed(2)}" y="${Y(c.z + c.h).toFixed(2)}" width="${((c.t1 - c.t0) * sx).toFixed(2)}" height="${((c.h) * sy + Math.max(0, Y(Math.min(zAtR(r, c.t0), zAtR(r, c.t1))) - Y(c.z))).toFixed(2)}" fill="#1b1b19"/>`;
-    if ((c.t1 - c.t0) * sx > fs * 4 && c.h * sy > fs * 2) labels += `<text x="${(X(c.t0) + fs * .4).toFixed(2)}" y="${(Y(c.z) - fs * .5).toFixed(2)}" font-size="${fs * .75}" fill="#fff">${lvl(c.z)}</text>`;
+    o += `<rect x="${X(c.t0).toFixed(2)}" y="${Y(c.z + c.h).toFixed(2)}" width="${((c.t1 - c.t0) * sx).toFixed(2)}" height="${((c.h) * sy + Math.max(0, Y(Math.min(zAtR(r, c.t0), zAtR(r, c.t1))) - Y(c.z))).toFixed(2)}" fill="#fff" stroke="#1b1b19" stroke-width="${sw * 2.4}" stroke-linejoin="miter"/>`;
+    if ((c.t1 - c.t0) * sx > fs * 4 && c.h * sy > fs * 2) labels += `<text x="${(X(c.t0) + fs * .4).toFixed(2)}" y="${(Y(c.z) - fs * .5).toFixed(2)}" font-size="${fs * .75}" fill="#1b1b19">${lvl(c.z)}</text>`;
     const ht = `${Math.round(c.h)} m${c.lv ? ' · ' + c.lv + ' fl' : ''}${c.known ? '' : '*'}`, cx = X((c.t0 + c.t1) / 2), w2 = tw(ht, .85) / 2;
     for (let k = 0; k < 2; k++) { const yb = Y(c.z + c.h) - fs * (.45 + k * 1.1); if (claim(cx - w2, cx + w2, yb - fs * .85, yb)) { labels += `<text x="${cx.toFixed(2)}" y="${yb.toFixed(2)}" font-size="${fs * .85}" text-anchor="middle" fill="#4a4945">${ht}</text>`; break; } }
   });

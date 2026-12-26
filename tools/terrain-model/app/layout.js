@@ -1,6 +1,6 @@
 // Site Model: the four steps (Place, Explore, Report, Export), the layers, the default view, and the start. The list of parts is in ../app.js.
 import './draw.js';   // first, so that the parts run in the order of ../app.js
-import { areaText, CUT, encode, spans, tooBig } from './area.js';
+import { areaText, CUT, decode, encode, spans, tooBig } from './area.js';
 import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
@@ -319,6 +319,12 @@ panel(); sync(); fitMap();
 addEventListener('resize', () => { if (!M) fitMap(); });
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
 if (location.hash.length > 1) openLink(location.hash);
+else {   // the area the other tools keep is used too
+  const c = ATools.getArea(), g = decode(c), v = /^s\d+$/.test(c) && Math.max(50, Math.min(5000, +c.slice(1)));
+  const own = v && document.querySelector(`#size button[data-v="${v}"]`);   // a square of another size is a rectangle here
+  if (g) setArea(g); else if (own && v !== SIZE) { document.querySelectorAll('#size button').forEach(b => b.classList.toggle('on', b === own)); setArea(null, v); } else if (v && !own) setArea({ t: 'rect', w: v, h: v });
+  if (g || v) fitMap();
+}
 
 // For the other parts: an imported name can be read there but not assigned.
 export function setBuiltSig(v) { builtSig = v; }

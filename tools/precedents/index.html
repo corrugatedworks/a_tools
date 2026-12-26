@@ -139,9 +139,11 @@
       </div>
       <div class="field ac"><label for="country">Country <span class="unit">optional</span></label><input id="country" type="text" placeholder="e.g. Finland, Türkiye" autocomplete="off">
         <div class="pick" id="countryPick" hidden><span></span><button type="button" aria-label="Remove">×</button></div></div>
+      <div class="field"><span class="label">My site</span>
+        <div class="row"><input id="q" type="text" placeholder="Search a place"><button id="go" class="btn" style="flex:0 0 auto">Go</button></div>
+        <p class="hint">You can also choose the place on the map.</p></div>
       <div class="switches one">
         <label class="switch"><input type="checkbox" id="near">Within<input id="km" class="km" type="number" min="1" max="500" value="10">km of my site</label>
-        <p class="hint" id="siteNote" style="margin:-4px 0 4px 36px"></p>
         <label class="switch"><input type="checkbox" id="photo" checked>Only with a photo</label>
         <label class="switch"><input type="checkbox" id="needArch" checked>Only with a known architect</label>
         <label class="switch"><input type="checkbox" id="award">Only award winners <span class="unit">(Wikidata P166)</span></label>
@@ -191,6 +193,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/place.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
 <script src="tool.js"></script>
 </body>

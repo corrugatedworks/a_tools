@@ -16,14 +16,7 @@ const map = ATools.baseMap('map', [site.lat, site.lng], 15);
 const netLayer = L.layerGroup().addTo(map), poiLayer = L.layerGroup().addTo(map);
 const marker = L.circleMarker([site.lat, site.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#1b1b19', fillOpacity: 1 }).addTo(map);
 
-function setSite(s, save = true) { site = s; marker.setLatLng([s.lat, s.lng]); if (save) ATools.setSite(s); }
-map.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
-$('go').onclick = async () => {
-  const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); setSite(s); map.setView([s.lat, s.lng], 15); }
-  catch { alert('The search did not work. Tap the map instead.'); }
-};
-$('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+ATPlace.mount({ map, zoom: 15, onChange: s => { site = s; marker.setLatLng([s.lat, s.lng]); } });
 document.querySelectorAll('#speed button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b)); speed = +b.dataset.v; $('loadSum').textContent = speed + ' km/h';
 });
@@ -227,7 +220,7 @@ $('load').onclick = load;
 // The sheet: the walking network by band and the places reached, as a plan in metres, north up.
 function walkPlan() {
   const R = last.R, P = ll => { const q = xy(ll[0], ll[1]); return q[0].toFixed(1) + ' ' + (-q[1]).toFixed(1); };
-  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-R} ${-R} ${2 * R} ${2 * R}" font-family="Inter, sans-serif"><rect x="${-R}" y="${-R}" width="${2 * R}" height="${2 * R}" fill="#f4f2ed"/>`;
+  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-R} ${-R} ${2 * R} ${2 * R}" font-family="Inter, sans-serif"><rect x="${-R}" y="${-R}" width="${2 * R}" height="${2 * R}" fill="#ffffff"/>`;
   [5, 10, 15].forEach(m => o += `<circle r="${(speed * 1000 / 60 * m).toFixed(0)}" fill="none" stroke="#b9b5ab" stroke-width="${R / 400}" stroke-dasharray="${R / 60} ${R / 90}"/>`);
   last.lines.forEach((ls, i) => o += `<path d="${ls.map(([a, b]) => 'M' + P(a) + 'L' + P(b)).join('')}" stroke="${BANDS[i][1]}" stroke-width="${(R / 160).toFixed(2)}" stroke-linecap="round" fill="none"/>`);
   last.pois.forEach(p => o += `<circle cx="${p.p[0].toFixed(1)}" cy="${(-p.p[1]).toFixed(1)}" r="${(R / 110).toFixed(1)}" fill="${p.cat.color}" stroke="#fff" stroke-width="${(R / 400).toFixed(2)}"/>`);

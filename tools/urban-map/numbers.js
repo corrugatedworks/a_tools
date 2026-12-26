@@ -14,6 +14,7 @@ function numbers(D, pop) {
   // Uses, by number and by footprint.
   const by = {}; B.forEach(b => { const u = by[b.cls] || (by[b.cls] = { k: b.cls, n: 0, a: 0 }); u.n++; u.a += b.area; });
   N.use = Object.values(by).sort((a, b) => (a.k === 'unknown') - (b.k === 'unknown') || b.a - a.a);
+  N.guess = B.filter(b => b.guess).length; N.guessA = sum(B, b => (b.guess ? b.area : 0));
   N.shops = D.pois.filter(p => POI_COM(p.t) && D.inArea(p.p)).length;
   N.floors = FL.map(([k, n]) => ({ k, n, c: 0, a: 0 })).concat([{ k: 'flU', n: 'Height not known', c: 0, a: 0 }]); B.forEach(b => { const r = N.floors.find(q => q.k === flKey(b.fl)); r.c++; r.a += b.area; }); N.floors = N.floors.filter(r => r.c);
   // Streets: cut into short pieces, so that a street over the edge counts up to it.
@@ -50,9 +51,9 @@ function rowsOf(kind) {
   const D = data, N = D.N, out = [], notes = [], put = (head, unit, rows) => rows.length && out.push({ head, unit, rows });
   const people = N.people ? `About ${fmt(N.people)} people live in the area (GHS-POP, 2025).` : '';
   if (kind === 'landuse') {
-    put('Building use', 'buildings · footprint', N.use.map(r => ({ sw: box(r.k), label: LUN[r.k], val: `${fmt(r.n)} · ${pct(r.a / N.foot)}` })));
+    put('Building use', 'buildings · footprint', [...N.use.map(r => ({ sw: box(r.k), label: LUN[r.k], val: `${fmt(r.n)} · ${pct(r.a / N.foot)}` })), ...(N.guess ? [{ sw: { edge: 1 }, label: 'Use estimated, grey edge', val: `${fmt(N.guess)} · ${pct(N.guessA / N.foot)}` }] : [])]);
     const top = N.use.find(r => r.k !== 'unknown'), no = N.use.find(r => r.k === 'unknown');
-    notes.push(`There are ${fmt(N.n)} buildings with ${ha(N.foot)} of footprint.`, top && `The most common use is ${LUN[top.k].toLowerCase()}, with ${pct(top.a / N.foot)} of the footprint.`, N.shops && `${fmt(N.shops)} shops, cafés, offices and services are mapped as points.`, no && no.a / N.foot > 0.005 && `The use of ${pct(no.a / N.foot)} of the footprint is not in OpenStreetMap. Check it on site.`);
+    notes.push(`There are ${fmt(N.n)} buildings with ${ha(N.foot)} of footprint.`, top && `The most common use is ${LUN[top.k].toLowerCase()}, with ${pct(top.a / N.foot)} of the footprint.`, N.guess && `${pct(N.guess / N.n)} of the buildings have no use of their own in OpenStreetMap. Theirs is estimated from the land use around them, so check it on site.`, N.shops && `${fmt(N.shops)} shops, cafés, offices and services are mapped as points.`, no && no.a / N.foot > 0.005 && `The use of ${pct(no.a / N.foot)} of the footprint is not in OpenStreetMap. Check it on site.`);
   } else if (kind === 'transport') {
     put('Streets', 'km', N.ways.map(r => ({ sw: { line: r.slot, w: r.w }, label: r.n, val: fmt(r.km, 1) })));
     put('Railways', '', [['rail', 'Railway'], ['tram', 'Tram'], ['metro', 'Metro']].filter(([k]) => D.rails.some(r => railOf(r.k) === k)).map(([k, n]) => ({ sw: { rail: k }, label: n })));

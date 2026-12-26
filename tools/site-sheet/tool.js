@@ -7,19 +7,8 @@ const saved = ATools.getSite();
 let site = saved || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
 const pick = ATools.baseMap('pick', [site.lat, site.lng], saved ? 14 : 11, { start: true });
 const marker = L.circleMarker([site.lat, site.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
-function setSite(s, save = true) {
-  site = s; marker.setLatLng([s.lat, s.lng]);
-  $('where').textContent = (s.name ? s.name + ' · ' : '') + s.lat.toFixed(4) + ', ' + s.lng.toFixed(4);
-  if (save) ATools.setSite(s);
-}
-setSite(site, false);
-pick.on('click', e => setSite({ lat: e.latlng.lat, lng: e.latlng.lng }));
-$('go').onclick = async () => {
-  const q = $('q').value.trim(); if (!q) return;
-  try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); pick.setView([s.lat, s.lng], 14); setSite(s); }
-  catch { alert('The search did not work. Tap the map instead.'); }
-};
-$('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+function setSite(s) { site = s; marker.setLatLng([s.lat, s.lng]); }
+ATPlace.mount({ map: pick, zoom: 14, onChange: setSite });
 document.querySelectorAll('#radius button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#radius button').forEach(x => x.classList.toggle('on', x === b)); R = +b.dataset.r;
 });

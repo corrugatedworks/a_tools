@@ -34,8 +34,8 @@
       </div>
       <div class="group" id="gArea">
         <div class="um-line"><span class="label">Area</span><span class="unit" id="areaNow"></span></div>
-        <div class="seg" id="shape"><button type="button" data-v="square">Square</button><button type="button" data-v="circle">Circle</button><button type="button" data-v="poly">Polygon</button><button type="button" data-v="rect">Rectangle</button></div>
-        <div id="sizeBox"></div>
+        <div class="seg" id="shape" data-nolink><button type="button" data-v="square">Square</button><button type="button" data-v="circle">Circle</button><button type="button" data-v="poly">Polygon</button><button type="button" data-v="rect">Rectangle</button></div>
+        <div id="sizeBox" data-nolink></div>
         <p class="note" id="areaBad" hidden></p>
         <p class="hint">The numbers are counted inside this area. The sheets also show what is around it, up to the dashed line.</p>
       </div>
@@ -85,7 +85,7 @@
   </aside>
 
   <section class="canvas um-canvas">
-    <nav class="um-tabs"><div class="seg" id="tabs">
+    <nav class="um-tabs"><div class="seg" id="tabs" data-nolink>
       <button type="button" data-t="map" class="on">Area</button>
       <button type="button" data-t="landuse" disabled>Land use</button>
       <button type="button" data-t="transport" disabled>Transport</button>

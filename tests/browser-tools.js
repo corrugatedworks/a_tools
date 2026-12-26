@@ -43,7 +43,7 @@ module.exports = async browser => {
       SS.setMode('shadows'); out.backToShadows = SS.shadowCount() > 0 && document.getElementById('legend').hidden;
       return out;
     });
-    ok(ss.nb > 20 && ss.shadows > 20 && /Passes|Fails/.test(ss.rule) && ss.legend && ss.overlay && ss.rows === 4 && ss.notes >= 2 && ss.backToShadows, `Sun Study: one footprint and the same neighbours give shadows, sun hours and four facades ${JSON.stringify(ss)}`);
+    ok(ss.nb > 20 && ss.shadows > 20 && /^(Reached|Not reached)$/.test(ss.rule) && ss.legend && ss.overlay && ss.rows === 4 && ss.notes >= 2 && ss.backToShadows, `Sun Study: one footprint and the same neighbours give shadows, sun hours and four facades ${JSON.stringify(ss)}`);
     ok(!p.errs.length, `Sun Study without errors ${p.errs.slice(0, 2).join(' ')}`);
     for (const [old, tab] of [['sun-shadow', 'shadows'], ['sun-hours', 'hours'], ['facade-sun', 'facades']]) {
       await p.goto(ROOT + `tools/${old}/index.html`); await p.waitForTimeout(600);

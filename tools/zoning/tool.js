@@ -185,6 +185,7 @@ function pmapInit() {
   if (pmap) return;
   const s0 = O || ATools.getSite() || { lat: 41.0082, lng: 28.9784 };
   pmap = ATools.baseMap('pmap', [s0.lat, s0.lng], 18); pLayer = L.layerGroup().addTo(pmap);
+  ATPlace.mount({ map: pmap, zoom: 18, free: () => !drawing });
   pmap.on('click', e => { if (!drawing) return; draft.push([e.latlng.lat, e.latlng.lng]); showPar(); });
   pmap.on('dblclick', e => { if (drawing) { L.DomEvent.stop(e); finishDraw(); } });
   showPar(); fitPar();

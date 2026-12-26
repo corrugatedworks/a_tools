@@ -75,7 +75,7 @@
         <button id="pick" class="btn" style="flex:1 1 auto;padding:0 5px">Pick a mapped building</button>
         <button id="clear" class="btn" style="flex:0 0 auto">Clear</button>
       </div>
-      <p class="hint" id="drawHint">To draw a building, tap its corners and then tap the first corner again. You can also choose a building that is already on the map, or tap the map to study only the ground.</p>
+      <p class="hint" id="drawHint">To draw a building, tap its corners and then tap the first corner again. You can also choose a building that is already on the map, or leave the building out to study only the ground.</p>
       <div class="grid-2" style="margin-top:10px">
         <div class="field"><label for="h">Height <span class="unit">m</span></label><input id="h" type="number" min="1" max="500" step="0.5" value="15"></div>
         <div class="field"><label for="defH">Others, if unknown <span class="unit">m</span></label><input id="defH" type="number" min="2" max="200" step="0.5" value="9"></div>
@@ -90,7 +90,7 @@
         <div class="print-only" id="printInfo"></div>
         <div class="noprint">
           <div class="chips" id="sPresets">
-            <button class="chip" data-d="12-21">21 Dec</button><button class="chip" data-d="03-20">20 Mar</button>
+            <button class="chip" data-d="12-21">21 Dec</button><button class="chip" data-d="03-21">21 Mar</button>
             <button class="chip" data-d="06-21">21 Jun</button><button class="chip" data-d="09-22">22 Sep</button>
           </div>
           <div class="grid-2">
@@ -112,17 +112,17 @@
           <div class="seg" id="radius"><button data-r="75">150 m</button><button data-r="100" class="on">200 m</button><button data-r="150">300 m</button></div>
           <p class="hint">The square starts over your building. Drag the corner marked ✥ to move it.</p>
         </div>
-        <div class="chips" id="hPresets"><button class="chip" data-d="12-21">21 Dec</button><button class="chip on" data-d="03-20">20 Mar</button><button class="chip" data-d="06-21">21 Jun</button></div>
+        <div class="chips" id="hPresets"><button class="chip" data-d="12-21">21 Dec</button><button class="chip on" data-d="03-21">21 Mar</button><button class="chip" data-d="06-21">21 Jun</button></div>
         <div class="field"><label for="hDate">Date</label><input id="hDate" type="date"></div>
         </div>
       <div class="group">
         <p class="group-title"><span class="step">3</span>Sunlight rule</p>
-        <div class="chips" id="rules"><button class="chip on" data-h="2" data-p="50" data-d="03-20">UK BRE</button><button class="chip" data-custom="1">Custom</button></div>
+        <div class="chips" id="rules"><button class="chip on" data-h="2" data-p="50" data-d="03-21">UK BRE</button><button class="chip" data-custom="1">Custom</button></div>
         <div class="grid-2">
           <div class="field"><label for="ruleH">At least <span class="unit">hours of sun</span></label><input id="ruleH" type="number" min="0.5" max="12" step="0.5" value="2"></div>
           <div class="field"><label for="ruleP">On at least <span class="unit">% of open ground</span></label><input id="ruleP" type="number" min="1" max="100" step="5" value="50"></div>
         </div>
-        <p class="hint">The BRE guide (UK) says that at least half of a garden or open space should get 2 hours of sun on 20 March. You can type other numbers for local rules.</p>
+        <p class="hint">The BRE guide (UK) says that at least half of a garden or open space should get 2 hours of sun on 21 March. The rule is for one garden or one open space, but the result here is for all the open ground in the square. You can type other numbers for local rules.</p>
       </div>
       </div>
 
@@ -208,6 +208,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/place.js"></script>
 <script src="../../assets/lib/sun.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/utm.js"></script>

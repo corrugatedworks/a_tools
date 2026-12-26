@@ -39,8 +39,62 @@
   }
   // The shared parcel (a plot outline the user loaded or drew): { name, rings: [[[lat, lng]]], source }.
   const PKEY = 'atools.parcel';
-  function getParcel() { try { return JSON.parse(localStorage.getItem(PKEY)) || null; } catch { return null; } }
-  function setParcel(p) { try { if (p) localStorage.setItem(PKEY, JSON.stringify(p)); else localStorage.removeItem(PKEY); } catch {} }
+  function getParcel() { if (linkParcel) return linkParcel; try { return JSON.parse(localStorage.getItem(PKEY)) || null; } catch { return null; } }
+  function setParcel(p) { linkParcel = null; try { if (p) localStorage.setItem(PKEY, JSON.stringify(p)); else localStorage.removeItem(PKEY); } catch {} }
+  // The area chosen around the place, shared by the tools that work on an area, written as in the links of the Site Model:
+  // s500 (a square, its side), c250 (a circle, its radius), r300x200 or p-100,-80;120,-80;… (corners), metres around the site.
+  // A polygon belongs to its place: when the place has moved since, it is not used.
+  const AKEY = 'atools.area', AREAS = /^(s\d{2,4}|c\d{2,4}|r\d{2,5}x\d{2,5}|p-?\d+,-?\d+(;-?\d+,-?\d+){2,199})$/;
+  function getArea() {
+    try { const a = JSON.parse(localStorage.getItem(AKEY)), s = getSite(); return a && AREAS.test(a.code) && (a.code[0] !== 'p' || (s && Math.abs(a.lat - s.lat) < 1e-5 && Math.abs(a.lng - s.lng) < 1e-5)) ? a.code : ''; } catch { return ''; }
+  }
+  function setArea(code) { const s = getSite() || {}; try { if (AREAS.test(code)) localStorage.setItem(AKEY, JSON.stringify({ code, lat: s.lat, lng: s.lng })); } catch {} }
+
+  // ---------- A link to a tool: the place, the area, the page and the settings ----------
+  // #at=41.0082,28.9784&n=Name&area=s500&view=landuse&_id=value… It stands after the #, so it is not sent to any server. It is
+  // made only when "Copy link" is pressed. Opening it sets the place before the tool starts, and the settings when it is ready.
+  // (The Site Model has links of its own, with the same first words.) A tool can add what is not in a control of its panel:
+  // ATools.inLink(key, () => text or '', text => …).
+  const LINK = document.querySelector('.tool') && /^#at=-?\d/.test(location.hash) ? new URLSearchParams(location.hash.slice(1)) : null, inLinkMore = [];
+  let linkParcel = null;
+  if (LINK) {
+    const [lat, lng] = LINK.get('at').split(',').map(Number);
+    if (Math.abs(lat) <= 85 && Math.abs(lng) <= 180) { try { localStorage.setItem(KEY, JSON.stringify({ lat, lng, name: (LINK.get('n') || '').slice(0, 120) })); } catch {} setArea(LINK.get('area') || ''); }
+    // The parcel of a link is for this page only: your own one is not lost.
+    const ring = (LINK.get('parcel') || '').split(';').map(p => p.split(',').map(Number)).filter(p => p.length === 2 && p.every(isFinite)); if (ring.length > 2) linkParcel = { name: 'Parcel of the link', rings: [ring], source: 'link' };
+    history.replaceState(history.state, '', location.pathname + location.search + (/^[a-z-]{1,20}$/.test(LINK.get('view') || '') ? '#' + LINK.get('view') : ''));
+  }
+  const controls = () => [...document.querySelectorAll('.tool input[id], .tool select[id], .tool textarea[id]')].filter(e => !e.disabled && !/^(file|button|hidden)$/.test(e.type) && e.id !== 'q' && !e.closest('[data-nolink]'));
+  const segs = () => [...document.querySelectorAll('.tool .seg[id]')].filter(e => !e.closest('[data-nolink]')), segAt = g => [...g.querySelectorAll('button')].findIndex(b => b.classList.contains('on'));
+  const segAt0 = Object.fromEntries(segs().map(g => [g.id, segAt(g)]));
+  const first = e => (e.tagName !== 'SELECT' ? e.defaultValue : (([...e.options].find(o => o.defaultSelected) || e.options[0] || {}).value));
+  function link() {
+    const s = getSite(), q = new URLSearchParams(); if (!s) return location.href;
+    q.set('at', `${(+s.lat).toFixed(5)},${(+s.lng).toFixed(5)}`); if (s.name) q.set('n', s.name); if (getArea()) q.set('area', getArea());
+    if (/^#[a-z-]{1,20}$/.test(location.hash)) q.set('view', location.hash.slice(1));
+    segs().forEach(g => { const i = segAt(g); if (i >= 0 && i !== segAt0[g.id]) q.set('_' + g.id, i); });
+    controls().forEach(e => { if (/^(checkbox|radio)$/.test(e.type)) { if (e.checked !== e.defaultChecked) q.set('_' + e.id, +e.checked); } else if (e.value !== first(e)) q.set('_' + e.id, e.value); });
+    const p = window.ATParcel && getParcel(); if (p && p.rings && p.rings[0] && p.rings[0].length < 80) q.set('parcel', p.rings[0].map(c => c.map(v => (+v).toFixed(6)).join(',')).join(';'));
+    inLinkMore.forEach(([k, get]) => { const v = get(); if (v) q.set(k, v); });
+    return location.href.split('#')[0] + '#' + q.toString().replace(/%2C/g, ',').replace(/%3B/g, ';');
+  }
+  function openLink() {
+    if (!LINK) return;
+    segs().forEach(g => { const b = LINK.has('_' + g.id) && g.querySelectorAll('button')[+LINK.get('_' + g.id)]; if (b && !b.classList.contains('on') && !b.disabled) b.click(); });
+    controls().forEach(e => {
+      const v = LINK.get('_' + e.id); if (v == null) return;
+      if (/^(checkbox|radio)$/.test(e.type)) e.checked = v === '1'; else { const was = e.value; e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.value = was; }
+      ['input', 'change'].forEach(n => e.dispatchEvent(new Event(n, { bubbles: true })));
+    });
+    inLinkMore.forEach(([k, , set]) => { if (LINK.get(k)) set(LINK.get(k)); });
+  }
+  const inLink = (key, get, set) => inLinkMore.push([key, get, set]);
+  function addLinkButton() {
+    const bar = document.querySelector('.topbar'); if (!bar || !document.querySelector('.tool') || bar.querySelector('.link-btn')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'link-btn'; b.textContent = 'Copy link'; b.title = 'Copy a link to this page with the place and the settings';
+    b.onclick = async () => { const u = link(); try { await navigator.clipboard.writeText(u); toast('The link is copied. It opens this page with the same place and settings.', 5000); } catch { prompt('Copy this link:', u); } track('link/copy'); };
+    bar.insertBefore(b, bar.querySelector('.src-link') || bar.querySelector('.fb-open') || document.getElementById('sitePill'));
+  }
   // Header pill showing the shared site, if any.
   function showSite() {
     const el = document.getElementById('sitePill');
@@ -292,14 +346,14 @@
     const box = map.getContainer();
     if (box.closest('.panel')) {
       const bar = document.createElement('div'); bar.className = 'map-full-bar';
-      bar.innerHTML = '<span>Tap the map to place the site, or search in the panel.</span><button type="button" class="btn primary">Use this place</button>';
+      bar.innerHTML = `<span>${matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} the map to choose the place, or search in the panel.</span><button type="button" class="btn primary">Use this place</button>`;
       const fit = () => setTimeout(() => map.invalidateSize(), 50);
       const open = on => { box.classList.toggle('map-full', on); bar.hidden = !on; fit(); };
       bar.querySelector('button').onclick = () => open(false);
       box.parentNode.insertBefore(bar, box.nextSibling); bar.hidden = true;
       const Ex = L.Control.extend({ onAdd: () => { const b = L.DomUtil.create('a', 'leaflet-bar map-expand'); b.href = '#'; b.title = 'Full size'; b.textContent = '⤢'; L.DomEvent.on(b, 'click', e => { L.DomEvent.stop(e); open(!box.classList.contains('map-full')); }); return b; } });
       map.addControl(new Ex({ position: 'topright' }));
-      if (opts.start) open(true);
+      if (opts.start && !matchMedia('(max-width: 820px)').matches) open(true);   // on a phone it would hide the search
       map.atFull = open;
     }
     return map;
@@ -529,7 +583,7 @@
     return el._rc;
   }
 
-  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
+  window.ATools = { CREDIT, getSite, setSite, getArea, setArea, link, inLink, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
     theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
   // A window over the whole page while long work runs, as in the Site Model: nothing else can be pressed until it ends. It comes
   // after a moment, or at once (now) for work that holds the page up. The work gets { tell(share done), stop(fn) }: with stop
@@ -554,5 +608,5 @@
     if (!window.ResizeObserver) return;
     document.querySelectorAll('.view-tools').forEach(t => new ResizeObserver(() => t.parentElement.style.setProperty('--vt-h', t.offsetHeight + 'px')).observe(t));
   }
-  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addThemeButton(); addCredit(); panelGrip(); rememberFolds(); toolBarHeight(); });
+  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addThemeButton(); addCredit(); addLinkButton(); openLink(); panelGrip(); rememberFolds(); toolBarHeight(); });
 })();

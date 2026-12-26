@@ -75,7 +75,7 @@ function atScale(svg, A, fits) { const d = body(svg); if (fits) { const m = /vie
 const lines = (t, per) => { const out = []; let line = ''; String(t).split(/\s+/).forEach(wd => { if ((line + ' ' + wd).trim().length > per && line) { out.push(line.trim()); line = ''; } line += ' ' + wd; }); if (line.trim()) out.push(line.trim()); return out; };
 
 function frame(o) {
-  const w = o.w || 420, h = o.h || 297, L = layout(w, h), m = L.m, ink = o.ink || '#1b1b19', paper = o.paper || '#f6f3ec', acc = o.accent || '#c8553d';
+  const w = o.w || 420, h = o.h || 297, L = layout(w, h), m = L.m, ink = o.ink || '#1b1b19', paper = o.paper || '#ffffff', acc = o.accent || '#c8553d';
   const soft = '#6d6a63', faint = '#a8a398';
   const fs = v => +(v * Math.max(0.8, Math.min(1.6, L.k))).toFixed(2);   // type grows a little with the page
   const A = area(w, h, { legend: !!o.legend, overlay: !!o.overlay });

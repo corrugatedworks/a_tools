@@ -25,6 +25,16 @@ function classify(t) {
   if (RES.test(b)) return 'residential';
   return 'unknown';
 }
+// What a landmark is, in plain words. A church with a garden or a famous one is a church first.
+const FAITH = { muslim: 'mosque', christian: 'church', jewish: 'synagogue', buddhist: 'Buddhist temple', hindu: 'Hindu temple', sikh: 'gurdwara', shinto: 'shrine' };
+const KIND = { townhall: 'town hall', arts_centre: 'arts centre', concert_hall: 'concert hall', attraction: 'sight', wayside_shrine: 'shrine', building: '', yes: '', no: '' };
+function kindOf(t, square) {
+  const word = v => (v in KIND ? KIND[v] : String(v || '').replace(/_/g, ' ')), b = t.building || '';
+  const own = t.amenity === 'place_of_worship' ? (/^(mosque|church|chapel|cathedral|synagogue|temple|shrine|monastery)$/.test(b) ? b : FAITH[t.religion] || 'place of worship') : '';
+  const civic = /^(townhall|theatre|arts_centre|library|university|courthouse|concert_hall)$/.test(t.amenity || '') ? word(t.amenity) : '', see = /^(museum|gallery|viewpoint)$/.test(t.tourism || '') ? t.tourism : '';
+  const what = own || word(t.historic) || civic || see || (t.tourism === 'artwork' ? word(t.artwork_type) : '') || word(t.man_made) || (square ? 'square' : '') || word(t.leisure) || word(t.tourism) || word(t.amenity) || word(b) || 'building';
+  return t.historic && t.historic !== 'no' ? 'historic ' + what : t.heritage ? 'listed ' + what : what;
+}
 const POI_COM = t => t.shop || /^(restaurant|cafe|bar|fast_food|bank|pharmacy|pub)$/.test(t.amenity || '') || t.office;
 // Distances in a straight line: to a stop, and to a public green space of half a hectare or more (WHO Europe, 2017).
 const TO_STOP = 400, TO_GREEN = 300, GREEN_MIN = 5000, PUBLIC_GREEN = /^(park|garden|nature_reserve|common|recreation_ground|village_green|forest|wood)$/;
@@ -87,11 +97,12 @@ async function build(j, o, w, h, a, ghsl, pop, tell = () => {}) {
     // Squares and named parks of half a hectare or more are landmarks too (Kızılay had none: Güvenpark, Kızılay Meydanı).
     const square = t.place === 'square' || (t.highway === 'pedestrian' && t.area === 'yes'), park = /^(park|garden)$/.test(t.leisure || '') && rs.length && Math.abs(ATFabric.signedArea(rs[0])) >= 5000;
     // A Wikidata or Wikipedia entry only lifts places that already qualify (otherwise hotels, party offices and the strait won).
-    const wiki = !!(t.wikidata || t.wikipedia);
-    if ((t.historic || t.heritage || /^(attraction|museum|viewpoint|artwork|gallery)$/.test(t.tourism || '') || /^(tower|lighthouse)$/.test(t.man_made || '') || civic || square || park) && t.name && !ATFabric.genericName(t.name) && !t.natural) {
+    // Of the works of art only statues and the like are places to find the way by: a mural or a mosaic is not.
+    const wiki = !!(t.wikidata || t.wikipedia), statue = t.tourism === 'artwork' && /^(statue|sculpture|monument|obelisk|fountain|installation)$/.test(t.artwork_type || '');
+    if ((t.historic || t.heritage || /^(attraction|museum|viewpoint|gallery)$/.test(t.tourism || '') || statue || /^(tower|lighthouse)$/.test(t.man_made || '') || civic || square || park) && t.name && !ATFabric.genericName(t.name) && !t.natural) {
       const base = t.heritage || t.historic ? 3 : t.tourism || t.man_made ? 2 : square || park ? 1.5 : 1;
       const c = el.type === 'node' ? P(el) : rs.length ? mid(rs[0]) : null; if (inArea(c)) D.marks.push({ p: c, name: t.name, rank: base + (wiki ? 1.5 : 0),
-        kind: t.historic && t.historic !== 'yes' ? 'Historic ' + t.historic.replace(/_/g, ' ') : t.historic ? 'Historic' : t.heritage ? 'Listed' : t.tourism ? t.tourism.replace(/_/g, ' ') : t.man_made ? t.man_made : square ? 'square' : t.leisure ? t.leisure : (t.amenity || t.building || t.office || 'place').replace(/_/g, ' ').replace(/^yes$/, 'building'), listed: !!(t.heritage || t['heritage:operator']), wd: t.wikidata || '' });
+        kind: kindOf(t, square), listed: !!(t.heritage || t['heritage:operator']), wd: t.wikidata || '' });
     }
   }
   // Only what reaches the sheet; green spaces and stops further out stay for the distances.
@@ -106,10 +117,11 @@ async function build(j, o, w, h, a, ghsl, pop, tell = () => {}) {
   tell(0.6); await pause(); turn = 0;
   for (const b of D.buildings) {
     if (!(++turn % 3000)) { tell(0.6 + 0.2 * turn / D.buildings.length); await pause(); }
-    let c = classify(b.t);
+    let c = classify(b.t); const own = c !== 'unknown';
     if ((c === 'residential' || c === 'unknown') && b.shops) c = c === 'residential' || inAny(b.c, resLU) ? 'mixed' : 'commercial';
     if (c === 'unknown') c = inAny(b.c, resLU) ? 'residential' : inAny(b.c, indLU) ? 'industrial' : inAny(b.c, comLU) ? 'commercial' : 'unknown';
-    b.cls = c; b.area = Math.abs(ATFabric.signedArea(b.r[0])) - b.r.slice(1).reduce((s, r) => s + (ATFabric.inside(r[0], b.r[0]) ? Math.abs(ATFabric.signedArea(r)) : -Math.abs(ATFabric.signedArea(r))), 0); b.in = inArea(b.c);
+    // Not from the building: from the land use drawn around it. The maps and the numbers say so.
+    b.cls = c; b.guess = !own && c !== 'unknown' && !(c === 'commercial' && b.shops); b.area = Math.abs(ATFabric.signedArea(b.r[0])) - b.r.slice(1).reduce((s, r) => s + (ATFabric.inside(r[0], b.r[0]) ? Math.abs(ATFabric.signedArea(r)) : -Math.abs(ATFabric.signedArea(r))), 0); b.in = inArea(b.c);
     const lv = parseFloat(String(b.t['building:levels'] || '').replace(',', '.')), hh = parseFloat(String(b.t.height || '').replace(',', '.'));
     b.fl = lv > 0 ? Math.max(1, Math.round(lv + (parseFloat(b.t['roof:levels']) || 0))) : hh > 0 ? Math.max(1, Math.round(hh / 3)) : null;
     if (b.fl == null && ghsl) { const g = ghsl.at(b.c[0], b.c[1]); if (g > 0) { b.fl = Math.max(1, Math.round(ATFabric.estimate(b.t, b.area, b.c[0] * 7 + b.c[1], g, 9, 3) / 3)); b.flEst = true; } }

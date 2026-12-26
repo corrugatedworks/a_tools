@@ -62,6 +62,7 @@
       <div id="parcelBox" hidden>
         <div class="row"><label class="btn filebtn">Parcel file…<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf"></label><button id="pDraw" class="btn">Draw on map</button></div>
         <p class="hint">In Türkiye you can find the plot on <a href="https://parselsorgu.tkgm.gov.tr" target="_blank" rel="noopener">parselsorgu.tkgm.gov.tr</a> with its ada and parsel numbers, and download it as .kml or .geojson. You can open .kml, .kmz, .geojson and .dxf files here. The file stays in your browser.</p>
+        <div class="row" style="margin-top:10px"><input id="q" type="text" placeholder="Search a place"><button id="go" class="btn" style="flex:0 0 auto">Go</button></div>
         <div id="pmap"></div>
         <p class="hint" id="pNote">No parcel yet.</p>
         <div class="field"><label for="front">Street edge <span class="unit">front setback</span></label><select id="front"></select></div>
@@ -142,6 +143,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/place.js"></script>
 <script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/terrain.js"></script>
 <script src="../../assets/lib/fabric.js"></script>

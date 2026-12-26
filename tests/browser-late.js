@@ -69,12 +69,12 @@ module.exports = async browser => {
     await p.click('#rcMax'); await p.waitForTimeout(450);   // the card grows with a short animation
     const max = await p.evaluate(() => Math.round(document.getElementById('rcard').getBoundingClientRect().width)); await p.click('#rcMax'); await p.waitForTimeout(450);
     await p.mouse.click(600, 500); await p.waitForTimeout(200);
-    const picked = await p.evaluate(() => [!!localStorage.getItem('atools.site'), document.getElementById('siteNote').textContent]);
+    const picked = await p.evaluate(() => [!!localStorage.getItem('atools.site'), document.querySelector('.pl-now').textContent]);
     await p.selectOption('#type', { label: 'Library' }); await p.click('#run'); await p.waitForTimeout(300);
     const during = await p.evaluate(() => document.getElementById('run').textContent);
     await p.click('#run'); await p.waitForTimeout(300);
     const after = await p.evaluate(() => [document.getElementById('run').textContent, document.getElementById('status').textContent]);
-    ok(lay.leaflet && lay.map > 900 && lay.card < 420 && max > 900 && lay.panel >= 300 && /^Cancel/.test(during) && /^Find precedents/.test(after[0]) && /cancelled/.test(after[1]) && picked[0] && /Your site: /.test(picked[1]) && !p.errs.length,
+    ok(lay.leaflet && lay.map > 900 && lay.card < 420 && max > 900 && lay.panel >= 300 && /^Cancel/.test(during) && /^Find precedents/.test(after[0]) && /cancelled/.test(after[1]) && picked[0] && /^Chosen on the map-?\d/.test(picked[1]) && !p.errs.length,
       `Precedents: the map fills the view with the results card on it (${lay.map} / ${lay.card} px), ⤢ widens the card over the map (${max} px) beside the panel, a tap on the map sets the site ("${picked[1]}"), Find turns into Cancel and stops the search ("${after[1]}") ${p.errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }

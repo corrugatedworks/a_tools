@@ -112,7 +112,7 @@ function km(a, b) {
 
 async function run() {
   const f = filters();
-  if ($('near').checked && !site) return $('status').textContent = 'First tap the map to choose your site.';
+  if ($('near').checked && !site) return $('status').textContent = 'First choose your site: search for it, or choose it on the map.';
   // While it searches the button reads Cancel; pressed, the query stops and the last results stay.
   const ctl = new AbortController(); search = ctl; $('run').firstChild.textContent = 'Cancel'; $('status').innerHTML = '<span class="spinner"></span>Searching Wikidata…';
   try {
@@ -163,14 +163,11 @@ $('results').addEventListener('keydown', e => { if (e.key === 'Enter' && e.targe
 $('sort').onchange = render;
 // ⤢ on the card: the results cover the map (the panel stays); again, back to the card.
 $('rcMax').onclick = () => { const on = $('rcard').classList.toggle('max'); $('rcMax').textContent = on ? '⤡' : '⤢'; $('rcMax').title = on ? 'Back to the map' : 'Full size'; $('rcMax').setAttribute('aria-pressed', String(on)); };
-// The map: your site in red (tap the map to set it), the results in black.
+// The map: your site in red, the results in black.
 function drawMap(fit = true) {
   if (!pmap) {
     pmap = ATools.baseMap('pmap', site ? [site.lat, site.lng] : [41, 29], site ? 10 : 4); mLayer = L.featureGroup().addTo(pmap);
-    pmap.on('click', e => {
-      site = { lat: e.latlng.lat, lng: e.latlng.lng }; ATools.setSite(site);
-      items.forEach(it => it.dist = km(site, it)); siteNote(); render(false);
-    });
+    ATPlace.mount({ map: pmap, zoom: 10, onChange: s => { site = s; $('near').disabled = false; items.forEach(it => it.dist = km(site, it)); render(false); } });
   }
   setTimeout(() => pmap.invalidateSize(), 0);
   mLayer.clearLayers();
@@ -179,7 +176,6 @@ function drawMap(fit = true) {
     .bindTooltip(esc(it.name)).on('click', ev => { L.DomEvent.stopPropagation(ev); detail(it); }).addTo(mLayer));
   if (fit && items.some(i => i.lat != null)) pmap.fitBounds(mLayer.getBounds().pad(0.15), { maxZoom: 14 });
 }
-function siteNote() { $('siteNote').textContent = site ? `Your site: ${site.name ? site.name + ' · ' : ''}${site.lat.toFixed(4)}, ${site.lng.toFixed(4)}. Tap the map to move it.` : 'Tap the map to set your site.'; }
 
 // ---------- Detail ----------
 async function detail(it) {
@@ -285,7 +281,7 @@ document.querySelectorAll('#presets .chip').forEach(c => c.onclick = () => {
 });
 $('run').onclick = () => search ? search.abort() : run();
 $('makeBoard').onclick = () => $('print').click();
-drawMap(); siteNote();
+drawMap();
 if (!site) $('near').disabled = true;
 // From the Programme: ?type=library (school, house, office, housing, museum) starts a search for that kind of building.
 {

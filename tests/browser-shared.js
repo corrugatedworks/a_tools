@@ -46,6 +46,7 @@ async function place(browser, view = { width: 1366, height: 900 }) {
   const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
   const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+  await ctx.addInitScript(() => localStorage.removeItem('atools.area'));   // every page starts with the usual square
   await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
   const osm = F.osm(), errs = [];
   await ctx.route('**/*', r => {

@@ -32,7 +32,7 @@ $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return; $('status').textContent = '';
   try {
     const s = await ATools.geocode(q); if (!s) { $('status').textContent = 'This place was not found. Try another name, or ' + TAP[1] + ' the map.'; return; }
-    site = named = { lat: s.lat, lng: s.lng, name: s.name }; ATools.setSite(s); searching = false; $('q').value = ''; placeUi(); showArea(true);
+    site = named = { lat: s.lat, lng: s.lng, name: s.name }; ATools.setSite(s); keepArea(); searching = false; $('q').value = ''; placeUi(); showArea(true);
   } catch { $('status').textContent = `The search did not work. ${TAP[0]} the map instead.`; }
 };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });

@@ -14,7 +14,8 @@
   .ss-mapwrap { position: relative; min-height: 260px; }
   #map { position: absolute; inset: 0; }
   .exports { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  @media (max-width: 820px) { .ss-mapwrap { min-height: 52vh; } }
+  /* On a phone the map comes first, then the panel, then the drawing. */
+  @media (max-width: 820px) { .canvas.split { display: contents; } .ss-mapwrap { min-height: 52vh; order: -1; } }
   .sec { background: var(--surface); border-top: 1px solid var(--line); padding: 12px 16px 16px; overflow: auto; max-height: 56vh; }
   .sec[hidden] { display: none; }
   .sec svg { display: block; width: 100%; height: auto; background: #fff; border-radius: 4px; }
@@ -104,6 +105,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/place.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/terrain.js"></script>
