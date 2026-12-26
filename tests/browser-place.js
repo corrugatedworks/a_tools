@@ -59,6 +59,6 @@ module.exports = async browser => {
     const p = await page(browser, `tools/${t}/index.html`); await p.setViewportSize({ width: 393, height: 760 }); await p.reload(); await p.waitForTimeout(300);
     const r = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, bar: document.querySelector('.topbar').scrollWidth - innerWidth, map: (e => (e ? Math.round(e.getBoundingClientRect().top) : null))(document.querySelector('.leaflet-container')),
       low: [...document.querySelectorAll('.topbar button:not(.theme-btn), .tool button, .tool select, .tool input')].filter(e => e.getClientRects().length && !/checkbox|radio|range|file/.test(e.type) && !e.closest('p') && e.id !== 'pull' && e.getBoundingClientRect().height < 40).map(e => e.id || e.className || e.textContent.slice(0, 12)) }));
-    ok(r.wide <= 0 && r.bar <= 0 && !r.low.length && (/zoning|precedents|climate|site-sheet/.test(t) || (r.map != null && r.map < 300)), `Phone: ${t} fits and can be touched (${JSON.stringify(r)})`); await p.context().close();
+    ok(r.wide <= 0 && r.bar <= 0 && !r.low.length && (/zoning|climate|site-sheet/.test(t) || (r.map != null && r.map < 300)), `Phone: ${t} fits and can be touched (${JSON.stringify(r)})`); await p.context().close();
   }
 };
