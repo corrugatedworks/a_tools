@@ -4,7 +4,7 @@
 {
   const SAY = {
     model: 'Export the model as .3dm, .dae, .dxf, .ifc, .glb or .obj.',
-    plan: 'Export drawings to scale, from A4 to A0, as .pdf, .svg or .png.',
+    plan: 'Export plans, sections along any line, and the sun before and after your own building, to scale, from A4 to A0, as .pdf or .svg.',
     laser: 'Export laser cutting files that are nearly ready to cut, as .dxf, .lbrn2, .pdf or .svg.',
     print: 'Export a print in several colours as .3mf, or in one colour as .stl.',
     maps: 'Export the elevation, slope, contours, buildings, roads, water, trees, land cover and flood areas as map layers, in .geojson, .shp, .tif, .kmz or .kml.'

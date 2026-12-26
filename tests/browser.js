@@ -27,8 +27,8 @@
 //                            sending a file
 //   browser-site-laser.js    Site Model, the laser page in use: water lines, many thin plates, the wait with Cancel;
 //                            another place after a model
-//   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy, Sun Study by
-//                            hand; Precedents
+//   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy,
+//                            Precedents
 const { chromium, failed } = require('./browser-shared.js');
 
 (async () => {

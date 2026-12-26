@@ -37,7 +37,7 @@ async function sheetPart(browser, svg, pageW, name, [x, y, w, h], px = 2400) {
 }
 
 // The part of each picture the hub shows, 264 × 198 px: share of the height, and the middle (x, y) as shares of the picture.
-const PART = { urban: [0.5, 0.5, 0.5], walk: [0.62, 0.49, 0.47], sun: [0.52, 0.36, 0.47], section: [1, 0.6, 0.5], precedents: [1, 0.7, 0.5] };
+const PART = { urban: [0.5, 0.5, 0.5], precedents: [1, 0.7, 0.5] };
 async function cutTool(b, name) {
   const f = path.join(OUT, name + '.jpg'), p = await b.newPage();
   const out = await p.evaluate(async ([src, [z, cx, cy], W, H]) => { const im = new Image(); im.src = src; await im.decode(); const iw = im.naturalWidth, ih = im.naturalHeight, w = Math.min(iw, ih * z * W / H), h = w * H / W;
@@ -93,12 +93,6 @@ const JOBS = {
     const card = p.locator('#sheet .card', { hasText: 'Temperature by month' }).locator('svg').first();
     await shot(card, 'climate'); await p.context().close();
   },
-  async walk(b) {
-    const p = await open(b, 'tools/urban-map/index.html#walk', KADIKOY);
-    await p.click('#run'); await until(p, () => tab === 'walk' && document.getElementById('atBusy').hidden);
-    await p.evaluate(() => { const v = ownBox(walk.D, walkScale()); document.querySelector('.um-page').innerHTML = `<svg viewBox="${v.x} ${v.y} ${v.w} ${v.h}">${mapLayer('walk', v, walkScale(), 'hub-')}</svg>`; });
-    await shot(p.locator('.um-page svg'), 'walk'); await p.context().close();
-  },
   // The block of the Site Model: one place and the things made from it, in light and dark; the map is of a place with slopes.
   async site(b) {
     for (const dark of [false, true]) {
@@ -131,20 +125,6 @@ const JOBS = {
   async zoning(b) {
     const p = await open(b, 'tools/zoning/index.html', KADIKOY);
     await shot(p.locator('#axo'), 'zoning'); await p.context().close();
-  },
-  async sun(b) {
-    const p = await open(b, 'tools/sun-study/index.html', KADIKOY);
-    await until(p, () => window.SS && SS.nb.list.length > 0);
-    await p.evaluate(async () => { const c = ATools.getSite(), d = 14 / ATUtm.mpd(c.lat)[1], e = 10 / ATUtm.mpd(c.lat)[0]; SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]], 21); await new Promise(r => setTimeout(r, 500)); SS.setMode('hours'); await SS.runHours(); });
-    await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(1500);
-    await shot(p.locator('#map'), 'sun'); await p.context().close();
-  },
-  async section(b) {
-    const p = await open(b, 'tools/site-section/index.html', KADIKOY);
-    await p.click('#draw'); const m = await p.locator('#map').boundingBox();
-    await p.mouse.click(m.x + m.width * 0.22, m.y + m.height * 0.55); await p.mouse.click(m.x + m.width * 0.78, m.y + m.height * 0.45);
-    await p.click('#run'); await until(p, () => document.querySelector('#secSvg svg') && !document.getElementById('run').disabled);
-    await shot(p.locator('#secSvg svg'), 'section'); await p.context().close();
   },
   async board(b) {
     const p = await open(b, 'tools/site-sheet/index.html', KADIKOY);

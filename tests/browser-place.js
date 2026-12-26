@@ -1,7 +1,7 @@
 // Browser checks: what the tools share. The place in the panel (assets/lib/place.js), the area, the link, a phone, and what the
 // maps say about things that are only estimated. The list of parts is in browser.js.
 const { box, F, ok, page } = require('./browser-shared.js');
-const PICKERS = ['climate', 'site-sheet', 'site-section', 'sun-study', 'precedents'];
+const PICKERS = ['climate', 'site-sheet', 'precedents'];
 
 module.exports = async browser => {
   // 1. A tap on the map asks before the place moves; coordinates can be typed; a failed search says so without a window.
@@ -24,10 +24,10 @@ module.exports = async browser => {
 
   // 2. A link opens the page with the same place, area, view and settings, and the parcel in it does not replace your own.
   {
-    const p = await page(browser, 'tools/sun-study/index.html#hours'), read = q => q.evaluate(() => ({ view: location.hash, mode, h: document.getElementById('ruleH').value, size: document.querySelector('#radius .on').textContent, n: footprint.length, at: ATools.getSite(), area: ATools.getArea() }));
-    const url = await p.evaluate(() => { ATools.setArea('c250'); document.getElementById('ruleH').value = 3; document.querySelector('#radius [data-r="150"]').click(); setFootprint([[41, 29], [41, 29.0002], [41.0002, 29.0002], [41.0002, 29]]); return ATools.link(); }), a = await read(p);
-    const q = await page(browser, 'tools/sun-study/index.html' + url.slice(url.indexOf('#')), { site: { lat: 10, lng: 10, name: 'Elsewhere' } }), b = await read(q);
-    ok(b.view === '#hours' && b.mode === 'hours' && b.h === '3' && b.size === '300 m' && b.n === 4 && b.area === 'c250' && b.at.name === a.at.name && Math.abs(b.at.lat - a.at.lat) < 1e-4 && !q.errs.length, `Link: the place, the page, the settings and the building come with it (${JSON.stringify(b)}) ${q.errs.slice(0, 2).join(' ')}`);
+    const p = await page(browser, 'tools/climate/index.html'), read = q => q.evaluate(() => ({ year: document.getElementById('year').value, at: ATools.getSite(), area: ATools.getArea() }));
+    const url = await p.evaluate(() => { ATools.setArea('c250'); const y = document.getElementById('year'); y.selectedIndex = 3; return ATools.link(); }), a = await read(p);
+    const q = await page(browser, 'tools/climate/index.html' + url.slice(url.indexOf('#')), { site: { lat: 10, lng: 10, name: 'Elsewhere' } }), b = await read(q);
+    ok(/^20/.test(a.year) && b.year === a.year && b.area === 'c250' && b.at.name === a.at.name && Math.abs(b.at.lat - a.at.lat) < 1e-4 && !q.errs.length, `Link: the place, the area and the settings come with it (${JSON.stringify(b)}) ${q.errs.slice(0, 2).join(' ')}`);
     await p.context().close(); await q.context().close();
     const z = await page(browser, 'tools/zoning/index.html#at=41.00000,29.00000&parcel=41,29;41,29.0003;41.0003,29.0003&_W=33&_plotMode=1'), c = await z.evaluate(() => [document.getElementById('W').value, poly && poly.length, localStorage.getItem('atools.parcel')]);
     ok(c[0] === '33' && c[1] === 3 && c[2] === null && !z.errs.length, `Link: Zoning opens the parcel of a link without keeping it (${JSON.stringify(c)}) ${z.errs.slice(0, 2).join(' ')}`); await z.context().close();
@@ -55,7 +55,7 @@ module.exports = async browser => {
   }
 
   // 5. On a phone nothing is wider than the screen, what is touched is at least 40 px high, and the map is on the first screen.
-  for (const t of ['climate', 'site-section', 'site-sheet', 'sun-study', 'urban-map', 'zoning', 'precedents']) {
+  for (const t of ['climate', 'site-sheet', 'urban-map', 'zoning', 'precedents']) {
     const p = await page(browser, `tools/${t}/index.html`); await p.setViewportSize({ width: 393, height: 760 }); await p.reload(); await p.waitForTimeout(300);
     const r = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, bar: document.querySelector('.topbar').scrollWidth - innerWidth, map: (e => (e ? Math.round(e.getBoundingClientRect().top) : null))(document.querySelector('.leaflet-container')),
       low: [...document.querySelectorAll('.topbar button:not(.theme-btn), .tool button, .tool select, .tool input')].filter(e => e.getClientRects().length && !/checkbox|radio|range|file/.test(e.type) && !e.closest('p') && e.id !== 'pull' && e.getBoundingClientRect().height < 40).map(e => e.id || e.className || e.textContent.slice(0, 12)) }));

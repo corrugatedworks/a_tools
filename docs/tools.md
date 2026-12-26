@@ -4,17 +4,7 @@
 
 ### Sun Study
 
-One page for the three sun tools (the old addresses open the matching tab): your building, drawn or picked from the map, its height and the neighbouring buildings within 300 m are loaded once with the shared heights; a height set by hand on a neighbour counts in every tab.
-
-#### Shadows (was Sun & Shadow Study)
-
-Pick a site on the map, draw a building footprint, set its height, and see:
-
-- shadows of the building and its neighbours (from OpenStreetMap) for any date and time
-- a 9:00 / 12:00 / 15:00 overlay and a day animation
-- sun altitude, azimuth, sunrise, sunset, shadow length
-- a sun path diagram (21 Dec, equinox, 21 Jun), exportable as SVG
-- a printable sheet (browser print → Save as PDF)
+Now the *Sun* drawing of the Site Model (this address and the older Sun & Shadow, Sun Hours and Facade Sun open it): the sun before and after your own building.
 
 ### Climate and hazards
 
@@ -24,7 +14,7 @@ Hourly ERA5 weather (Open-Meteo) for the site: the average of the last ten whole
 
 Plot size, setbacks, site coverage, FAR, height limit and floor heights in; buildable footprint, floors, floor area, governing rule, plan and massing out. Türkiye mode uses TAKS / KAKS (emsal) / Hmax terms. Pre-check only.
 
-**Real parcel** (`assets/lib/parcel.js`): open the plot as KML, KMZ, GeoJSON or DXF (in Türkiye, download it from parselsorgu.tkgm.gov.tr by ada / parsel; the tool does not query TKGM itself), or tap its corners on the map. The street edge (longest by default, or chosen) takes the front setback, the edges facing away from it the rear one, the rest the side one; the buildable area is traced from a distance field, so concave plots work too, and site coverage shrinks it evenly. "Load the terrain and the buildings around" puts the envelope on the real ground (terrain engine) among its neighbours (shared data layer and heights), with the most the setbacks and height limit allow dashed. The parcel is shared: the Site Model draws and exports it, the Site Section marks where the line crosses it.
+**Real parcel** (`assets/lib/parcel.js`): open the plot as KML, KMZ, GeoJSON or DXF (in Türkiye, download it from parselsorgu.tkgm.gov.tr by ada / parsel; the tool does not query TKGM itself), or tap its corners on the map. The street edge (longest by default, or chosen) takes the front setback, the edges facing away from it the rear one, the rest the side one; the buildable area is traced from a distance field, so concave plots work too, and site coverage shrinks it evenly. "Load the terrain and the buildings around" puts the envelope on the real ground (terrain engine) among its neighbours (shared data layer and heights), with the most the setbacks and height limit allow dashed. The parcel is shared: the Site Model draws and exports it. “Open this mass in the Site Model” carries the outline, the height and the floors there.
 
 ### Figure-Ground
 
@@ -36,7 +26,9 @@ Now the Walking sheet of the Urban Analysis (the old address opens it).
 
 ### Site Board
 
-A board composer. Pick the site and the paper, press Make sheet: the figure-ground, 3D context, sun path, wind rose, temperature, rain and sun and key figures are drawn, the design notes go into the title block. Any sheet window in the other tools (and the Urban Analysis and the Site Model plan) has “+ Site board”, which keeps that drawing in the browser (IndexedDB); kept drawings are listed with the built-in panels, each can be switched off, moved up or down, or removed, and the board is laid out on the chosen paper as one drawing sheet (Print · PDF, SVG, PNG).
+A board composer: it draws no plan of its own. "Make sheet" opens the Urban Analysis out of sight at the place (an iframe, `#maps`) and asks it for sheets with a message (`{ ask: 'sheets', kinds }`; the answer is at the end of `tools/urban-map/tool.js`: the map without its frame, its signs, the sources, a few figures of the area). Land use and figure-ground are on at first; transport, open space, landmarks and density can be ticked and come without a new download. The area is the shared one (`ATools.getArea`), 500 m when none was chosen. With them stand the sun path, the wind rose, temperature, rain and sun (the average of ten years, or one year) and the key figures; the design notes go into the title block.
+
+Drawings from the other tools are kept in the browser (IndexedDB): the plan, the section and the sun drawing of the Site Model ("Add" under Drawings), the sheets of the Urban Analysis, and “+ Site board” in any sheet window. They are listed with the built-in panels; each can be switched off, moved or removed, and one made more than 1 km away says "another place". The maps and drawings take the upper part of the sheet and the charts a band under them. A drawing that says its scale (1:2000) is drawn at the next round scale that fits (`ATSheet.panels`, `scale` and `mm`), so that it can be measured on the print, with a scale bar. Output: Print · PDF, SVG, PNG.
 
 ### 3D Context
 
@@ -54,7 +46,7 @@ The detail view has the Wikipedia summary and the author and licence of the phot
 
 ### Site Section
 
-Draw a line A–B (up to 1 km) on the map. Terrain: the Site Model's engine (Mapterhorn or AWS terrain tiles, 30 m or finer, one sample every 4 m), falling back to Copernicus DEM (90 m) via the Open-Meteo elevation API. Buildings and streets: Overpass around the line. Buildings the line crosses are cut (even-odd intervals of the line against each footprint, holes included) and drawn in black; buildings on the chosen side within a set depth are projected onto the section plane and drawn as a lighter elevation, far to near, standing on the ground level at their own centre. Streets crossed are marked with their width (`width` tag, else lanes or a default per road class). For the widest street crossed, W is the distance between the first cut buildings either side and H their mean height. Spot levels every 5–250 m and at building bases. Exports: SVG, DXF (R12 polylines and text in metres, x from A, y above sea level) and a drawing sheet at a true scale (1:100 to 1:5000, each listed with the smallest paper that holds it; Auto picks that paper) with optional vertical exaggeration.
+Now the *Section* drawing of the Site Model (the old address opens it), along any line drawn on the model.
 
 ### Urban Analysis
 
