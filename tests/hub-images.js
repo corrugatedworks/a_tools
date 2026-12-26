@@ -37,7 +37,7 @@ async function sheetPart(browser, svg, pageW, name, [x, y, w, h], px = 2400) {
 }
 
 // The part of each picture the hub shows, 264 × 198 px: share of the height, and the middle (x, y) as shares of the picture.
-const PART = { urban: [0.5, 0.5, 0.5], walk: [0.62, 0.49, 0.47], sun: [0.52, 0.36, 0.47], section: [1, 0.6, 0.5], programme: [0.8, 0.62, 0.5], precedents: [1, 0.7, 0.5] };
+const PART = { urban: [0.5, 0.5, 0.5], walk: [0.62, 0.49, 0.47], sun: [0.52, 0.36, 0.47], section: [1, 0.6, 0.5], precedents: [1, 0.7, 0.5] };
 async function cutTool(b, name) {
   const f = path.join(OUT, name + '.jpg'), p = await b.newPage();
   const out = await p.evaluate(async ([src, [z, cx, cy], W, H]) => { const im = new Image(); im.src = src; await im.decode(); const iw = im.naturalWidth, ih = im.naturalHeight, w = Math.min(iw, ih * z * W / H), h = w * H / W;
@@ -150,11 +150,6 @@ const JOBS = {
     const p = await open(b, 'tools/site-sheet/index.html', KADIKOY);
     await p.click('#make'); await until(p, () => /ready/i.test(document.getElementById('status').textContent));
     await p.waitForTimeout(1000); await shot(p.locator('#view svg').first(), 'board'); await p.context().close();
-  },
-  async programme(b) {
-    const p = await open(b, 'tools/programme/index.html', KADIKOY);
-    await p.selectOption('#template', 'library'); await p.waitForTimeout(2500);
-    await shot(p.locator('#bubbles'), 'programme'); await p.context().close();
   },
   async precedents(b) {
     const list = [{ id: 'Q1052', name: 'Seattle Central Library', architects: 'OMA', year: 2004, file: 'Seattle Central Library, Seattle, Washington - 20060418.jpg' },

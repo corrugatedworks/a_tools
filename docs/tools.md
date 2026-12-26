@@ -62,4 +62,6 @@ Three styles: Atlas (the white drawing of the Site Model's plans: white ground a
 
 ### Programme
 
+Taken off the hub in December 2026. The page stays at its address for a while, for people whose list is kept in their browser, and says so; after that it will be deleted.
+
 An editable space list (area, number, zone) from templates (house, primary school, library, office floor, student housing), net / gross / floor-plate totals, an adjacency matrix (must / near / apart) and a force-laid bubble diagram with circle area proportional to floor area. Draggable; kept in the browser; CSV schedule and SVG diagram export.

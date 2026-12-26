@@ -15,7 +15,6 @@ Free, browser-based design tools for architects and architecture students.
 | Site Section | Prototype | [`tools/site-section/`](tools/site-section/index.html) |
 | Urban Analysis | Prototype | [`tools/urban-map/`](tools/urban-map/index.html) |
 | Site Model | Prototype | [`tools/terrain-model/`](tools/terrain-model/index.html) |
-| Programme | Experimental | [`tools/programme/`](tools/programme/index.html) |
 
 ## Run
 

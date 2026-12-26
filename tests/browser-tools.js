@@ -91,16 +91,16 @@ module.exports = async browser => {
     const p = await page(browser, 'index.html', { osm: null, site: { lat: lat0, lng: lng0, name: '<img src=x onerror="window.__xss=1">' } });   // osm: null keeps the fixture's random seed for the later checks
     const hub = await p.evaluate(() => ({ asks: document.querySelectorAll('main input, main select').length, shows: /onerror/.test(document.body.innerText) }));
     await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
-    const r = await p.evaluate(() => ({ img: !!document.querySelector('#sitePill img'), text: document.getElementById('sitePill').textContent, xss: !!window.__xss }));
-    ok(!hub.asks && !hub.shows && !r.img && !r.xss && /^<img src=x/.test(r.text), `A site name with markup in it is shown as text in the top bar; the hub asks for no place and shows none ${JSON.stringify([hub, r])}`);
+    const r = await p.evaluate(() => ({ img: !!document.querySelector('#sitePill img'), leaving: /will be removed/.test(document.getElementById('leaving').textContent), text: document.getElementById('sitePill').textContent, xss: !!window.__xss }));
+    ok(!hub.asks && !hub.shows && r.leaving && !r.img && !r.xss && /^<img src=x/.test(r.text), `A site name with markup in it is shown as text in the top bar; the hub asks for no place and shows none ${JSON.stringify([hub, r])}`);
     await p.context().close();
   }
 
-  // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and nine other tools; a programme template opens the precedent search for that type.
+  // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and eight other tools; a programme template opens the precedent search for that type.
   {
     const p = await page(browser, 'index.html');
     const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.h-cols h3')].map(h => h.textContent.trim()), cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, open: document.querySelector('.h-site a').getAttribute('href') }));
-    ok(hub.groups.join('|') === 'Context|Site|Project' && hub.cards.join() === 'urban-map,walkability,climate,sun-study,zoning,site-section,programme,precedents,site-sheet' && hub.imgs.length === 9 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s) && require('fs').existsSync(path.join(__dirname, '..', s))) && hub.headline === 'Open Data Site Analysis' && hub.open === 'tools/terrain-model/index.html', `Hub: "Open Data Site Analysis", the Site Model block opens the Site Model, nine other tools in three groups, each with a picture ${JSON.stringify(hub.cards)}`);
+    ok(hub.groups.join('|') === 'Context|Site|Project' && hub.cards.join() === 'urban-map,walkability,climate,sun-study,zoning,site-section,precedents,site-sheet' && hub.imgs.length === 8 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s) && require('fs').existsSync(path.join(__dirname, '..', s))) && hub.headline === 'Open Data Site Analysis' && hub.open === 'tools/terrain-model/index.html', `Hub: "Open Data Site Analysis", the Site Model block opens the Site Model, eight other tools in three groups, each with a picture ${JSON.stringify(hub.cards)}`);
     // Every output of the Site Model has its own picture and sentence, in light and in dark; one picture at a time; no sideways scroll on a phone.
     const seen = []; for (const dark of [false, true]) { if (dark) await p.click('.theme-btn'); for (const k of ['model', 'plan', 'laser', 'print', 'maps']) { await p.click(`.h-out[data-out=${k}]`);
       await p.waitForFunction(([k, d]) => { const on = document.querySelectorAll('#hPics img.on'); return on.length === 1 && on[0].naturalWidth && on[0].getAttribute('src') === `assets/hub/site-${k}${d && k !== 'plan' ? '-dark' : ''}.webp`; }, [k, dark], { timeout: 5000 }).catch(() => {});
