@@ -529,8 +529,25 @@
     return el._rc;
   }
 
-  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer,
+  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
     theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
+  // A window over the whole page while long work runs, as in the Site Model: nothing else can be pressed until it ends. It comes
+  // after a moment, or at once (now) for work that holds the page up. The work gets { tell(share done), stop(fn) }: with stop
+  // the work can be cancelled, and a Cancel button comes when it takes longer. A cancelled call fails with { stopped: true }.
+  async function busyWhile(title, work, { now = false } = {}) {
+    let el = document.getElementById('atBusy'), stop = null, late = false, share = null, leave;
+    if (!el) { el = document.createElement('div'); el.id = 'atBusy'; el.className = 'at-busy'; el.hidden = true; el.innerHTML = '<div role="status"><div class="t"><i class="spinner"></i><b></b><span></span></div><div class="b" hidden><i></i></div><p></p><button type="button" class="btn" hidden>Cancel</button></div>'; document.body.appendChild(el); }
+    const q = s => el.querySelector(s), show = () => {
+      q('b').textContent = title; q('span').textContent = share == null ? '' : Math.min(99, Math.round(100 * share)) + ' %'; q('.b').hidden = share == null; q('.b i').style.width = Math.min(99, 100 * (share || 0)) + '%';
+      q('p').textContent = late ? 'A large area takes longer. You can come back later, but keep this page open.' : 'Please wait a moment.'; q('button').hidden = !(late && stop);
+    };
+    show(); el.hidden = !now; q('button').onclick = () => { stop(); leave(Object.assign(new Error('stopped'), { stopped: true })); };
+    const t = [setTimeout(() => { el.hidden = false; }, 300), setTimeout(() => { late = true; show(); }, 5000)];
+    if (now) await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+    try { return await Promise.race([work({ tell: f => { share = f; show(); }, stop: f => { stop = f; show(); } }), new Promise((_, no) => { leave = no; })]); }
+    finally { t.forEach(clearTimeout); el.hidden = true; }
+  }
+
   startCounter();
   // The height of the view tool bar (it wraps when narrow) in --vt-h on its parent, so a compass can sit under it.
   function toolBarHeight() {

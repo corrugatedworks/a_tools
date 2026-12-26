@@ -216,6 +216,15 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
   font-size: 13px; line-height: 1.45; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 1000; }
 .at-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------- Waiting window (ATools.busyWhile) ---------- */
+.at-busy { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 45%, transparent); cursor: progress; }
+.at-busy[hidden], .at-busy [hidden] { display: none; }
+.at-busy > div { width: min(400px, calc(100% - 32px)); padding: 20px; display: grid; gap: 12px; cursor: default; background: var(--surface); border-radius: 14px; box-shadow: var(--float); }
+.at-busy .t { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.at-busy .t span { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.at-busy .b { height: 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.at-busy .b i { display: block; height: 100%; background: var(--accent); }
+.at-busy p { margin: 0; color: var(--ink-2); font-size: 13px; }
 /* ---------- Dark theme ----------
    A page takes part with <html data-themes>: it opens light and the top bar switch picks dark
    (remembered as atools.theme); the system setting is not followed. Pages without the attribute stay light while they move to the new layout.
