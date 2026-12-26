@@ -118,6 +118,7 @@ const base = () => `urban-${ATools.slug(siteName() || 'site')}`;
 const long = (title, work) => (data.buildings.length > 4000 ? ATools.busyWhile(title, work, { now: true }) : work());   // many buildings hold the page up for a moment
 $('svg').onclick = () => long('Making the file', async () => ATools.download(`${base()}-${tab}-1-${scaleOf(tab)}.svg`, '<?xml version="1.0" encoding="UTF-8"?>\n' + sheetSvg(tab), 'image/svg+xml'));
 $('png').onclick = () => ATools.busyWhile('Making the file', () => ATSheet.png(sheetSvg(tab), `${base()}-${tab}.png`, 300));
+$('share').onclick = e => ATSheet.share(sheetSvg(tab), `${base()}-${tab}`, e.currentTarget);
 $('csv').onclick = () => ATools.download(base() + '.csv', csvText(), 'text/csv');
 $('geo').onclick = () => long('Making the file', async () => ATools.download(base() + '.geojson', geoText(), 'application/geo+json'));
 $('toBoard').onclick = async () => { const c = ATSheet.crop(sheetSvg(tab)); await ATSheet.board.add({ title: TITLES[tab], sub: `1:${scaleOf(tab)}`, tool: 'Urban Analysis', site: siteName(), lat: data.o.lat, lng: data.o.lng, svg: c.svg, aspect: c.aspect, signs: signsOf(tab), sources: sourcesOf(tab) }); ATools.toast('Added to the board of the Site Board.'); };

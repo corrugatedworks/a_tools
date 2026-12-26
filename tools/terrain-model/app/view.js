@@ -311,7 +311,6 @@ function sunPaths() {
 // The model stands in a plain light until a day or an hour is chosen, or while the Sun page is open.
 export let sunUsed = false;
 export function useSun(on) { sunUsed = on; }
-const USUAL = { az: Math.atan2(-0.55, -0.35), alt: Math.asin(0.76 / Math.hypot(0.55, 0.35, 0.76)) };
 const sunPage = () => JOB === 'explore' && TAB === 'sun';
 export const dayText = (month = 'long') => { const d = sunDate(); return new Date(Date.UTC(d.Y, d.M - 1, d.D)).toLocaleDateString('en-GB', { day: 'numeric', month, timeZone: 'UTC' }); }, hourText = () => hhmm(+$('sunTime').value);
 export function riseSet() { let a = null, b = null; for (let t = 0; t <= 24; t += 1 / 30) if (sunAt(t).alt > -0.0145) { if (a == null) a = t; b = t; } return a == null ? null : [a, b]; }   // -0.0145: the upper edge of the sun, with refraction
@@ -319,7 +318,7 @@ export function updateSun(tAt = null) {
   const t = tAt == null ? +$('sunTime').value : tAt; $('sunTimeV').textContent = hhmm(t);
   const dd = sunDate(), two = v => String(v).padStart(2, '0'); $('sunDate').value = `${dd.Y}-${two(dd.M)}-${two(dd.D)}`;
   if (!M) return;
-  const chosen = sunAt(t), own = (sunPage() || sunUsed) && !laserOn() && !printOn(), p = own ? chosen : USUAL, half = M.half, dayTxt = dayText('short');
+  const chosen = sunAt(t), own = (sunPage() || sunUsed) && !laserOn() && !printOn(), p = own ? chosen : ATSun.usual(M.site.lat), half = M.half, dayTxt = dayText('short');
   if (parts.paths) parts.paths.visible = $('sPaths').checked && sunPage() && segVal('view') !== 'plan';   // the dome reads in 3D, not from above
   if (p.alt > 0) {
     const R = half * 4; sun.position.set(R * Math.sin(p.az) * Math.cos(p.alt), R * Math.cos(p.az) * Math.cos(p.alt), R * Math.sin(p.alt));

@@ -15,7 +15,9 @@
   /* The charts are drawn out of sight, in the light colours; the sheet shown takes them from here. */
   .board { --ink: #1b1b19; --ink-2: #4a4945; --muted: #8a8882; --line: #e3e0d8; --surface: #ffffff; --surface-2: #f0eee8; --on-ink: #ffffff; color: var(--ink); position: absolute; left: -12000px; top: 0; width: 700px; }
   #maps { position: absolute; left: -12000px; top: 0; width: 1200px; height: 800px; border: 0; }
-  .canvas { padding: 22px; background: var(--map-bg); display: grid; place-items: start center; }
+  .canvas { padding: 22px; background: var(--map-bg); display: grid; place-items: start center; align-content: start; gap: 14px; }
+  .sheet-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; position: sticky; top: 8px; z-index: 3; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .sheet-acts[hidden] { display: none; }
   #view { width: 100%; max-width: 1500px; }
   #view > svg { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.06), 0 14px 34px rgba(0,0,0,.14); border-radius: 2px; }
   #view .empty { min-height: 60vh; }
@@ -81,11 +83,11 @@
     <div class="action-bar">
       <p class="hint" id="status" aria-live="polite"></p>
       <button id="make" class="btn primary main">Make sheet<span class="action-sum" id="makeSum"></span></button>
-      <div class="action-more"><button type="button" id="print" disabled>Print · PDF</button><button type="button" id="svg" disabled>SVG</button><button type="button" id="png" disabled>PNG</button></div>
     </div>
   </aside>
 
   <section class="canvas">
+    <div class="sheet-acts" id="acts" hidden><button type="button" class="btn primary" id="print" disabled>Print · PDF</button><button type="button" class="btn" id="svg" disabled>SVG</button><button type="button" class="btn" id="png" disabled>PNG</button><button type="button" class="btn" id="share" disabled>Share</button></div>
     <div id="view"><div class="empty"><div><b>Choose a place and press “Make sheet”.</b>The sheet will appear here.</div></div></div>
     <div class="board" id="board" aria-hidden="true"><div id="sun"></div><div id="wind"></div><div id="temp"></div><div id="rain"></div></div>
   </section>

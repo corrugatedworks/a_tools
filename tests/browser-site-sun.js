@@ -4,7 +4,7 @@ const { ok, place } = require('./browser-shared.js');
 
 module.exports = async browser => {
   const { ctx, errs, open, built } = await place(browser), p = await open(), wait = ms => p.waitForTimeout(ms), tap = q => p.evaluate(q => document.querySelector(q).click(), q);
-  const ready = q => q.waitForFunction(() => window.TM && TM.M && TM.sunNow(), null, { timeout: 60000 }), sheet = q => q.evaluate(() => { const r = TM.sunNow(), s = TM.sunSvg(); return { svg: s, says: TM.sunSays().join(' '), tips: TM.wallAdvice().length, own: r.own.length, day: r.dayH, sum: r.sum, lost: r.lost.length, why: r.why, badAt: (s.match(/.{0,200}(NaN|undefined|Infinity).{0,60}/) || [""])[0], bad: /NaN|undefined|Infinity/.test(s), ok: !new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') }; });
+  const ready = q => q.waitForFunction(() => window.TM && TM.M && TM.sunNow(), null, { timeout: 60000 }), sheet = q => q.evaluate(() => { const r = TM.sunNow(), s = TM.sunSvg(), t = s.replace(/data:[^"]*/g, ''); return { svg: s, says: TM.sunSays().join(' '), tips: TM.wallAdvice().length, own: r.own.length, day: r.dayH, sum: r.sum, lost: r.lost.length, why: r.why, badAt: (t.match(/.{0,200}(NaN|undefined|Infinity).{0,60}/) || [""])[0], bad: /NaN|undefined|Infinity/.test(t), ok: !new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') }; });
 
   // 17a. A box of 20 by 10 m, 18 m high, on flat ground, and a neighbour of 6 m to the north of it: the hours on the ground
   //      are those of a ray against the two boxes; the walls; the light of an even sky; an open space between them.

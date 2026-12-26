@@ -135,8 +135,8 @@ const sideTree = i => `<g id="tree${i}"><path d="M-0.05,0L-0.025,-0.5H0.025L0.05
 export const sideDefs = () => [0, 1, 2, 3].map(sideTree).join('') + `<g id="treeC"><path d="M-0.04,0V-0.2H0.04V0Z" fill-opacity="0.9"/><path d="M0,-1${[0.3, 0.52, 0.72, 0.9].map((r, k) => `L${r},${n3(-0.76 + k * 0.2)}L${n3(r * 0.62)},${n3(-0.77 + k * 0.2)}`).join('')}L-0.56,-0.17${[0.9, 0.72, 0.52, 0.3].map((r, k) => `L${-r},${n3(-0.16 - k * 0.2)}L${n3(-[0.45, 0.32, 0.19, 0][k])},${n3(k < 3 ? -0.37 - k * 0.2 : -1)}`).join('')}Z" fill-opacity="0.6"/><path d="M0,-1L0.42,-0.2H0Z" fill-opacity="0.25"/></g><g id="treeS"><path d="${blob(0, -0.48, 1, 0.5, 3, 8)}" fill-opacity="0.5"/></g>`;
 export const sideTreeAt = (t, x, y, r, h, more) => `<use xlink:href="#tree${t.kind === 'shrub' ? 'S' : t.kind === 'conifer' ? 'C' : Math.floor(chance(t.x, t.y) * 4)}" transform="translate(${x} ${y}) scale(${(chance(t.y, t.x) < 0.5 ? -r : r).toFixed(2)} ${h.toFixed(2)})" ${more}${woods() ? ' opacity="0.5"' : ''}/>`;
 // ---------- Light ----------
-// The way to the sun of the view, or from the upper left; the shadows of blocks on level ground, as rings to unite.
-export const lightNow = () => { const s = sun.position.clone().normalize(); return sun.intensity > 0 && s.z > 0.08 ? [s.x, s.y, s.z] : [-0.5, 0.5, 0.7]; };
+// The way to the sun of the view, or to the usual one of the place when that one is down; the shadows of blocks on level ground, as rings to unite.
+export const lightNow = () => { const s = sun.position.clone().normalize(); return sun.intensity > 0 && s.z > 0.08 ? [s.x, s.y, s.z] : ATSun.usual(M.site.lat).vec; };
 export function castBy(r, h, light) { const dx = -light[0] / light[2] * h, dy = -light[1] / light[2] * h, out = [r, r.map(p => [p[0] + dx, p[1] + dy])]; r.forEach((p, i) => { const q = r[(i + 1) % r.length]; out.push([p, q, [q[0] + dx, q[1] + dy], [p[0] + dx, p[1] + dy]]); }); return out; }
 const unite = rr => (rr.length ? ATLaser.asRegions(ATLaser.outlines(rr)) : []);
 // The shadows of higher buildings on lower flat roofs, on sites where that does not take long.

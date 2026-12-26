@@ -116,7 +116,7 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
   .h-cols { grid-template-columns: minmax(0, 1fr); }
   .h-base .h-two { grid-template-columns: minmax(0, 1fr); gap: 24px; }
 }
-@media (prefers-reduced-motion: reduce) { .h-pics img { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .h-pics img, .h-pics img.model { transition: none; } }
 
 /* The first screen on a computer: the card of the Site Model takes the height that is left, so that "The other tools" and the
    upper half of the first ones are in sight too. --k is 0 on a screen 650 px high and 300 px from 950 px on; the sizes grow with it.

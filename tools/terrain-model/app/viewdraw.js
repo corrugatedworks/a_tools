@@ -49,7 +49,7 @@ export function viewSvg() {
   const flat = T.max - T.min < 0.01, drape = (r, closed = true, z = gz) => (flat ? r : dense(r, closed)).map(p => Q(p[0], p[1], z(p[0], p[1])));
   const inside = regs => (regs.length ? ATLaser.intersect(regs, area) : []), one = (regs, z = gz) => regs.map(g => [g.outer, ...(g.holes || [])].map(r => drape(r, true, z))), shapes = [];   // drawn after the scale is known
   const put = (id, attrs, items) => shapes.push([id, attrs, items]), fill = (regs, colour, z) => ({ rings: one(regs, z).flat(), attrs: `fill="${colour}" fill-rule="evenodd"` }), clean = l => l.map(p => ({ outer: p.outer, holes: p.holes || [] })), join = l => (l.length ? ATLaser.asRegions(l.flatMap(p => ATLaser.outlines([p.outer]))) : []);
-  const s0 = sun.position.clone().normalize(), light = sun.intensity > 0 ? [s0.x, s0.y, s0.z] : [-0.5, 0.5, 0.7], gl = [fill(seen(area), st.ground)];
+  const s0 = sun.position.clone().normalize(), light = sun.intensity > 0 ? [s0.x, s0.y, s0.z] : ATSun.usual(M.site.lat).vec, gl = [fill(seen(area), st.ground)];
   // Slopes turned from the sun are darker, in four steps.
   if (!flat) { const F = field(q => { const i = q % N, j = (q / N) | 0, a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1), c = Math.max(0, j - 1), d = Math.min(N - 1, j + 1), nx = -(G[j * N + b] - G[j * N + a]) / ((b - a) * gs), ny = -(G[d * N + i] - G[c * N + i]) / ((d - c) * gs), l = Math.hypot(nx, ny, 1); return light[2] - (nx * light[0] + ny * light[1] + light[2]) / l; }); [0.06, 0.14, 0.24, 0.36].forEach(v => { const r = seen(inside(over(F, v))); if (r.length) gl.push({ ...fill(r, '#3a352b'), attrs: 'fill="#3a352b" fill-opacity="0.07" fill-rule="evenodd"' }); }); }
   // The cut sides of the block that face the eye.

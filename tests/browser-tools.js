@@ -87,10 +87,10 @@ module.exports = async browser => {
     {
       const q = await page(browser, 'index.html'), read = () => q.evaluate(() => { const on = document.querySelector('#hPics img.on'), b = document.querySelector('#hPics').getBoundingClientRect(); return [on && on.getAttribute('src').replace('assets/hub/', ''), document.querySelector('.h-place').textContent, document.querySelectorAll('#hPics img').length, Math.round(b.width) + 'x' + Math.round(b.height)]; });
       await q.waitForSelector('#hPics img.on'); const a = await read(); await q.waitForFunction(() => document.querySelector('.h-place').textContent !== 'Barcelona', null, { timeout: 12000 }).catch(() => {}); const b = await read();
-      await q.emulateMedia({ reducedMotion: 'reduce' }); await q.reload(); await q.waitForSelector('#hPics img.on'); await q.waitForTimeout(7500); const c = await read();
+      await q.emulateMedia({ reducedMotion: 'reduce' }); await q.reload(); await q.waitForSelector('#hPics img.on'); await q.waitForFunction(() => document.querySelector('.h-place').textContent !== 'Barcelona', null, { timeout: 6000 }).catch(() => {}); const c = await read(), fade = await q.evaluate(() => getComputedStyle(document.querySelector('#hPics img')).transitionDuration);
       const all = require('fs').readFileSync(path.join(__dirname, '..', 'assets', 'hub.js'), 'utf8').match(/^    \['[\w-]+'/gm).map(t => t.slice(6, -1));
       const files = all.every(id => ['', '-dark'].every(d => require('fs').existsSync(path.join(__dirname, '..', 'assets', 'hub', `site-model-${id}${d}.webp`))));
-      ok(a[0] === 'site-model.webp' && a[1] === 'Barcelona' && a[2] === 1 && b[0] === 'site-model-mont-saint-michel.webp' && b[1] === 'Mont-Saint-Michel' && a[3] === b[3] && c[1] === 'Barcelona' && c[2] === 1 && all.length === 5 && files && !q.errs.length, `Hub: the models of six places take turns, one loaded at a time, still with reduced motion ${JSON.stringify([a, b, c])}`);
+      ok(a[0] === 'site-model.webp' && a[1] === 'Barcelona' && a[2] === 1 && b[0] === 'site-model-mont-saint-michel.webp' && b[1] === 'Mont-Saint-Michel' && a[3] === b[3] && c[1] === 'Mont-Saint-Michel' && fade === '0s' && all.length === 5 && files && !q.errs.length, `Hub: the models of six places take turns, one loaded at a time, without the fade for reduced motion ${JSON.stringify([a, b, c])}`);
       await q.context().close();
     }
     // The first screen on a computer: the card leaves room for "The other tools" and the upper half of the first tools.
@@ -110,6 +110,12 @@ module.exports = async browser => {
     const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
     const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()), world: world() }; });
     ok(q.world && /P279\* \?ty/.test(q.typed) && /P166/.test(q.typed) && /P1435/.test(q.typed) && /P279\? \?ty/.test(q.all), 'Precedents: a chosen type takes every subclass; award winners and listed heritage filters reach the query');
+    // Around the site the same three boxes stand in the panel and are applied to what is shown, without a new search.
+    await p.goto(ROOT + 'tools/precedents/index.html'); await p.waitForTimeout(500);
+    const nb = await p.evaluate(() => { const ids = ['photo', 'needArch', 'award', 'listed'], seen = ids.every(id => $(id).offsetParent && !$(id).checked);
+      items = [{ id: 'a', name: 'A', kinds: ['arch', 'listed'], architects: 'X', lists: 'Listed', awards: '', comp: '', links: 0 }, { id: 'b', name: 'B', kinds: ['hist'], architects: '', lists: '', awards: '', comp: '', links: 0 }]; render();
+      const both = sorted().length; $('needArch').click(); const one = sorted().map(i => i.id).join(); $('award').click(); const none = sorted().length + $('results').textContent; return { seen, both, one, none }; });
+    ok(nb.seen && nb.both === 2 && nb.one === 'a' && /^0No building passes/.test(nb.none), `Precedents, around the site: the four boxes are there and filter the list ${JSON.stringify(nb)}`);
     ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);
     await p.context().close();
   }

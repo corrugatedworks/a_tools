@@ -311,6 +311,27 @@ function print(svgs, wh) {
   };
   (d.fonts && d.fonts.ready ? Promise.race([d.fonts.ready, new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(() => setTimeout(go, 200));
 }
+// Hands the sheets to the share window of the system as PNG pictures; where the browser cannot send a file, the link to
+// the page is copied instead. btn: the button pressed. A large sheet takes so long to draw that some browsers then ask
+// for a second press, and the button says so.
+const ready = new WeakMap();
+async function share(svgs, base, btn) {
+  const list = [].concat(svgs), key = list.join(''), label = btn.dataset.label || (btn.dataset.label = btn.textContent), had = ready.get(btn);
+  let files = had && had.key === key ? had.files : null;
+  if (!files) {
+    btn.disabled = true; btn.textContent = 'Preparing…';
+    try { files = await Promise.all(list.map(async (x, i) => new File([await png(x, null, 150)], `${base}${list.length > 1 ? '-' + (i + 1) : ''}.png`, { type: 'image/png' }))); }
+    catch (e) { console.warn(e); files = []; }
+    btn.disabled = false; btn.textContent = label;
+  }
+  let can = false; try { can = !!files.length && !!navigator.canShare && navigator.canShare({ files }); } catch (e) { /* no share window */ }
+  if (!can) return ATools.copyLink('This browser cannot send a file. ');
+  try { await navigator.share({ files, title: base }); ready.delete(btn); btn.textContent = label; window.ATools && ATools.track && ATools.track('send/png'); }
+  catch (e) {
+    if (e.name === 'AbortError') return;   // closed by the person
+    if (e.name === 'NotAllowedError' && !had) { ready.set(btn, { key, files }); btn.textContent = 'Press again to share'; } else ATools.copyLink('The file could not be sent. ');
+  }
+}
 function saveSvg(svg, name = 'sheet.svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 // A sheet as a PNG at dpi; resolves to the blob (and downloads it when a name is given). Large pages are capped at 12k px.
 function png(svg, name, dpi = 200) {
@@ -364,7 +385,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   const dl = document.createElement('dialog'); dl.className = 'at-sheet';
   dl.innerHTML = `<div class="sh-in"><div class="sh-side"><div><div class="lab">Sheet</div><h2>${esc(opts.title || 'Drawing sheet')}</h2></div>
     <div><div class="lab">Paper</div><div class="sh-pick"></div></div><div class="sh-meta"></div>${opts.note ? `<p class="hint" style="margin:0">${esc(opts.note)}</p>` : ''}
-    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Board">+ Site Board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
+    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button><button class="btn sh-share" type="button">Share</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Board">+ Site Board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
     <div class="sh-prev"><button class="x sh-close" type="button" aria-label="Close">×</button><div class="pages"></div></div></div>`;
   document.body.appendChild(dl);
   let cur = [], P = null, n = 0;
@@ -384,6 +405,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   dl.querySelector('.sh-pdf').onclick = () => { cur.length && print(cur, [P.w, P.h]); window.ATools && ATools.track && ATools.track((opts.name || 'sheet') + '/pdf'); };
   dl.querySelector('.sh-svg').onclick = () => cur.forEach((x, i) => saveSvg(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.svg`));
   dl.querySelector('.sh-png').onclick = () => cur.forEach((x, i) => png(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.png`, 200));
+  dl.querySelector('.sh-share').onclick = e => { cur.length && share(cur, base, e.currentTarget); };
   dl.querySelectorAll('.sh-close').forEach(b => b.onclick = () => dl.close());
   const bb = dl.querySelector('.sh-board');
   if (bb) bb.onclick = async () => {
@@ -464,7 +486,7 @@ function crop(svg) {
 // Today's date and a site's coordinates as the sheets write them.
 const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
 
-const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
+const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, share, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
 if (typeof window !== 'undefined') window.ATSheet = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();

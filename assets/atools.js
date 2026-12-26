@@ -89,10 +89,11 @@
     inLinkMore.forEach(([k, , set]) => { if (LINK.get(k)) set(LINK.get(k)); });
   }
   const inLink = (key, get, set) => inLinkMore.push([key, get, set]);
+  async function copyLink(first = '') { const u = link(); try { await navigator.clipboard.writeText(u); toast(first + 'The link is copied. It opens this page with the same place and settings.', 6000); } catch { prompt('Copy this link:', u); } track('link/copy'); }
   function addLinkButton() {
     const bar = document.querySelector('.topbar'); if (!bar || !document.querySelector('.tool') || bar.querySelector('.link-btn')) return;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'link-btn'; b.textContent = 'Copy link'; b.title = 'Copy a link to this page with the place and the settings';
-    b.onclick = async () => { const u = link(); try { await navigator.clipboard.writeText(u); toast('The link is copied. It opens this page with the same place and settings.', 5000); } catch { prompt('Copy this link:', u); } track('link/copy'); };
+    b.onclick = () => copyLink();
     bar.insertBefore(b, bar.querySelector('.src-link') || bar.querySelector('.fb-open') || document.getElementById('sitePill'));
   }
   // Header pill showing the shared site, if any.
@@ -583,7 +584,7 @@
     return el._rc;
   }
 
-  window.ATools = { CREDIT, getSite, setSite, getArea, setArea, link, inLink, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
+  window.ATools = { CREDIT, getSite, setSite, getArea, setArea, link, inLink, getParcel, setParcel, showSite, geocode, download, downloadSvg, copyLink, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
     theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
   // A window over the whole page while long work runs, as in the Site Model: nothing else can be pressed until it ends. It comes
   // after a moment, or at once (now) for work that holds the page up. The work gets { tell(share done), stop(fn) }: with stop

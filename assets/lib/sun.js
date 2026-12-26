@@ -101,5 +101,12 @@ function noonAltitude(lat, lng, Y, M, D) {
   return best;
 }
 
-window.ATSun = { position: Sun.position, rad: Sun.rad, pathSvg, guessTz, zone, offsetOf, dayLength, noonAltitude };
+// The sun that drawings and views use when no time is chosen: two hours after noon at an equinox, where the place is.
+// It stands in the south-west north of the equator and in the north-west south of it, so shadows fall away from the
+// equator. vec: the way to it (east, north, up); beyond 60° it is taken as at 60°, or the shadows grow too long.
+function usual(lat) {
+  const f = Math.max(-60, Math.min(60, lat)) * Math.PI / 180, vec = [-0.5, -0.866 * Math.sin(f), 0.866 * Math.cos(f)];
+  return { vec, az: Math.atan2(vec[0], vec[1]), alt: Math.asin(vec[2]) };
+}
+window.ATSun = { usual, position: Sun.position, rad: Sun.rad, pathSvg, guessTz, zone, offsetOf, dayLength, noonAltitude };
 })();

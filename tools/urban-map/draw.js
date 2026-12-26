@@ -88,6 +88,7 @@ const layer = (id, body, attrs = '') => (body ? `<g id="${esc(id)}" inkscape:gro
 const lineW = k => (k >= 1.9 ? 0.3 : k >= 0.9 ? 0.24 : k >= 0.45 ? 0.17 : k >= 0.19 ? 0.11 : 0.06);
 const mapOf = kind => (kind === 'walk' ? walk.D : kind === 'growth' ? grown.D : data);
 // The map of a sheet in the box x, y, w × h mm at 1:sc, with the site in its middle. pre: a word before the names of the layers.
+const square = r => r.length === 4 && r.every(p => r.some(q => q !== p && q[0] === p[0]) && r.some(q => q !== p && q[1] === p[1]));
 function mapLayer(kind, bx, sc, P, pre = '') {
   const D = mapOf(kind), st = STYLES[style], k = 1000 / sc, cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2, X = x => (cx + x * k).toFixed(2), Y = y => (cy - y * k).toFixed(2), small = !!pre;
   const vw = bx.w / 2 / k, vh = bx.h / 2 / k, seen = q => q[1] > -vw && q[0] < vw && q[3] > -vh && q[2] < vh, fig = kind === 'figure', fv = fig ? figVar() : '', neg = fv === 'inverse', paper = neg ? st.ink : fig ? st.paper : st.ground;
@@ -129,7 +130,7 @@ function mapLayer(kind, bx, sc, P, pre = '') {
   // Buildings. Shadows only where they do not hide what the map is about.
   const bs = D.buildings.filter(b => seen(b.box));
   if ((open || kind === 'landmarks') && $('shade').checked && k >= 0.19 && bs.length < 6000) {
-    let d = ''; bs.forEach(b => { const h = 3 * (b.fl || 2) * 0.42, r = ATFabric.signedArea(b.r[0]) > 0 ? b.r[0] : b.r[0].slice().reverse(), m = r.map(([x, y]) => [x + h, y - h]);
+    let d = ''; bs.forEach(b => { const h = 3 * (b.fl || 2) * 0.42, r = ATFabric.signedArea(b.r[0]) > 0 ? b.r[0] : b.r[0].slice().reverse(), [sx, sy, sz] = ATSun.usual(D.o.lat).vec, m = r.map(([x, y]) => [x - h * sx / sz, y - h * sy / sz]);
       d += path([m]); r.forEach((p, i) => { const j = (i + 1) % r.length, q = [p, r[j], m[j], m[i]]; d += path([ATFabric.signedArea(q) > 0 ? q : q.reverse()]); }); });
     add('Shadows', `<path d="${d}" fill="${st.over ? st.ink : '#3a3933'}" fill-opacity="${st.over ? 0.3 : 0.2}"/>`);
   }
@@ -152,7 +153,8 @@ function mapLayer(kind, bx, sc, P, pre = '') {
   // Around the area everything is lighter: the numbers count what is inside the line.
   const win = [[-vw, -vh], [vw, -vh], [vw, vh], [-vw, vh]];
   if (D === data) add('Outside the area', `<path d="${path([win, D.ring])}" fill="${paper}" fill-opacity="0.62" fill-rule="evenodd"/>`);
-  if (D === data) add('Edge of the area', `<path d="${path([D.ring])}"/>`, `fill="none" stroke="${neg ? st.paper : st.ink}" stroke-width="${small ? 0.25 : 0.5}" stroke-linejoin="round"`);
+  // In the atlas the frame of a map is the edge of a square area itself: one frame, not one inside another.
+  if (D === data && !(pre && square(D.ring))) add('Edge of the area', `<path d="${path([D.ring])}"/>`, `fill="none" stroke="${neg ? st.paper : st.ink}" stroke-width="${small ? 0.25 : 0.5}" stroke-linejoin="round"`);
   if (plot.length) add('Your plot', `<path d="${path(plot)}"/>`, `fill="none" stroke="${st.accent}" stroke-width="${small ? 0.3 : 0.6}" stroke-linejoin="round"`);
   if (!small && $('names').checked && (kind === 'transport' || kind === 'landmarks')) add('Street names', streetNames(rs, k, vw, vh, X, Y), `font-size="1.9" fill="${st.ink}" stroke="${paper}" stroke-width="0.7" stroke-linejoin="round" paint-order="stroke" text-anchor="middle"`);
   const z = small ? 0.55 : 1, dot = (p, c, t, r) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${r.toFixed(2)}" fill="${c}" stroke="${dark(c) ? st.paper : st.ink}" stroke-width="${dark(c) ? 0.3 : 0.2}"/>` + (small ? '' : `<text x="${X(p[0])}" y="${(+Y(p[1]) + r * 0.45).toFixed(2)}" font-size="${(r * 1.25).toFixed(2)}" font-weight="700" fill="${dark(c) ? '#ffffff' : st.ink}" text-anchor="middle">${t}</text>`);
@@ -228,7 +230,7 @@ const ROUND = [500, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7500, 
 function atlasGrid() { const A = PAGE.A, m = 5, up = PAGE.h > PAGE.w, nc = up ? 2 : 3, nr = up ? 3 : 2, gap = 7, cap = 6; return { nc, gap, cap, x: A.x + m, y: A.y + m, foot: 15, nr, H: A.h - 2 * m, w: (A.w - 2 * m - gap * (nc - 1)) / nc, h: (A.h - 2 * m - gap * (nr - 1)) / nr - cap - 15 }; }
 function atlasScale() { const g = atlasGrid(), [w, h] = extentOf(data.area); return ROUND.find(s => w * 1000 / s <= g.w - 2 && h * 1000 / s <= g.h - 2) || 250000; }
 function atlasMaps(P) {
-  const g = atlasGrid(), sc = atlasScale(), st = STYLES[style], w = Math.min(g.w, data.w * 1000 / sc), h = Math.min(g.h, data.h * 1000 / sc);
+  const g = atlasGrid(), sc = atlasScale(), st = STYLES[style], [aw, ah] = extentOf(data.area), one = square(data.ring), w = Math.min(g.w, (one ? aw : data.w) * 1000 / sc), h = Math.min(g.h, (one ? ah : data.h) * 1000 / sc);
   const block = g.cap + h + g.foot, room = Math.min(24, (g.H - g.nr * block) / Math.max(1, g.nr - 1)), top = g.y + (g.H - g.nr * block - (g.nr - 1) * room) / 2;
   return KINDS.map((kd, i) => { const x = g.x + (i % g.nc) * (g.w + g.gap) + (g.w - w) / 2, y = top + Math.floor(i / g.nc) * (block + room) + g.cap;
     return keysOf(kd).map(([t, v], j) => `<text x="${x.toFixed(1)}" y="${(y + h + 4.4 + j * 4).toFixed(1)}" font-size="2.6" fill="${st.ink}">${esc(t)}</text><text x="${(x + w).toFixed(1)}" y="${(y + h + 4.4 + j * 4).toFixed(1)}" font-size="2.6" font-weight="650" text-anchor="end" fill="${st.ink}">${esc(v)}</text>`).join('') + `<text x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" font-size="3.2" font-weight="650" fill="${st.ink}">${esc(TITLES[kd])}</text>` + mapLayer(kd, { x, y, w, h }, sc, P, TITLES[kd] + ' - '); }).join('');

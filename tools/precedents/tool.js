@@ -44,7 +44,7 @@ const setArch = autocomplete('arch'), setStyle = autocomplete('style'), setCount
 // ---------- Around the site, or the whole world ----------
 const segValue = id => $(id).querySelector('.on').dataset.v, world = () => segValue('where') === 'world', farKm = () => +segValue('far');
 let started = false, langs = [];
-function choose(id, v) { $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); if (id === 'where') document.querySelectorAll('[data-where]').forEach(e => { e.hidden = e.dataset.where !== v; }); }
+function choose(id, v) { $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); if (id === 'where') { document.querySelectorAll('[data-where]').forEach(e => { e.hidden = e.dataset.where !== v; }); $('needArch').checked = v === 'world'; } }   // in the whole world a search starts with named architects only
 $('where').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return;
   choose('where', b.dataset.v); $('sort').value = world() ? 'known' : 'near'; if (search) search.abort();
@@ -57,7 +57,7 @@ function filters() {
   return {
     near: !w && site ? { lat: site.lat, lng: site.lng, km: farKm() } : null,
     arch: picked.arch, style: picked.style, country: w ? picked.country : null, type: $('type').value ? $('type').value.split(' ') : null,
-    from: year('from'), to: year('to'), photo: $('photo').checked, needArch: w && $('needArch').checked, award: w && $('award').checked, listed: w && $('listed').checked
+    from: year('from'), to: year('to'), photo: $('photo').checked, needArch: $('needArch').checked, award: $('award').checked, listed: $('listed').checked
   };
 }
 const thumb = (file, w = 480) => file ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${w}` : '';
@@ -118,8 +118,12 @@ function found(f) {
 const PAGE = 60; let shown = PAGE;   // cards at a time
 const on = { arch: true, prize: true, listed: true, hist: true, other: false };
 const kindOf = it => KINDS.find(k => on[k.id] && it.kinds.includes(k.id));
+// Around the site the list is read whole and these three are applied to what is shown, so a tick needs no new search (in
+// the whole world they are part of the query).
+const asked = () => (world() ? items : items.filter(it => (!$('needArch').checked || it.architects) && (!$('award').checked || it.awards || it.comp) && (!$('listed').checked || it.lists)));
+['needArch', 'award', 'listed'].forEach(id => $(id).addEventListener('change', () => { if (!world() && items.length) { shown = PAGE; render(); } }));
 function sorted() {
-  const s = $('sort').value, a = world() ? items.slice() : items.filter(kindOf);
+  const s = $('sort').value, a = world() ? items.slice() : asked().filter(kindOf);
   if (s === 'new') a.sort((x, y) => (y.year ?? -1e9) - (x.year ?? -1e9));
   else if (s === 'old') a.sort((x, y) => (x.year ?? 1e9) - (y.year ?? 1e9));
   else if (s === 'near') a.sort((x, y) => (x.dist ?? 1e9) - (y.dist ?? 1e9));
@@ -132,9 +136,10 @@ function render() {
   const a = sorted(), w = world();
   $('count').textContent = items.length ? `${a.length} building${a.length === 1 ? '' : 's'}` : '';
   $('kinds').hidden = w || !items.length;
-  if (!w) $('kinds').innerHTML = KINDS.map(k => `<button type="button" class="chip" data-kind="${k.id}" aria-pressed="${on[k.id]}" style="--k:${k.colour}"><i></i>${k.label}<small>${items.filter(i => i.kinds.includes(k.id)).length}</small></button>`).join('');
+  if (!w) $('kinds').innerHTML = KINDS.map(k => `<button type="button" class="chip" data-kind="${k.id}" aria-pressed="${on[k.id]}" style="--k:${k.colour}"><i></i>${k.label}<small>${asked().filter(i => i.kinds.includes(k.id)).length}</small></button>`).join('');
   if (!a.length) {
-    $('results').innerHTML = items.length ? '<div class="empty"><div><b>Nothing is switched on</b>Press one of the kinds above to see its buildings.</div></div>'
+    $('results').innerHTML = items.length && !asked().length ? '<div class="empty"><div><b>No building passes the ticked boxes</b>Untick one of them to see more.</div></div>'
+      : items.length ? '<div class="empty"><div><b>Nothing is switched on</b>Press one of the kinds above to see its buildings.</div></div>'
       : `<div class="empty"><div><b>There are no results.</b>${w ? 'Choose an architect, a building type or a period, or use one of the ready searches.' : site ? '' : 'Search for your site, or choose it on the map.'}</div></div>`;
   } else {
     $('results').innerHTML = `<div class="grid">${a.slice(0, shown).map(it => `<article class="pc" data-id="${it.id}" tabindex="0">

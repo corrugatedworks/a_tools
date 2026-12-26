@@ -17,7 +17,6 @@
     ['sultanahmet', 'Sultanahmet, Istanbul', '3D model of Sultanahmet with Hagia Sophia and the Sultan Ahmed Mosque'],
     ['verdon', 'Verdon Gorge', '3D model of the deep and narrow Verdon Gorge'],
     ['giza', 'Giza Pyramids', '3D model of the pyramids of Giza at the edge of the city']];
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
   let turn = 0, timer = 0;
   const pics = document.getElementById('hPics'), say = document.getElementById('hSay'), outs = [...document.querySelectorAll('.h-out')];
   let now = 'model';
@@ -41,13 +40,12 @@
     outs.forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', String(o === b)); });
     show();
   });
-  // The next place every few seconds: not for those who ask for less motion, and not in a hidden tab.
+  // The next place every few seconds, not in a hidden tab. For those who ask for less motion it changes without the fade (hub.css).
   function run() {
     clearInterval(timer);
-    if (now === 'model' && !still.matches && !document.hidden) timer = setInterval(() => { turn = (turn + 1) % TURNS.length; show(); }, 6000);
+    if (now === 'model' && !document.hidden) timer = setInterval(() => { turn = (turn + 1) % TURNS.length; show(); }, 3500);
   }
   document.addEventListener('visibilitychange', run);
-  still.addEventListener('change', run);
   window.addEventListener('atools:theme', show);
   show(); run();
 }

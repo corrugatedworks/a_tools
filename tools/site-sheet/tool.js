@@ -85,6 +85,7 @@ async function make() {
   ]);
   $('make').disabled = false; if (me !== RUN) return;
   $('status').textContent = bad.length ? `The sheet is ready without ${bad.join(' and ')} Press “Make sheet” to try again.` : 'The sheet is ready.' + (URBAN && URBAN.fallback ? ' OpenStreetMap is busy, so the maps have less detail for land use, stops and landmarks. Please make the sheet again later.' : '');
+  if (matchMedia('(max-width: 820px)').matches && !$('acts').hidden) $('acts').scrollIntoView({ behavior: 'smooth' });   // on a phone the sheet is under the panel
 }
 $('make').onclick = () => { pick.atFull && pick.atFull(false); make(); };
 
@@ -172,12 +173,13 @@ function sheet() {
 function compose() {
   if (!Object.keys(READY).length && !EXT.some(e => !PL.off.includes(e.id))) return;
   const sv = sheet(); $('view').innerHTML = sv; const el = $('view').firstElementChild; el.removeAttribute('width'); el.removeAttribute('height');
-  ['print', 'svg', 'png'].forEach(id => $(id).disabled = false);
+  ['print', 'svg', 'png', 'share'].forEach(id => $(id).disabled = false); $('acts').hidden = false;
 }
 const fname = () => 'site-sheet-' + ATools.slug($('title').value.trim() || site.name || 'site');
 $('print').onclick = () => { const p = paperPick.get(); ATSheet.print(sheet(), [p.w, p.h]); ATools.track && ATools.track('site-sheet/print'); };
 $('svg').onclick = () => ATSheet.saveSvg(sheet(), fname() + '.svg');
 $('png').onclick = () => ATSheet.png(sheet(), fname() + '.png', 200);
+$('share').onclick = e => ATSheet.share(sheet(), fname(), e.currentTarget);
 ['title', 'author'].forEach(id => $(id).addEventListener('change', compose));
 areaUi(); loadExt().then(compose);
 window.addEventListener('focus', () => { areaUi(); loadExt().then(compose); });
