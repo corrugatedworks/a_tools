@@ -112,6 +112,34 @@ module.exports = async browser => {
       `Site Model, Place on a phone of ${width} × ${height}: the map has ${a.map} % of the screen, after the build ${b.map} %; hidden: "${a.seen}${b.seen}"; satellite credit "${s.text}", ${s.credit} px, with the drawing "${over.text.replace(/[\s,]+$/, '')}", ${over.credit} px, whole behind the i; note gone by itself (${later.notes}); sheet ${a.sheet} px, pulled up ${up && up.sheet} ${errs.join(' ')}`);
     await ctx.close();
   }
+  // The 3D view under fingers (real touch events, iPhone 15 Pro): one turns and runs on, never under the ground; two pinch
+  // and twist; the note of a tapped place closes by its button, a second tap and a turn; the view is let go while printing.
+  {
+    const { ctx, errs, open, built } = await place(browser), p = await open(); await p.setViewportSize({ width: 393, height: 852 }); await p.reload(); await p.waitForFunction(() => window.TM); await p.click('#build'); await built(p);
+    const cdp = await ctx.newCDPSession(p); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true }); await p.waitForTimeout(800);
+    const mid = await p.evaluate(() => { const r = document.querySelector('canvas.gl').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    const view = () => p.evaluate(async () => { const v = await import('./app/view.js'), o = v.camera.position.clone().sub(v.controls.target); return { turn: Math.atan2(o.y, o.x), tilt: Math.acos(o.z / o.length()), far: o.length() }; });
+    const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const gesture = async (at, rest = 0) => { await send('touchStart', at(0)); for (let i = 1; i <= 8; i++) { await p.waitForTimeout(16); await send('touchMove', at(i / 8)); } if (rest) await p.waitForTimeout(rest); await send('touchEnd', []); await p.waitForTimeout(900); };
+    const spun = (u, v) => Math.abs(Math.atan2(Math.sin(v.turn - u.turn), Math.cos(v.turn - u.turn)));
+    await p.evaluate(async () => { (await import('./app/view.js')).renderer.render = () => {}; });   // software drawing takes seconds a frame: the camera alone is checked
+    const [x, y] = mid, a = await view();
+    await gesture(k => [[x - 60 + 120 * k, y]], 400); const b = await view(); await gesture(k => [[x - 60 + 120 * k, y]]); const c = await view();
+    await gesture(k => [[x, y + 100 - 200 * k]]); await gesture(k => [[x, y + 100 - 200 * k]]); const low = await view();
+    await p.evaluate(() => TM.setView('persp')); await p.waitForTimeout(900); const d = await view();
+    await gesture(k => [[x - 30 - 60 * k, y], [x + 30 + 60 * k, y]]); const e = await view();
+    await gesture(k => { const t = 0.7 * k; return [[x - 80 * Math.cos(t), y - 80 * Math.sin(t)], [x + 80 * Math.cos(t), y + 80 * Math.sin(t)]]; }); const f = await view();
+    const note = () => p.evaluate(() => { const n = document.getElementById('vInfo'), x = n.querySelector('button'); return !n.hidden && n.classList.contains('pin') ? Math.min(x.offsetWidth, x.offsetHeight) : 0; });
+    const tap = async (q = mid) => { await send('touchStart', [q]); await send('touchEnd', []); await p.waitForTimeout(700); };
+    await p.evaluate(() => { TM.M.buildings = []; });   // every tap is one on the ground
+    const spot = [x - 30, y + 20]; await tap(spot); const n1 = await note(); await tap(spot); const n2 = await note();
+    await tap(spot); await p.click('#vInfo button'); const n3 = await note(); await tap(spot); const n4 = await note(); await gesture(k => [[x - 60 + 60 * k, y + 60]]); const n5 = await note();
+    const size = () => p.evaluate(() => document.querySelector('canvas.gl').width), w0 = await size(); await p.evaluate(() => dispatchEvent(new Event('atools:print'))); const w1 = await size(); await p.evaluate(() => dispatchEvent(new Event('atools:printed'))); const w2 = await size();
+    const turned = spun(a, b), ran = spun(b, c) - turned;
+    ok(turned > 0.5 && ran > 0.03 && low.tilt < Math.PI / 2 && low.tilt > 1.4 && e.far < d.far * 0.7 && Math.abs(Math.abs(f.turn - e.turn) - 0.7) < 0.15 && n1 >= 44 && !n2 && !n3 && n4 >= 44 && !n5 && w1 === 1 && w2 === w0 && !errs.length,
+      `Site Model on a phone, fingers on the model: one turns ${turned.toFixed(2)} and ${ran.toFixed(2)} more when let go while moving, tilt stops at ${low.tilt.toFixed(2)}, a pinch ${(d.far / e.far).toFixed(1)}x nearer, a twist ${Math.abs(f.turn - e.turn).toFixed(2)}; note ${[n1, n2, n3, n4, n5].join(' ')}; while printing ${w1} px of ${w0} ${errs.join(' ')}`);
+    await ctx.close();
+  }
   // 12z2. The legend of a map stands under Change location, on a wide screen and on a phone.
   {
     const { ctx, errs, open, built } = await place(browser), p = await open(), out = []; await p.click('#build'); await built(p); await p.evaluate(() => document.querySelector('#glList [data-k="elev"]').click());
