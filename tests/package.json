@@ -10,6 +10,7 @@
     "clipper-lib": "6.4.2",
     "earcut": "2.2.4",
     "leaflet": "1.9.4",
+    "manifold-3d": "4.0.0",
     "opentype.js": "1.3.4",
     "pdfjs-dist": "6.5.438",
     "playwright": "1.66.0",

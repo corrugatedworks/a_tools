@@ -41,7 +41,7 @@ export const namedPieces = () => [...new Set(named().flatMap(p => houseOf(p) ? p
 // Where a name stands: the middle of its building, or the place itself; z in metres above the sea, on the roof.
 export function spotOf(p) {
   const b = houseOf(p); if (!b) return [p.x, p.y, ATTerrain.at(M.T, p.x, p.y), 0];
-  const c = b._mid || (b._mid = ATTerrain.interiorPoint(b.outer) || b.outer[0]), q = piecesOf(b).reduce((a, x) => (x.z0 + (x.z1 - x.z0) > a.z1 ? x : a), b); return [c[0], c[1], q.z0, q.z1 - q.z0];
+  const c = b._mid || (b._mid = ATTerrain.interiorPoint(b.outer) || b.outer[0]), q = piecesOf(b).reduce((a, x) => (x.z1 > a.z1 ? x : a), b), g = q.zr == null ? q.z0 : q.zr; return [c[0], c[1], g, q.z1 - g];
 }
 // Lay out names at anchor points (screen units, y down). items: [{ p, sx, sy }]; s: units per screen pixel. Each name
 // stands above its point or under it (its last place first, so that they do not jump while the view turns); one that

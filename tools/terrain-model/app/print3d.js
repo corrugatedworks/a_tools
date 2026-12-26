@@ -8,8 +8,10 @@ import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { disposeGroup, edgeLook, finish, heavy, parts, requestRender, VX, world } from './view.js';
 import * as S from './solids.js';
+import { joinReady } from './joined.js';
 import { fontAgain, frameLayout, pfontFail, pfontWait, PFONT, printFont, TREE_MIN, use } from './solids.js';
 export { printBodies, printFont, thinTrees } from './solids.js';
+export { joinReady } from './joined.js';
 import { explode } from './laser.js';
 
 // ---------- 3D print ----------
@@ -54,7 +56,7 @@ export function printNote() {
 let SMALL = 0;   // trees too small for the scale, when others are printed
 const ONE = [214, 210, 202];   // the print in one material
 ABOUT.print = () => [$('printPrevNote').textContent, SMALL ? `${SMALL.toLocaleString('en-US')} trees are left out, because they are too small to print at this scale.` : '',
-  'The model is a closed solid in millimetres and opens in the program of your printer.', 'Each building is a solid of its own that reaches a little into the ground.', 'Roads are shallow grooves. Roads narrower than 0.4 mm are left out.', 'With several materials, water, green areas, woods, trees and the frame are separate parts, so that each can have its own colour.'];
+  'The model is a closed solid in millimetres and opens in the program of your printer.', 'Each building is one closed solid with its domes, towers and minarets, and it reaches a little into the ground.', 'Parts thinner than 0.8 mm, such as minarets, are made thicker, so that they can be printed.', 'Roads are shallow grooves. Roads narrower than 0.4 mm are left out.', 'With several materials, water, green areas, woods, trees and the frame are separate parts, so that each can have its own colour.'];
 // Print preview: in the 3D view in place of the model, in the colours of the .3mf, or in one colour for one material.
 export function modelShow() { return { ground: true, base: true, buildings: $('sBuild').checked, trees: $('sTrees').checked, labels: $('sLabels').checked, sea: true, paths: $('sPaths').checked, frame: $('sGrid').checked, lines: edgeLook() }; }
 export function dropPrintPreview() { if (parts.print) { world.remove(parts.print); disposeGroup(parts.print); parts.print = null; } }
@@ -82,9 +84,15 @@ export async function printPreview() {
     parts.print = gr; world.add(gr);
     const f = v => Math.round(v).toLocaleString('en-US'), names = bodies.map(b => b.name.toLowerCase());
     $('printPrevNote').textContent = `This is how the print will look. It is ${f(pp.size[0])} × ${f(pp.size[1])} × ${f(pp.size[2])} mm at 1:${f(pp.scale)}, with ${f(new Set(M.buildings.map(b => b.grp || b)).size)} buildings`
-      + `${pp.trees ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${o.stl ? '' : ` Its parts are ${names.join(', ')}.`}${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''}${cutIn && !o.stl && pp.text ? ' The letters look empty here. In the .3mf file a dark part fills them.' : ''}`;
+      + `${pp.trees ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${o.stl ? '' : ` Its parts are ${names.join(', ')}.`}${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''}${cutIn && !o.stl && pp.text ? ' The letters look empty here. In the .3mf file a dark part fills them.' : ''}${fitNote(pp.fit)}`;
   }
   requestRender();
+}
+// What was changed or left out in the buildings of the print (fit, from printBuildings).
+function fitNote({ thick, left, apart }) {
+  const n = v => v.toLocaleString('en-US'), s = (v, one, many) => (v ? ` ${v === 1 ? one : many.replace('#', n(v))}` : '');
+  return s(thick, 'One building has parts that were made thicker, because they are too thin to print at this scale.', '# buildings have parts that were made thicker, because they are too thin to print at this scale.')
+    + s(apart, 'One building is still in several pieces.', '# buildings are still in several pieces.') + s(left, 'One building or a part of it is left out, because its outline on the map is broken.', '# buildings or parts of them are left out, because their outlines on the map are broken.');
 }
 let prevT = null; const prevLater = () => { if (!$('xPreview').checked) return; clearTimeout(prevT); prevT = setTimeout(() => { if ($('xPreview').checked) printPreview(); }, 150); };
 $('xPreview').addEventListener('change', printPreview);

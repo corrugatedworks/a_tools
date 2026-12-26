@@ -16,7 +16,7 @@ module.exports = async ({ ctx, p }) => {
     ok(ob.hit && ob.moved > 1 && ob.drift < 6 && !p.errs.length, `Site Model viewer: a left-drag orbits around the point under the cursor (it stays within ${ob.drift.toFixed(1)} px; the centre moved ${ob.moved.toFixed(0)} m) ${p.errs.slice(0, 2).join(' ')}`);
     // View cube, names at a fixed screen size, what is under a click, and measuring between two points.
     const vc = await p.evaluate(async () => {
-      const out = {}, cube = document.getElementById('cube'), wait = ms => new Promise(r => setTimeout(r, ms));
+      const out = {}, cube = document.getElementById('cube'), frame = () => new Promise(r => requestAnimationFrame(r)), wait = async ms => { await new Promise(r => setTimeout(r, ms)); await frame(); await frame(); };   // on a slow machine the time alone does not end the move
       const press = async d => { const q = TM.cubePoint(d); for (const t of ['pointerdown', 'pointerup']) { const e = new PointerEvent(t, { clientX: q[0], clientY: q[1], pointerId: 1, bubbles: true, button: 0, pointerType: 'mouse' }); cube.setPointerCapture = () => {}; cube.dispatchEvent(e); } await wait(700); };
       await press([0, 0, 1]);
       const o2 = TM.camera.position.clone().sub(TM.controls.target); out.top = o2.z > 0 && Math.hypot(o2.x, o2.y) < o2.z * 0.01;
@@ -55,7 +55,7 @@ module.exports = async ({ ctx, p }) => {
     const ms = await p.evaluate(() => [TM.lastMeasure, document.getElementById('vInfo').innerText, (() => { const a = document.getElementById('vInfo').getBoundingClientRect(), c = document.getElementById('stage').getBoundingClientRect(); return a.left >= c.left && a.right <= c.right; })()]);
     await p.click('#measureBtn');
     ok(vc.n && vc.top && vc.edge && px1 >= 14 && px1 <= 48 && (px2 === 0 || Math.abs(px2 - px1) <= 0.5) && /The height|Ground/.test(info || '') && ms[0] && ms[0].d > 10 && /Slope/.test(ms[1]) && ms[2] && !p.errs.length,
-      `Site Model viewer: the view cube looks from the top, from an edge and from the north, names stay ${px1} px tall when zooming in (${px2} px, 0 if gone from the view), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, inside the view ${p.errs.slice(0, 2).join(' ')}`);
+      `Site Model viewer: the view cube looks from the top, from an edge and from the north, names stay ${px1} px tall when zooming in (${px2} px, 0 if gone from the view), a click says what is there ("${(info || '').split('\n')[0]}"), Measure gives ${ms[0] && ms[0].d.toFixed(1)} m between two points, inside the view; ${JSON.stringify({ ...vc, px1, px2, info: /The height|Ground/.test(info || ''), measured: !!ms[0] && ms[0].d > 10, slope: /Slope/.test(ms[1]), inside: ms[2] })} ${p.errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => document.getElementById('viewHome').click());
     // Sentinel-2 stand-in: a synthetic scene (woods in the west, bare ground in the east; the winter scene drops the
     // leaves in the south-west), then land cover, leaf type, change and burn maps, and the land cover in the files.

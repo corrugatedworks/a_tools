@@ -379,7 +379,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     if (best) best = base(best);
     if (best && free(best) && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
   });
-  return polys.map(pg => {
+  const list = polys.map(pg => {
     const { outer, holes, t, a, gid } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;
     // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
     const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
@@ -408,6 +408,48 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     if (pg.lm && !landmark) landmark = t.name || null;
     return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
   });
+  return stand(list, ground);
+}
+// Pieces that start above the ground (min_height: a dome on its drum, the upper floors of a tower) stand on what is under
+// them. The pieces of such a stack count their heights from one ground (zr), that of its largest piece on the ground: on a
+// slope each piece had its own, and gaps opened between them. A piece keeps its floor when a sixth of its footprint rests
+// on lower pieces, or when a tenth of its outline is held at the side by one (a bridge between two towers; not a dome).
+// Otherwise the map leaves out what carries it: it goes down to the highest level where a third of it finds a hold, or to
+// the ground. up: the piece starts above the ground. Heights in the model come from these through ATModel.levels.
+function stand(ms, ground) {
+  const foot = ms.map(m => Math.max(0, num(m.tags.min_height) || 0)), high = ms.map((_, i) => i).filter(i => foot[i] > 0); if (!high.length) return ms;
+  const C = 50, cells = new Map(), key = (i, j) => i * 100003 + j, top = ms.map(m => m.z1 - m.zm), span = (r, k) => r.reduce((s, p) => [Math.min(s[0], p[k]), Math.max(s[1], p[k])], [Infinity, -Infinity]);
+  const box = ms.map(m => [...span(m.outer, 0), ...span(m.outer, 1)]), size = m => Math.abs(signedArea(m.outer));
+  const each = (b, f) => { for (let x = Math.floor((b[0] - 0.5) / C); x <= Math.floor((b[1] + 0.5) / C); x++) for (let y = Math.floor((b[2] - 0.5) / C); y <= Math.floor((b[3] + 0.5) / C); y++) f(key(x, y)); };
+  box.forEach((b, i) => each(b, k => (cells.get(k) || cells.set(k, []).get(k)).push(i)));
+  const near = i => { const s = new Set(), a = box[i]; each(a, k => (cells.get(k) || []).forEach(j => { const b = box[j]; if (j !== i && b[0] < a[1] + 0.5 && a[0] < b[1] + 0.5 && b[2] < a[3] + 0.5 && a[2] < b[3] + 0.5) s.add(j); })); return [...s]; };
+  const on = (p, m) => inside(p, m.outer) && !m.holes.some(h => inside(p, h));
+  const samples = i => { const [x0, x1, y0, y1] = box[i], d = Math.max(x1 - x0, y1 - y0) / 14, out = []; for (let x = x0 + d / 2; x < x1; x += d) for (let y = y0 + d / 2; y < y1; y += d) if (on([x, y], ms[i])) out.push([x, y]); return out.length ? out : ms[i].outer; };
+  const toEdge = (p, r) => { let d = Infinity; r.forEach((a, k) => { const b = r[(k + 1) % r.length], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; d = Math.min(d, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)); }); return d; };
+  // What stands together, and on which ground.
+  const root = ms.map((_, i) => i), find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, S = new Map();
+  high.forEach(i => { const pts = samples(i), under = near(i).map(j => [j, pts.map(p => on(p, ms[j]))]).filter(u => u[1].some(Boolean)); S.set(i, { n: pts.length, under }); under.forEach(([j]) => { root[find(j)] = find(i); }); });
+  high.sort((a, b) => foot[a] - foot[b]).forEach(i => {
+    const { n, under } = S.get(i), f = foot[i], lower = under.filter(([j]) => foot[j] < f - 0.01), hold = Array.from({ length: n }, (_, k) => lower.reduce((h, [j, u]) => (u[k] ? Math.max(h, top[j]) : h), 0)), held = hold.filter(h => h >= f - 0.5);
+    if (held.length >= n / 6) { foot[i] = held.reduce((a, h) => Math.min(a, h), f); return; }
+    if (roofKind(ms[i].tags) !== 'dome') {
+      const side = near(i).filter(j => foot[j] < f - 0.01 && top[j] >= f + 0.5), r = ms[i].outer; let all = 0, tied = 0; const by = new Set();
+      const at = (p, j) => inside(p, ms[j].outer) || toEdge(p, ms[j].outer) < 0.3;
+      r.forEach((p, k) => { const q = r[(k + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; all += l; const j = side.find(j => at(p, j) && at(m, j) && at(q, j)); if (j != null) { tied += l; by.add(j); } });
+      if (tied >= all / 10) { by.forEach(j => { root[find(j)] = find(i); }); return; }
+    }
+    foot[i] = Math.min(f, hold.sort((a, b) => b - a)[Math.ceil(n / 3) - 1]);
+  });
+  const stacks = new Map(), stacked = new Set(high.map(find)); ms.forEach((_, i) => { const r = find(i); if (stacked.has(r)) (stacks.get(r) || stacks.set(r, []).get(r)).push(i); });
+  stacks.forEach(l => {
+    const down = l.filter(i => !foot[i]), base = (down.length ? down : l).reduce((a, b) => (size(ms[b]) > size(ms[a]) ? b : a)), zr = ms[base].zm;
+    l.forEach(i => {
+      const m = ms[i], gs = m.outer.map(p => ground(p[0], p[1])), g0 = Math.min(...gs); if (foot[i] < 0.01) foot[i] = 0;
+      if (!foot[i] && (l.length === 1 || zr + top[i] < Math.max(...gs) + 1)) { m.z0 = g0; return; }   // alone, or so far down a slope that it would be buried
+      m.zr = m.zm = zr; m.z1 = zr + top[i]; if (foot[i]) { m.z0 = zr + foot[i]; m.up = true; } else m.z0 = Math.min(g0, m.z1 - 1);
+    });
+  });
+  return ms;
 }
 
 // The Open-Meteo elevation model (Copernicus GLO-90) is a surface model: in dense blocks it rides over the roofs.
@@ -719,5 +761,5 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
   return { n, guessed: g };
 }
 
-window.ATFabric = { joinRings, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { joinRings, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, closedSolid, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

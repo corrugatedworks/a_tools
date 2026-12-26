@@ -292,17 +292,24 @@ function print(svgs, wh) {
   const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.appendChild(fr);
   const d = fr.contentDocument; d.open(); d.write(printHtml(svgs, wh)); d.close();
-  const go = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { console.warn(e); } setTimeout(() => fr.remove(), 60000); };
+  // A page that draws in 3D can let go of its graphics memory while the print window is open (atools:print, atools:printed).
+  const back = () => { ['pointerdown', 'focus', 'afterprint'].forEach(n => removeEventListener(n, back, true)); dispatchEvent(new Event('atools:printed')); };
+  const go = () => {
+    dispatchEvent(new Event('atools:print'));
+    try { fr.contentWindow.addEventListener('afterprint', back); fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { console.warn(e); }
+    ['pointerdown', 'focus', 'afterprint'].forEach(n => addEventListener(n, back, true)); setTimeout(() => fr.remove(), 60000);
+  };
   (d.fonts && d.fonts.ready ? Promise.race([d.fonts.ready, new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(() => setTimeout(go, 200));
 }
 function saveSvg(svg, name = 'sheet.svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 // A sheet as a PNG at dpi; resolves to the blob (and downloads it when a name is given). Large pages are capped at 12k px.
 function png(svg, name, dpi = 200) {
   return new Promise((res, rej) => {
-    const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg) || [0, 420, 297], k = Math.min(dpi / 25.4, 12000 / Math.max(+vb[1], +vb[2]));
+    const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg) || [0, 420, 297], touch = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;   // a phone holds 16 million pixels
+    const k = Math.min(dpi / 25.4, 12000 / Math.max(+vb[1], +vb[2]), touch ? Math.sqrt(16e6 / (+vb[1] * +vb[2])) : Infinity);
     const c = document.createElement('canvas'); c.width = Math.round(+vb[1] * k); c.height = Math.round(+vb[2] * k);
     const img = new Image();
-    img.onload = () => { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => { if (name && b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); } res(b); }, 'image/png'); };
+    img.onload = () => { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => { c.width = c.height = 0; if (!b) return rej(new Error('This device cannot make a picture this large. Save it as .svg or .pdf.')); if (name) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); } res(b); }, 'image/png'); };
     img.onerror = rej; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   });
 }

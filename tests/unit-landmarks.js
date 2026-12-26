@@ -1,5 +1,5 @@
 // Unit checks: castles, walls and bridges, landmarks by rule, mosques, churches. The list of parts is in unit.js.
-const { ctx, F, fs, M, near, ok, path } = require('./unit-shared.js');
+const { ctx, F, fs, M, near, ok, path, LD } = require('./unit-shared.js');
 const { open, vol } = require('./unit-mesh.js');
 
 // Castles and bridges: a castle drawn as a closed wall stands as wall pieces with merlons and corner towers on
@@ -169,4 +169,21 @@ const { open, vol } = require('./unit-mesh.js');
   ok(alone.find(b => b.tags.name === 'Saray').est === 'landmark rule' && alone.find(b => b.tags.building === 'kiosk').height === 3, 'a landmark point beside a kiosk belongs to the building behind it');
   const no = F.masses({ elements: [{ type: 'way', id: 30, tags: { 'building:part': 'no', height: '310', 'roof:shape': 'pyramidal' }, geometry: g(0, 0, 60, 60) }, { type: 'way', id: 31, tags: { building: 'commercial', 'building:part': 'no', height: '20' }, geometry: g(80, 0, 20, 20) }, part(32, 0, 0, 30, 60, { height: '252' })] }, site, 200);
   ok(no.length === 2 && !no.some(b => b.height === 310), 'building:part=no adds no volume of its own; a building with that tag stays a building');
+}
+
+// Pieces that start above the ground (min_height) stand on something. The query asks for parts mapped as relations too (the
+// drum under the dome of the Blue Mosque is one); where the map leaves out what carries a piece, it goes down to a hold.
+{
+  const site = { lat: 41, lng: 29 }, P = ([a, b]) => ({ lat: site.lat + b / 111000, lon: site.lng + a / 84000 }), g = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(P);
+  const el = (id, x, y, w, h, tags) => ({ type: 'way', id, tags: { 'building:part': 'yes', ...tags }, geometry: g(x, y, w, h) }), slope = x => 0.1 * x;
+  const run = (els, ground = () => 0) => { const ms = F.masses({ elements: els }, site, 300, { ground }); return id => ms.find(m => m.tags.ref === String(id)); }, r = (id, ...a) => { const e = el(id, ...a); e.tags.ref = String(id); return e; };
+  const hall = r(1, 0, 0, 40, 40, { height: '30' }), pin = r(2, 19, 19, 2, 2, { height: '65' }), dome = r(3, 8, 8, 24, 24, { height: '62', min_height: '52', 'roof:shape': 'dome' }), drum = r(4, 8, 8, 24, 24, { height: '52', min_height: '30' });
+  const lost = run([hall, pin, dome])(3), whole = run([hall, pin, dome, drum]);
+  ok(lost.z0 === 30 && lost.up && whole(3).z0 === 52 && whole(4).z0 === 30, `a dome whose drum is not on the map goes down to the roof under it (from 52 to ${lost.z0} m), not to a finial; with its drum it keeps its floor (${whole(3).z0} m)`);
+  const t = run([r(1, 0, 0, 20, 20, { height: '60' }), r(2, 50, 0, 20, 20, { height: '60' }), r(3, 20, 5, 30, 8, { height: '44', min_height: '40' }), r(4, 100, 0, 20, 20, { height: '30', min_height: '6' })]);
+  ok(t(3).z0 === 40 && t(3).up && t(4).z0 === 0 && !t(4).up, 'a bridge held by two towers stays in the air, a piece with nothing around it stands on the ground');
+  const s = run([hall, r(5, 30, 10, 8, 8, { height: '36', min_height: '30' }), r(6, 2, 10, 8, 8, { height: '36', min_height: '30' })], slope), top = s(1).z1;
+  ok(near(s(5).z0, top, 0.01) && near(s(6).z0, top, 0.01) && near(s(5).z1, s(6).z1, 0.01), `on a slope the pieces of one building count from one ground: no gap (${(s(5).z0 - top).toFixed(2)} and ${(s(6).z0 - top).toFixed(2)} m)`);
+  const L = m => M.levels(m, 3); ok(near(L(s(5)).foot, L(s(1)).top, 0.01) && near(L(s(5)).top - L(s(5)).foot, 6, 0.01), 'with the ground stretched three times a raised piece still stands on its building');
+  ok(/relation\["building:part"\]\["type"="multipolygon"\]/.test(LD.query('1,2,3,4')), 'the map query asks for building parts mapped as relations');
 }

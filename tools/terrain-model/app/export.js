@@ -258,7 +258,7 @@ export function whiteOut(c, fill = '#ffffff') {
   if (fill) { g.globalCompositeOperation = 'destination-over'; g.fillStyle = fill; g.fillRect(0, 0, c.width, c.height); } g.globalCompositeOperation = 'source-over'; return c;
 }
 // The plan PNG: the painted plan with the names on top (when Labels is on), sized for a 4096 px picture.
-export function planPng(px = 4096) {
+export function planPng(px = touch() ? 2800 : 4096) {
   const c = paint(px, { trees: true });
   whiteOut(c);
   if ($('pNames').checked && (M.places || []).length) {
@@ -271,7 +271,8 @@ export function planPng(px = 4096) {
 }
 // The file of the view is named after what it shows.
 const viewName = () => (segVal('view') === 'iso' ? '-isometric' : '-view');
-const viewPr = (w, h) => Math.min(4, 3000 / Math.max(w, h) + 1);
+const touch = () => matchMedia('(pointer:coarse)').matches;   // a phone or a tablet: smaller pictures
+const viewPr = (w, h) => (touch() ? Math.max(1, Math.min(3, 2048 / Math.max(w, h))) : Math.min(4, 3000 / Math.max(w, h) + 1));
 export const viewPx = () => { const w = stage.clientWidth, h = stage.clientHeight, r = viewPr(w, h); return [Math.floor(w * r), Math.floor(h * r)]; };
 async function viewPng() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
@@ -283,7 +284,7 @@ async function viewPng() {
   const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
   const g = c.getContext('2d'); g.drawImage(src, 0, 0);
   const names = viewNames(w, h), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, names, 1, false);   // light, like the picture
-  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const blob = await new Promise(r => c.toBlob(r, 'image/png')); c.width = c.height = 0;
   if (again) { setLight(false); look(); } scene.background = new THREE.Color(viewBg());
   if (bare) { parts.labels.visible = true; nameHouses(); }
   renderer.setPixelRatio(pr); renderer.setSize(w, h, true); requestRender();

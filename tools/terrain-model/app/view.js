@@ -15,7 +15,7 @@ import { seasonText } from './report.js';
 import { applying, placeRef, queueHash } from './files.js';
 import { drawCube } from './cube.js';
 import { barUi, JOB, laserOn, notes, printOn, TAB } from './layout.js';
-import { ic, phone, syncSoon } from './frame.js';
+import { clearMsg, ic, msg, phone, syncSoon } from './frame.js';
 
 // ---------- 3D scene ----------
 export const stage = $('stage');
@@ -47,7 +47,7 @@ export const world = new THREE.Group(); scene.add(world);
 export const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 export const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (mv) glide(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); while (worn.length > 60) worn.shift().dispose(); if (M) { drawNames(); drawCube(); isoName(); } placeArrow(); }
+function loop() { requestAnimationFrame(loop); if (mv) glide(); if (fling) coast(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); while (worn.length > 60) worn.shift().dispose(); if (M) { drawNames(); drawCube(); isoName(); } placeArrow(); }
 // The button says Iso while the view is isometric (the same angle to all three axes); once it is turned it is only parallel.
 function isoName() { const b = document.querySelector('#view [data-v="iso"]'), d = dirNow(), t = segVal('view') === 'iso' && Math.max(Math.abs(Math.abs(d.x) - Math.abs(d.y)), Math.abs(Math.abs(d.x) - d.z)) > 0.01 ? 'Parallel' : 'Iso'; if (b.textContent !== t) b.textContent = t; }
 requestAnimationFrame(loop);   // (not at once: the parts after this one are still loading)
@@ -59,6 +59,12 @@ function resize() {
   if (M && !dirty && (w !== lastW || h !== lastH)) fit(dirNow(), 0); lastW = w; lastH = h;   // the whole model stays in view while the panel or the window changes
 }
 new ResizeObserver(resize).observe(stage);
+// A phone is short of graphics memory: the view gives its own back while something is printed, and says so if the
+// browser takes it away (three.js brings the view back when it can).
+addEventListener('atools:print', () => { if (matchMedia('(pointer:coarse)').matches) renderer.setSize(1, 1, false); });
+addEventListener('atools:printed', () => resize());
+renderer.domElement.addEventListener('webglcontextlost', () => msg('The 3D view stopped.', 'This device ran out of graphics memory. If the model does not come back, reload the page.', { warn: 1, id: 'gl' }));
+renderer.domElement.addEventListener('webglcontextrestored', () => { clearMsg('gl'); requestRender(); });
 
 export let parts = {};
 export const VX = () => +$('vx').value;
@@ -126,17 +132,19 @@ function plinthGeometry() {
 }
 // Where a solid starts, from its base: a little under the ground, or a merlon on top of its wall piece (lift).
 export const footOf = (b, sink) => (b.lift != null ? b.lift : -sink);
+// Its foot, its top and the ground its roof counts from, in the heights of the view.
+export function levelsOf(b, vx) { const l = ATModel.levels(b, vx), z = M.zRef * vx; return { foot: l.foot - z - (b.lift != null ? 0 : 0.3), top: l.top - z, mid: l.mid - z }; }
 export function buildingTris(b, vx) {
-  if (b.lod2) return lodTris(b, (b.z0 - M.zRef) * vx - 0.3, (b.zm - M.zRef) * vx);
-  const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0), rings = [b.outer, ...b.holes];
-  return [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true)];
+  const { foot, top, mid } = levelsOf(b, vx), rings = [b.outer, ...b.holes];
+  if (b.lod2) return lodTris(b, foot, mid);
+  return [...ATModel.walls(rings, foot, top), ...ATModel.cap(rings, top, true), ...(b.up ? ATModel.cap(rings, foot, false) : [])];
 }
 // The triangles of a plain block as buildingTris gives them, kept as x, y and whether a corner is at the top (1) or the
 // foot (0): only the heights change with the setting for the heights and with an edit, and a city has 40 000 blocks.
 const blocks = new WeakMap();
 function blockOf(b) {
   let k = blocks.get(b); if (k && k.of === b.outer) return k;
-  const f = []; try { [...ATModel.walls([b.outer, ...b.holes], 0, 1), ...ATModel.cap([b.outer, ...b.holes], 1, true)].forEach(t => t.forEach(p => f.push(p[0], p[1], p[2]))); } catch (e) { f.length = 0; }
+  const f = []; try { const rs = [b.outer, ...b.holes]; [...ATModel.walls(rs, 0, 1), ...ATModel.cap(rs, 1, true), ...(b.up ? ATModel.cap(rs, 0, false) : [])].forEach(t => t.forEach(p => f.push(p[0], p[1], p[2]))); } catch (e) { f.length = 0; }
   blocks.set(b, k = { of: b.outer, f: Float64Array.from(f) }); return k;
 }
 export function buildingGeometry() {
@@ -144,7 +152,7 @@ export function buildingGeometry() {
   const n = all.reduce((a, f) => a + f.length, 0), P = new Float32Array(n), C = new Float32Array(n); let q = 0;
   M.buildings.forEach((b, i) => {
     const f = all[i], q0 = q; if (b.lod2) for (let k = 0; k < f.length; k++) P[q++] = f[k];
-    else { const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0); for (let k = 0; k < f.length; k += 3) { P[q++] = f[k]; P[q++] = f[k + 1]; P[q++] = f[k + 2] ? z1 : z0; } }
+    else { const { foot: z0, top: z1 } = levelsOf(b, vx); for (let k = 0; k < f.length; k += 3) { P[q++] = f[k]; P[q++] = f[k + 1]; P[q++] = f[k + 2] ? z1 : z0; } }
     C.fill(0.86 + 0.14 * ((i * 0.618) % 1), q0, q);   // the tone: each wood block a little different
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return finish(g);
@@ -385,9 +393,9 @@ function frame() {
 // whenever the panel, the window or the model changes size.
 export let dirty = false;
 export const touched = () => { dirty = true; };
-let mv = null;   // the move that is running
-export const stopMove = () => { mv = null; };
-export function go(pos, tgt, zoom = camera.zoom, ms = 550) { mv = { a: camera.position.clone(), b: pos, c: controls.target.clone(), d: tgt, z0: camera.zoom, z1: zoom, t: performance.now(), ms }; if (!ms) glide(); requestRender(); }
+let mv = null, fling = null;   // the move that is running, and the turn a finger left running
+export const stopMove = () => { mv = null; fling = null; };
+export function go(pos, tgt, zoom = camera.zoom, ms = 550) { fling = null; mv = { a: camera.position.clone(), b: pos, c: controls.target.clone(), d: tgt, z0: camera.zoom, z1: zoom, t: performance.now(), ms }; if (!ms) glide(); requestRender(); }
 function glide() {
   const m = mv, k = m.ms ? Math.min(1, (performance.now() - m.t) / m.ms) : 1, e = 1 - Math.pow(1 - k, 3), da = m.a.clone().sub(m.c), db = m.b.clone().sub(m.d), t = m.c.clone().lerp(m.d, e), sa = da.length(), sb = db.length();
   camera.position.copy(t).addScaledVector(k < 1 ? da.normalize().lerp(db.normalize(), e).normalize() : db.normalize(), sa + (sb - sa) * e); camera.zoom = m.z0 + (m.z1 - m.z0) * e; camera.updateProjectionMatrix();
@@ -465,23 +473,87 @@ function turnAbout(p, axis, ang) {
   const q = new THREE.Quaternion().setFromAxisAngle(axis, ang);
   camera.position.sub(p).applyQuaternion(q).add(p); controls.target.sub(p).applyQuaternion(q).add(p);
 }
+// Turns about pivot by a drag of dx, dy pixels; the view never goes under the ground.
+function orbit(pivot, dx, dy) {
+  const k = 2 * Math.PI / (renderer.domElement.clientHeight || 600);
+  touched(); turnAbout(pivot, Z, -dx * k);
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setZ(0).normalize(), now = camera.position.clone().sub(controls.target).angleTo(Z);
+  const by = Math.max(Math.min(0.03, now), Math.min(Math.max(Math.PI * 0.497, now), now - dy * k)) - now;   // to the limit, not past it
+  if (right.lengthSq() > 0.5 && by) turnAbout(pivot, right, by);
+  camera.lookAt(controls.target); controls.update(); requestRender();
+}
 // Left-drag: orbit around the ground or roof under the cursor (OrbitControls alone turns around the middle of the square).
 renderer.domElement.addEventListener('pointerdown', e => {
   if (!M || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.pointerType === 'touch' || segVal('view') === 'plan') return;
   e.stopImmediatePropagation(); e.preventDefault(); stopMove();
   const el = renderer.domElement, pivot = hitAt(e) || controls.target.clone();
   let x0 = e.clientX, y0 = e.clientY; el.setPointerCapture(e.pointerId);
-  const move = ev => {
-    const k = 2 * Math.PI / (el.clientHeight || 600), dx = ev.clientX - x0, dy = ev.clientY - y0; x0 = ev.clientX; y0 = ev.clientY;
-    touched(); turnAbout(pivot, Z, -dx * k);
-    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setZ(0).normalize();
-    const next = camera.position.clone().sub(controls.target).angleTo(Z) - dy * k;
-    if (right.lengthSq() > 0.5 && next > 0.03 && next < Math.PI * 0.497) turnAbout(pivot, right, -dy * k);
-    camera.lookAt(controls.target); controls.update(); requestRender();
-  };
+  const move = ev => { const dx = ev.clientX - x0, dy = ev.clientY - y0; x0 = ev.clientX; y0 = ev.clientY; orbit(pivot, dx, dy); };
   const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
   el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }, { capture: true });
+// Fingers, as in a map: one turns about what it touches and lets the model run on for a moment (in the plan it moves it);
+// two move it, pinch at the point between them and twist it round. OrbitControls does not see them.
+const fingers = new Map();
+let pivot = null, travel = null, two = false, trail = [];
+const atScreen = (x, y) => {   // the point of the model under the screen, or level with the middle of the view
+  const hit = hitAt({ clientX: x, clientY: y }); if (hit) return hit;
+  const r = renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1), camera);
+  const n = camera.getWorldDirection(new THREE.Vector3()), t = controls.target.clone().sub(ray.ray.origin).dot(n) / ray.ray.direction.dot(n);
+  return ray.ray.at(t, new THREE.Vector3());
+};
+const moveView = off => { camera.position.add(off); controls.target.add(off); };
+function pan(p, dx, dy) {
+  const h = renderer.domElement.clientHeight || 600, m = camera.matrixWorld;
+  const s = camera.isPerspectiveCamera ? 2 * camera.position.distanceTo(p) * Math.tan(camera.fov * rad / 2) / h : (camera.top - camera.bottom) / camera.zoom / h;
+  const right = new THREE.Vector3().setFromMatrixColumn(m, 0), flat = camera.getWorldDirection(new THREE.Vector3()).negate().angleTo(Z), level = !controls.screenSpacePanning && flat < 1.3;
+  const upv = level ? Z.clone().cross(right).normalize() : new THREE.Vector3().setFromMatrixColumn(m, 1);   // along the ground, but in a plan and a section as on the screen
+  moveView(right.multiplyScalar(-dx * s).add(upv.multiplyScalar(dy * s / (level ? Math.max(0.35, Math.cos(flat)) : 1))));
+}
+function zoomAt(p, k) {
+  if (camera.isPerspectiveCamera) {
+    const d = camera.position.distanceTo(controls.target), to = Math.max(M.half * 0.08, Math.min(M.half * 12, d / k)); k = d / to;
+    camera.position.sub(p).divideScalar(k).add(p); controls.target.sub(p).divideScalar(k).add(p);
+  } else {
+    const was = camera.zoom; camera.zoom = Math.max(was * Math.min(1, k), Math.min(was * k, 60)); k = camera.zoom / was; camera.updateProjectionMatrix();
+    const n = camera.getWorldDirection(new THREE.Vector3()), off = p.clone().sub(controls.target); off.addScaledVector(n, -off.dot(n)); moveView(off.multiplyScalar(1 - 1 / k));
+  }
+}
+const pair = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x) }; };
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (!M || e.pointerType !== 'touch') return;
+  e.stopImmediatePropagation(); stopMove();
+  if (e.isPrimary) fingers.clear();   // a finger whose end was never told
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+  if (fingers.size === 1) { two = false; travel = { x: e.clientX, y: e.clientY, on: false }; trail = []; pivot = atScreen(e.clientX, e.clientY); } else if (!two) { two = true; const m = pair(); pivot = atScreen(m.x, m.y); }
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', e => {
+  const f = fingers.get(e.pointerId); if (!f) return;
+  e.stopImmediatePropagation();
+  if (fingers.size > 1) {
+    const was = pair(); f.x = e.clientX; f.y = e.clientY; const is = pair(), p = pivot;   // the point first held stays between the fingers
+    touched(); pan(p, is.x - was.x, is.y - was.y); camera.updateMatrixWorld();
+    if (was.d > 10 && is.d > 10) zoomAt(p, is.d / was.d);
+    if (controls.enableRotate) turnAbout(p, Z, Math.atan2(Math.sin(is.a - was.a), Math.cos(is.a - was.a)));
+    camera.lookAt(controls.target); controls.update(); requestRender(); return;
+  }
+  const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
+  if (two || !travel) return;   // the finger left after a pinch does nothing
+  if (!travel.on) { if (Math.hypot(e.clientX - travel.x, e.clientY - travel.y) < 8) return; travel.on = true; }
+  if (controls.enableRotate) { orbit(pivot, dx, dy); trail.push({ t: e.timeStamp, dx, dy }); } else { touched(); pan(pivot, dx, dy); camera.lookAt(controls.target); controls.update(); requestRender(); }
+}, { capture: true });
+for (const n of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(n, e => {
+  if (!fingers.delete(e.pointerId) || fingers.size || two || n === 'pointercancel' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const last = trail.filter(m => e.timeStamp - m.t < 90); if (last.length < 2) return;
+  const ms = Math.max(30, e.timeStamp - last[0].t), v = k => last.reduce((s, m) => s + m[k], 0) / ms;
+  if (Math.hypot(v('dx'), v('dy')) > 0.15) fling = { pivot, vx: v('dx'), vy: v('dy'), t: performance.now() };
+}, { capture: true });
+function coast() {
+  const now = performance.now(), dt = Math.min(50, now - fling.t), k = Math.exp(-dt / 220); fling.t = now;
+  if (dt > 0) { orbit(fling.pivot, fling.vx * dt, fling.vy * dt); fling.vx *= k; fling.vy *= k; }
+  if (Math.hypot(fling.vx, fling.vy) < 0.02) fling = null;
+}
+for (const n of ['gesturestart', 'gesturechange']) stage.addEventListener(n, e => e.preventDefault());   // Safari's own pinch
 // Double-click: glide to the point and come a little closer.
 renderer.domElement.addEventListener('dblclick', e => {
   const p = hitAt(e); if (!p) return; touched();

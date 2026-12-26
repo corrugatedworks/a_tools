@@ -6,7 +6,7 @@ import { $, M, picking, rad, segVal } from './site.js';
 import { app, clearMsg, did, ic, msg, phone, step, syncSoon, undo } from './frame.js';
 import { GRID_KINDS, gridMap, isDark, lineLook, sty } from './paint.js';
 import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, nameHouses, parts, renderer, requestRender,
-  scene, stage, VX } from './view.js';
+  levelsOf, scene, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
 import { houseOf, nameAt, spotOf } from './labels.js';
@@ -69,11 +69,15 @@ function pin(p, col = 0xc8553d) {
   s.position.copy(p); s.renderOrder = 12; pinLayer.add(s); return s;
 }
 export function clearPins() { pinLayer.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); pinLayer.clear(); }
-// A note at a point of the model: it follows the point while the view turns.
-let PIN = null;
-function note(p, html) { const el = $('vInfo'); stage.append(el); app.classList.remove('card'); el.className = 'pin'; el.innerHTML = html; el.hidden = false; PIN = p.clone(); requestRender(); }
+// A note at a point of the model, with a button that closes it. It follows the point while the view moves or zooms; what
+// is told about a place also closes when the view is turned (turn: the direction it was opened in).
+let PIN = null, turn = null;
+const noteOpen = () => !!PIN && !$('vInfo').hidden;
+function note(p, html, info = false) { const el = $('vInfo'); stage.append(el); app.classList.remove('card'); el.className = 'pin'; el.innerHTML = `<span>${html}</span><button type="button" data-be="close" aria-label="Close" data-notip>${ic('x')}</button>`; el.hidden = false; PIN = p.clone(); turn = info ? camera.getWorldDirection(new THREE.Vector3()) : null; requestRender(); }
+addEventListener('pointerdown', e => { if (noteOpen() && turn && !stage.contains(e.target)) select(null); }, true);
 function placeNote() {
   const el = $('vInfo'); if (!PIN || el.hidden) return;
+  if (turn && camera.getWorldDirection(new THREE.Vector3()).angleTo(turn) > 0.03) return select(null);
   const q = PIN.clone().project(camera), W = stage.clientWidth, w = el.offsetWidth / 2 + 8, x = (q.x + 1) / 2 * W, y = (1 - q.y) / 2 * stage.clientHeight, low = y < el.offsetHeight + 20, at = Math.max(w, Math.min(W - w, x));
   el.style.left = at + 'px'; el.style.top = y + 'px'; el.style.setProperty('--tip', x - at + 'px'); el.classList.toggle('low', low); el.style.visibility = q.z > 1 ? 'hidden' : '';
 }
@@ -93,9 +97,9 @@ $('measureBtn').addEventListener('click', () => {
 // A click is a press and release that hardly moved; a double-click (focus) cancels the info of its first click.
 let down = null;
 // (on the stage, in the capture phase: the orbit handler on the canvas stops the event for others)
-stage.addEventListener('pointerdown', e => { down = e.button === 0 && e.target === renderer.domElement ? [e.clientX, e.clientY] : null; }, true);
+stage.addEventListener('pointerdown', e => { down = e.isPrimary && e.button === 0 && e.target === renderer.domElement ? [e.clientX, e.clientY] : null; }, true);   // a second finger: no tap
 stage.addEventListener('pointerup', e => {
-  if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > (e.pointerType === 'touch' ? 8 : 4)) return;
   const n = !picking && !measuring && nameAt(e); clearTimeout(clickT);
   if (n && houseOf(n.p)) { const b = houseOf(n.p), [x, y] = spotOf(n.p); clickT = setTimeout(() => { const at = new THREE.Vector3(x, y, 0); open(b, at, e); }, 260); return; }
   const p = hitAt(e);
@@ -112,7 +116,12 @@ stage.addEventListener('pointerup', e => {
     }
     requestRender(); return;
   }
-  clickT = setTimeout(() => { const b = pieceOf(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); if (selectable(b)) return open(b, p, e); select(null); if (!b) pin(p); note(p, b ? `<b>${escH(titleOf(b))}</b><br>${m1(b.height || b.z1 - b.z0)} m high` : infoAt(p)); }, 260);
+  // With something open, a tap beside a building only closes it; a second tap on the selected building closes its card.
+  clickT = setTimeout(() => {
+    const b = pieceOf(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))), open_ = noteOpen() || !!SEL;
+    if (selectable(b)) return b === SEL ? select(null) : open(b, p, e);
+    select(null); if (open_) return; if (!b) pin(p); note(p, b ? `<b>${escH(titleOf(b))}</b><br>${m1(b.height || b.z1 - b.z0)} m high` : infoAt(p), true);
+  }, 260);
 });
 function open(b, p, e) { if (!selectable(b)) return; select(b, p); card(cardHtml(b, p), e); editUi(); }
 renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); select(null); }, { capture: true });
@@ -183,7 +192,7 @@ export function selOutline() {
 }
 function roofPoint(b) {   // the middle of the roof, in the view's units (heights exaggerated under the roof only)
   const c = ATTerrain.interiorPoint(b.outer) || b.outer[0];
-  return new THREE.Vector3(c[0], c[1], (b.z0 - M.zRef) * VX() + (b.z1 - b.z0));
+  return new THREE.Vector3(c[0], c[1], levelsOf(b, VX()).top);
 }
 // The arrow stands on the selected roof (not in plan, where up and down cannot be seen).
 export function placeArrow() {
@@ -276,7 +285,7 @@ export function section() {
       if ((p[u] > c) !== (q[u] > c)) xs.push(p[v] + (c - p[u]) / (q[u] - p[u]) * (q[v] - p[v]));
     }));
     xs.sort((m, k) => m - k);
-    const z0 = (b.z0 - M.zRef) * vx, z1 = z0 + (b.z1 - b.z0);
+    const { foot: z0, top: z1 } = levelsOf(b, vx);
     for (let k = 0; k + 1 < xs.length; k += 2) {
       const A = ns ? [xs[k], c] : [c, xs[k]], B = ns ? [xs[k + 1], c] : [c, xs[k + 1]];
       P.push(A[0], A[1], z0, B[0], B[1], z0, B[0], B[1], z1, A[0], A[1], z0, B[0], B[1], z1, A[0], A[1], z1);

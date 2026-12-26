@@ -130,6 +130,8 @@ const S = [
     probe: { url: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs', range: true } },
   { id: 'lib-clipper', name: 'Clipper (jsDelivr)', licence: 'BSL-1.0', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js', range: true } },
+  { id: 'lib-manifold', name: 'Manifold (jsDelivr)', licence: 'Apache 2.0', tools: ['site-model'],
+    probe: { url: 'https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js', range: true } },
   { id: 'lib-opentype', name: 'opentype.js (jsDelivr)', licence: 'MIT', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js', range: true } },
   { id: 'font-barlow', name: 'Barlow Semi Condensed font (Fontsource, jsDelivr)', licence: 'SIL Open Font License 1.1', tools: ['site-model'],

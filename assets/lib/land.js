@@ -35,7 +35,7 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
   // Historic and religious areas with no building tag (a caravanserai, a monastery, a church or museum outline) too.
   const H = '^(caravanserai|monastery|church|mosque|building|manor|tomb|temple|palace|mansion|synagogue|chapel|cathedral|basilica|house|hammam|bath|madrasa|han|inn)$';
-  const B = `(way["building"];relation["building"]["type"="multipolygon"];way["building:part"];
+  const B = `(way["building"];relation["building"]["type"="multipolygon"];way["building:part"];relation["building:part"]["type"="multipolygon"];
      way["historic"~"${H}"][!"building"];relation["historic"~"${H}"][!"building"]["type"="multipolygon"];
      way["amenity"="place_of_worship"][!"building"];relation["amenity"="place_of_worship"][!"building"]["type"="multipolygon"];
      way["tourism"="museum"][!"building"];relation["tourism"="museum"][!"building"]["type"="multipolygon"];)->.b; .b out geom;`;
