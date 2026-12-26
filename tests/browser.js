@@ -2,10 +2,10 @@
 // Needs Playwright with Chromium, plus leaflet and earcut from npm (see tests/package.json).
 // One file per topic, run in this order:
 //   browser-shared.js        the mocked network, page() and runBtn(), ok() and the count of failures
-//   browser-tools.js         every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, shared
-//                            layout, Climate
+//   browser-tools.js         every tool opens and runs, place search, hub, sheets, Zoning,
+//                            shared layout, Climate
 //   browser-place.js         what the tools share: the place, the area, the link, a phone; estimated uses
-//   browser-drawings.js      Site Section, Urban Analysis
+//   browser-drawings.js      Urban Analysis
 //   browser-walk.js          Urban Analysis, the Walking sheet
 //   browser-growth.js        Urban Analysis, the Growth sheet
 //   browser-site-model.js    Site Model: build, layout, your files, laser, the downloads
@@ -19,6 +19,9 @@
 //   browser-site-explore.js  Site Model, the Explore page: light, styles, layers, contour lines, the card of a building,
 //                            Undo, notes and measuring; the Report page
 //   browser-site-controls.js Site Model, controls no other part uses: what to load, shaping the ground, mouse, section
+//   browser-site-cut.js      Site Model, the section along a drawn line, its .dxf; the old address of Site Section
+//   browser-site-mine.js     Site Model, your own building, drawn or sent by Zoning
+//   browser-site-sun.js      Site Model, the sheet with the sun before and after your building
 //   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
 //   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
 //                            sending a file
@@ -42,6 +45,9 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-area.js')(browser);
   await require('./browser-site-explore.js')(browser);
   await require('./browser-site-controls.js')(browser);
+  await require('./browser-site-cut.js')(browser);
+  await require('./browser-site-mine.js')(browser);
+  await require('./browser-site-sun.js')(browser);
   await require('./browser-site-making.js')(browser);
   await require('./browser-site-start.js')(browser);
   await require('./browser-site-laser.js')(browser);

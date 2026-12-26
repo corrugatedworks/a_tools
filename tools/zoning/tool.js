@@ -85,7 +85,16 @@ function render() {
     `<tfoot><tr><td>Total</td><td>${r.height.toFixed(1)} m</td><td>${m2(r.gfa)}</td></tr></tfoot>`;
 
   if (r.P) { drawParcelPlan(r); drawParcelAxo(r); } else { drawPlan(r); drawAxo(r); }
-  $('ctxGroup').hidden = !r.P;
+  $('ctxGroup').hidden = !r.P; toModel(r);
+}
+// The mass on the real parcel as a building in the Site Model: the link carries its outline, height and floors, written as
+// app/mine.js there reads them (height~floors~z~points; a point is latitude.longitude in 1e-7 degrees).
+const sendBtn = document.createElement('a'); sendBtn.id = 'toModel'; sendBtn.className = 'btn block'; sendBtn.textContent = 'Open this mass in the Site Model'; $('ctxNote').after(sendBtn);
+function toModel(r) {
+  const F = r.P && r.height > 0 ? r.G.FP.regions : []; sendBtn.hidden = !F.length; if (!F.length) return;
+  const Lc = ATUtm.local(O), ring = (g, h) => h + g.map(([x, y]) => { const q = Lc.ll(x, y); return `${Math.round(q.lat * 1e7)}.${Math.round(q.lng * 1e7)}`; }).join('_'), site = ATools.getSite() || {};
+  const q = new URLSearchParams({ at: `${O.lat.toFixed(5)},${O.lng.toFixed(5)}`, n: site.name || 'Parcel', size: 500, detail: 401, mine: [+r.height.toFixed(2), r.floors, 'z', F.map(g => [ring(g.outer, ''), ...(g.holes || []).map(h => ring(h, 'h'))].join('*')).join('*')].join('~') });
+  sendBtn.href = '../terrain-model/index.html#' + q;
 }
 
 function drawPlan(r) {

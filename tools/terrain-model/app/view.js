@@ -10,7 +10,9 @@ import { $, M, rad, seg, segVal, site, MS } from './site.js';
 import { contourInterval } from './build.js';
 import { isDark, lineLook, lodTris, paint, sty, viewBg, viewSty } from './paint.js';
 import { drawNames, namedPieces } from './labels.js';
-import { clearPins, placeArrow, section, select, selOutline } from './inspect.js';
+import { MINE_COLOR, mineIn } from './mine.js';
+import { clearPins, drawCut, placeArrow, section, select, selOutline, stopLine } from './inspect.js';
+import { cutFrame, cutKind, lineOf } from './cutline.js';
 import { seasonText } from './report.js';
 import { applying, placeRef, queueHash } from './files.js';
 import { drawCube } from './cube.js';
@@ -361,8 +363,17 @@ export function drawRose() {
 }
 // The names' anchors: the ground under each place, read again on every draw (the list can change).
 function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }
+// Your own building in its colour, over the block that stands in the model (its child, so that it is seen when that is).
+export function mineLook() {
+  const B = parts.buildings; if (!B) return; [...B.children].forEach(o => { B.remove(o); o.geometry.dispose(); worn.push(o.material); });
+  const P = mineIn().flatMap(b => { try { return buildingTris(b, VX()).flat(2); } catch (e) { return []; } }); if (!P.length) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  const o = { color: MINE_COLOR, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5, clippingPlanes: [clip] }, m = new THREE.Mesh(g, lineLook() ? new THREE.MeshBasicMaterial(o) : new THREE.MeshStandardMaterial({ ...o, roughness: 1 })); m.receiveShadow = true; B.add(m);
+}
+export function againTrees() { if (!parts.trees) return; world.remove(parts.trees); disposeGroup(parts.trees); parts.trees = treeMeshes(viewSty()); parts.trees.visible = $('sTrees').checked; world.add(parts.trees); dress(); }
 // The buildings that have a name are coloured while the names show; a faint copy shows through what stands in front.
 export function nameHouses() {
+  mineLook();
   const gr = parts.labels; if (!gr) return; disposeGroup(gr); if (!gr.visible) return;
   const P = [], vx = VX(); namedPieces().forEach(b => { try { buildingTris(b, vx).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} }); if (!P.length) return;
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
@@ -402,7 +413,7 @@ function glide() {
   controls.target.copy(t); if (k >= 1) mv = null; controls.update(); requestRender();
 }
 export const DIR0 = new THREE.Vector3(-0.55, -0.83, 0.72), dirNow = () => (mv ? mv.b.clone().sub(mv.d) : camera.position.clone().sub(controls.target)).normalize();
-export const faceOn = () => { const d = dirNow(); return Math.abs(d.z) < 0.03 && (Math.abs(d.x) < 0.03 || Math.abs(d.y) < 0.03); };
+export const faceOn = () => { const d = dirNow(); return Math.abs(d.z) < 0.03 && (Math.abs(d.x) < 0.03 || Math.abs(d.y) < 0.03 || (segVal('view') === 'section' && Math.abs(d.x * cutFrame().t[0] + d.y * cutFrame().t[1]) < 0.03)); };
 // The corners of what has to be seen: the model with its base, its marks, the frame of a print, the plates pulled apart.
 function corners() {
   const H = M.half, la = laserOn(), pr = printOn(), vx = la ? +$('lVx').value || 1 : VX(), rel = (M.T.max - M.T.min) * vx, up = la ? +$('lGap').value * 2.2 * H : 0, m = pr ? ($('xFrame').checked ? H * 0.14 : 0) : la || !$('sGrid').checked ? 0 : H * 0.13, z1 = Math.max(rel + H * 0.08, la || pr ? 0 : M.buildings.reduce((a, b) => Math.max(a, (b.z0 - M.zRef) * vx + b.z1 - b.z0), 0)) + up, out = [];
@@ -436,7 +447,7 @@ function setCam(next) {
   next.position.copy(pos); camera = next; camera.updateProjectionMatrix(); controls.dispose(); controls = newControls(); controls.target.copy(tgt); camera.lookAt(tgt);
 }
 // Where a section is seen from: across the cut and a little from above, or straight on when it was seen so before.
-const cutDir = f => { const ew = segVal('secDir') === 'ew'; return f ? (ew ? new THREE.Vector3(-1, 0, 0.012) : new THREE.Vector3(0, -1, 0.012)) : ew ? new THREE.Vector3(-1, -0.25, 0.3) : new THREE.Vector3(-0.25, -1, 0.3); };
+const cutDir = f => { const { q, t } = cutFrame(), k = f ? 0 : cutKind() === 'ew' ? 0.25 : -0.25; return new THREE.Vector3(k * t[0] - q[0], k * t[1] - q[1], f ? 0.012 : 0.3); };
 export function setView(v, reset = true, ms = 550) {
   if (!M) return;
   const face = v === 'section' && !!parts.cut && parts.cut.children.length > 0 && faceOn();
@@ -452,8 +463,9 @@ export function setView(v, reset = true, ms = 550) {
   if (reset) fit(top ? new THREE.Vector3(0, -0.0002, 1) : v === 'iso' ? new THREE.Vector3(-1, -1, 1) : v === 'section' ? cutDir(face) : DIR0, ms); else controls.update();
   requestRender();
 }
-seg('view', v => setView(v));
-seg('secDir', () => setView('section'));
+seg('view', v => { stopLine(true); setView(v); });
+let dirWas = segVal('secDir');   // a second press of "Draw a line" draws a new one
+seg('secDir', v => { const again = v === 'line' && dirWas === 'line' && !applying; dirWas = v; if (v === 'line' && M && (again || !lineOf()) && segVal('view') === 'section') return drawCut(); stopLine(true); $('secFlip').value = ''; setView('section'); });
 seg('secKind', () => { const keep = dirty; setView('section', false); if (!keep) fit(dirNow(), 0); });
 $('viewAll').addEventListener('click', () => fit(dirNow()));
 // The plan cannot be turned: the cube goes back to 3D first.

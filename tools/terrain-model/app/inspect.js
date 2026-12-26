@@ -1,18 +1,20 @@
 // Site Model: a click in the view: what is there, measuring, building heights by hand. The list of parts is in ../app.js.
 import './labels.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { cutLine } from './area.js';
+import { cutFrame, lineOf, onModel, SHORTEST, spans } from './cutline.js';
 import { $, M, picking, rad, segVal } from './site.js';
 import { app, clearMsg, did, ic, msg, phone, step, syncSoon, undo } from './frame.js';
 import { GRID_KINDS, gridMap, isDark, lineLook, sty } from './paint.js';
-import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, nameHouses, parts, renderer, requestRender,
-  levelsOf, scene, stage, VX } from './view.js';
+import { againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, mineLook, nameHouses, parts, renderer, requestRender,
+  levelsOf, scene, setView, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
 import { houseOf, nameAt, spotOf } from './labels.js';
 import { mapValues } from './geodata.js';
 import { pickMode, pickOutline, togglePrint } from './laser.js';
 import { isOwn, queueHash } from './files.js';
+import { inCut, mineHeight, mineIn, mineOf, mineText, placeMine, squareTo } from './mine.js';
+import { crosses } from './area.js';
 import { GL_ROWS, JOB, laserOn } from './layout.js';
 
 // ---------- Click: what is there; Measure: the distance between two points ----------
@@ -50,11 +52,11 @@ function factsOf(b, p) {
   if (b.use) add(b.use === 'residential' ? 'Mostly homes, from satellite data' : 'Mostly not homes, from satellite data');
   if (t.start_date) add('Built in ' + t.start_date);
   if (isOwn(b)) add('The outline is from your file'); else if (t['overture:source'] && !/openstreetmap/i.test(t['overture:source'])) add('The outline was traced from a satellite picture');
-  add(`The ground is ${m1(ATTerrain.at(M.T, p.x, p.y))} m and the roof ${m1(b.z0 + h)} m above the sea`);
+  add(`The ground is ${m1(ATTerrain.at(M.T, p.x, p.y))} m and the roof ${m1(b.z1)} m above the sea`);
   add(mapAt($('mapOn').value, p.x, p.y));
   return f.map(x => `<li>${escH(x)}</li>`).join('');
 }
-const kindLine = b => { const n = nameOf(b), k = kindOf(b); return n && k !== 'Building' ? k : n ? 'Building' : 'No name in the maps'; };
+const kindLine = b => { const n = nameOf(b), k = kindOf(b); return b.mine ? (b.mine === 'z' ? 'The mass from Zoning' : 'The building you drew') : n && k !== 'Building' ? k : n ? 'Building' : 'No name in the maps'; };
 export function infoAt(p) {   // p: a point in the model (z scaled by the exaggeration)
   const x = p.x, y = p.y, b = M.buildings.find(m => !m.bridge && ATFabric.inside([x, y], m.outer));
   if (b) return cardHtml(b, p);
@@ -62,7 +64,7 @@ export function infoAt(p) {   // p: a point in the model (z scaled by the exagge
   const s = Math.tan(M.A.slope[k] * rad), as = M.A.aspect[k], g = ATTerrain.at(M.T, x, y), mv = mapAt($('mapOn').value, x, y), wet = M.sea && M.sea[k];
   return (wet ? `<b>The sea</b>${g < -0.5 ? `<br>About ${m1(-g)} m deep` : ''}` : `<b>Ground, ${g.toFixed(1)} m above the sea</b><br>Slope ${Math.round(s * 100)} % (${M.A.slope[k].toFixed(0)}°)${as >= 0 && s >= 0.03 ? ', facing ' + compass8(as) : ''}`) + (mv ? '<br>' + escH(mv) : '');
 }
-const heightSource = b => b.edited ? `You changed this height. It was ${m1(b.h0 || 0)} m.` : b.est === '3dbag' ? `The height${b.lod2 ? ' and the roof shape' : ''} come${b.lod2 ? '' : 's'} from 3DBAG, measured from the air${b.bag.year ? ' in ' + b.bag.year : ''}.` : b.known ? (isOwn(b) ? 'The height comes from your file.' : 'The height comes from OpenStreetMap.') : b.est === 'wikidata' ? 'The height comes from Wikidata.' : b.est === 'landmark rule' ? 'The height is a guess, from the kind of landmark.' : b.est === 'ghsl' ? 'The height is an estimate from satellite data, an average over 90 m.' : b.est === 'ghsl-c' ? `The height is an estimate from satellite data (${b.band}).` : 'The height is a guess, from the kind of building.';
+const heightSource = b => b.mine ? (b.mine === 'z' ? 'The height comes from Zoning. This is only a first check, so always check the zoning certificate.' : 'You gave this height.') : b.edited ? `You changed this height. It was ${m1(b.h0 || 0)} m.` : b.est === '3dbag' ? `The height${b.lod2 ? ' and the roof shape' : ''} come${b.lod2 ? '' : 's'} from 3DBAG, measured from the air${b.bag.year ? ' in ' + b.bag.year : ''}.` : b.known ? (isOwn(b) ? 'The height comes from your file.' : 'The height comes from OpenStreetMap.') : b.est === 'wikidata' ? 'The height comes from Wikidata.' : b.est === 'landmark rule' ? 'The height is a guess, from the kind of landmark.' : b.est === 'ghsl' ? 'The height is an estimate from satellite data, an average over 90 m.' : b.est === 'ghsl-c' ? `The height is an estimate from satellite data (${b.band}).` : 'The height is a guess, from the kind of building.';
 export const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function pin(p, col = 0xc8553d) {
   const r = M.half * 0.006, s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
@@ -90,7 +92,7 @@ function card(html, ev) {
 }
 let measuring = false, mA = null, clickT = 0;
 $('measureBtn').addEventListener('click', () => {
-  measuring = !measuring; mA = null; clearPins(); select(null);
+  stopLine(); measuring = !measuring; mA = null; clearPins(); select(null);
   $('measureBtn').classList.toggle('on', measuring); stage.classList.toggle('measuring', measuring); if (measuring) msg(phone() ? 'Tap two points on the model.' : 'Click two points on the model.', phone() ? '' : 'The distance, the height difference and the slope between them will be shown.', { ic: 'meas', id: 'measure' }); else clearMsg('measure');
   requestRender();
 });
@@ -100,9 +102,10 @@ let down = null;
 stage.addEventListener('pointerdown', e => { down = e.isPrimary && e.button === 0 && e.target === renderer.domElement ? [e.clientX, e.clientY] : null; }, true);   // a second finger: no tap
 stage.addEventListener('pointerup', e => {
   if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > (e.pointerType === 'touch' ? 8 : 4)) return;
-  const n = !picking && !measuring && nameAt(e); clearTimeout(clickT);
+  const n = !picking && !measuring && !lining && nameAt(e); clearTimeout(clickT);
   if (n && houseOf(n.p)) { const b = houseOf(n.p), [x, y] = spotOf(n.p); clickT = setTimeout(() => { const at = new THREE.Vector3(x, y, 0); open(b, at, e); }, 260); return; }
   const p = hitAt(e);
+  if (lining) { if (p) linePoint(p); requestRender(); return; }
   if (picking) { if (p) togglePrint(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); return; }
   if (!p) { if (!measuring) select(null); return; }
   if (measuring) {
@@ -124,9 +127,10 @@ stage.addEventListener('pointerup', e => {
   }, 260);
 });
 function open(b, p, e) { if (!selectable(b)) return; select(b, p); card(cardHtml(b, p), e); editUi(); }
-renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); select(null); }, { capture: true });
+renderer.domElement.addEventListener('dblclick', () => { clearTimeout(clickT); if (lining && lining.pts) return closeOutline(); select(null); }, { capture: true });
 addEventListener('keydown', e => {
-  if (e.key === 'Escape') { select(null); if (measuring) $('measureBtn').click(); if (picking) pickMode(false, true); }
+  if (e.key === 'Enter' && lining && lining.pts && !e.target.closest('input,button')) return closeOutline();
+  if (e.key === 'Escape') { if (lining) return stopLine(); select(null); if (measuring) $('measureBtn').click(); if (picking) pickMode(false, true); }
 });
 
 // ---------- Building heights by hand: click a building, drag its arrow or type metres or floors ----------
@@ -206,7 +210,7 @@ export function placeArrow() {
 // After an edit: the buildings again, the outline; light: while dragging (the rest when it ends).
 function edited(light = false) {
   if (!M) return;
-  applyEdits();
+  applyEdits(); if (light) mineLook();
   if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); edges(); if (!light) nameHouses(); }
   selOutline();
   if (!light) {
@@ -218,26 +222,27 @@ function edited(light = false) {
   editUi(); requestRender();
 }
 // Every change of a height is one step that Undo takes back, whatever is selected by then.
-const putAll = list => { ED.h = new Map(list); edited(); };
+const state = () => ({ h: [...ED.h], mine: $('mine').value });
+const putAll = s => { ED.h = new Map(s.h); if ($('mine').value !== s.mine) { select(null); $('mine').value = s.mine; if (placeMine()) againTrees(); } edited(); };
 function stepped(was, b) {
-  const now = [...ED.h]; if (JSON.stringify(was) === JSON.stringify(now)) return;
+  const now = state(); if (JSON.stringify(was) === JSON.stringify(now)) return;
   const back = list => () => { putAll(list); if (b && SEL !== b) { const c = M.buildings.find(x => x.gid === b.gid); if (c) msg(`${titleOf(c)} is ${m1(c.height)} m high again.`, '', { ic: 'undo', id: 'height' }); } };
   step(back(was), back(now)); editUi(); syncSoon();
 }
-export function setHeight(b, h, push = true) {   // push: a step of its own; false while the arrow is dragged
+export function setHeight(b, h, push = true, floors = 0) {   // push: a step of its own; false while the arrow is dragged
   if (!editable(b) || !Number.isFinite(h)) return;
-  h = Math.round(Math.min(400, Math.max(1, h)) * 10) / 10; const was = [...ED.h];
-  if (b.h0 != null && Math.abs(h - b.h0) < 0.06) ED.h.delete(b.gid); else ED.h.set(b.gid, h);
-  if (JSON.stringify(was) === JSON.stringify([...ED.h])) return editUi();   // no change (Enter, then the field's own change)
+  h = Math.round(Math.min(400, Math.max(1, h)) * 10) / 10; const was = state();
+  if (b.mine) mineHeight(h, floorH(), floors); else if (b.h0 != null && Math.abs(h - b.h0) < 0.06) ED.h.delete(b.gid); else ED.h.set(b.gid, h);
+  if (JSON.stringify(was) === JSON.stringify(state())) return editUi();   // no change (Enter, then the field's own change)
   edited(!push); if (push) stepped(was, b);
 }
 export const undoEdit = undo;
-function resetEdit(b) { if (!b || !ED.h.has(b.gid)) return; const was = [...ED.h]; ED.h.delete(b.gid); edited(); stepped(was, b); }
-export function resetEdits() { if (!ED.h.size) return; const was = [...ED.h]; ED.h.clear(); edited(); stepped(was); }
+function resetEdit(b) { if (!b || !ED.h.has(b.gid)) return; const was = state(); ED.h.delete(b.gid); edited(); stepped(was, b); }
+export function resetEdits() { if (!ED.h.size) return; const was = state(); ED.h.clear(); edited(); stepped(was); }
 $('vInfo').addEventListener('change', e => {
   if (!SEL) return;
   if (e.target.id === 'beM') setHeight(SEL, +e.target.value);
-  if (e.target.id === 'beF') setHeight(SEL, Math.round(+e.target.value) * floorH());
+  if (e.target.id === 'beF') setHeight(SEL, Math.round(+e.target.value) * floorH(), true, Math.round(+e.target.value));
   e.target.blur(); editUi();
 });
 $('vInfo').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.dispatchEvent(new Event('change', { bubbles: true })); if (e.key !== 'Escape') e.stopPropagation(); });
@@ -250,14 +255,14 @@ $('bArrow').addEventListener('pointerdown', e => {
   if (!SEL || e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
   const a = $('bArrow'), b = SEL, r = renderer.domElement, p0 = roofPoint(b), s0 = p0.clone().project(camera), s1 = p0.clone().add(new THREE.Vector3(0, 0, 1)).project(camera);
-  const ppm = Math.max(2, Math.abs(s1.y - s0.y) / 2 * r.clientHeight), h0 = b.height || b.z1 - b.z0, y0 = e.clientY, was = [...ED.h];
+  const ppm = Math.max(2, Math.abs(s1.y - s0.y) / 2 * r.clientHeight), h0 = b.height || b.z1 - b.z0, y0 = e.clientY, was = state();
   let moved = false;
   a.setPointerCapture(e.pointerId); a.classList.add('on');
   const move = ev => {
     const h = Math.round(Math.max(1, h0 + (y0 - ev.clientY) / ppm) * 2) / 2;   // half metres while dragging
     if (!moved && Math.abs(ev.clientY - y0) < 2) return;
     moved = true;
-    if (h !== ED.h.get(b.gid)) setHeight(b, h, false);
+    if (h !== b.height) setHeight(b, h, false);
   };
   const up = () => { a.removeEventListener('pointermove', move); a.removeEventListener('pointerup', up); a.removeEventListener('pointercancel', up); a.classList.remove('on'); if (moved) { edited(); stepped(was, b); } };
   a.addEventListener('pointermove', move); a.addEventListener('pointerup', up); a.addEventListener('pointercancel', up);
@@ -267,32 +272,71 @@ $('secPos').addEventListener('input', () => { section(); requestRender(); });
 // Cut the model with a vertical plane and close the cut with a section face (ground and buildings).
 export function section() {
   if (!M) return;
-  const ns = segVal('secDir') !== 'ew', half = M.half, c = +$('secPos').value * half * 0.98, vx = VX(), T = M.T, st = sty();
-  // Keep the part behind the cut as seen from the camera (north of an E–W line for the N–S view direction, etc.).
-  if (ns) { clip.normal.set(0, 1, 0); clip.constant = -c; } else { clip.normal.set(1, 0, 0); clip.constant = -c; }
+  const F = cutFrame(), { a, t, q } = F, vx = VX(), T = M.T, st = sty(), far = 4 * M.half + F.u1;
+  clip.normal.set(q[0], q[1], 0); clip.constant = -(a[0] * q[0] + a[1] * q[1]);   // what lies behind the cut stays
   disposeGroup(parts.cut);
-  const P = [], zb = -M.plinth, n = 400;
-  for (const [q0, q1] of cutLine(ns ? [[-half, c], [half, c]] : [[c, -half], [c, half]])) for (let i = 0; i < n; i++) {   // the pieces inside the area
+  const P = [], zb = -M.plinth, n = 400;   // the whole plane is closed, also beside the ends of a drawn line
+  for (const [q0, q1] of onModel(F.at(-far, 0), F.at(far, 0))) for (let i = 0; i < n; i++) {   // the pieces inside the area
     const on = k => [q0[0] + (q1[0] - q0[0]) * k / n, q0[1] + (q1[1] - q0[1]) * k / n], pa = on(i), pb = on(i + 1);
     const za = (ATTerrain.at(T, pa[0], pa[1]) - M.zRef) * vx, zb2 = (ATTerrain.at(T, pb[0], pb[1]) - M.zRef) * vx;
     P.push(pa[0], pa[1], zb, pb[0], pb[1], zb, pb[0], pb[1], zb2, pa[0], pa[1], zb, pb[0], pb[1], zb2, pa[0], pa[1], za);
   }
   // Buildings: the cut line through each footprint gives intervals; each interval is a rectangle from base to roof.
   M.buildings.forEach(b => {
-    const xs = [];
-    [b.outer, ...b.holes].forEach(r => r.forEach((p, i) => {
-      const q = r[(i + 1) % r.length], u = ns ? 1 : 0, v = ns ? 0 : 1;   // u: coordinate fixed by the cut
-      if ((p[u] > c) !== (q[u] > c)) xs.push(p[v] + (c - p[u]) / (q[u] - p[u]) * (q[v] - p[v]));
-    }));
-    xs.sort((m, k) => m - k);
     const { foot: z0, top: z1 } = levelsOf(b, vx);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const A = ns ? [xs[k], c] : [c, xs[k]], B = ns ? [xs[k + 1], c] : [c, xs[k + 1]];
-      P.push(A[0], A[1], z0, B[0], B[1], z0, B[0], B[1], z1, A[0], A[1], z0, B[0], B[1], z1, A[0], A[1], z1);
-    }
+    spans(b, F).forEach(([l, r]) => { const A = F.at(l, 0), B = F.at(r, 0); P.push(A[0], A[1], z0, B[0], B[1], z0, B[0], B[1], z1, A[0], A[1], z0, B[0], B[1], z1, A[0], A[1], z1); });
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  const off = ns ? [0, 0.02, 0] : [0.02, 0, 0];
   const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: isDark() ? 0xd8d3c8 : st.section, side: THREE.DoubleSide }));
-  mesh.position.set(...off); parts.cut.add(mesh);
+  mesh.position.set(q[0] * 0.02, q[1] * 0.02, 0); parts.cut.add(mesh);
+  if (F.free) lineOnGround(F);
 }
+// The drawn line on the ground, with a pin at each end; A stands on the left.
+function lineOnGround(F) {
+  const n = 120, p = Array.from({ length: n + 1 }, (_, i) => { const [x, y] = F.at(F.u1 * i / n, 0); return new THREE.Vector3(x, y, (ATTerrain.at(M.T, x, y) - M.zRef) * VX()); });
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(p), new THREE.LineBasicMaterial({ color: 0xc8553d, depthTest: false })); l.renderOrder = 11; parts.cut.add(l);
+  [p[0], p[n]].forEach(at => { const s = pin(at); s.removeFromParent(); parts.cut.add(s); });
+}
+// Drawing the line of the cut: the view turns to the plan, and two clicks give the start and the end.
+export let lining = null;
+export function drawCut() {
+  if (!M) return; if (measuring) $('measureBtn').click(); select(null); clearPins(); lining = {}; setView('plan'); stage.classList.add('measuring');
+  msg(phone() ? 'Tap where the section starts.' : 'Click where the section starts.', phone() ? '' : 'Then click where it ends. You will look to the left of this line.', { ic: 'layers', id: 'line' }); requestRender();
+}
+function linePoint(p) {
+  if (lining.pts) return corner(p);
+  if (!lining.a) { lining.a = p.clone(); pin(p); clearMsg('line'); note(p, phone() ? 'Now tap where the section ends.' : 'Now click where the section ends.'); return; }
+  const a = lining.a, h = M.half, at = v => Math.max(-h, Math.min(h, v)).toFixed(1); if (Math.hypot(p.x - a.x, p.y - a.y) < SHORTEST) { note(p, `The line has to be at least ${SHORTEST} m long.`); return; }
+  $('secPos').value = 0; $('secFlip').value = ''; $('secLine').value = [a.x, a.y, p.x, p.y].map(at).join(); endLine(); setView('section'); $('secLine').dispatchEvent(new Event('change', { bubbles: true })); syncSoon();
+}
+const endLine = () => { lining = null; clearPins(); clearMsg('line'); $('vInfo').hidden = true; stage.classList.remove('measuring'); };
+// Another button or Esc: back to the line there was, or to the cut from west to east. to: the view that comes is another one.
+export function stopLine(to) { if (!lining) return; const own = lining.pts && lining.from; endLine(); if (own) { if (!to) setView(own); syncSoon(); return; } if (segVal('secDir') === 'line' && !lineOf()) document.querySelectorAll('#secDir button').forEach(b => b.classList.toggle('on', b.dataset.v === 'ns')); if (!to) setView('section'); syncSoon(); }
+// Another place was built: the line belongs to the old one.
+export function forgetLine() { stopLine(true); $('secLine').value = ''; $('secFlip').value = ''; if (segVal('secDir') === 'line') document.querySelectorAll('#secDir button').forEach(b => b.classList.toggle('on', b.dataset.v === 'ns')); }
+$('secFlipGo').addEventListener('click', () => { $('secFlip').value = $('secFlip').value ? '' : '1'; setView('section'); $('secFlip').dispatchEvent(new Event('change', { bubbles: true })); });
+// ---------- Your own building: its corners are clicked in the plan, one after the other ----------
+export function drawMine() {
+  if (!M) return; if (measuring) $('measureBtn').click(); stopLine(true); select(null); clearPins(); const v = segVal('view'); lining = { pts: [], from: ['persp', 'iso'].includes(v) ? v : 'persp' }; setView('plan'); stage.classList.add('measuring');
+  msg(phone() ? 'Tap the corners of your building.' : 'Click the corners of your building.', 'Go around it, one corner after the other. Corners that are almost square become square.', { ic: 'layers', id: 'line' }); requestRender();
+}
+function corner(p) {
+  const L = lining.pts, xy = squareTo(L, [p.x, p.y]), px = q => { const s = new THREE.Vector3(q[0], q[1], p.z).project(camera); return [s.x * stage.clientWidth / 2, s.y * stage.clientHeight / 2]; }, close = q => { const a = px(q), b = px([p.x, p.y]); return Math.hypot(a[0] - b[0], a[1] - b[1]) < (phone() ? 22 : 12); };
+  if (L.length > 2 && close(L[0])) return closeOutline(); if (L.length && close(L[L.length - 1])) return;
+  if (Math.abs(xy[0]) > M.half || Math.abs(xy[1]) > M.half || !inCut(...xy)) return note(p, 'This corner is outside the area.');
+  L.push(xy); if (L.length < 3) clearMsg('line'); clearPins(); const V = L.map(([x, y]) => new THREE.Vector3(x, y, (ATTerrain.at(M.T, x, y) - M.zRef) * VX() + 60)); V.forEach(v => pin(v));
+  if (V.length > 1) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(V.length > 2 ? [...V, V[0]] : V), new THREE.LineBasicMaterial({ color: 0xc8553d, depthTest: false })); l.renderOrder = 12; pinLayer.add(l); }
+  const n = L.length, side = n > 1 ? m1(Math.hypot(xy[0] - L[n - 2][0], xy[1] - L[n - 2][1])) + ' m' : '';
+  note(V[n - 1], `${side ? `<b>${side}</b><br>` : ''}Now ${phone() ? 'tap' : 'click'} the next corner.`);
+  if (n === 3) msg('Is the outline complete?', phone() ? 'Tap the first corner again, or press this button.' : 'Click the first corner again, or press this button.', { ic: 'layers', id: 'line', links: [['Finish the outline', closeOutline]] });
+}
+function closeOutline() {
+  const L = lining && lining.pts; if (!L || L.length < 3) return;
+  if (crosses(L) || Math.abs(ATTerrain.signedArea(L)) < 4) { lining.pts = []; clearPins(); $('vInfo').hidden = true; msg('This outline crosses itself.', 'Please go around the building again, one corner after the other.', { warn: 1, id: 'line' }); return; }
+  const Lc = ATUtm.local(M.site), to = lining.from, old = mineOf(), h = old && old.from === 'd' ? old.h : 4 * floorH(); endLine(); setView(to);
+  setMine(mineText({ h, n: Math.max(1, Math.round(h / floorH())), from: 'd', polys: [{ outer: L.map(q => { const g = Lc.ll(q[0], q[1]); return [g.lat, g.lng]; }), holes: [] }] }));
+  const b = mineIn()[0], r = stage.getBoundingClientRect(); if (!b) return; const c = ATTerrain.interiorPoint(b.outer) || b.outer[0];
+  open(b, new THREE.Vector3(c[0], c[1], 0), { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); if (!phone()) $('beM').select();
+}
+// Your building anew, or none (''): one step that Undo takes back.
+export function setMine(v) { const was = state(); if (was.mine === v) return; select(null); $('mine').value = v; if (placeMine()) againTrees(); edited(); stepped(was); $('mine').dispatchEvent(new Event('change', { bubbles: true })); syncSoon(); }

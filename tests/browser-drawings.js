@@ -1,30 +1,7 @@
-// Browser checks: Site Section, Urban Analysis. The list of parts is in browser.js.
-const { box, F, fs, LL, lng0, mLng, ok, page, path, runBtn } = require('./browser-shared.js');
+// Browser checks: Urban Analysis. The list of parts is in browser.js.
+const { box, F, LL, ok, page, path, runBtn } = require('./browser-shared.js');
 
 module.exports = async browser => {
-  // 2. Site Section: a 580 m line through 14 buildings cuts all 14 (buildings near B were dropped before),
-  //    and the ground does not ride over the roofs (the elevation model includes +12 m building bumps).
-  {
-    const sc = { elements: [] };
-    for (let i = 0; i < 14; i++) { const x = -270 + i * 40; sc.elements.push({ type: 'way', id: 100 + i, tags: { building: 'yes', 'building:levels': String(2 + (i % 5)) }, geometry: box(x, -10, x + 22, 10) }); }
-    sc.elements.push({ type: 'way', id: 5, tags: { highway: 'secondary', name: 'Test Caddesi', width: '12' }, geometry: [[-235, -80], [-235, 80]].map(LL) });
-    const elev = url => { const u = new URL(url), la = u.searchParams.get('latitude').split(','), lo = u.searchParams.get('longitude').split(',').map(Number);
-      return { elevation: la.map((_, i) => { const x = (lo[i] - lng0) / mLng, inB = ((x + 270) % 40 + 40) % 40 < 22 && x > -270 && x < 290; return +(20 + x * 0.03 + (inB ? 12 : 0)).toFixed(1); }) }; };
-    const p = await page(browser, 'tools/site-section/index.html', { osm: sc, elev });
-    await p.click('#draw');
-    const mb = await (await p.$('#map')).boundingBox(), cx = mb.x + mb.width / 2, cy = mb.y + mb.height / 2;
-    const mpp = await p.evaluate(() => 40075016.686 * Math.cos(41 * Math.PI / 180) / Math.pow(2, 17 + 8));
-    await p.mouse.click(cx - 290 / mpp, cy); await p.mouse.click(cx + 290 / mpp, cy);
-    await runBtn(p);
-    const st = await p.textContent('#status'), stats = await p.$$eval('.stat', x => x.map(e => e.innerText.replace(/\s+/g, ' ')).join(' | '));
-    ok(/14 building cuts/.test(st), 'Site Section cuts all 14 buildings on a long line: ' + st.trim());
-    ok(/H\/W at Test Caddesi/.test(stats), 'Site Section measures H/W at the street it crosses');
-    const lv = parseFloat((stats.match(/([\d.]+) m Level difference/) || [])[1]);
-    ok(lv > 14 && lv < 20, `Site Section ground follows streets, not roofs (level difference ${lv} m, slope alone 17.4 m)`);
-    ok(!p.errs.length, 'Site Section no errors');
-    await p.context().close();
-  }
-
   // 5. Urban Analysis: printing all the sheets keeps clip ids unique (clipping failed when they clashed);
   //    the sea is drawn from the coastline (it was missing on coastal sheets); civic buildings count as landmarks.
   {

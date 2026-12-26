@@ -44,10 +44,10 @@ const S = [
     nightly: false },   // a few queries a day per connection: the shared check server is refused (403)
 
   // ---------- Building heights and people ----------
-  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'site-section', 'site-sheet', 'sun-study'],
+  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet'],
     credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
-  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'site-section', 'site-sheet', 'sun-study', 'zoning'],
+  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet', 'zoning'],
     credit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
   { id: 'ghsl-s', name: 'GHSL GHS-BUILT-S (10 m built-up surface, to check the building outlines)', licence: 'CC BY 4.0', tools: ['site-model'],
@@ -71,9 +71,9 @@ const S = [
     probe: { url: 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=nearcoord%3A5km%2C39.925%2C32.837%20%22architectural%20competition%22&srlimit=1&format=json&origin=*' } },
 
   // ---------- Ground and sea floor ----------
-  { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'site-section', 'urban-map'],
+  { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'urban-map'],
     probe: { url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', tile: 12 } },
-  { id: 'aws-terrain', name: 'AWS Terrain Tiles', licence: 'open, per source (Mapzen)', tools: ['site-model', 'site-section'],
+  { id: 'aws-terrain', name: 'AWS Terrain Tiles', licence: 'open, per source (Mapzen)', tools: ['site-model'],
     probe: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', tile: 12 } },
   { id: 'gem15', name: 'GEM-15 bare-ground model (15 m)', licence: 'CC BY 4.0', tools: ['site-model', 'urban-map'],
     credit: 'GEM-15 DTM, CC BY 4.0. This dataset is produced by Google',
@@ -81,8 +81,6 @@ const S = [
   { id: 'gedtm30', name: 'GEDTM30 v1.2 bare-ground model (30 m, OpenGeoHub)', licence: 'CC BY 4.0', tools: ['site-model', 'urban-map'],
     credit: 'GEDTM30 v1.2, OpenGeoHub (CC BY 4.0)',
     probe: { url: 'https://s3.opengeohub.org/global/dtm/v1.2/gedtm_rf_m_30m_s_20060101_20151231_go_epsg.4326.3855_v1.2.tif', range: true } },
-  { id: 'om-elevation', name: 'Open-Meteo elevation', licence: 'CC BY 4.0', tools: ['site-section', 'sun-study'],
-    probe: { url: 'https://api.open-meteo.com/v1/elevation?latitude={lat}&longitude={lng}' } },
   { id: 'emodnet', name: 'EMODnet Bathymetry WCS', licence: 'CC BY 4.0', tools: ['site-model'],
     probe: { url: 'https://ows.emodnet-bathymetry.eu/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=emodnet__mean&format=image/tiff&subset=Lat(40.98,40.99)&subset=Long(29.02,29.03)' } },
 
@@ -120,7 +118,7 @@ const S = [
     probe: { url: 'https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/master/geojson/gem_active_faults_harmonized.geojson', range: true } },
 
   // ---------- Libraries and page services ----------
-  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'sun-study', 'zoning'],
+  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'zoning'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', range: true } },
   { id: 'lib-leaflet', name: 'Leaflet (jsDelivr)', licence: 'BSD-2-Clause', tools: ['all'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', range: true, cors: false } },

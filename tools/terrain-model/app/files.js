@@ -180,18 +180,18 @@ function unread(f, err) { console.error(err); msg(`${f.name} could not be read.`
 // ---------- Work that would be lost: changed heights, picked buildings, your files, a drawn area ----------
 // The page asks before it is closed while there is some that is in no saved project and in no copied link. A parcel is
 // not lost: the browser keeps it for all the tools.
-const workSig = () => JSON.stringify([[...ED.h], [...PRINT], OWN && OWN.name, UNDER && UNDER.name, REF && REF.name, AREA && AREA.t === 'poly' ? encode(AREA) : '']);
+const workSig = () => JSON.stringify([[...ED.h], [...PRINT], OWN && OWN.name, UNDER && UNDER.name, REF && REF.name, AREA && AREA.t === 'poly' ? encode(AREA) : '', $('mine').value]);
 let safe = workSig();
 export const saved = () => { safe = workSig(); };
 export const unsaved = () => workSig() !== safe && workSig() !== NOTHING;
-const NOTHING = JSON.stringify([[], [], null, null, null, '']);
+const NOTHING = JSON.stringify([[], [], null, null, null, '', '']);
 addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'under', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xVx', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pWhat', 'pNames', 'secN', 'secPlan', 'pFile', 'pPaper', 'pOrient', 'pOwn', 'pScale',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xVx', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pWhat', 'pNames', 'secN', 'secPlan', 'secLine', 'secFlip', 'secDeep', 'secDims', 'mine', 'sunOn', 'pFile', 'pPaper', 'pOrient', 'pOwn', 'pScale',
   'lThinB', 'lThinW', 'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lMarks', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'secKind', 'sunDay', 'dlTab'];
