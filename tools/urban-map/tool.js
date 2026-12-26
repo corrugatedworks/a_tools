@@ -41,16 +41,18 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click()
 const TABS = document.querySelectorAll('#tabs button');
 TABS.forEach(b => b.onclick = () => { if (!b.disabled) showTab(b.dataset.t); });
 $('back').onclick = () => showTab('map');
+// Two sheets reach further than the area: each loads its own data when it is opened, and has its own scale.
+const OWN = { walk: [walkReady, getWalk], growth: [growReady, getGrowth] };
 function showTab(t) {
   if (t !== 'map' && !data) return;
-  if (t === 'walk' && !walkReady()) { getWalk().then(ok => { if (ok) showTab('walk'); else if (tab === 'walk' && !walkReady()) showTab('transport'); }); return; }
+  if (OWN[t] && !OWN[t][0]()) { OWN[t][1]().then(ok => { if (ok) showTab(t); else if (tab === t && !OWN[t][0]()) showTab('transport'); }); return; }
   const from = tab; tab = t;
   TABS.forEach(x => { x.classList.toggle('on', x.dataset.t === t); if (x.dataset.t === t) x.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   $('um').dataset.step = t === 'map' ? 'area' : 'sheet'; $('map').hidden = t !== 'map'; $('sheet').hidden = t === 'map';
   if ((from === 'map') !== (t === 'map')) { low(true); pickScale(); }
   if (t === 'map') { map.invalidateSize(); showArea(from !== 'map'); return; }
   $('sheet').classList.remove('big'); $('sheet').innerHTML = `<div class="um-page" style="--ar:${(PAGE.w / PAGE.h).toFixed(4)}">${sheetSvg(t)}</div>`; panelNumbers(t);
-  $('walkGroup').hidden = t !== 'walk'; $('walkBy').hidden = !inTR(data.o); $('walkTime').hidden = walkBy() !== 'time'; $('scaleGroup').hidden = t === 'walk' || t === 'atlas';
+  $('walkGroup').hidden = t !== 'walk'; $('walkBy').hidden = !inTR(data.o); $('walkTime').hidden = walkBy() !== 'time'; $('scaleGroup').hidden = !!OWN[t] || t === 'atlas';
   $('fgGroup').hidden = t !== 'figure' && t !== 'atlas'; $('shadeL').hidden = !/open|landmarks|atlas/.test(t); $('namesL').hidden = !/transport|landmarks/.test(t);
   if (location.hash.slice(1) !== t) history.replaceState(null, '', '#' + t);
 }
@@ -62,7 +64,7 @@ $('sheet').addEventListener('click', e => {
 function panelNumbers(kind) {
   const st = STYLES[style], { groups, notes } = rowsOf(kind); let n = 0;
   const pic = sw => { if (!sw) return ''; const P = 'sw' + (++clipN) + '-'; return `<svg viewBox="-0.1 -0.1 6.2 3.8" aria-hidden="true">${has() && sw.box ? `<defs>${patterns(P, st.ink)}</defs>` : ''}${sign(sw, 0, 0, P)}</svg>`; };
-  $('rcTitle').textContent = TITLES[kind]; $('rcMeta').textContent = `${siteName() || 'The site'}, ${kind === 'walk' ? 'from the middle of the area' : areaText(data.area)}`;
+  $('rcTitle').textContent = TITLES[kind]; $('rcMeta').textContent = `${siteName() || 'The site'}, ${kind === 'walk' ? 'from the middle of the area' : kind === 'growth' ? `${fmt(grown.R / 500, 1).replace('.0', '')} × ${fmt(grown.R / 500, 1).replace('.0', '')} km around the middle of the area` : areaText(data.area)}`;
   $('cnt').innerHTML = groups.map(g => `<table class="um-group"><tr><th>${esc(g.head)}</th>${g.unit ? `<th>${esc(g.unit)}</th>` : ''}</tr>${g.rows.map(r => `<tr><td${r.val == null ? ' colspan="2"' : ''}>${pic(r.sw)}${r.wd ? `<a href="https://www.wikidata.org/wiki/${esc(r.wd)}" target="_blank" rel="noopener">${esc(r.label)}</a>` : esc(r.label)}</td>${r.val == null ? '' : `<td>${esc(r.val)}</td>`}</tr>`).join('')}</table>`).join('')
     + (notes.length ? `<ul class="um-notes">${notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
 }
@@ -84,7 +86,7 @@ const summary = more => { const N = data.N, n = N.stops.reduce((a, r) => a + r.c
 // with its data: not by itself, so that a sheet does not change while it is being read or printed.
 function note(html, btn) { const n = $('osmNote'); n.hidden = !html; n.innerHTML = html || ''; if (btn) { const b = document.createElement('button'); b.className = 'btn'; b.id = 'osmUpdate'; b.style.marginTop = '8px'; b.textContent = 'Update the sheets'; b.onclick = btn; n.append(document.createElement('br'), b); } }
 async function run(_, o = { ...site }, a = structuredClone(AREA)) {
-  if (tab === 'map') pickScale(); let walkNext = false; const { w, h } = paperWindow(a), run0 = ++RUNS, mine = () => run0 === RUNS;
+  if (tab === 'map') pickScale(); let next = ''; const { w, h } = paperWindow(a), run0 = ++RUNS, mine = () => run0 === RUNS;
   $('run').disabled = true; $('status').textContent = ''; note('');
   try {
     await ATools.busyWhile('Making the sheets', async b => {
@@ -104,10 +106,10 @@ async function run(_, o = { ...site }, a = structuredClone(AREA)) {
       data = d; $('status').textContent = summary();
       if (data.fallback && $('osmNote').hidden) note(`<b>OpenStreetMap is busy</b>, so these sheets use ${data.fallback === 'overture' ? 'Overture Maps' : 'OpenFreeMap'}, which has less detail for land use, stops and landmarks. When OpenStreetMap answers, a button here will let you update the sheets.`);
       TABS.forEach(x => { x.disabled = false; }); ATools.track('urban-map/make');
-      const want = tab !== 'map' ? tab : location.hash.slice(1); await pause(); showTab(want === 'atlas' || KINDS.includes(want) ? want : 'landuse'); walkNext = want === 'walk';
+      const want = tab !== 'map' ? tab : location.hash.slice(1); await pause(); showTab(want === 'atlas' || KINDS.includes(want) ? want : 'landuse'); next = OWN[want] ? want : '';
     });
   } catch (e) { if (!e.stopped) { console.warn(e); $('status').textContent = ATools.errorText(e, 'map data'); if (tab !== 'map') ATools.toast($('status').textContent); } }
-  $('run').disabled = false; areaUi(); if (walkNext) showTab('walk');
+  $('run').disabled = false; areaUi(); if (next) showTab(next);
 }
 $('run').onclick = () => run();
 
@@ -121,8 +123,8 @@ $('geo').onclick = () => long('Making the file', async () => ATools.download(bas
 $('toBoard').onclick = async () => { const c = ATSheet.crop(sheetSvg(tab)); await ATSheet.board.add({ title: TITLES[tab], sub: `1:${scaleOf(tab)}`, tool: 'Urban Analysis', site: siteName(), svg: c.svg, aspect: c.aspect }); ATools.toast('Added to the board of the Site Board.'); };
 function printSheets(kinds) { ATSheet.print(kinds.map(k => sheetSvg(k)), [PAGE.w, PAGE.h]); ATools.track('urban-map/print'); }
 $('print1').onclick = () => long('Making the sheet', async () => printSheets([tab]));
-// The walk is loaded for it when it was not opened yet; without it the other sheets are printed.
-$('printAll').onclick = async () => { const w = walkReady() || await getWalk(); long('Making the sheets', async () => printSheets(['atlas', ...KINDS, ...(w ? ['walk'] : [])])); };
+// The walk and the growth are loaded for it when they were not opened yet; without them the other sheets are printed.
+$('printAll').onclick = async () => { const more = []; for (const k of Object.keys(OWN)) if (OWN[k][0]() || await OWN[k][1]()) more.push(k); long('Making the sheets', async () => printSheets(['atlas', ...KINDS, ...more])); };
 
 // ---------- The panel of a phone ----------
 {

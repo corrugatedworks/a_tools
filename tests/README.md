@@ -26,6 +26,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-site-start.js` | Site Model, the first load, landmarks and thin buildings on the laser page, a round area and its print frame, sending a file |
 | `browser-site-laser.js` | Site Model, the laser page in use: water lines in the view, many thin plates, the wait with Cancel; another place after a model |
 | `browser-walk.js` | Urban Analysis, the Walking sheet: the network, the slope, the places, the rule for Türkiye, the files |
+| `browser-growth.js` | Urban Analysis, the Growth sheet: the years from the colours, the outlines, the numbers, the files, a server that fails |
 | `browser-place.js` | What the tools share: the place, the area, the link, a phone; estimated uses |
 | `browser-late.js` | OpenStreetMap busy, Sun Study by hand, Precedents |
 

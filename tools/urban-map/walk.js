@@ -189,7 +189,7 @@ function walkRows() {
 const walkSub = () => (walkBy() === 'time' ? `How far people can walk along the streets from the middle of the area in ${REACH.time.join(', ').replace(/, (\d+)$/, ' and $1')} minutes.` : 'How far services are along the streets from the middle of the area.');
 // The first round scale at which the whole walk fits, and its box on the paper: as much around it as is loaded.
 function walkScale() { const m = 2.06 * walkFar(); return ROUND.find(s => m * 1000 / s <= Math.min(PAGE.A.w, PAGE.A.h) - 4) || 250000; }
-function walkBox() { const A = PAGE.A, sc = walkScale(), w = Math.min(A.w, walk.D.w * 1000 / sc), h = Math.min(A.h, walk.D.h * 1000 / sc); return { x: A.x + (A.w - w) / 2, y: A.y + (A.h - h) / 2, w, h }; }
+function ownBox(D, sc) { const A = PAGE.A, w = Math.min(A.w, D.w * 1000 / sc), h = Math.min(A.h, D.h * 1000 / sc); return { x: A.x + (A.w - w) / 2, y: A.y + (A.h - h) / 2, w, h }; }
 const BANDW = [1.1, 0.75, 0.45];
 function letterSign(st, x, y, t, r) { const c = st.walk[0], ink = dark(c) ? '#ffffff' : st.ink; return `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="${st.paper}" stroke-width="0.3"/><text x="${x}" y="${(+y + r * 0.36).toFixed(2)}" font-size="${(r * 1.1).toFixed(2)}" font-weight="700" fill="${ink}" text-anchor="middle">${t}</text>`; }
 // The walk over the map: add(name of the layer, what it holds, its attributes); X and Y turn metres into mm.

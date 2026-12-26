@@ -55,6 +55,8 @@ const S = [
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-s/r2023a/54009/10m/2018/GHS_BUILT_S_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
   { id: 'ghsl-pop', name: 'GHSL GHS-POP', licence: 'CC BY 4.0', tools: ['urban-map', 'site-model'], credit: 'GHS-POP R2023A (2025), European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
+  { id: 'wsf-evo', name: 'World Settlement Footprint Evolution (DLR)', licence: 'CC BY 4.0', tools: ['urban-map'], credit: 'World Settlement Footprint Evolution 1985–2015, DLR (CC BY 4.0)',
+    probe: { url: 'https://geoservice.dlr.de/eoc/land/wms?service=WMS&version=1.1.1&request=GetMap&layers=WSF_Evolution&styles=&srs=EPSG:4326&format=image/png&width=8&height=8&bbox=29.02,40.98,29.03,40.99' } },
   { id: 'wikidata-sparql', name: 'Wikidata Query Service', licence: 'CC0', tools: ['site-model', 'precedents', 'all'],
     probe: { url: 'https://query.wikidata.org/sparql?format=json&query=ASK%7B%7D' } },
   { id: 'wikidata-geosearch', name: 'Wikidata API (items near a point, and the entity API)', licence: 'CC0', tools: ['site-model'],

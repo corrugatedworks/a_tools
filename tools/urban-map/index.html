@@ -25,7 +25,7 @@
 
     <div class="panel-body" data-show="area">
       <h1>Urban Analysis</h1>
-      <p class="lead">This tool draws maps of land use, transport, open space, landmarks, density, figure-ground and walking distances for the area you choose. You can print each map to scale or save it as a drawing.</p>
+      <p class="lead">This tool draws maps of land use, transport, open space, landmarks, density, figure-ground, walking distances and the growth over the years for the area you choose. You can print each map to scale or save it as a drawing.</p>
       <div class="group" id="gPlace">
         <div class="um-line"><span class="label">Place</span><button type="button" class="um-link" id="change">Change</button></div>
         <b class="um-place" id="placeNow"></b>
@@ -104,6 +104,7 @@
       <button type="button" data-t="density" disabled>Density</button>
       <button type="button" data-t="figure" disabled>Figure-ground</button>
       <button type="button" data-t="walk" disabled>Walking</button>
+      <button type="button" data-t="growth" disabled>Growth</button>
       <button type="button" data-t="atlas" disabled>Atlas</button>
     </div></nav>
     <div id="map"></div>
@@ -124,6 +125,7 @@
 <script src="data.js"></script>
 <script src="numbers.js"></script>
 <script src="walk.js"></script>
+<script src="growth.js"></script>
 <script src="draw.js"></script>
 <script src="tool.js"></script>
 </body>

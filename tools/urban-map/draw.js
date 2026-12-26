@@ -10,7 +10,8 @@ const STYLES = {
       religious: [['#96938b']], civic: [['#55534e']], industrial: [['#cbc8c1']], transport: [['#e4e2dc']], sport: [['#d5dcc6']], unknown: [['#ffffff']],
       bldLight: [['#ffffff']], heritage: [['#e3b5a5']], fig: [[INK]], far: [['#dddbd5']],
       fl1: [['#f4f3ef']], fl2: [['#dddbd5']], fl3: [['#b9b6ae']], fl4: [['#827f78']], fl5: [['#3f3e3a']], flU: [['#ffffff']],
-      water: [['#e2e9ec']], waterOn: [['#d3dfe4']], greenQuiet: [['#f1f3ea']], park: [['#dfe6d1']], play: [['#ecefdf']], wood: [['#cbd7bb']], cemetery: [['#e6e8de']], beach: [['#f5efdf']], square: [['#f3ece0']], tree: [['#a3b388', 0.6]]
+      water: [['#e2e9ec']], waterOn: [['#d3dfe4']], greenQuiet: [['#f1f3ea']], park: [['#dfe6d1']], play: [['#ecefdf']], wood: [['#cbd7bb']], cemetery: [['#e6e8de']], beach: [['#f5efdf']], square: [['#f3ece0']], tree: [['#a3b388', 0.6]],
+      g1: [['#3f3e3a']], g2: [['#a8402a']], g3: [['#e39c86']], g4: [['#f3d5ca']]
     },
     road: { major: INK, secondary: '#55534e', tertiary: '#96938b', local: '', ped: '', foot: '#a8a59d', cycle: '#5f7f8f', rail: INK, tram: '#c8553d', metro: '#c8553d' },
     stop: { bus: '#ffffff', dolmus: '#ffffff', tram: '#ffffff', metro: INK, rail: INK, ferry: '#ffffff' }, mark: '#ffffff', markListed: INK, walk: ['#a8402a', '#dd8a72', '#edbfb0']
@@ -24,7 +25,8 @@ const STYLES = {
       bldLight: [[RISO.b, 0.14]], heritage: [[RISO.p, 1]], fig: [[RISO.b, 1]], far: [[RISO.b, 0.4]],
       fl1: [[RISO.b, 0.14]], fl2: [[RISO.b, 0.34]], fl3: [[RISO.b, 0.6]], fl4: [[RISO.b, 0.9]], fl5: [[RISO.b, 1], [RISO.p, 0.85]], flU: [],
       water: [[RISO.b, 0.12]], waterOn: [[RISO.b, 0.42]], greenQuiet: [[RISO.y, 0.22]], park: [[RISO.y, 0.7], [RISO.b, 0.38]], play: [[RISO.y, 0.85], [RISO.b, 0.2]],
-      wood: [[RISO.y, 0.7], [RISO.b, 0.7]], cemetery: [[RISO.y, 0.3], [RISO.b, 0.3]], beach: [[RISO.y, 0.55]], square: [[RISO.p, 0.18], [RISO.y, 0.3]], tree: [[RISO.b, 0.7]]
+      wood: [[RISO.y, 0.7], [RISO.b, 0.7]], cemetery: [[RISO.y, 0.3], [RISO.b, 0.3]], beach: [[RISO.y, 0.55]], square: [[RISO.p, 0.18], [RISO.y, 0.3]], tree: [[RISO.b, 0.7]],
+      g1: [[RISO.b, 1]], g2: [[RISO.p, 1]], g3: [[RISO.p, 0.4], [RISO.y, 0.5]], g4: [[RISO.y, 0.7]]
     },
     road: { major: RISO.p, secondary: '#ff9dd4', tertiary: RISO.b, local: '', ped: '', foot: RISO.b, cycle: RISO.p, rail: RISO.b, tram: RISO.p, metro: RISO.p },
     stop: { bus: RISO.b, dolmus: RISO.b, tram: RISO.p, metro: RISO.p, rail: RISO.b, ferry: RISO.b }, mark: RISO.b, markListed: RISO.p, walk: ['#0078bf', RISO.p, '#ffb3dd']
@@ -36,7 +38,8 @@ const STYLES = {
       religious: [['@v']], civic: [['#5a5a5a']], industrial: [['#a8a8a8']], transport: [['@vL']], sport: [['#e2e2e2']], unknown: [['#ffffff']],
       bldLight: [['#ffffff']], heritage: [['#111111']], fig: [['#111111']], far: [['@h45']],
       fl1: [['#ffffff']], fl2: [['@hzL']], fl3: [['@h45']], fl4: [['@x']], fl5: [['#111111']], flU: [['#ffffff']],
-      water: [['@hzL']], waterOn: [['@hz']], greenQuiet: [['#ffffff']], park: [['#d0d0d0']], play: [['@vL']], wood: [['@h135']], cemetery: [['@x']], beach: [['#f3f3f3']], square: [['#ffffff']], tree: [['#111111']]
+      water: [['@hzL']], waterOn: [['@hz']], greenQuiet: [['#ffffff']], park: [['#d0d0d0']], play: [['@vL']], wood: [['@h135']], cemetery: [['@x']], beach: [['#f3f3f3']], square: [['#ffffff']], tree: [['#111111']],
+      g1: [['#111111']], g2: [['#707070']], g3: [['#b0b0b0']], g4: [['#dedede']]
     },
     road: { major: '#111111', secondary: '#444444', tertiary: '#888888', local: '', ped: '', foot: '#999999', cycle: '#111111', rail: '#111111', tram: '#111111', metro: '#111111' },
     stop: { bus: '#ffffff', dolmus: '#ffffff', tram: '#ffffff', metro: '#111111', rail: '#111111', ferry: '#ffffff' }, mark: '#ffffff', markListed: '#111111', walk: ['#111111', '#666666', '#aaaaaa']
@@ -77,15 +80,16 @@ const ROADW = {
   footway: [0, 0.3, 'foot'], path: [0, 0.3, 'foot'], steps: [0, 0.3, 'foot'], cycleway: [0, 0.45, 'cycle']
 };
 const ORDER = Object.keys(ROADW).reverse(), dark = c => { const v = i => parseInt(c.slice(i, i + 2), 16); return (v(1) * 3 + v(3) * 6 + v(5)) / 10 < 140; };
-const TITLES = { landuse: 'Land use', transport: 'Transport', open: 'Open space', landmarks: 'Landmarks', density: 'Density', figure: 'Figure-ground', walk: 'Walking distance', atlas: 'Atlas' };
+const TITLES = { landuse: 'Land use', transport: 'Transport', open: 'Open space', landmarks: 'Landmarks', density: 'Density', figure: 'Figure-ground', walk: 'Walking distance', growth: 'Growth over the years', atlas: 'Atlas' };
 const SUBS = { landuse: 'The main use of each building.', transport: 'Streets by class, railways and stops.', open: 'Parks, woods, squares, water and trees.', landmarks: 'Historic, public and religious buildings, squares and parks with a name.', density: 'The number of floors of each building.', figure: 'The buildings and the space between them.', atlas: 'Six maps of the same area. The full legends are on the single sheets.' };
-const NOS = { landuse: '01', transport: '02', open: '03', landmarks: '04', density: '05', figure: '06', walk: '07', atlas: '00' }, KINDS = ['landuse', 'transport', 'open', 'landmarks', 'density', 'figure'];
+const NOS = { landuse: '01', transport: '02', open: '03', landmarks: '04', density: '05', figure: '06', walk: '07', growth: '08', atlas: '00' }, KINDS = ['landuse', 'transport', 'open', 'landmarks', 'density', 'figure'];
 const figVar = () => (document.querySelector('#fgVar button.on') || {}).dataset?.v || 'figure';
 const layer = (id, body, attrs = '') => (body ? `<g id="${esc(id)}" inkscape:groupmode="layer" inkscape:label="${esc(id)}"${attrs ? ' ' + attrs : ''}>${body}</g>\n` : '');
 const lineW = k => (k >= 1.9 ? 0.3 : k >= 0.9 ? 0.24 : k >= 0.45 ? 0.17 : k >= 0.19 ? 0.11 : 0.06);
+const mapOf = kind => (kind === 'walk' ? walk.D : kind === 'growth' ? grown.D : data);
 // The map of a sheet in the box x, y, w × h mm at 1:sc, with the site in its middle. pre: a word before the names of the layers.
 function mapLayer(kind, bx, sc, P, pre = '') {
-  const D = kind === 'walk' ? walk.D : data, st = STYLES[style], k = 1000 / sc, cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2, X = x => (cx + x * k).toFixed(2), Y = y => (cy - y * k).toFixed(2), small = !!pre;
+  const D = mapOf(kind), st = STYLES[style], k = 1000 / sc, cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2, X = x => (cx + x * k).toFixed(2), Y = y => (cy - y * k).toFixed(2), small = !!pre;
   const vw = bx.w / 2 / k, vh = bx.h / 2 / k, seen = q => q[1] > -vw && q[0] < vw && q[3] > -vh && q[2] < vh, fig = kind === 'figure', fv = fig ? figVar() : '', neg = fv === 'inverse', paper = neg ? st.ink : fig ? st.paper : st.ground;
   const path = rs => rs.map(r => 'M' + r.map(p => X(p[0]) + ' ' + Y(p[1])).join('L') + 'Z').join(''), line = l => 'M' + l.map(p => X(p[0]) + ' ' + Y(p[1])).join('L');
   // Outlines one way and holes the other: shapes of one class share a path, and holes are made by winding.
@@ -106,10 +110,11 @@ function mapLayer(kind, bx, sc, P, pre = '') {
   // Ground.
   if (!fig || $('fgGreen').checked) add('Green spaces', paints(byKey(D.green.slice().sort((a, b) => Math.abs(ATFabric.signedArea(b.r[0])) - Math.abs(ATFabric.signedArea(a.r[0]))), x => (open ? greenKey(x.kind) : 'greenQuiet')), open ? hair : ''));
   if (open) add('Squares', paints(byKey(D.squares, () => 'square'), hair));
+  if (kind === 'growth') grown.loops.forEach((l, i) => add('Settled ' + growName(i), paint(path(l), 'g' + (i + 1))));
   if (!fig || $('fgWater').checked) add('Water', paints(byKey(D.water, x => (open && x.t.natural !== 'sea' ? 'waterOn' : 'water')), neg ? '' : `stroke="${st.kerb}" stroke-width="0.12"`));
 
   // Streets: the space between two thin lines, at their true width. On the transport map the classes are lines of their own.
-  const rs = D.roads.filter(r => ROADW[r.k] && r.line.length > 1 && seen(boxOf(r.line))).sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k)), e = Math.max(0.1, lineW(k) * 0.7), wide = r => ROADW[r.k][0] * k;
+  const rs = D.roads.filter(r => ROADW[r.k] && r.line.length > 1 && seen(boxOf(r.line))).sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k)), e = Math.max(0.1, lineW(k) * 0.7), wide = r => Math.max(kind === 'growth' ? 0.5 : 0, ROADW[r.k][0] * k);
   const strokes = (list, c, w, extra = '') => { const g = new Map(); list.forEach(r => { const q = w(r).toFixed(2); g.set(q, (g.get(q) || '') + line(r.line)); }); return [...g].map(([q, d]) => `<path d="${d}" stroke="${c}" stroke-width="${q}"${extra}/>`).join(''); };
   const LINES = 'fill="none" stroke-linecap="round" stroke-linejoin="round"', space = rs.filter(r => wide(r) >= 0.45), thin = rs.filter(r => ROADW[r.k][0] && wide(r) < 0.45);
   if (!fig) {
@@ -135,6 +140,7 @@ function mapLayer(kind, bx, sc, P, pre = '') {
   groups.forEach((d, key) => { houses += fig && fv !== 'figure' ? `<path d="${d}" fill="${neg ? st.paper : '#c6c3bb'}"/>` : paint(d, key.replace('~', ''), edge(key)); });
   add('Buildings', houses);
   if (kind === 'walk') walkLayers(st, add, X, Y, k);
+  if (kind === 'growth') { add('Railways', rails(), LINES); add('Area of the other sheets', [[st.paper, 1.3], [st.ink, 0.5]].map(([c, w]) => `<path d="${path([data.ring])}" stroke="${c}" stroke-width="${w}"/>`).join(''), 'fill="none" stroke-linejoin="round"'); }
   const plot = plotRings();
   if (fig) {
     const own = fv === 'context' && bs.find(b => ATFabric.inside([0, 0], b.r[0])); if (own) add('Building on the site', `<path d="${path(orient(own.r))}" fill="${st.accent}"/>`);
@@ -145,8 +151,8 @@ function mapLayer(kind, bx, sc, P, pre = '') {
 
   // Around the area everything is lighter: the numbers count what is inside the line.
   const win = [[-vw, -vh], [vw, -vh], [vw, vh], [-vw, vh]];
-  if (kind !== 'walk') add('Outside the area', `<path d="${path([win, D.ring])}" fill="${paper}" fill-opacity="0.62" fill-rule="evenodd"/>`);
-  if (kind !== 'walk') add('Edge of the area', `<path d="${path([D.ring])}"/>`, `fill="none" stroke="${neg ? st.paper : st.ink}" stroke-width="${small ? 0.25 : 0.5}" stroke-linejoin="round"`);
+  if (D === data) add('Outside the area', `<path d="${path([win, D.ring])}" fill="${paper}" fill-opacity="0.62" fill-rule="evenodd"/>`);
+  if (D === data) add('Edge of the area', `<path d="${path([D.ring])}"/>`, `fill="none" stroke="${neg ? st.paper : st.ink}" stroke-width="${small ? 0.25 : 0.5}" stroke-linejoin="round"`);
   if (plot.length) add('Your plot', `<path d="${path(plot)}"/>`, `fill="none" stroke="${st.accent}" stroke-width="${small ? 0.3 : 0.6}" stroke-linejoin="round"`);
   if (!small && $('names').checked && (kind === 'transport' || kind === 'landmarks')) add('Street names', streetNames(rs, k, vw, vh, X, Y), `font-size="1.9" fill="${st.ink}" stroke="${paper}" stroke-width="0.7" stroke-linejoin="round" paint-order="stroke" text-anchor="middle"`);
   const z = small ? 0.55 : 1, dot = (p, c, t, r) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${r.toFixed(2)}" fill="${c}" stroke="${dark(c) ? st.paper : st.ink}" stroke-width="${dark(c) ? 0.3 : 0.2}"/>` + (small ? '' : `<text x="${X(p[0])}" y="${(+Y(p[1]) + r * 0.45).toFixed(2)}" font-size="${(r * 1.25).toFixed(2)}" font-weight="700" fill="${dark(c) ? '#ffffff' : st.ink}" text-anchor="middle">${t}</text>`);
@@ -199,20 +205,20 @@ function legend(kind, P) {
     o += text(g.head, 0, y + 3, 2.8, st.ink, ' font-weight="650"') + (g.unit ? text(g.unit, 86, y + 3, 2.2, st.soft, ' text-anchor="end"') : ''); y += 6;
     g.rows.forEach(r => { const v = r.val != null ? cutText(String(r.val), 22) : ''; o += sign(r.sw, 0, y, P) + text(cutText(r.label, v ? 44 - v.length : 48), r.sw ? 8 : 0, y + 2.7, 2.8, st.ink) + (v ? text(v, 86, y + 2.7, kind === 'landmarks' ? 2.3 : 2.8, st.soft, ' text-anchor="end"') : ''); y += 4.7; }); y += 2;
   });
-  if (notes.length) { o += text('Notes on the map', 0, y + 3, 2.8, st.ink, ' font-weight="650"'); y += 6; notes.concat(kind === 'walk' ? [] : 'The numbers are for the area inside the line.').forEach(t => { ATSheet.lines(t, 60).forEach(l => { o += text(l, 0, y + 2.6, 2.6, st.soft); y += 3.6; }); y += 1; }); }
+  if (notes.length) { o += text('Notes on the map', 0, y + 3, 2.8, st.ink, ' font-weight="650"'); y += 6; notes.concat(mapOf(kind) !== data ? [] : 'The numbers are for the area inside the line.').forEach(t => { ATSheet.lines(t, 60).forEach(l => { o += text(l, 0, y + 2.6, 2.6, st.soft); y += 3.6; }); y += 1; }); }
   legend.h = y + 1; return o;
 }
 
 // ---------- Sheets ----------
 const sources = D => `Data © OpenStreetMap contributors (ODbL)${D.fallback ? ' via ' + (D.fallback === 'overture' ? 'Overture Maps (CDLA-P 2.0)' : 'OpenFreeMap') : ''}${D.ghsl || D.N.people ? `; ${[D.ghsl && 'heights GHS-BUILT-H 2018', D.N.people && 'residents GHS-POP 2025'].filter(Boolean).join(' and ')}, EC JRC (CC BY 4.0)` : ''}; downloaded ${D.day}. Things that are not in OpenStreetMap are missing. Made with a_tools.`;
 const walkSources = () => `Streets and places © OpenStreetMap contributors (ODbL)${walk.fallback ? ' via ' + (walk.fallback === 'overture' ? 'Overture Maps (CDLA-P 2.0)' : 'OpenFreeMap') : ''}${walk.src ? `; heights ${walk.src}` : ''}${walk.pop ? '; residents GHS-POP 2025, EC JRC (CC BY 4.0)' : ''}; downloaded ${walk.day}. Places that are not in OpenStreetMap are missing. Made with a_tools.`;
-const scaleOf = kind => (kind === 'atlas' ? atlasScale() : kind === 'walk' ? walkScale() : S);
+const scaleOf = kind => (kind === 'atlas' ? atlasScale() : kind === 'walk' ? walkScale() : kind === 'growth' ? growScale() : S);
 const siteName = () => $('title').value.trim() || data.o.name || '';
 function sheetSvg(kind) {
   const D = data, st = STYLES[style], P = 'um' + (++clipN) + '-', atlas = kind === 'atlas', sc = scaleOf(kind), lg = legend(kind, P + 'L');   // ids unique per render
-  const f = ATSheet.frame({ w: PAGE.w, h: PAGE.h, kicker: 'Urban analysis', title: TITLES[kind], subtitle: kind === 'walk' ? walkSub() : SUBS[kind], site: siteName(), coords: ATSheet.coords(D.o.lat, D.o.lng), scale: sc, scaleBar: { scale: sc }, sheet: NOS[kind], of: '08', sources: kind === 'walk' ? walkSources() : sources(D),
+  const f = ATSheet.frame({ w: PAGE.w, h: PAGE.h, kicker: 'Urban analysis', title: TITLES[kind], subtitle: kind === 'walk' ? walkSub() : kind === 'growth' ? growSub() : SUBS[kind], site: siteName(), coords: ATSheet.coords(D.o.lat, D.o.lng), scale: sc, scaleBar: { scale: sc }, sheet: NOS[kind], of: '09', sources: kind === 'walk' ? walkSources() : kind === 'growth' ? growSources() : sources(D),
     legend: lg, legendW: 88, legendH: legend.h, accent: st.accent, ink: st.ink, paper: st.paper, overlay: true });
-  const v = atlas ? PAGE.A : kind === 'walk' ? walkBox() : mapBox(), [, head, frame] = /^([\s\S]*?<svg\b[^>]*>)([\s\S]*)$/.exec(f.svg);
+  const v = atlas ? PAGE.A : mapOf(kind) !== data ? ownBox(mapOf(kind), sc) : mapBox(), [, head, frame] = /^([\s\S]*?<svg\b[^>]*>)([\s\S]*)$/.exec(f.svg);
   return head.replace('<svg ', '<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" ').replace(/ data-area="[^"]*"/, '').replace(/>$/, ` data-area="${[v.x, v.y, v.w, v.h].map(n => n.toFixed(2)).join(' ')}">`)
     + (has() ? `<defs>${patterns(P + 'L', st.ink)}</defs>` : '') + layer('Frame', frame) + (atlas ? atlasMaps(P) : mapLayer(kind, v, sc, P)) + layer('Title block', f.over) + '</svg>';
 }
@@ -241,6 +247,7 @@ function csvText() {
   if (N.people) out.push(['density', 'residents (GHS-POP 2025)', N.people, '', '', ''], ['density', 'residents per hectare', '', (N.people / (N.land / 1e4)).toFixed(0), '1/ha', '']);
   if (walkReady()) { const W = walkNow(), u = W.by === 'time' ? 'min' : 'm', v = d => (W.by === 'time' ? (d / W.u).toFixed(1) : Math.round(d)); REACH[W.by].forEach((r, i) => out.push(['walking', `streets ${bandName(W, i)}`, '', W.km[i].toFixed(3), 'km', '']));
     W.needs.forEach(n => out.push(['walking', `nearest ${n.name.toLowerCase()}${n.near && n.near.name ? ` (${n.near.name})` : ''}`, n.in, n.near ? v(n.near.d) : '', u, ''])); if (W.people) W.people.forEach((p, i) => out.push(['walking', `residents within ${REACH[W.by][i]} ${u} (GHS-POP 2025)`, nice2(p), '', '', ''])); }
+  if (growReady()) { const G = growNow(); G.all.forEach((v, i) => out.push(['growth', `settled on the map by ${GROW_Y + i}`, '', Math.round(v), 'm2', share(v, G.m2)])); G.own.forEach((v, i) => out.push(['growth', `settled in the area by ${GROW_Y + i}`, '', Math.round(v), 'm2', share(v, G.ownM2)])); }
   return out.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
 }
 // Everything on the maps for a GIS program, in degrees: the property "layer" says what it is.
@@ -254,5 +261,11 @@ function geoText() {
   D.green.forEach(g => poly('green spaces', g.r, { kind: g.kind, name: g.t.name })); D.squares.forEach(g => poly('squares', g.r, { name: g.t.name })); D.water.forEach(g => poly('water', g.r, { name: g.t.name, sea: g.t.natural === 'sea' }));
   D.stopsU.forEach(s => add('stops', 'Point', ll(s.p), { kind: s.kind, name: s.name })); D.marks.forEach((m, i) => add('landmarks', 'Point', ll(m.p), { number: i + 1, name: m.name, kind: m.kind, listed: m.listed, wikidata: m.wd || undefined })); D.trees.forEach(t => add('trees', 'Point', ll(t)));
   if (walkReady()) { const W = walkNow(); W.lines.forEach((l, i) => l.length && add('walking', 'MultiLineString', l.map(q => q.map(ll)), { from: i ? REACH[W.by][i - 1] : 0, to: REACH[W.by][i], unit: W.by === 'time' ? 'min' : 'm' })); W.needs.forEach(n => n.near && add('nearest places', 'Point', ll(n.near.p), { kind: n.name, name: n.near.name || undefined, walk: walkVal(W, n.near.d) })); }
-  return JSON.stringify({ type: 'FeatureCollection', name: siteName(), attribution: '© OpenStreetMap contributors (ODbL)', features: F });
+  // Holes come after the outline around them: the smallest one that holds a point of theirs.
+  if (growReady()) grown.loops.forEach((l, i) => {
+    const outer = l.filter(r => ATFabric.signedArea(r) > 0).map(r => ({ r, b: boundsOf(r), holes: [] })).sort((a, b) => ATFabric.signedArea(a.r) - ATFabric.signedArea(b.r));
+    l.filter(r => ATFabric.signedArea(r) < 0).forEach(r => { const [w, e, s, n] = boundsOf(r), q = [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2], m = [r[1][0] - r[0][0], r[1][1] - r[0][1]], u = Math.hypot(...m), at = [q[0] - m[1] / u, q[1] + m[0] / u]; const o = outer.find(x => x.b[0] < w && x.b[1] > e && x.b[2] < s && x.b[3] > n && ATFabric.inside(at, x.r)); if (o) o.holes.push(r); });
+    if (outer.length) add('growth', 'MultiPolygon', outer.map(x => [shut(x.r), ...x.holes.map(shut)]), { settled: growName(i), source: 'World Settlement Footprint Evolution, DLR, CC BY 4.0' });
+  });
+  return JSON.stringify({ type: 'FeatureCollection', name: siteName(), attribution: `© OpenStreetMap contributors (ODbL)${growReady() ? '; growth © DLR (CC BY 4.0)' : ''}`, features: F });
 }

@@ -7,6 +7,7 @@
 //   browser-place.js         what the tools share: the place, the area, the link, a phone; estimated uses
 //   browser-drawings.js      Site Section, Urban Analysis
 //   browser-walk.js          Urban Analysis, the Walking sheet
+//   browser-growth.js        Urban Analysis, the Growth sheet
 //   browser-site-model.js    Site Model: build, layout, your files, laser, the downloads
 //   browser-site-exports.js  the same page: NURBS, the 3D files read back, 3D print, maps, results card, imagery
 //   browser-site-view.js     the same page: mouse, view cube, place names, land cover, sun and wind, project file,
@@ -33,6 +34,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-place.js')(browser);
   await require('./browser-drawings.js')(browser);
   await require('./browser-walk.js')(browser);
+  await require('./browser-growth.js')(browser);
   const site = await require('./browser-site-model.js')(browser);
   await require('./browser-site-exports.js')(site);
   await require('./browser-site-view.js')(site);

@@ -49,7 +49,7 @@ const someFar = v => v != null && v > 0 && v < 0.9995;
 // The rows and the sentences of one sheet, for its legend and for the panel. A row: { sw: its sign, label, val }.
 const pct = v => (v > 0 && v < 0.005 ? 'under 1 %' : Math.round(100 * v) + ' %'), ha = v => fmt(v / 1e4, v < 1e5 ? 2 : 1) + ' ha', box = key => ({ box: key });
 function rowsOf(kind) {
-  if (kind === 'walk') return walkRows();
+  if (kind === 'walk') return walkRows(); if (kind === 'growth') return growRows();
   const D = data, N = D.N, out = [], notes = [], put = (head, unit, rows) => rows.length && out.push({ head, unit, rows });
   const people = N.people ? `About ${fmt(N.people)} people live in the area (GHS-POP, 2025).` : '';
   if (kind === 'landuse') {
