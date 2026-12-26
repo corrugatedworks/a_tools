@@ -1,6 +1,6 @@
 // Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
 import { app, clearMsg, ic, msg, narrow, phone } from './frame.js';
-import { areaText, capped, extentOf, ringOf } from './area.js';
+import { areaText, capped, encode, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
 import { PLACES } from './places.js';
 import { Drawing } from './overlay.js';
@@ -146,7 +146,7 @@ function drawSquare() {
 export function setSite(s, save = true, keep = false) {   // keep: the chosen point stays where it is
   site = s; if (!keep) centre = s; marker.setLatLng([s.lat, s.lng]); drawSquare(); if (over) over.redraw();
   ['where', 'topCo'].forEach(id => coords($(id), s)); $('placeName').textContent = s.name || 'Chosen on the map';
-  if (save) { ATools.setSite(s); queueHash(); buildState(); } hint();
+  if (save) { ATools.setSite(s); if (AREA) keepArea(); queueHash(); buildState(); } hint();
   nationalUi();
 }
 // Data one country publishes (assets/lib/opendata.js): its switches and buttons show only where the site lies in it.
@@ -192,7 +192,8 @@ export const segVal = id => (document.querySelector(`#${id} button.on`) || {}).d
 // where the area is set.
 const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2, AREA ? ATools.MAX_DRAWN : ATools.MAX_HALF); };
 // A drawn shape, or null for a square of v metres.
-export function setArea(a, v = SIZE) { AREA = capped(a); setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); drawSquare(); scaleOptions(); queueHash(); buildState(); buildSum(); }
+const keepArea = () => ATools.setArea(encode(AREA) || 's' + Math.round(SIZE));   // for the other tools
+export function setArea(a, v = SIZE) { AREA = capped(a); setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); keepArea(); drawSquare(); scaleOptions(); queueHash(); buildState(); buildSum(); }
 // The sizes are the side of the square, or the diameter while the shape is a circle. More: draw.js
 seg('size', v => { if (v !== 'more') { setArea(AREA && AREA.t === 'circle' ? { t: 'circle', r: v / 2 } : null, v); fitMap(); } });
 

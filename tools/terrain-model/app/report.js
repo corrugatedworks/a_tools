@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
-import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
+import { classOf, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
+import { burnNote, changeNote, ensureExtra, hect } from './change.js';
 import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH } from './inspect.js';
 import { busyWhile, painted } from './frame.js';
@@ -74,7 +75,7 @@ export function legend() {
     if (!gm || gm.loading || gm.error) { el.innerHTML = `<p class="say">${!gm && kind === 'chm' ? ($('dChm').checked && $('dTrees').checked ? 'The tree heights could not be loaded, so the trees have a usual height. Build again to retry.' : 'Switch on "Measured tree heights" and "Trees" under "What to load", and build again.') : !gm ? 'Switch on "Satellite pictures and maps" under "What to load", and build again.' : gm.loading ? gm.msg || 'Reading an earlier Sentinel-2 scene…' : gm.error}</p>`; return; }
     const c = new Array(gm.ramp.length).fill(0), ic2 = cells(gm.n, M.half), N2 = many(gm.n * gm.n, ic2); for (let q = 0; q < gm.n * gm.n; q++) { if (ic2 && !ic2[q]) continue; const k = gm.cls(q); if (k >= 0 && k < c.length) c[k]++; }
     rows = gm.ramp.map((col, i) => [col, gm.labels[i], (Math.round(1000 * c[i] / N2) / 10) + '%']);
-    if (kind === 'lc' || kind === 'wc' || kind === 'change' || kind === 'burn') rows = rows.map((r, i) => [...r, c[i] * (gm.n === M.s2.n ? M.s2.step ** 2 : 1)]).map(r => [r[0], r[1], ha(r[3])]);
+    if (kind === 'lc' || kind === 'wc' || kind === 'change' || kind === 'burn') rows = rows.map((r, i) => [...r, c[i] * (gm.n === M.s2.n ? M.s2.step ** 2 : 1)]).map(r => [r[0], r[1], (kind === 'change' || kind === 'burn' ? hect : ha)(r[3])]);
   }
   if (kind === 'hist') {
     const src = M.hist && M.hist.occ;
@@ -100,14 +101,14 @@ export function legend() {
       chm: M.chm ? `Canopy height from Meta and WRI Global Canopy Height v2 (1 m, CC BY 4.0), read ${M.chm.via === 'proxy' ? 'through your proxy' : 'from the open copy on Source Cooperative'} on a ${M.chm.res.toFixed(1)} m grid. ${M.chmNote ? `${M.chmNote.changed.toLocaleString('en-US')} trees got their measured height, ${M.chmNote.added.toLocaleString('en-US')} were added where the data shows tall trees, and ${M.chmNote.removed.toLocaleString('en-US')} were removed where it shows none.` : ''} The pictures are a few years old, so trees that were planted or cut since then can be wrong.` : '',
       wc: (w => w ? `ESA WorldCover 2021 (10 m, CC BY 4.0), as the simplified land cover polygons of Overture Maps; water is not in it. It matches the land cover map of Site Model on ${Math.round(100 * w.agree)} % of the land${w.top.length ? '. Largest differences: ' + w.top.join('; ') : ''}.` : 'Overture had no WorldCover polygons here, or Sentinel-2 is off.')(wcGrid()),
       leaf: M.s2w ? `This shows which trees and shrubs stay green in winter (Sentinel-2, ${M.s2w.date}) and which lose their leaves. Evergreen trees are drawn as conifers in the model.` : 'No clear winter scene was found, so the leaf type is not known.',
-      change: (r => r && r.from ? `This compares two summer pictures of Sentinel-2, ${r.from} and ${r.to}. It shows new building or paving, and plants lost or gained. Crops and dry years can look like a change too.` : '')(M.extra.change),
-      burn: (r => r && r.to ? (r.single ? `Normalised burn ratio of ${r.to} alone (no earlier clear scene): only fresh, dark burnt ground shows.` : `This compares two Sentinel-2 pictures, ${r.from} and ${r.to}, to find burnt ground (dNBR, USGS classes). It shows fires of the last year or two. Harvested fields can look burnt too.`) : '')(M.extra.burn), hist: 'This is the share of months under water between 1984 and 2021 (Landsat).' }[kind]);
+      change: changeNote(),
+      burn: burnNote(), hist: 'This is the share of months under water between 1984 and 2021 (Landsat).' }[kind]);
 }
 export const seasonText = (wind = false) => ({ summer: wind ? 'June to August' : '21 June', winter: wind ? 'December to February' : '21 December', equinox: wind ? 'spring and autumn' : 'the equinox', year: wind ? 'the whole year' : 'an average day of the year (21 June, the equinoxes and 21 December)' })[$('season').value];
 export const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');
 const pc = (a, n) => { const v = n ? 100 * a / n : 0; return `${v > 0 && v < 1 ? 'under 1' : v > 99 && v < 100 ? 'over 99' : Math.round(v)} %`; };
 const fmt = v => Math.round(v).toLocaleString('en-US'), cap = t => t.replace(/^./, c => c.toUpperCase());
-const realB = () => M.buildings.filter(x => !x.wall && !x.bridge);
+const realB = () => M.buildings.filter(x => !x.wall && !x.bridge && !x.mine);   // the buildings of the data
 const guessH = x => !x.known && !x.edited && x.est !== '3dbag' && x.est !== 'wikidata';   // a height from satellite data or a rule
 const windFrom = () => { if (!M.wind) return null; const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); return { dir: DIR8[k], share: R.freq[k] }; };
 // The share of the land less than 2 m above a stream, a lake, the sea or a flow line.
@@ -160,7 +161,7 @@ function numbers() {
     add(pc(c[1] + c[2] + c[3], N), 'Trees, shrubs and grass'); add(pc(c[1], N), 'Trees'); add(pc(c[2], N), 'Shrubs'); add(pc(c[3], N), 'Grass'); add(pc(c[8], N), 'Roofs'); add(pc(c[7], N), 'Paving');
     const ins = cells(lc.n, M.half), of = k => lc.leaf.filter((v, q) => v === k && (!ins || ins[q])).length, ev = of(1), de = of(2); if (M.s2w && ev + de) add(pc(ev, ev + de), 'Of the trees and tall shrubs stay green in winter');
   }
-  const ch = M.extra.change; if (ch && ch.count) add(ha(inOne(ch) * ch.step ** 2), `New building or paving since ${ch.from.slice(0, 4)}`);
+  const ch = M.extra.change; if (ch && ch.count) add(ha(inOne(ch) * ch.step ** 2), `New buildings and roads since ${ch.from.slice(0, 4)}`);
   if (M.bathy) add(`${Math.round(-M.bathy.depth)} m`, 'Deepest sea floor in the area');
   add(fmt(M.trees.filter(t => t.src === 'osm').length), 'Trees and shrubs from OpenStreetMap'); if (M.chmNote) add(fmt(M.trees.filter(t => t.measured).length), 'Trees with a height from satellite');
   if (M.lod2) add(fmt(M.lod2.n), 'Buildings with their roof shape from 3DBAG');

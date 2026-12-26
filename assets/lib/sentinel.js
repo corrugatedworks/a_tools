@@ -138,11 +138,13 @@ async function read(it, o, half, n, step, bands, rgb, onStep) {
   // Processing baseline 04.00 (from 25 Jan 2022) adds 1000 to every value. Earth Search has already taken it off
   // where earthsearch:boa_offset_applied is true, although raster:bands still lists the -0.1 offset (sea pixels read
   // about 50, not 1050); otherwise the catalogue's offset applies.
+  // Some scenes of 2022 say it was not taken off although it was: then dark ground reads far under 1000.
+  const dark = raw.some(a => { if (!a) return false; let v = 0, low = 0; for (let q = 0; q < a.length; q++) if (a[q] > 0 && !BAD(scl[q])) { v++; if (a[q] < 900) low++; } return low > 0.01 * v; });
   const b = {};
   want.forEach((k, w) => {
     if (!raw[w]) return;
     const bi = it.band(k), sc = bi.scale || 1e-4, a = raw[w];
-    const off = it.applied === true ? 0 : bi.offset != null ? bi.offset : (new Date(it.date) >= new Date('2022-01-25') ? -0.1 : 0);
+    const off = it.applied === true || dark ? 0 : bi.offset != null ? bi.offset : (new Date(it.date) >= new Date('2022-01-25') ? -0.1 : 0);
     for (let q = 0; q < a.length; q++) a[q] = BAD(scl[q]) || !(a[q] > 0) ? NaN : a[q] * sc + off;
     b[k] = a;
   });

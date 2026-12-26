@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://cdn.jsdelivr.net https://gc.zgo.at; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Climate · a_tools</title>
+<title>Climate and hazards · a_tools</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
@@ -15,6 +15,11 @@
   /* The key figures as a row above the charts; the charts stay on white in the dark theme. */
   .cres { padding: 22px 22px 0; }
   .cres .stats { grid-template-columns: repeat(4, 1fr); }
+  .cres .sec { margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--muted); }
+  .cres .stats + .sec { margin-top: 16px; }
+  button.stat { display: flex; flex-direction: column; justify-content: flex-start; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  button.stat:hover { background: var(--line); }
+  .clim .card { scroll-margin-top: 16px; }
   .clim .card svg { background: #fff; border-radius: 6px; }
   @media (max-width: 1100px) { .cres .stats { grid-template-columns: 1fr 1fr; } }
 </style>
@@ -22,7 +27,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Climate</b></span>
+  <span class="crumb">/ <b>Climate and hazards</b></span>
   <span class="spacer"></span>
   <span class="site-pill" id="sitePill" hidden></span>
 </header>
@@ -30,8 +35,8 @@
 <main class="tool">
   <aside class="panel staged">
     <div class="panel-body">
-      <h1>Climate</h1>
-      <p class="lead">This tool shows the temperature, the sun, the wind and the rain of one year at your site as charts, with notes for the design.</p>
+      <h1>Climate and hazards</h1>
+      <p class="lead">This tool shows the temperature, the sun, the wind and the rain at your site as charts, with notes for the design. It also shows the earthquakes, the active faults and the air quality around it.</p>
       <div class="group" id="gLoc">
         <p class="group-title"><span class="step">1</span>Location</p>
         <div class="row noprint">
@@ -39,11 +44,12 @@
           <button id="go" class="btn" style="flex:0 0 auto">Go</button>
         </div>
         <div id="pick" class="noprint"></div>
-        <p class="hint" id="where">Tap the map to place the site.</p>
+        <p class="hint">You can also choose the place on the map.</p>
       </div>
       <div class="group noprint" id="gData">
         <p class="group-title"><span class="step">2</span>Data</p>
-        <div class="field"><label for="year">Year</label><select id="year"></select></div>
+        <div class="field"><label for="year">Years</label><select id="year"></select></div>
+        <p class="hint">The average of ten years is the best start. A single year can be unusually hot or dry.</p>
         <p class="hint">Data: Open-Meteo historical weather API (ERA5 reanalysis, about 25 km grid). It is good for site analysis, but not for engineering.</p>
       </div>
     </div>
@@ -56,6 +62,7 @@
 
   <section class="canvas clim">
     <div class="cres" id="cres">
+      <p class="sec" id="wHead">Weather</p>
       <div class="stats">
         <div class="stat"><b id="kT">–</b><span>Mean temperature</span></div>
         <div class="stat"><b id="kRange">–</b><span>Daily range (mean)</span></div>
@@ -66,6 +73,13 @@
         <div class="stat"><b id="kRain">–</b><span>Annual precipitation</span></div>
         <div class="stat"><b id="kSun">–</b><span>Solar radiation, horizontal</span></div>
       </div>
+      <p class="sec">Hazards and air</p>
+      <div class="stats" id="hStats">
+        <button type="button" class="stat" data-to="cHaz"><b id="hQuake">–</b><span>Strongest earthquake since 1900, within 150 km</span></button>
+        <button type="button" class="stat" data-to="cHaz"><b id="hFault">–</b><span>Distance to the nearest active fault on the map</span></button>
+        <button type="button" class="stat" data-to="cAir"><b id="hAir">–</b><span>Highest air pollutant, against the WHO yearly guideline</span></button>
+        <button type="button" class="stat" data-to="cHeat"><b id="hHeat">–</b><span>Days over 30 °C in a year</span></button>
+      </div>
     </div>
     <div class="sheet" id="sheet">
       <div class="card wide empty" id="empty"><div><b>Choose a place and press "Analyse climate".</b>The charts will appear here.</div></div>
@@ -75,6 +89,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/place.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
 <script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/hazards.js"></script>

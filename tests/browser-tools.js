@@ -1,9 +1,9 @@
-// Browser checks: every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, Walkability, shared layout, Climate. The list of parts is in browser.js.
+// Browser checks: every tool opens and runs, place search, hub, sheets, Zoning, shared layout, Climate. The list of parts is in browser.js.
 const { F, json, kx0, ky0, lat0, LEAF, lng0, ok, page, path, ROOT, runBtn } = require('./browser-shared.js');
 
 module.exports = async browser => {
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
-  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map']) {
+  for (const t of ['index.html', 'climate', 'zoning', 'site-sheet', 'precedents', 'urban-map']) {
     const p = await page(browser, t.endsWith('.html') ? t : `tools/${t}/index.html`);
     for (const id of ['load', 'run']) if (await p.$(`#${id}:not([disabled])`)) { await runBtn(p, id).catch(e => p.errs.push('run: ' + e.message)); break; }
     ok(!p.errs.length, `${t} opens and runs without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
@@ -25,32 +25,6 @@ module.exports = async browser => {
     const fv = await p.evaluate(async () => { const out = {}; for (const v of ['figure', 'inverse', 'context']) { document.querySelector(`#fgVar button[data-v="${v}"]`).click(); await new Promise(r => setTimeout(r, 100)); const svg = document.querySelector('#sheet svg'); out[v] = svg.querySelector('g[clip-path] > rect').getAttribute('fill'); } document.getElementById('fgRoads').checked = true; document.getElementById('fgRoads').dispatchEvent(new Event('change')); out.png = !document.getElementById('png').disabled; out.opts = !document.getElementById('fgGroup').hidden; return out; });
     ok(fv.figure !== fv.inverse && fv.opts && fv.png, `Urban Map figure-ground: black on white, inverse and context drawings, with its options and a PNG export ${JSON.stringify(fv)}`);
     await ctx.close();
-  }
-
-  // 1c. Sun Study: the three old sun tools in one; a footprint, then shadows, sun hours and facades on the same
-  //     neighbours; the old addresses open the right tab.
-  {
-    const p = await page(browser, 'tools/sun-study/index.html');
-    await p.waitForFunction(() => window.SS && SS.nb.list.length > 0, null, { timeout: 30000 }).catch(e => p.errs.push('neighbours: ' + e.message));
-    const ss = await p.evaluate(async () => {
-      const c = ATools.getSite(), d = 12 / ATUtm.mpd(c.lat)[1], e = 12 / ATUtm.mpd(c.lat)[0], out = {};
-      SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]]);
-      await new Promise(r => setTimeout(r, 400));
-      document.getElementById('t').value = 720; document.getElementById('t').dispatchEvent(new Event('input')); out.shadows = SS.shadowCount();
-      out.nb = SS.nb.list.length;
-      SS.setMode('hours'); await SS.runHours(); out.rule = document.getElementById('sRule').textContent; out.legend = !document.getElementById('legend').hidden; out.overlay = !!SS.H.overlay;
-      document.getElementById('year').value = ''; SS.setMode('facades'); await SS.runFacades(); out.rows = document.querySelectorAll('#tbody tr').length; out.notes = document.querySelectorAll('#notes li').length;
-      SS.setMode('shadows'); out.backToShadows = SS.shadowCount() > 0 && document.getElementById('legend').hidden;
-      return out;
-    });
-    ok(ss.nb > 20 && ss.shadows > 20 && /Passes|Fails/.test(ss.rule) && ss.legend && ss.overlay && ss.rows === 4 && ss.notes >= 2 && ss.backToShadows, `Sun Study: one footprint and the same neighbours give shadows, sun hours and four facades ${JSON.stringify(ss)}`);
-    ok(!p.errs.length, `Sun Study without errors ${p.errs.slice(0, 2).join(' ')}`);
-    for (const [old, tab] of [['sun-shadow', 'shadows'], ['sun-hours', 'hours'], ['facade-sun', 'facades']]) {
-      await p.goto(ROOT + `tools/${old}/index.html`); await p.waitForTimeout(600);
-      const at = await p.evaluate(() => [location.pathname.split('/').slice(-2).join('/'), location.hash, document.querySelector('#modeSeg button.on').dataset.v]);
-      ok(at[0] === 'sun-study/index.html' && at[1] === '#' + tab && at[2] === tab, `Sun Study: the old ${old} address opens the ${tab} tab`);
-    }
-    await p.context().close();
   }
 
   // 1d. 3D Context now opens the Site Model.
@@ -91,16 +65,16 @@ module.exports = async browser => {
     const p = await page(browser, 'index.html', { osm: null, site: { lat: lat0, lng: lng0, name: '<img src=x onerror="window.__xss=1">' } });   // osm: null keeps the fixture's random seed for the later checks
     const hub = await p.evaluate(() => ({ asks: document.querySelectorAll('main input, main select').length, shows: /onerror/.test(document.body.innerText) }));
     await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
-    const r = await p.evaluate(() => ({ img: !!document.querySelector('#sitePill img'), text: document.getElementById('sitePill').textContent, xss: !!window.__xss }));
-    ok(!hub.asks && !hub.shows && !r.img && !r.xss && /^<img src=x/.test(r.text), `A site name with markup in it is shown as text in the top bar; the hub asks for no place and shows none ${JSON.stringify([hub, r])}`);
+    const r = await p.evaluate(() => ({ img: !!document.querySelector('#sitePill img'), leaving: /will be removed/.test(document.getElementById('leaving').textContent), text: document.getElementById('sitePill').textContent, xss: !!window.__xss }));
+    ok(!hub.asks && !hub.shows && r.leaving && !r.img && !r.xss && /^<img src=x/.test(r.text), `A site name with markup in it is shown as text in the top bar; the hub asks for no place and shows none ${JSON.stringify([hub, r])}`);
     await p.context().close();
   }
 
-  // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and nine other tools; a programme template opens the precedent search for that type.
+  // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and the five other tools; a programme template opens the precedent search for that type.
   {
     const p = await page(browser, 'index.html');
-    const hub = await p.evaluate(() => ({ groups: [...document.querySelectorAll('.h-cols h3')].map(h => h.textContent.trim()), cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, open: document.querySelector('.h-site a').getAttribute('href') }));
-    ok(hub.groups.join('|') === 'Context|Site|Project' && hub.cards.join() === 'urban-map,walkability,climate,sun-study,zoning,site-section,programme,precedents,site-sheet' && hub.imgs.length === 9 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s) && require('fs').existsSync(path.join(__dirname, '..', s))) && hub.headline === 'Open Data Site Analysis' && hub.open === 'tools/terrain-model/index.html', `Hub: "Open Data Site Analysis", the Site Model block opens the Site Model, nine other tools in three groups, each with a picture ${JSON.stringify(hub.cards)}`);
+    const hub = await p.evaluate(() => ({ cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, open: document.querySelector('.h-site a').getAttribute('href') }));
+    ok(hub.cards.join() === 'urban-map,climate,zoning,precedents,site-sheet' && hub.imgs.length === 5 && hub.imgs.every(s => /^assets\/hub\/\w+\.jpg$/.test(s) && require('fs').existsSync(path.join(__dirname, '..', s))) && hub.headline === 'Open Data Site Analysis' && hub.open === 'tools/terrain-model/index.html', `Hub: "Open Data Site Analysis", the Site Model block opens the Site Model, five other tools, each with a picture ${JSON.stringify(hub.cards)}`);
     // Every output of the Site Model has its own picture and sentence, in light and in dark; one picture at a time; no sideways scroll on a phone.
     const seen = []; for (const dark of [false, true]) { if (dark) await p.click('.theme-btn'); for (const k of ['model', 'plan', 'laser', 'print', 'maps']) { await p.click(`.h-out[data-out=${k}]`);
       await p.waitForFunction(([k, d]) => { const on = document.querySelectorAll('#hPics img.on'); return on.length === 1 && on[0].naturalWidth && on[0].getAttribute('src') === `assets/hub/site-${k}${d && k !== 'plan' ? '-dark' : ''}.webp`; }, [k, dark], { timeout: 5000 }).catch(() => {});
@@ -113,19 +87,19 @@ module.exports = async browser => {
     {
       const q = await page(browser, 'index.html'), read = () => q.evaluate(() => { const on = document.querySelector('#hPics img.on'), b = document.querySelector('#hPics').getBoundingClientRect(); return [on && on.getAttribute('src').replace('assets/hub/', ''), document.querySelector('.h-place').textContent, document.querySelectorAll('#hPics img').length, Math.round(b.width) + 'x' + Math.round(b.height)]; });
       await q.waitForSelector('#hPics img.on'); const a = await read(); await q.waitForFunction(() => document.querySelector('.h-place').textContent !== 'Barcelona', null, { timeout: 12000 }).catch(() => {}); const b = await read();
-      await q.emulateMedia({ reducedMotion: 'reduce' }); await q.reload(); await q.waitForSelector('#hPics img.on'); await q.waitForTimeout(7500); const c = await read();
+      await q.emulateMedia({ reducedMotion: 'reduce' }); await q.reload(); await q.waitForSelector('#hPics img.on'); await q.waitForFunction(() => document.querySelector('.h-place').textContent !== 'Barcelona', null, { timeout: 6000 }).catch(() => {}); const c = await read(), fade = await q.evaluate(() => getComputedStyle(document.querySelector('#hPics img')).transitionDuration);
       const all = require('fs').readFileSync(path.join(__dirname, '..', 'assets', 'hub.js'), 'utf8').match(/^    \['[\w-]+'/gm).map(t => t.slice(6, -1));
       const files = all.every(id => ['', '-dark'].every(d => require('fs').existsSync(path.join(__dirname, '..', 'assets', 'hub', `site-model-${id}${d}.webp`))));
-      ok(a[0] === 'site-model.webp' && a[1] === 'Barcelona' && a[2] === 1 && b[0] === 'site-model-mont-saint-michel.webp' && b[1] === 'Mont-Saint-Michel' && a[3] === b[3] && c[1] === 'Barcelona' && c[2] === 1 && all.length === 5 && files && !q.errs.length, `Hub: the models of six places take turns, one loaded at a time, still with reduced motion ${JSON.stringify([a, b, c])}`);
+      ok(a[0] === 'site-model.webp' && a[1] === 'Barcelona' && a[2] === 1 && b[0] === 'site-model-mont-saint-michel.webp' && b[1] === 'Mont-Saint-Michel' && a[3] === b[3] && c[1] === 'Mont-Saint-Michel' && fade === '0s' && all.length === 5 && files && !q.errs.length, `Hub: the models of six places take turns, one loaded at a time, without the fade for reduced motion ${JSON.stringify([a, b, c])}`);
       await q.context().close();
     }
-    // The first screen on a computer: the card leaves room for "Analyses" and the upper half of the first tools.
+    // The first screen on a computer: the card leaves room for "The other tools" and the upper half of the first tools.
     const first = []; for (const [width, height] of [[1366, 650], [1440, 800], [1920, 950]]) { await p.setViewportSize({ width, height }); first.push(await p.evaluate(() => { scrollTo(0, 0); const q = s => document.querySelector(s).getBoundingClientRect(), i = q('a.htool img'), s = q('.h-stage'), t = q('.h-intro'); return i.top + i.height / 2 <= innerHeight && t.top >= s.top && t.bottom <= s.bottom; })); }
     // Fonts differ from one computer to the next: it holds with wider letters too.
     await p.setViewportSize({ width: 1366, height: 650 }); const css = await p.addStyleTag({ content: '.hubpage * { letter-spacing: .04em !important }' });
     first.push(await p.evaluate(() => { scrollTo(0, 0); const i = document.querySelector('a.htool img').getBoundingClientRect(); return i.top + i.height / 2 <= innerHeight; })); await css.evaluate(e => e.remove());
     await p.setViewportSize({ width: 1366, height: 900 });
-    ok(first.every(Boolean), `Hub: the first screen shows "Analyses" and the upper half of its first tools at 1366 × 650, 1440 × 800 and 1920 × 950, and at 1366 × 650 with wider letters (${first})`);
+    ok(first.every(Boolean), `Hub: the first screen shows "The other tools" and the upper half of its first tools at 1366 × 650, 1440 × 800 and 1920 × 950, and at 1366 × 650 with wider letters (${first})`);
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
@@ -134,8 +108,14 @@ module.exports = async browser => {
     const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
     await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
     const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
-    const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()) }; });
-    ok(/P279\* \?ty/.test(q.typed) && /P166/.test(q.typed) && /P1435/.test(q.typed) && /P279\? \?ty/.test(q.all), 'Precedents: a chosen type takes every subclass; award winners and listed heritage filters reach the query');
+    const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()), world: world() }; });
+    ok(q.world && /P279\* \?ty/.test(q.typed) && /P166/.test(q.typed) && /P1435/.test(q.typed) && /P279\? \?ty/.test(q.all), 'Precedents: a chosen type takes every subclass; award winners and listed heritage filters reach the query');
+    // Around the site the same three boxes stand in the panel and are applied to what is shown, without a new search.
+    await p.goto(ROOT + 'tools/precedents/index.html'); await p.waitForTimeout(500);
+    const nb = await p.evaluate(() => { const ids = ['photo', 'needArch', 'award', 'listed'], seen = ids.every(id => $(id).offsetParent && !$(id).checked);
+      items = [{ id: 'a', name: 'A', kinds: ['arch', 'listed'], architects: 'X', lists: 'Listed', awards: '', comp: '', links: 0 }, { id: 'b', name: 'B', kinds: ['hist'], architects: '', lists: '', awards: '', comp: '', links: 0 }]; render();
+      const both = sorted().length; $('needArch').click(); const one = sorted().map(i => i.id).join(); $('award').click(); const none = sorted().length + $('results').textContent; return { seen, both, one, none }; });
+    ok(nb.seen && nb.both === 2 && nb.one === 'a' && /^0No building passes/.test(nb.none), `Precedents, around the site: the four boxes are there and filter the list ${JSON.stringify(nb)}`);
     ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);
     await p.context().close();
   }
@@ -155,13 +135,21 @@ module.exports = async browser => {
     await p.click('#print'); await p.waitForSelector('dialog.at-sheet .pages svg', { timeout: 10000 });
     const z = await p.evaluate(() => { const sv = document.querySelector('dialog.at-sheet .pages svg'); return { panels: sv.querySelectorAll(':scope > svg').length, notes: /FOOTPRINT|Footprint/.test(sv.outerHTML) }; });
     ok(z.panels === 2 && z.notes && !p.errs.length, `Sheets: zoning plan and massing on the sheet with the figures as notes ${JSON.stringify(z)}`);
-    // The board: "+ Site board" keeps the drawing; the Site Board lists it and composes a sheet with it.
+    // The board: "+ Site Board" keeps the drawing; the Site Board lists it and composes a sheet with it.
     await p.click('dialog.at-sheet .sh-board'); await p.waitForFunction(() => /On the site board/.test(document.querySelector('.sh-board').textContent), null, { timeout: 5000 });
     await p.goto(ROOT + 'tools/site-sheet/index.html'); await p.waitForFunction(() => document.querySelectorAll('#plist li.ext').length === 1 && document.querySelector('#view > svg'), null, { timeout: 10000 });
     const bd = await p.evaluate(() => ({ items: [...document.querySelectorAll('#plist li')].length, ext: document.querySelector('#plist li.ext .nm').textContent, drawn: document.querySelectorAll('#view > svg > svg').length }));
     await p.click('#plist li.ext [data-a="rm"]'); await p.waitForTimeout(300);
     const left = await p.evaluate(() => document.querySelectorAll('#plist li.ext').length);
-    ok(bd.items === 8 && /Zoning/.test(bd.ext) && bd.drawn === 1 && left === 0 && !p.errs.length, `Site Board: a drawing kept from Zoning is listed with the seven built-in panels, drawn on the board, and can be removed ${JSON.stringify({ ...bd, left })}`);
+    ok(bd.items === 12 && /Zoning/.test(bd.ext) && bd.drawn === 1 && left === 0 && !p.errs.length, `Site Board: a drawing kept from Zoning is listed with the maps and the charts, drawn on the board, and can be removed ${JSON.stringify({ ...bd, left })}`);
+    // Its maps come from the Urban Analysis, opened out of sight: at a round scale that the drawing really has, with their signs
+    // and sources; a map that is ticked later comes without a new download; the charts stand under the maps.
+    await p.evaluate(() => { ATools.setArea('s500'); areaUi(); }); await runBtn(p, 'make');
+    const read = () => p.evaluate(() => { const o = document.querySelector('#view > svg'), t = [...o.querySelectorAll(':scope > text')].map(x => x.textContent), maps = [...o.querySelectorAll(':scope > svg')].filter(s => /viewBox="/.test(s.outerHTML.slice(0, 900)) && s.querySelector('[id*="um"]'));
+      const want = +/1:(\d+)/.exec(t.find(x => /^1:/.test(x)) || '1:0')[1], own = /1:(\d+)/.exec(MAPS.landuse.sub)[1], m = maps[0], real = m ? own * m.viewBox.baseVal.width / +m.getAttribute('width').replace('mm', '') : 0;
+      const ids = [...o.querySelectorAll('[id]')].map(x => x.id); return { titles: Object.values(BUILT).filter(n => t.includes(n)), want, real: Math.round(real), y: maps[0] && +maps[0].getAttribute('y') < Math.max(...[...o.querySelectorAll(':scope > svg')].map(s => +s.getAttribute('y'))), signs: /Residential/.test(o.textContent), src: /OpenStreetMap contributors/.test(o.textContent) && /ERA5/.test(o.textContent), once: new Set(ids).size === ids.length, figs: /Floor area ratio/.test(o.textContent), st: document.getElementById('status').textContent }; });
+    const m1 = await read(); await p.click('#plist li[data-k=transport] input'); await p.waitForFunction(() => MAPS.transport, null, { timeout: 30000 }).catch(e => p.errs.push(e.message)); await p.waitForTimeout(300); const m2 = await read();
+    ok(m1.titles.join() === 'Land use,Figure-ground,Sun path,Wind rose,Temperature,Rain and sun,Key figures' && m1.want >= 500 && Math.abs(m1.real / m1.want - 1) < 0.01 && m1.y && m1.signs && m1.src && m1.once && m1.figs && m2.titles.includes('Transport') && !p.errs.length, `Site Board: the maps of the Urban Analysis at a round scale, with signs, sources and figures; one more when it is ticked ${JSON.stringify([m1, m2.titles.length])} ${p.errs.slice(0, 2).join(' ')}`);
     await p.context().close();
   }
 
@@ -174,29 +162,6 @@ module.exports = async browser => {
     const z = await p.evaluate(() => ({ area: $('plotA').textContent, foot: $('rFoot').textContent, gfa: $('rGFA').textContent, floors: $('rFloors').textContent, edges: $('front').options.length, shared: !!ATools.getParcel(), plan: document.querySelectorAll('#plan path').length, axo: /c8553d|rgb\(2/.test($('axo').innerHTML) }));
     ok(z.area === '1,452 m²' && z.foot === '581 m²' && z.gfa === '2,903 m²' && z.floors === '5' && z.edges === 5 && z.shared && z.plan >= 3 && z.axo && !p.errs.length, `Zoning: a TKGM-style parcel file gives its own area, footprint, floor area and 5 floors, in plan and 3D, and is shared ${JSON.stringify(z)}`);
     await p.context().close();
-  }
-
-  // 1h. Walkability on stand-in data: ways with geometry but no node ids (OpenFreeMap, Overture) still make a network.
-  {
-    const mLat = ky0, mLng = kx0, g = (x, y) => ({ lat: lat0 + y / mLat, lon: lng0 + x / mLng }), els = [];
-    for (let k = -6; k <= 6; k++) { els.push({ type: 'way', id: 7000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(x => g(x, k * 100)) }); els.push({ type: 'way', id: 8000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(y => g(k * 100, y)) }); }
-    [[50, 50, { amenity: 'cafe' }], [-120, 80, { shop: 'supermarket' }], [200, -150, { amenity: 'school' }], [-250, -60, { amenity: 'pharmacy' }], [30, -220, { highway: 'bus_stop' }], [400, 300, { leisure: 'park' }]].forEach(([x, y, t], i) => els.push({ type: 'node', id: 9000 + i, ...g(x, y), lat: g(x, y).lat, lon: g(x, y).lon, tags: t }));
-    const p = await page(browser, 'tools/walkability/index.html', { osm: { elements: els } });
-    await runBtn(p, 'load');
-    const w = await p.evaluate(() => ({ st: document.getElementById('status').textContent, score: document.getElementById('score').textContent }));
-    ok(/street segments/.test(w.st) && w.score === '6/6' && !p.errs.length, `Walkability: streets without node ids (stand-in sources) still form a network that reaches all six needs (${w.st} · ${w.score})`);
-    await p.context().close();
-    // Stand-in streets lose the shared point at a T-junction and are cut at tile edges: the side street ends 2 m off the
-    // main road (not on a point of it) and is cut in two, 0.7 m apart; the café on it is still reached.
-    const t = [{ type: 'way', id: 1, tags: { highway: 'primary' }, geometry: [[-600, 0], [0, 0], [600, 0]].map(([x, y]) => g(x, y)) },
-      { type: 'way', id: 2, tags: { highway: 'residential' }, geometry: [[300, 2], [300, 200]].map(([x, y]) => g(x, y)) },
-      { type: 'way', id: 3, tags: { highway: 'residential' }, geometry: [[300.5, 200.5], [300, 400]].map(([x, y]) => g(x, y)) },
-      { type: 'node', id: 4, lat: g(300, 390).lat, lon: g(300, 390).lon, tags: { amenity: 'cafe' } }];
-    const p2 = await page(browser, 'tools/walkability/index.html', { osm: { elements: t } });
-    await runBtn(p2, 'load');
-    const food = await p2.evaluate(() => [...document.querySelectorAll('#cats .cat')].find(c => /Food/.test(c.textContent)).textContent);
-    ok(!/none/.test(food) && /min/.test(food) && !p2.errs.length, `Walkability: a T-junction without a shared point and a street cut at a tile edge still connect (${food.replace(/\s+/g, ' ').trim()})`);
-    await p2.context().close();
   }
 
   // 1i. The tool panel widens by dragging its edge, between 300 px and half the window, and remembers its width.
@@ -253,7 +218,20 @@ module.exports = async browser => {
     await ctx.close();
   }
 
-  // 1j. Climate: the climate to 2050 and the air quality cards, with their readings.
+  // 1j. Climate and hazards: ten years by default or one year, the hazards at the top, the climate to 2050 and the air quality cards.
+  {
+    const p = await page(browser, 'tools/climate/index.html');
+    await runBtn(p, 'load'); await p.waitForFunction(() => document.querySelector('#cHaz .notes') && document.querySelector('#cAir svg') && document.getElementById('hAir').textContent !== '–', null, { timeout: 20000 });
+    const read = () => p.evaluate(() => ({ n: data.years.length, rain: Math.round(data.rain), hdd: Math.round(data.hdd), sum: Math.round(data.years.reduce((s, y) => s + y.rain, 0) / data.years.length), cells: data.typical.length, head: document.getElementById('wHead').textContent, notes: document.getElementById('notes').textContent, top: [...document.querySelectorAll('#hStats b')].map(b => b.textContent) }));
+    const ten = await read();
+    ok(ten.n === 10 && ten.rain === ten.sum && ten.cells > 8780 && ten.cells <= 366 * 24 && /the average of 20\d\d–20\d\d/.test(ten.head) && /One year is not like another/.test(ten.notes), `Climate: opens with the average of ten years, sums per year (${ten.head}; rain ${ten.rain} mm, ${ten.hdd} heating degree days)`);
+    ok(/^M7\.4 \(1999\), \d+ km away$/.test(ten.top[0]) && ten.top[1] === '17 km' && /^PM2\.5, [\d.]+ times$/.test(ten.top[2]) && /^\d+$/.test(ten.top[3]), `Climate: earthquake, fault, air and heat stand at the top (${ten.top.join(' · ')})`);
+    await p.evaluate(() => { const y = document.getElementById('year'); y.value = y.options[2].value; y.dispatchEvent(new Event('change', { bubbles: true })); }); await runBtn(p, 'load');
+    await p.waitForFunction(() => data && data.years.length === 1 && document.querySelector('#cHaz .notes'), null, { timeout: 15000 });
+    const one = await read(), link = await p.evaluate(() => ATools.link ? ATools.link() : location.href);
+    ok(one.cells < 8790 && Math.abs(one.hdd - ten.hdd) < ten.hdd * 0.2 && !/One year is not/.test(one.notes) && /^Weather of 20\d\d$/.test(one.head) && !p.errs.length, `Climate: one year alone can be chosen (${one.head}, ${one.hdd} heating degree days; ${link.slice(-40)}; ${p.errs[0] || 'no errors'})`);
+    await p.context().close();
+  }
   {
     const p = await page(browser, 'tools/climate/index.html');
     await runBtn(p, 'load'); await p.waitForSelector('#futLoad'); await p.click('#futLoad'); await p.waitForFunction(() => document.querySelector('#cFuture svg') && document.querySelector('#cAir svg'), null, { timeout: 15000 });

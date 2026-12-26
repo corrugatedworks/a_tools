@@ -62,13 +62,11 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 :root:not([data-theme="dark"]) .h-dark, :root[data-theme="dark"] .h-light { display: none !important; }
 @media screen { :root[data-theme="dark"] .h-pics img.plan { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; } }
 
-/* Analyses */
+/* The other tools */
 .h-tools { padding-top: 56px; padding-bottom: 40px; }
 .h-tools > h2 { font-size: 40px; font-weight: 750; letter-spacing: -.025em; }
 .h-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; margin-top: 28px; }
-.h-cols h3 { font-size: 15px; font-weight: 650; letter-spacing: 0; color: var(--ink-2); padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.htool { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 14px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.htool:last-child { border-bottom: 0; }
+.htool { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 14px; align-items: start; padding: 14px 0; border-top: 1px solid var(--line); }
 .htool img { width: 88px; height: 66px; object-fit: cover; display: block; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .htool b { display: block; font: 650 17px/1.25 var(--head); }
 .htool span { display: block; margin-top: 3px; font-size: 14.5px; line-height: 1.4; color: var(--ink-2); }
@@ -115,13 +113,13 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
   .h-out.on::after { display: none; }
   .h-tools { padding-top: 40px; }
   .h-tools > h2 { font-size: 30px; }
-  .h-cols { grid-template-columns: minmax(0, 1fr); row-gap: 24px; }
+  .h-cols { grid-template-columns: minmax(0, 1fr); }
   .h-base .h-two { grid-template-columns: minmax(0, 1fr); gap: 24px; }
 }
-@media (prefers-reduced-motion: reduce) { .h-pics img { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .h-pics img, .h-pics img.model { transition: none; } }
 
-/* The first screen on a computer: the card of the Site Model takes the height that is left, so that "Analyses" and the upper
-   half of its first tools are in sight too. --k is 0 on a screen 650 px high and 300 px from 950 px on; the sizes grow with it.
+/* The first screen on a computer: the card of the Site Model takes the height that is left, so that "The other tools" and the
+   upper half of the first ones are in sight too. --k is 0 on a screen 650 px high and 300 px from 950 px on; the sizes grow with it.
    --rest is everything above and below the picture that has to be in sight with it. At 650 px about 25 px are left over, for
    a visitor whose fonts are wider than ours and put a text on one line more. */
 @media (min-width: 821px) {
@@ -141,7 +139,5 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
   .h-tools { padding-top: calc(8px + var(--k) * .107); }
   .h-tools > h2 { font-size: calc(30px + var(--k) * .033); }
   .h-cols { margin-top: calc(10px + var(--k) * .04); }
-  .h-cols h3 { padding-bottom: 8px; }
-  .h-cols .htool:first-of-type { padding-top: 12px; }
 }
 @media (min-width: 1181px) { .hub .h-out { grid-template-columns: calc(61px + var(--k) * .05) minmax(0, 1fr); } }

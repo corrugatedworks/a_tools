@@ -2,7 +2,7 @@
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, rad, segVal, MS } from './site.js';
 import { contours, CUT, spans } from './area.js';
-import { busyWhile, dlg, result } from './frame.js';
+import { busyWhile, dlg, result, syncSoon } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
@@ -13,8 +13,10 @@ import { seasonText } from './report.js';
 import { analysisPolys, lcPolys, outlinesReady, slrPolys } from './geodata.js';
 import { laserInfo, laserUi, sheetWH } from './laser.js';
 import { PARCEL, UNDER } from './files.js';
-import { planLeftOut, sectionNeeds, sectionSize, sectionSvg } from './sectiondraw.js';
+import { many, planLeftOut, sectionNeeds, sectionSize, sectionSvg, sideRoom } from './sectiondraw.js';
 import { PROG } from './layout.js';
+import { MINE_COLOR, mineIn } from './mine.js';
+import { sunDayText, sunning, sunNow, sunReady, sunSvg } from './sunplan.js';
 
 // ---------- Plan drawing to scale ----------
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
@@ -22,7 +24,7 @@ const SCALES = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2
 const MORE = [100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];   // for models, where 1:2500 is usual too
 const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
 const cutting = () => $('pWhat').value === 'section' && !!M, drawn = s => (cutting() ? sectionSize(s) : [MS(), MS()]);   // metres
-const inPaper = (s, way = $('pOrient').value) => { const [pw, ph] = ATSheet.size($('pPaper').value, way), A = ATSheet.area(pw, ph, { legend: true }), [w, h] = drawn(s), side = cutting() ? 12 : 0; return w * 1000 / s + side <= A.w + 0.01 && h * 1000 / s + side <= A.h + 0.01; };
+const inPaper = (s, way = $('pOrient').value) => { const [pw, ph] = ATSheet.size($('pPaper').value, way), A = ATSheet.area(pw, ph, { legend: true }), [w, h] = drawn(s), side = cutting() ? sideRoom() : 0; return w * 1000 / s + side <= A.w + 0.01 && h * 1000 / s + side <= A.h + 0.01; };
 // The scales are three buttons and a number: the buttons are the largest scale that fits, one larger and one smaller. A
 // typed scale stays, also when it does not fit: the page says so. auto: the scales chosen here and not by the person.
 // The paper follows the drawing in the same way: the smallest that holds it at its scale, until the person chooses one.
@@ -36,6 +38,7 @@ function scales(id, list, fits, built, el = $(id), larger = 1) {
 }
 const BIG = 'A2';   // the scale is chosen for this paper
 function sheetFor(built) {
+  if (sunning()) { if (!own('p')) $('pPaper').value = 'A3'; if (!own('o')) $('pOrient').value = 'landscape'; return; }   // its maps are not to scale
   if (!own('p')) { $('pPaper').value = BIG; if (!own('o')) $('pOrient').value = 'landscape'; }
   const both = cutting() && !own('p') && !own('o') ? ['landscape', 'portrait'] : [$('pOrient').value];
   scales('pScale', SCALES, s => both.some(v => inPaper(s, v)), built); fitPaper();
@@ -43,7 +46,7 @@ function sheetFor(built) {
 function fitPaper() {
   if (own('p')) return;
   // Sections may also stand on an upright paper, where that one is smaller, until the person chooses.
-  const s = +$('pScale').value, side = cutting() ? 12 : 0, both = !own('o') ? (cutting() ? ['landscape', 'portrait'] : ['landscape']) : [$('pOrient').value];
+  const s = +$('pScale').value, side = cutting() ? sideRoom() : 0, both = !own('o') ? (cutting() ? ['landscape', 'portrait'] : ['landscape']) : [$('pOrient').value];
   for (const { size: [w, h], most = 'A0' } of cutting() ? sectionNeeds(s) : [{ size: drawn(s) }]) for (const p of ['A4', 'A3', 'A2', 'A1', 'A0']) {
     // Of two ways that hold the drawing, the one that it fills better.
     const free = v => { const A = ATSheet.area(...ATSheet.size(p, v), { legend: true }), x = 1 - (w * 1000 / s + side) / A.w, y = 1 - (h * 1000 / s + side) / A.h; return Math.min(x, y) < -1e-4 ? 9 : Math.max(x, y); }, o = both.slice().sort((a, b) => free(a) - free(b))[0];
@@ -62,23 +65,26 @@ export function scaleOptions(built = false) {   // built: another place was buil
 }
 $('pPaper').addEventListener('change', () => { mine('p'); scaleOptions(); });
 $('pOrient').addEventListener('change', () => { mine('o'); scaleOptions(); });
-['secN', 'secPlan'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
+['secN', 'secPlan', 'secLine', 'secDeep', 'secDims'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
 $('pFile').addEventListener('change', () => planNote());
+['sunOn', 'mine'].forEach(id => $(id).addEventListener('change', () => { if (sunning()) planNote(); }));
 $('pScale').addEventListener('change', () => { auto.pScale = 0; fitPaper(); planNote(); });
 $('lScale').addEventListener('change', () => { auto.lScale = 0; });
 function planNote() {
   const what = $('pWhat').value; previewSoon();
   if (what === 'view') { if ($('pFile').value === 'svg') return result('planNote', { nums: [['A3 or smaller', 'size']] }); const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
-  const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(s), over = !inPaper(s), n = cutting() ? +$('secN').value : 1;
+  if (what === 'sun') return result('planNote', { nums: [[sunDayText(), 'sun'], [$('pPaper').value, 'paper']] });
+  const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(s), over = !inPaper(s), n = cutting() ? many() : 1;
   result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, n > 1 ? n + ' sections' : what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [n > 1 ? `The ${n} sections do not fit on this paper. Choose fewer sections, a smaller scale or a larger paper size.` : `The ${what} does not fit on this paper. Choose a smaller scale or a larger paper size.`] : cutting() && planLeftOut() ? ['There is no room for the plan on this paper. Choose a smaller scale or a larger paper size.'] : [] });
 }
-export const sheetSvg = () => (cutting() ? sectionSvg() : planSvg());
+export const sheetSvg = () => (sunning() ? sunSvg() : cutting() ? sectionSvg() : planSvg());
 // The sheet as it will be saved, small, on the page; it follows the paper, the scale and the cut.
 let prevT = 0, prevUrl = '';
 export function previewSoon() { clearTimeout(prevT); prevT = setTimeout(preview, 350); }
 async function preview() {
   const on = () => M && PROG === 'plan' && $('pWhat').value !== 'view'; if (!on()) return;
-  if (heavy()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
+  if (sunning() && !sunNow()) return busyWhile('Working out the sun', async b => { const j = sunReady(b.tell); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (sunNow() && on() && sunning()) { show(); syncSoon(); } }, { now: true });
+  if (heavy() && !sunning()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
   show();
 }
 function show() {
@@ -86,7 +92,8 @@ function show() {
 }
 $('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img class="sheet" src="${$('sheetImg').src}" alt="The sheet"><button type="button" class="btn qt wide" data-close>Close</button>`); });
 $('pWhat').addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); });
-['secPos', 'secDir'].forEach(id => $(id).addEventListener(id === 'secPos' ? 'input' : 'click', () => { if (cutting()) setTimeout(planNote); }));
+$('secPos').addEventListener('input', () => { if (cutting()) setTimeout(planNote); }); $('secFlip').addEventListener('change', () => { if (cutting()) planNote(); });
+$('secDir').addEventListener('click', () => { if (cutting()) setTimeout(scaleOptions); });   // another cut has another length
 scaleOptions();
 // The colours of the drawings: white roofs and almost no colour, soft greens with Atlas, the tones of timber with the wood
 // model. leaf: trees from above (fill, its opacity, line); tree: trees from the side; dot: the marks on the ground.
@@ -128,8 +135,8 @@ const sideTree = i => `<g id="tree${i}"><path d="M-0.05,0L-0.025,-0.5H0.025L0.05
 export const sideDefs = () => [0, 1, 2, 3].map(sideTree).join('') + `<g id="treeC"><path d="M-0.04,0V-0.2H0.04V0Z" fill-opacity="0.9"/><path d="M0,-1${[0.3, 0.52, 0.72, 0.9].map((r, k) => `L${r},${n3(-0.76 + k * 0.2)}L${n3(r * 0.62)},${n3(-0.77 + k * 0.2)}`).join('')}L-0.56,-0.17${[0.9, 0.72, 0.52, 0.3].map((r, k) => `L${-r},${n3(-0.16 - k * 0.2)}L${n3(-[0.45, 0.32, 0.19, 0][k])},${n3(k < 3 ? -0.37 - k * 0.2 : -1)}`).join('')}Z" fill-opacity="0.6"/><path d="M0,-1L0.42,-0.2H0Z" fill-opacity="0.25"/></g><g id="treeS"><path d="${blob(0, -0.48, 1, 0.5, 3, 8)}" fill-opacity="0.5"/></g>`;
 export const sideTreeAt = (t, x, y, r, h, more) => `<use xlink:href="#tree${t.kind === 'shrub' ? 'S' : t.kind === 'conifer' ? 'C' : Math.floor(chance(t.x, t.y) * 4)}" transform="translate(${x} ${y}) scale(${(chance(t.y, t.x) < 0.5 ? -r : r).toFixed(2)} ${h.toFixed(2)})" ${more}${woods() ? ' opacity="0.5"' : ''}/>`;
 // ---------- Light ----------
-// The way to the sun of the view, or from the upper left; the shadows of blocks on level ground, as rings to unite.
-export const lightNow = () => { const s = sun.position.clone().normalize(); return sun.intensity > 0 && s.z > 0.08 ? [s.x, s.y, s.z] : [-0.5, 0.5, 0.7]; };
+// The way to the sun of the view, or to the usual one of the place when that one is down; the shadows of blocks on level ground, as rings to unite.
+export const lightNow = () => { const s = sun.position.clone().normalize(); return sun.intensity > 0 && s.z > 0.08 ? [s.x, s.y, s.z] : ATSun.usual(M.site.lat).vec; };
 export function castBy(r, h, light) { const dx = -light[0] / light[2] * h, dy = -light[1] / light[2] * h, out = [r, r.map(p => [p[0] + dx, p[1] + dy])]; r.forEach((p, i) => { const q = r[(i + 1) % r.length]; out.push([p, q, [q[0] + dx, q[1] + dy], [p[0] + dx, p[1] + dy]]); }); return out; }
 const unite = rr => (rr.length ? ATLaser.asRegions(ATLaser.outlines(rr)) : []);
 // The shadows of higher buildings on lower flat roofs, on sites where that does not take long.
@@ -164,7 +171,7 @@ export function planParts(at, mm, st, keep = () => true) {
     // Shadows on the ground, of the buildings and, round, of the trees.
     shadows: light => { const l = M.buildings.filter(b => keep(b.outer)), f = [-light[0] / light[2], -light[1] / light[2]]; return `<path d="${unite(l.flatMap(b => castBy(b.outer, b.z1 - b.z0, light))).map(dp).join('')}" fill-rule="evenodd"/>` + `<g fill-opacity="${usual(mm) < 1.2 ? 0.16 : 0.45}">${M.trees.filter(t => t.kind !== 'shrub' && t.r * mm > 0.4 && keep([[t.x, t.y]])).map(t => { const q = at([t.x + f[0] * t.h * 0.3, t.y + f[1] * t.h * 0.3]); return `<circle cx="${q[0].toFixed(2)}" cy="${q[1].toFixed(2)}" r="${(t.r * mm * 0.95).toFixed(2)}"/>`; }).join('')}</g>`; },
     onRoofs: light => `<path d="${roofShadows(M.buildings.filter(b => keep(b.outer)), light).map(dp).join('')}" fill-rule="evenodd"/>`,
-    buildings: () => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${b.bridge ? ' stroke-width="0.06"' : ''}/>` + (b.lod2 ? creases([...buildingTris(b, VX())], m => m[2] > 0.02).map(l => `<path d="${d(l)}" stroke-width="0.08"/>`).join('') : '')).join('') };
+    buildings: () => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${b.bridge ? ' stroke-width="0.06"' : b.mine ? ` fill="${MINE_COLOR}"` : ''}/>` + (b.lod2 ? creases([...buildingTris(b, VX())], m => m[2] > 0.02).map(l => `<path d="${d(l)}" stroke-width="0.08"/>`).join('') : '')).join('') };
 }
 export const roofAttrs = (st, mm) => `fill="${st.house}" stroke="${INK}" stroke-width="${mm >= 1.9 ? 0.3 : mm >= 0.9 ? 0.24 : mm >= 0.45 ? 0.17 : mm >= 0.19 ? 0.11 : 0.06}" stroke-linejoin="round"`, SHADE = 'fill="#3a3933" fill-opacity="0.34"', fifth = ci => z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
 export function planSvg() {
@@ -235,16 +242,18 @@ export function planNames(at, ox, oy, w, h) {
   return layoutNames(items, { W: w, H: h, x0: ox, y0: oy, s, most: 40 }).map(n => `<g inkscape:label="${esc(n.text)}">` + n.rows.map((t, i) =>
     `<text x="${f(n.x)}" y="${f(n.y + ((i + 0.5) * NAME.lh + 0.35) * NAME.fs * s)}" text-anchor="middle" font-size="${f(NAME.fs * s)}" font-weight="${NAME.w}" fill="#111111" stroke="#ffffff" stroke-width="${f(7.8 * s)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text>`).join('') + '</g>').join('');
 }
+// The sources of a drawing, as its sheet and the Site Board name them.
+export const sourceText = () => [`Elevation: ${M.T.src}${demCredit() ? ', ' + demCredit() : ''}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : '', ownCredit(), coverClause()].filter(Boolean).join('; ');
 // The a_tools sheet around the plan: title, site, legend (with the sun paths and the wind rose), notes and sources.
 function titleBlock(pw, ph, scale, ci, st) {
   const half = M.half, Lc = ATUtm.local(M.site), z = ATUtm.toUtm(M.site.lat, M.site.lng), sw = Lc.ll(-half, -half), ne = Lc.ll(half, half);
-  const rows = [['Buildings', st.house], ['Trees (mapped or placed by rule)'], ['Water', st.water], ['Woods', st.cover.wood, 'dotsW'], ['Parks and grass', st.cover.park, 'dots'], ['Fields', st.cover.farmland, 'rows']];
+  const rows = [['Buildings', st.house], ...(mineIn().length ? [['The proposed building', MINE_COLOR]] : []), ['Trees (mapped or placed by rule)'], ['Water', st.water], ['Woods', st.cover.wood, 'dotsW'], ['Parks and grass', st.cover.park, 'dots'], ['Fields', st.cover.farmland, 'rows']];
   let lg = rows.map(([t, c, m], i) => (c ? [c, m && `url(#${m})`].filter(Boolean).map(v => `<rect x="0" y="${i * 5.4}" width="6" height="3.8" fill="${v}" stroke="${i ? '#8d877b' : INK}" stroke-width="${i ? 0.1 : 0.2}"/>`).join('') : `<g ${leafAttrs(st)}>${planTree({ x: 1, y: 2 }, 2, i * 5.4 + 1.9, 2)}${planTree({ x: 3, y: 5, kind: 'conifer' }, 4.9, i * 5.4 + 2.2, 1.4)}</g>`) + `<text x="9" y="${i * 5.4 + 3}" font-size="2.7">${t}</text>`).join('');
   let lh = rows.length * 5.4 + 3;
   lg += `<g transform="translate(0 ${lh})"><g transform="scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz }).replace(/<rect[^>]*\/>/, '')}</g><text y="40" font-size="2.3" fill="#4a4945">Sun paths: 21 Jun, equinox, 21 Dec</text>`;
   const rs = $('rose').querySelector('svg'); if (rs) lg += `<g transform="translate(42 0) scale(${36 / 160})">${rs.innerHTML}</g><text x="42" y="40" font-size="2.3" fill="#4a4945">Wind ${M.wind ? M.wind.year : ''}, ${seasonText(true)}</text>`;
   lg += '</g>'; lh += 43;
-  const src = [`Elevation: ${M.T.src}${demCredit() ? ', ' + demCredit() : ''}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : '', ownCredit(), coverClause()].filter(Boolean).join('; ');
+  const src = sourceText();
   const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Site Model · site plan', title: M.site.name || 'Site', subtitle: `${M.area ? modelText() : (MS() >= 1000 ? MS() / 1000 + ' km' : MS() + ' m') + ' square'}. Contours every ${ci} m, every fifth labelled (m above sea level).`,
     site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, legend: lg, legendW: 80, legendH: lh, paper: '#ffffff',
     notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, 'Ticks on the frame: local metres from the south-west corner.'],

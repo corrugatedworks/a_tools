@@ -4,7 +4,7 @@
 {
   const SAY = {
     model: 'Export the model as .3dm, .dae, .dxf, .ifc, .glb or .obj.',
-    plan: 'Export drawings to scale, from A4 to A0, as .pdf, .svg or .png.',
+    plan: 'Export plans, sections along any line, and the sun before and after your own building, to scale, from A4 to A0, as .pdf or .svg.',
     laser: 'Export laser cutting files that are nearly ready to cut, as .dxf, .lbrn2, .pdf or .svg.',
     print: 'Export a print in several colours as .3mf, or in one colour as .stl.',
     maps: 'Export the elevation, slope, contours, buildings, roads, water, trees, land cover and flood areas as map layers, in .geojson, .shp, .tif, .kmz or .kml.'
@@ -17,7 +17,6 @@
     ['sultanahmet', 'Sultanahmet, Istanbul', '3D model of Sultanahmet with Hagia Sophia and the Sultan Ahmed Mosque'],
     ['verdon', 'Verdon Gorge', '3D model of the deep and narrow Verdon Gorge'],
     ['giza', 'Giza Pyramids', '3D model of the pyramids of Giza at the edge of the city']];
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
   let turn = 0, timer = 0;
   const pics = document.getElementById('hPics'), say = document.getElementById('hSay'), outs = [...document.querySelectorAll('.h-out')];
   let now = 'model';
@@ -41,13 +40,12 @@
     outs.forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', String(o === b)); });
     show();
   });
-  // The next place every few seconds: not for those who ask for less motion, and not in a hidden tab.
+  // The next place every few seconds, not in a hidden tab. For those who ask for less motion it changes without the fade (hub.css).
   function run() {
     clearInterval(timer);
-    if (now === 'model' && !still.matches && !document.hidden) timer = setInterval(() => { turn = (turn + 1) % TURNS.length; show(); }, 6000);
+    if (now === 'model' && !document.hidden) timer = setInterval(() => { turn = (turn + 1) % TURNS.length; show(); }, 3500);
   }
   document.addEventListener('visibilitychange', run);
-  still.addEventListener('change', run);
   window.addEventListener('atools:theme', show);
   show(); run();
 }

@@ -37,7 +37,7 @@ async function sheetPart(browser, svg, pageW, name, [x, y, w, h], px = 2400) {
 }
 
 // The part of each picture the hub shows, 264 × 198 px: share of the height, and the middle (x, y) as shares of the picture.
-const PART = { urban: [0.5, 0.5, 0.5], walk: [0.62, 0.49, 0.47], sun: [0.52, 0.36, 0.47], section: [1, 0.6, 0.5], programme: [0.8, 0.62, 0.5], precedents: [1, 0.7, 0.5] };
+const PART = { urban: [0.5, 0.5, 0.5], precedents: [1, 0.7, 0.5] };
 async function cutTool(b, name) {
   const f = path.join(OUT, name + '.jpg'), p = await b.newPage();
   const out = await p.evaluate(async ([src, [z, cx, cy], W, H]) => { const im = new Image(); im.src = src; await im.decode(); const iw = im.naturalWidth, ih = im.naturalHeight, w = Math.min(iw, ih * z * W / H), h = w * H / W;
@@ -81,10 +81,10 @@ async function siteModel(b, place, size, dark) {
 const JOBS = {
   async urban(b) {
     const p = await open(b, 'tools/urban-map/index.html', KADIKOY);
-    await p.click('#scale [data-s="2000"]'); await p.click('#run');
+    await p.click('#run');
     await until(p, () => typeof data !== 'undefined' && data && !document.getElementById('run').disabled);
-    const r = await p.evaluate(() => ({ svg: sheetSvg('landuse'), w: PAGE.w, A: PAGE.A, blk: PAGE.blocks[0] }));
-    await sheetPart(b, r.svg, r.w, 'urban', [r.A.x, r.A.y, r.blk.x - r.A.x - 2, r.A.h]);
+    const r = await p.evaluate(() => ({ svg: sheetSvg('landuse'), w: PAGE.w, A: PAGE.A }));
+    await sheetPart(b, r.svg, r.w, 'urban', [r.A.x, r.A.y, r.A.w, r.A.h]);
     await p.context().close();
   },
   async climate(b) {
@@ -92,12 +92,6 @@ const JOBS = {
     await p.click('#load'); await until(p, () => document.querySelectorAll('#sheet .card svg').length > 2 && !document.getElementById('load').disabled);
     const card = p.locator('#sheet .card', { hasText: 'Temperature by month' }).locator('svg').first();
     await shot(card, 'climate'); await p.context().close();
-  },
-  async walk(b) {
-    const p = await open(b, 'tools/walkability/index.html', KADIKOY);
-    await p.click('#load'); await until(p, () => /analysed/.test(document.getElementById('status').textContent) && !document.getElementById('load').disabled);
-    await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(1500);
-    await shot(p.locator('#map'), 'walk'); await p.context().close();
   },
   // The block of the Site Model: one place and the things made from it, in light and dark; the map is of a place with slopes.
   async site(b) {
@@ -132,29 +126,10 @@ const JOBS = {
     const p = await open(b, 'tools/zoning/index.html', KADIKOY);
     await shot(p.locator('#axo'), 'zoning'); await p.context().close();
   },
-  async sun(b) {
-    const p = await open(b, 'tools/sun-study/index.html', KADIKOY);
-    await until(p, () => window.SS && SS.nb.list.length > 0);
-    await p.evaluate(async () => { const c = ATools.getSite(), d = 14 / ATUtm.mpd(c.lat)[1], e = 10 / ATUtm.mpd(c.lat)[0]; SS.setFootprint([[c.lat - d, c.lng - e], [c.lat - d, c.lng + e], [c.lat + d, c.lng + e], [c.lat + d, c.lng - e]], 21); await new Promise(r => setTimeout(r, 500)); SS.setMode('hours'); await SS.runHours(); });
-    await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(1500);
-    await shot(p.locator('#map'), 'sun'); await p.context().close();
-  },
-  async section(b) {
-    const p = await open(b, 'tools/site-section/index.html', KADIKOY);
-    await p.click('#draw'); const m = await p.locator('#map').boundingBox();
-    await p.mouse.click(m.x + m.width * 0.22, m.y + m.height * 0.55); await p.mouse.click(m.x + m.width * 0.78, m.y + m.height * 0.45);
-    await p.click('#run'); await until(p, () => document.querySelector('#secSvg svg') && !document.getElementById('run').disabled);
-    await shot(p.locator('#secSvg svg'), 'section'); await p.context().close();
-  },
   async board(b) {
     const p = await open(b, 'tools/site-sheet/index.html', KADIKOY);
     await p.click('#make'); await until(p, () => /ready/i.test(document.getElementById('status').textContent));
     await p.waitForTimeout(1000); await shot(p.locator('#view svg').first(), 'board'); await p.context().close();
-  },
-  async programme(b) {
-    const p = await open(b, 'tools/programme/index.html', KADIKOY);
-    await p.selectOption('#template', 'library'); await p.waitForTimeout(2500);
-    await shot(p.locator('#bubbles'), 'programme'); await p.context().close();
   },
   async precedents(b) {
     const list = [{ id: 'Q1052', name: 'Seattle Central Library', architects: 'OMA', year: 2004, file: 'Seattle Central Library, Seattle, Washington - 20060418.jpg' },

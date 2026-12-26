@@ -75,7 +75,7 @@ function atScale(svg, A, fits) { const d = body(svg); if (fits) { const m = /vie
 const lines = (t, per) => { const out = []; let line = ''; String(t).split(/\s+/).forEach(wd => { if ((line + ' ' + wd).trim().length > per && line) { out.push(line.trim()); line = ''; } line += ' ' + wd; }); if (line.trim()) out.push(line.trim()); return out; };
 
 function frame(o) {
-  const w = o.w || 420, h = o.h || 297, L = layout(w, h), m = L.m, ink = o.ink || '#1b1b19', paper = o.paper || '#f6f3ec', acc = o.accent || '#c8553d';
+  const w = o.w || 420, h = o.h || 297, L = layout(w, h), m = L.m, ink = o.ink || '#1b1b19', paper = o.paper || '#ffffff', acc = o.accent || '#c8553d';
   const soft = '#6d6a63', faint = '#a8a398';
   const fs = v => +(v * Math.max(0.8, Math.min(1.6, L.k))).toFixed(2);   // type grows a little with the page
   const A = area(w, h, { legend: !!o.legend, overlay: !!o.overlay });
@@ -139,7 +139,7 @@ function frame(o) {
   const cells = (x0, x1, y0, y1, p) => {
     const ch = (y1 - y0) / 2, X = x0 + p, mid = (x0 + x1) / 2;
     rule(x0, x1, y0 + ch, 0.3); vrule(mid, y0, y0 + ch);
-    label('Scale', X, y0 + fs(4)); text(o.scale ? '1:' + o.scale : 'NTS', X, y0 + ch - fs(3), 4, 650);
+    label('Scale', X, y0 + fs(4)); text(typeof o.scale === 'string' ? o.scale : o.scale ? '1:' + o.scale : 'NTS', X, y0 + ch - fs(3), 4, 650);
     label('Date', mid + p, y0 + fs(4)); s += `<text x="${(mid + p).toFixed(1)}" y="${(y0 + ch - fs(3)).toFixed(1)}" font-family="${MONO}" font-size="${fs(2.6)}">${esc(o.date || new Date().toISOString().slice(0, 10))}</text>`;
     // The stamp: a ring with the tools' mark, and the sheet number set large beside it.
     const sx = Math.min(X + fs(19), x1 - p - fs(22)), sy = y1 - ch / 2 + fs(0.6), r = Math.min(fs(4.4), ch * 0.38);
@@ -223,6 +223,15 @@ function rows(aspects, W, H, cap, gap) {
   }
   return best || { rs: [aspects.map((_, i) => i)], hs: [H / 2] };
 }
+// A map keeps a round scale on the sheet: p.mm is the width of its own drawing in mm, at 1:p.scale. The next round scale that fits
+// the box is taken, so that it can be measured on the print; the sub line says it, with a bar beside it.
+const ROUND = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 7.5];
+function roundScale(s) { const e = Math.pow(10, Math.floor(Math.log10(s))); return Math.round(e * (ROUND.find(v => v * e >= s * 0.9999) || 10)); }
+function scaled(p, x, y, bw, K, ink) {
+  const s = roundScale(p.scale * p.mm / bw), k = p.scale * p.mm / (s * bw), m = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10].find(v => v * 1000 / s <= 22 * K) || 5, w = m * 1000 / s, X = x + bw - w;
+  const bar = bw > 75 * K ? `<path d="M${X.toFixed(2)} ${(y + 5.6 * K).toFixed(2)}v${1.4 * K}h${w.toFixed(2)}v-${1.4 * K}" fill="none" stroke="${ink}" stroke-width="0.25"/><text x="${(X - 1.5 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" text-anchor="end" fill="${ink}">${m >= 1000 ? m / 1000 + ' km' : m + ' m'}</text>` : '';
+  return { k, bar, sub: [`1:${s}`, p.sub].filter(Boolean).join(', ') };
+}
 function panels(list, A, opts = {}) {
   const ink = opts.ink || '#1b1b19', soft = '#6d6a63', acc = opts.accent || '#c8553d', K = opts.k || 1, items = list.filter(Boolean).map(p => ({ ...p, d: { ...body(p.body, p.aspect), pixel: !!p.pixel } }));
   if (!items.length) return '';
@@ -233,14 +242,15 @@ function panels(list, A, opts = {}) {
     const h = L.hs[k], rowW = row.reduce((a, i) => a + h * Math.max(0.2, Math.min(6, items[i].d.aspect)), 0) + gap * (row.length - 1);
     let x = A.x + (A.w - rowW) / 2;
     row.forEach(i => {
-      const p = items[i], bw = h * Math.max(0.2, Math.min(6, p.d.aspect));
+      const p = items[i], bw = h * Math.max(0.2, Math.min(6, p.d.aspect)), at = p.scale && p.mm ? scaled(p, x, y, bw, K, ink) : null, sub = at ? at.sub : p.sub, f = at ? at.k : 1;
       if (p.title) {
         s += `<text x="${x.toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-family="${MONO}" font-size="${(2.4 * K).toFixed(2)}" font-weight="600" fill="${acc}">${String(p.no || i + 1).padStart(2, '0')}</text>`
           + `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-size="${(3.2 * K).toFixed(2)}" font-weight="650" fill="${ink}">${esc(String(p.title).slice(0, Math.max(12, Math.floor((bw - 6 * K) / (1.75 * K)))))}</text>`;
-        if (p.sub) s += `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" fill="${soft}">${esc(String(p.sub).slice(0, Math.max(10, Math.floor((bw - 6 * K) / (1.25 * K)))))}</text>`;
+        if (sub) s += `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" fill="${soft}">${esc(String(sub).slice(0, Math.max(10, Math.floor((bw - 6 * K) / (1.25 * K)))))}</text>`;
+        if (at) s += at.bar;
         s += `<path d="M${x.toFixed(1)} ${(y + capH - 0.8).toFixed(1)}H${(x + bw).toFixed(1)}" stroke="${ink}" stroke-width="0.12"/>`;
       }
-      s += place(p.d, x, y + capH, bw, h);
+      s += place(p.d, x + bw * (1 - f) / 2, y + capH + h * (1 - f) / 2, bw * f, h * f);
       x += bw + gap;
     });
     y += h + capH + gap;
@@ -301,6 +311,27 @@ function print(svgs, wh) {
   };
   (d.fonts && d.fonts.ready ? Promise.race([d.fonts.ready, new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(() => setTimeout(go, 200));
 }
+// Hands the sheets to the share window of the system as PNG pictures; where the browser cannot send a file, the link to
+// the page is copied instead. btn: the button pressed. A large sheet takes so long to draw that some browsers then ask
+// for a second press, and the button says so.
+const ready = new WeakMap();
+async function share(svgs, base, btn) {
+  const list = [].concat(svgs), key = list.join(''), label = btn.dataset.label || (btn.dataset.label = btn.textContent), had = ready.get(btn);
+  let files = had && had.key === key ? had.files : null;
+  if (!files) {
+    btn.disabled = true; btn.textContent = 'Preparing…';
+    try { files = await Promise.all(list.map(async (x, i) => new File([await png(x, null, 150)], `${base}${list.length > 1 ? '-' + (i + 1) : ''}.png`, { type: 'image/png' }))); }
+    catch (e) { console.warn(e); files = []; }
+    btn.disabled = false; btn.textContent = label;
+  }
+  let can = false; try { can = !!files.length && !!navigator.canShare && navigator.canShare({ files }); } catch (e) { /* no share window */ }
+  if (!can) return ATools.copyLink('This browser cannot send a file. ');
+  try { await navigator.share({ files, title: base }); ready.delete(btn); btn.textContent = label; window.ATools && ATools.track && ATools.track('send/png'); }
+  catch (e) {
+    if (e.name === 'AbortError') return;   // closed by the person
+    if (e.name === 'NotAllowedError' && !had) { ready.set(btn, { key, files }); btn.textContent = 'Press again to share'; } else ATools.copyLink('The file could not be sent. ');
+  }
+}
 function saveSvg(svg, name = 'sheet.svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 // A sheet as a PNG at dpi; resolves to the blob (and downloads it when a name is given). Large pages are capped at 12k px.
 function png(svg, name, dpi = 200) {
@@ -354,7 +385,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   const dl = document.createElement('dialog'); dl.className = 'at-sheet';
   dl.innerHTML = `<div class="sh-in"><div class="sh-side"><div><div class="lab">Sheet</div><h2>${esc(opts.title || 'Drawing sheet')}</h2></div>
     <div><div class="lab">Paper</div><div class="sh-pick"></div></div><div class="sh-meta"></div>${opts.note ? `<p class="hint" style="margin:0">${esc(opts.note)}</p>` : ''}
-    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Board">+ Site board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
+    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button><button class="btn sh-share" type="button">Share</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Board">+ Site Board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
     <div class="sh-prev"><button class="x sh-close" type="button" aria-label="Close">×</button><div class="pages"></div></div></div>`;
   document.body.appendChild(dl);
   let cur = [], P = null, n = 0;
@@ -374,6 +405,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   dl.querySelector('.sh-pdf').onclick = () => { cur.length && print(cur, [P.w, P.h]); window.ATools && ATools.track && ATools.track((opts.name || 'sheet') + '/pdf'); };
   dl.querySelector('.sh-svg').onclick = () => cur.forEach((x, i) => saveSvg(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.svg`));
   dl.querySelector('.sh-png').onclick = () => cur.forEach((x, i) => png(x, `${base}${cur.length > 1 ? '-' + (i + 1) : ''}.png`, 200));
+  dl.querySelector('.sh-share').onclick = e => { cur.length && share(cur, base, e.currentTarget); };
   dl.querySelectorAll('.sh-close').forEach(b => b.onclick = () => dl.close());
   const bb = dl.querySelector('.sh-board');
   if (bb) bb.onclick = async () => {
@@ -432,7 +464,7 @@ function fromPage(o) {
 
 // ---------- The board ----------
 // Drawings kept from any tool's sheet window for the Site Board, in IndexedDB (they can be megabytes).
-// Each: { id, title, sub, tool, site, svg (the drawing area of the sheet), aspect, at }.
+// Each: { id, title, sub, tool, site, lat, lng, svg (the drawing area of the sheet, in its mm), aspect, signs, sources, at }.
 const board = (() => {
   const open = () => new Promise((res, rej) => { const r = indexedDB.open('atools-board', 1); r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('items', mode), st = t.objectStore('items'), out = fn(st); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); }));
@@ -454,7 +486,7 @@ function crop(svg) {
 // Today's date and a site's coordinates as the sheets write them.
 const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
 
-const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
+const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, share, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
 if (typeof window !== 'undefined') window.ATSheet = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();

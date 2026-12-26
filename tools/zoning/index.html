@@ -62,8 +62,9 @@
       <div id="parcelBox" hidden>
         <div class="row"><label class="btn filebtn">Parcel file…<input type="file" id="fParcel" accept=".kml,.kmz,.geojson,.json,.dxf"></label><button id="pDraw" class="btn">Draw on map</button></div>
         <p class="hint">In Türkiye you can find the plot on <a href="https://parselsorgu.tkgm.gov.tr" target="_blank" rel="noopener">parselsorgu.tkgm.gov.tr</a> with its ada and parsel numbers, and download it as .kml or .geojson. You can open .kml, .kmz, .geojson and .dxf files here. The file stays in your browser.</p>
+        <div class="row" style="margin-top:10px"><input id="q" type="text" placeholder="Search a place"><button id="go" class="btn" style="flex:0 0 auto">Go</button></div>
         <div id="pmap"></div>
-        <p class="hint" id="pNote">No parcel yet.</p>
+        <p class="hint" id="pNote">There is no parcel yet. Open a file or draw it on the map.</p>
         <div class="field"><label for="front">Street edge <span class="unit">front setback</span></label><select id="front"></select></div>
       </div>
       <p class="hint">Area: <b id="plotA">–</b></p>
@@ -84,7 +85,7 @@
         <div class="field"><label for="hmax"><span data-t="hmax">Height limit</span> <span class="unit">m</span></label><input id="hmax" type="number" min="0" step="0.5" value="21.5"></div>
         <div class="field"><label for="ex"><span data-t="ex">FAR-exempt area</span> <span class="unit">% of FAR</span></label><input id="ex" type="number" min="0" max="100" step="1" value="0"></div>
       </div>
-      <p class="hint" id="exHint">Some local rules do not count stairs, shafts or parking in the FAR. Type the extra area here, or leave 0 if unsure.</p>
+      <p class="hint" id="exHint">Some local rules do not count stairs, shafts or parking in the FAR. Type the extra area here, or leave 0 if you are not sure.</p>
       </div>
       <div class="group" id="gFloors">
         <p class="group-title"><span class="step">4</span>Floors</p>
@@ -108,7 +109,7 @@
   <section class="canvas zon">
     <div class="zres">
       <div class="stats">
-        <div class="stat hero"><b id="rGFA">–</b><span id="rGFAl">Achievable floor area</span></div>
+        <div class="stat hero"><b id="rGFA">–</b><span id="rGFAl">Largest floor area</span></div>
         <div class="stat"><b id="rFoot">–</b><span>Footprint</span></div>
         <div class="stat"><b id="rFloors">–</b><span>Floors</span></div>
         <div class="stat"><b id="rH">–</b><span>Building height</span></div>
@@ -118,9 +119,9 @@
     </div>
     <div class="sheet">
       <div class="card">
-        <h3>Plan</h3><p class="sub">Plot, setback line and buildable footprint</p>
+        <h3>Plan</h3><p class="sub">The plot, the setback lines and the footprint you can build</p>
         <svg id="plan" viewBox="0 0 400 400"></svg>
-        <div class="legend"><span><i style="background:#f0eee8;border:1px solid #c9c6bd"></i>Plot</span>
+        <div class="legend"><span><i style="background:#fff;border:1px solid #1b1b19"></i>Plot</span>
           <span><i style="border:1.5px dashed #8a8882"></i>Setback line</span>
           <span><i style="background:#c8553d"></i>Footprint</span></div>
       </div>
@@ -129,11 +130,11 @@
         <svg id="axo" viewBox="0 0 400 400"></svg>
       </div>
       <div class="card">
-        <h3>What limits the building <span class="gov" id="gov"></span></h3><p class="sub">What each rule allows, and which one is the limit</p>
+        <h3>What limits the building <span class="gov" id="gov"></span></h3><p class="sub">What each rule allows. A red dot marks the rules that set the limit.</p>
         <div class="checklist" id="limits"></div>
       </div>
       <div class="card">
-        <h3>Floor by floor</h3><p class="sub">Floor area and level of each storey</p>
+        <h3>Floor by floor</h3><p class="sub">The area of each floor, and its level above the ground</p>
         <table class="floors" id="floors"></table>
       </div>
     </div>
@@ -142,6 +143,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="../../assets/atools.js"></script>
+<script src="../../assets/lib/place.js"></script>
 <script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/terrain.js"></script>
 <script src="../../assets/lib/fabric.js"></script>

@@ -14,6 +14,7 @@
 //               shape.js, solids.js (3D print), outlines.js (outlines, edges) and the writers of the 3D files
 //   paint.js    looks (Clay, Atlas, Ink, Satellite) and map colours, 3DBAG buildings, the plan painted on the
 //               ground
+//   change.js   change between two years and the fires: scenes, fires on record, the slider, the sheet with the figures
 //   view.js     3D scene, sun, views and sections, mouse and trackpad, how the model is fitted
 //   cube.js     the view cube (faces, edges, corners)
 //   labels.js   place names in the view, the plan PNG and the plan SVG
@@ -24,6 +25,9 @@
 //   joined.js   the buildings of the 3D print: the pieces of each joined into one solid, thin ones made thicker
 //   geodata.js  GeoTIFF, GeoJSON, shapefiles, KMZ
 //   drawing.js  plan drawing to scale (.svg, .pdf, print)
+//   mine.js     your own building, drawn or sent by Zoning, in the place of the buildings of the map
+//   sunplan.js  the sheet "Sun before and after"; sunwork.js works it out beside the page
+//   cutline.js  where the model is cut open: west to east, north to south or along a drawn line; the streets it crosses
 //   sectiondraw.js  the section drawn to scale, where the cut stands in the view
 //   viewdraw.js the 3D view as a drawing in lines and areas, such as the isometric one
 //   laser.js    laser plates, sheets and files; buildings picked for 3D printing
@@ -40,9 +44,13 @@ import './app/first.js';
 import './app/tips.js';
 import './app/frame.js';
 import './app/area.js';
+import './app/cutline.js';
+import './app/mine.js';
+import './app/sunplan.js';
 import './app/site.js';
 import './app/build.js';
 import './app/paint.js';
+import './app/change.js';
 import './app/view.js';
 import './app/cube.js';
 import './app/labels.js';
