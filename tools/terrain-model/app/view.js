@@ -15,7 +15,7 @@ import { seasonText } from './report.js';
 import { applying, placeRef, queueHash } from './files.js';
 import { drawCube } from './cube.js';
 import { barUi, JOB, laserOn, notes, printOn, TAB } from './layout.js';
-import { ic, phone, syncSoon } from './frame.js';
+import { clearMsg, ic, msg, phone, syncSoon } from './frame.js';
 
 // ---------- 3D scene ----------
 export const stage = $('stage');
@@ -59,6 +59,12 @@ function resize() {
   if (M && !dirty && (w !== lastW || h !== lastH)) fit(dirNow(), 0); lastW = w; lastH = h;   // the whole model stays in view while the panel or the window changes
 }
 new ResizeObserver(resize).observe(stage);
+// A phone is short of graphics memory: the view gives its own back while something is printed, and says so if the
+// browser takes it away (three.js brings the view back when it can).
+addEventListener('atools:print', () => { if (matchMedia('(pointer:coarse)').matches) renderer.setSize(1, 1, false); });
+addEventListener('atools:printed', () => resize());
+renderer.domElement.addEventListener('webglcontextlost', () => msg('The 3D view stopped.', 'This device ran out of graphics memory. If the model does not come back, reload the page.', { warn: 1, id: 'gl' }));
+renderer.domElement.addEventListener('webglcontextrestored', () => { clearMsg('gl'); requestRender(); });
 
 export let parts = {};
 export const VX = () => +$('vx').value;
