@@ -37,7 +37,7 @@ module.exports = async browser => {
   await p.close();
   // 17c. The old address of Sun Study: the first model opens at the sun drawing.
   {
-    const o = await ctx.newPage(); o.on('pageerror', e => errs.push(e.message)); await o.goto('https://atools.test/tools/terrain-model/index.html#sun'); await o.waitForFunction(() => window.TM); await o.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.getElementById('build').click(); }); await built(o); await ready(o);
+    const o = await ctx.newPage(); o.on('pageerror', e => errs.push(e.message)); await o.goto('https://atools.test/tools/sun-study/index.html'); await o.waitForURL(/terrain-model/); await o.waitForFunction(() => window.TM); await o.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.getElementById('build').click(); }); await built(o); await ready(o);
     const w = await o.evaluate(() => document.getElementById('pWhat').value); await o.close();
     ok(w === 'sun' && !errs.length, `Site Model, sun: the old address of Sun Study opens this drawing ${errs.slice(0, 2).join(' ')}`);
   }

@@ -44,10 +44,10 @@ const S = [
     nightly: false },   // a few queries a day per connection: the shared check server is refused (403)
 
   // ---------- Building heights and people ----------
-  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet', 'sun-study'],
+  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet'],
     credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
-  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet', 'sun-study', 'zoning'],
+  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet', 'zoning'],
     credit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
   { id: 'ghsl-s', name: 'GHSL GHS-BUILT-S (10 m built-up surface, to check the building outlines)', licence: 'CC BY 4.0', tools: ['site-model'],
@@ -114,7 +114,7 @@ const S = [
     probe: { url: 'https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/master/geojson/gem_active_faults_harmonized.geojson', range: true } },
 
   // ---------- Libraries and page services ----------
-  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'sun-study', 'zoning'],
+  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'zoning'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', range: true } },
   { id: 'lib-leaflet', name: 'Leaflet (jsDelivr)', licence: 'BSD-2-Clause', tools: ['all'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', range: true, cors: false } },
