@@ -14,6 +14,7 @@
 //               shape.js, solids.js (3D print), outlines.js (outlines, edges) and the writers of the 3D files
 //   paint.js    looks (Clay, Atlas, Ink, Satellite) and map colours, 3DBAG buildings, the plan painted on the
 //               ground
+//   change.js   change between two years and the fires: scenes, fires on record, the slider, the sheet with the figures
 //   view.js     3D scene, sun, views and sections, mouse and trackpad, how the model is fitted
 //   cube.js     the view cube (faces, edges, corners)
 //   labels.js   place names in the view, the plan PNG and the plan SVG
@@ -49,6 +50,7 @@ import './app/sunplan.js';
 import './app/site.js';
 import './app/build.js';
 import './app/paint.js';
+import './app/change.js';
 import './app/view.js';
 import './app/cube.js';
 import './app/labels.js';
