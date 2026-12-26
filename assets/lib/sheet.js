@@ -139,7 +139,7 @@ function frame(o) {
   const cells = (x0, x1, y0, y1, p) => {
     const ch = (y1 - y0) / 2, X = x0 + p, mid = (x0 + x1) / 2;
     rule(x0, x1, y0 + ch, 0.3); vrule(mid, y0, y0 + ch);
-    label('Scale', X, y0 + fs(4)); text(o.scale ? '1:' + o.scale : 'NTS', X, y0 + ch - fs(3), 4, 650);
+    label('Scale', X, y0 + fs(4)); text(typeof o.scale === 'string' ? o.scale : o.scale ? '1:' + o.scale : 'NTS', X, y0 + ch - fs(3), 4, 650);
     label('Date', mid + p, y0 + fs(4)); s += `<text x="${(mid + p).toFixed(1)}" y="${(y0 + ch - fs(3)).toFixed(1)}" font-family="${MONO}" font-size="${fs(2.6)}">${esc(o.date || new Date().toISOString().slice(0, 10))}</text>`;
     // The stamp: a ring with the tools' mark, and the sheet number set large beside it.
     const sx = Math.min(X + fs(19), x1 - p - fs(22)), sy = y1 - ch / 2 + fs(0.6), r = Math.min(fs(4.4), ch * 0.38);
@@ -223,6 +223,15 @@ function rows(aspects, W, H, cap, gap) {
   }
   return best || { rs: [aspects.map((_, i) => i)], hs: [H / 2] };
 }
+// A map keeps a round scale on the sheet: p.mm is the width of its own drawing in mm, at 1:p.scale. The next round scale that fits
+// the box is taken, so that it can be measured on the print; the sub line says it, with a bar beside it.
+const ROUND = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 7.5];
+function roundScale(s) { const e = Math.pow(10, Math.floor(Math.log10(s))); return Math.round(e * (ROUND.find(v => v * e >= s * 0.9999) || 10)); }
+function scaled(p, x, y, bw, K, ink) {
+  const s = roundScale(p.scale * p.mm / bw), k = p.scale * p.mm / (s * bw), m = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10].find(v => v * 1000 / s <= 22 * K) || 5, w = m * 1000 / s, X = x + bw - w;
+  const bar = bw > 75 * K ? `<path d="M${X.toFixed(2)} ${(y + 5.6 * K).toFixed(2)}v${1.4 * K}h${w.toFixed(2)}v-${1.4 * K}" fill="none" stroke="${ink}" stroke-width="0.25"/><text x="${(X - 1.5 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" text-anchor="end" fill="${ink}">${m >= 1000 ? m / 1000 + ' km' : m + ' m'}</text>` : '';
+  return { k, bar, sub: [`1:${s}`, p.sub].filter(Boolean).join(', ') };
+}
 function panels(list, A, opts = {}) {
   const ink = opts.ink || '#1b1b19', soft = '#6d6a63', acc = opts.accent || '#c8553d', K = opts.k || 1, items = list.filter(Boolean).map(p => ({ ...p, d: { ...body(p.body, p.aspect), pixel: !!p.pixel } }));
   if (!items.length) return '';
@@ -233,14 +242,15 @@ function panels(list, A, opts = {}) {
     const h = L.hs[k], rowW = row.reduce((a, i) => a + h * Math.max(0.2, Math.min(6, items[i].d.aspect)), 0) + gap * (row.length - 1);
     let x = A.x + (A.w - rowW) / 2;
     row.forEach(i => {
-      const p = items[i], bw = h * Math.max(0.2, Math.min(6, p.d.aspect));
+      const p = items[i], bw = h * Math.max(0.2, Math.min(6, p.d.aspect)), at = p.scale && p.mm ? scaled(p, x, y, bw, K, ink) : null, sub = at ? at.sub : p.sub, f = at ? at.k : 1;
       if (p.title) {
         s += `<text x="${x.toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-family="${MONO}" font-size="${(2.4 * K).toFixed(2)}" font-weight="600" fill="${acc}">${String(p.no || i + 1).padStart(2, '0')}</text>`
           + `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 3.2 * K).toFixed(1)}" font-size="${(3.2 * K).toFixed(2)}" font-weight="650" fill="${ink}">${esc(String(p.title).slice(0, Math.max(12, Math.floor((bw - 6 * K) / (1.75 * K)))))}</text>`;
-        if (p.sub) s += `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" fill="${soft}">${esc(String(p.sub).slice(0, Math.max(10, Math.floor((bw - 6 * K) / (1.25 * K)))))}</text>`;
+        if (sub) s += `<text x="${(x + 6 * K).toFixed(1)}" y="${(y + 7 * K).toFixed(1)}" font-size="${(2.3 * K).toFixed(2)}" fill="${soft}">${esc(String(sub).slice(0, Math.max(10, Math.floor((bw - 6 * K) / (1.25 * K)))))}</text>`;
+        if (at) s += at.bar;
         s += `<path d="M${x.toFixed(1)} ${(y + capH - 0.8).toFixed(1)}H${(x + bw).toFixed(1)}" stroke="${ink}" stroke-width="0.12"/>`;
       }
-      s += place(p.d, x, y + capH, bw, h);
+      s += place(p.d, x + bw * (1 - f) / 2, y + capH + h * (1 - f) / 2, bw * f, h * f);
       x += bw + gap;
     });
     y += h + capH + gap;
@@ -432,7 +442,7 @@ function fromPage(o) {
 
 // ---------- The board ----------
 // Drawings kept from any tool's sheet window for the Site Board, in IndexedDB (they can be megabytes).
-// Each: { id, title, sub, tool, site, svg (the drawing area of the sheet), aspect, at }.
+// Each: { id, title, sub, tool, site, lat, lng, svg (the drawing area of the sheet, in its mm), aspect, signs, sources, at }.
 const board = (() => {
   const open = () => new Promise((res, rej) => { const r = indexedDB.open('atools-board', 1); r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('items', mode), st = t.objectStore('items'), out = fn(st); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); }));

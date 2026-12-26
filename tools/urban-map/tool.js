@@ -120,7 +120,13 @@ $('svg').onclick = () => long('Making the file', async () => ATools.download(`${
 $('png').onclick = () => ATools.busyWhile('Making the file', () => ATSheet.png(sheetSvg(tab), `${base()}-${tab}.png`, 300));
 $('csv').onclick = () => ATools.download(base() + '.csv', csvText(), 'text/csv');
 $('geo').onclick = () => long('Making the file', async () => ATools.download(base() + '.geojson', geoText(), 'application/geo+json'));
-$('toBoard').onclick = async () => { const c = ATSheet.crop(sheetSvg(tab)); await ATSheet.board.add({ title: TITLES[tab], sub: `1:${scaleOf(tab)}`, tool: 'Urban Analysis', site: siteName(), svg: c.svg, aspect: c.aspect }); ATools.toast('Added to the board of the Site Board.'); };
+$('toBoard').onclick = async () => { const c = ATSheet.crop(sheetSvg(tab)); await ATSheet.board.add({ title: TITLES[tab], sub: `1:${scaleOf(tab)}`, tool: 'Urban Analysis', site: siteName(), lat: data.o.lat, lng: data.o.lng, svg: c.svg, aspect: c.aspect, signs: signsOf(tab), sources: sourcesOf(tab) }); ATools.toast('Added to the board of the Site Board.'); };
+// What a map needs beside itself on another sheet: its signs with their names, without the numbers and the notes.
+function signsOf(kind) {
+  const st = STYLES[style], P = 'sg' + (++clipN) + '-', rows = rowsOf(kind).groups.flatMap(g => g.rows).filter(r => r.sw); if (!rows.length || kind === 'atlas') return null;
+  return { svg: (has() ? `<defs>${patterns(P, st.ink)}</defs>` : '') + rows.map((r, i) => sign(r.sw, 0, i * 4.7, P) + `<text x="8" y="${(i * 4.7 + 2.7).toFixed(1)}" font-size="2.8" fill="${st.ink}">${esc(cutText(r.label, 34))}</text>`).join(''), h: rows.length * 4.7 };
+}
+const sourcesOf = kind => (kind === 'walk' ? walkSources() : kind === 'growth' ? growSources() : sources(data)).replace(' Made with a_tools.', '');
 function printSheets(kinds) { ATSheet.print(kinds.map(k => sheetSvg(k)), [PAGE.w, PAGE.h]); ATools.track('urban-map/print'); }
 $('print1').onclick = () => long('Making the sheet', async () => printSheets([tab]));
 // The walk and the growth are loaded for it when they were not opened yet; without them the other sheets are printed.
@@ -135,3 +141,19 @@ $('printAll').onclick = async () => { const more = []; for (const k of Object.ke
 }
 window.addEventListener('atools:theme', () => showArea());
 setStyle(style); placeUi(); pickScale(); areaUi(true); showArea(); setTimeout(fitArea, 0);
+
+// ---------- The Site Board ----------
+// The Site Board opens this page out of sight and asks for sheets: { ask: 'sheets', kinds }. The answer has the maps without their
+// frames, their signs, the sources and a few figures of the area; or { error }. Only a page of this site is answered.
+if (parent !== window) {
+  let first = null;
+  addEventListener('message', async e => {
+    const q = e.data; if (e.source !== parent || (e.origin !== location.origin && location.protocol !== 'file:') || !q || q.ask !== 'sheets') return;
+    const say = o => parent.postMessage({ from: 'urban-analysis', ...o }, location.protocol === 'file:' ? '*' : location.origin);
+    await (first = first || run()); if (!data) return say({ error: $('status').textContent || 'The maps could not be made.' });
+    const N = data.N; pickScale();
+    say({ sheets: q.kinds.filter(k => KINDS.includes(k)).map(k => { const c = ATSheet.crop(sheetSvg(k)); return { kind: k, title: TITLES[k], sub: `1:${scaleOf(k)}`, svg: c.svg, aspect: c.aspect, signs: signsOf(k) }; }),
+      sources: sourcesOf('landuse'), fallback: !!data.fallback, area: areaText(data.area), cover: N.cover, figures: ['figure', 'density'].flatMap(keysOf) });
+  });
+}
+

@@ -47,7 +47,7 @@ const S = [
   { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet'],
     credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
-  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet', 'zoning'],
+  { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'zoning'],
     credit: 'GHS-BUILT-C R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-c-msz/r2023a/54009/10m/2018/GHS_BUILT_C_MSZ_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
   { id: 'ghsl-s', name: 'GHSL GHS-BUILT-S (10 m built-up surface, to check the building outlines)', licence: 'CC BY 4.0', tools: ['site-model'],

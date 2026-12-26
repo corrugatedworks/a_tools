@@ -17,7 +17,7 @@ export { buildingGroups, clipSquare, clipToSquare, groupBuildings, wallShell } f
 import { ha } from './report.js';
 import { printBeside, printFont, printName, printOpts, thinTrees } from './print3d.js';
 import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, outlinesReady, shapeZip } from './geodata.js';
-import { printPlan, sheetSvg } from './drawing.js';
+import { printPlan, sheetSvg, sourceText } from './drawing.js';
 import { sectionDxf } from './sectiondraw.js';
 import { viewSvg } from './viewdraw.js';
 import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
@@ -221,7 +221,7 @@ async function write(kind, btn, b) {
     const cut = $('pWhat').value === 'section';
     if (kind === 'svg') saveBlob(base() + (sunny ? '-sun.svg' : cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
     if (kind === 'dxfcut') saveBlob(base() + '-section.dxf', sectionDxf(), 'application/dxf');
-    if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: sunny ? 'Sun before and after' : cut ? 'Section' : 'Site plan', sub: sunny ? sunDayText() : `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${sunny ? 'sun drawing' : cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
+    if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: sunny ? 'Sun before and after' : cut ? 'Section' : 'Site plan', sub: sunny ? sunDayText() : `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', lat: M.site.lat, lng: M.site.lng, svg: c.svg, aspect: c.aspect, sources: sourceText() }); msg(`The ${sunny ? 'sun drawing' : cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
     if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
     if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');
