@@ -21,6 +21,7 @@
 //   report.js   look controls, legend, report and data quality
 //   export.js   scene for the 3D files (.3dm, .dxf, .glb, .ifc…), the download buttons
 //   print3d.js  3D print: frame and lettering, trees, water and road recesses, .stl and .3mf, print preview
+//   joined.js   the buildings of the 3D print: the pieces of each joined into one solid, thin ones made thicker
 //   geodata.js  GeoTIFF, GeoJSON, shapefiles, KMZ
 //   drawing.js  plan drawing to scale (.svg, .pdf, print)
 //   sectiondraw.js  the section drawn to scale, where the cut stands in the view

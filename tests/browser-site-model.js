@@ -31,6 +31,7 @@ module.exports = async browser => {
       let m;
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
+      if ((m = q.match(/npm\/manifold-3d@4\.0\.0\/(.*)$/))) return file(r, path.join(NM, 'manifold-3d', m[1]));
       if ((m = q.match(/npm\/rhino3dm@8\.17\.0\/(.*)$/))) return file(r, path.join(NM, 'rhino3dm', m[1]));
       if ((m = q.match(/npm\/pdfjs-dist@6\.5\.438\/(.*)$/))) return file(r, path.join(NM, 'pdfjs-dist', m[1]));
       if ((m = q.match(/npm\/opentype\.js@1\.3\.4\/(.*)$/))) return file(r, path.join(NM, 'opentype.js', m[1]));

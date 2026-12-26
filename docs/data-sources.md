@@ -49,5 +49,6 @@ Generated from `assets/lib/sources.js`; the plain-words list is [sources.html](h
 | earcut (jsDelivr) | ISC | https://cdn.jsdelivr.net |
 | pdf.js (jsDelivr) | Apache 2.0 | https://cdn.jsdelivr.net |
 | Clipper (jsDelivr) | BSL-1.0 | https://cdn.jsdelivr.net |
+| Manifold (jsDelivr) | Apache 2.0 | https://cdn.jsdelivr.net |
 | Google Fonts (Inter, JetBrains Mono) | OFL | https://fonts.googleapis.com |
 | GoatCounter (visit counter) | service | https://gc.zgo.at |
