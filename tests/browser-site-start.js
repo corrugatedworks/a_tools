@@ -89,6 +89,24 @@ module.exports = async browser => {
       return { map: Math.round(100 * (side ? (innerWidth - c.right) * m.height : innerWidth * (c.top - m.top)) / innerWidth / innerHeight), seen: ['#q', '#size [data-v="1000"]', '#build', '#mapKind [data-v="sat"]'].filter(q => !seen(q)).join(), credit: Math.round(a.height), text: document.querySelector('.leaflet-control-attribution').innerText.trim(), notes: document.querySelectorAll('#msg>.m').length, wide: document.documentElement.scrollWidth > innerWidth, sheet: Math.round(c.height) }; });
     const a = await look(); await p.click('#mapKind [data-v="sat"]'); await p.waitForTimeout(300); const s = await look(); await p.click('#pick .short'); const all = await look(); await p.click('#pick .leaflet-control-attribution', { position: { x: 3, y: 3 } }); await p.waitForTimeout(5000); const later = await look(); await p.click('#over button'); await p.waitForTimeout(400); const over = await look(); await p.click('#over button');
     let up = null, down = null; if (height > 480) { await p.click('#startGrip'); up = await look(); await p.click('#startGrip'); down = await look(); }
+    // Pushed down with a finger (real touch events), from the grip or the title: it stays there through a tap on the map, a
+    // place chosen and the address bar coming and going, until it is opened again.
+    if (height > 480) {
+      const cdp = await ctx.newCDPSession(p); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      const tall = () => p.evaluate(() => document.getElementById('start').offsetHeight), at = q => p.evaluate(q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, q);
+      const drag = async (q, by) => { const [x, y] = await at(q), send = (type, dy) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + dy }] });
+        await send('touchStart', 0); for (let i = 1; i <= 8; i++) await send('touchMove', by * i / 8); await send('touchEnd'); await p.waitForTimeout(300); return tall(); };
+      const low = await tall(), h = [];
+      for (const q of ['#startGrip', '#start h1', '#buildRow']) {
+        h.push(await drag(q, 400)); await p.mouse.click(width / 2, 200); await p.waitForTimeout(400); h.push(await tall());
+        await p.setViewportSize({ width, height: height - 90 }); await p.waitForTimeout(300); h.push(await tall()); await p.setViewportSize({ width, height }); await p.waitForTimeout(300);
+        await p.click('#startGrip'); await p.waitForTimeout(300); h.push(await tall());
+      }
+      const up = await drag('#start h1', -200), back = await drag('#start h1', 90);
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await cdp.detach();
+      ok(h.every((v, i) => (i % 4 === 3 ? Math.abs(v - low) < 30 : v < 130 && Math.abs(v - h[i - i % 4]) < 2)) && up > low + 100 && Math.abs(back - low) < 30,
+        `Site Model, start card on a phone of ${width} × ${height}: pushed down with a finger it stays (${h.join(', ')} px; low ${low}), pulled up ${up}, down again ${back}`);
+    }
     await p.click('#mapKind [data-v="map"]'); await p.click('#build'); await built(p); await p.evaluate(() => TM.job('place')); await p.waitForTimeout(400); const b = await look();
     ok(a.map >= 50 && !a.seen && !a.wide && s.notes === 1 && s.credit <= 40 && /EOX.*Copernicus.*2025.*CC BY-NC-SA 4\.0/.test(s.text) && /EOX IT Services GmbH.*modified Copernicus Sentinel data 2025.*CC BY-NC-SA 4\.0/.test(all.text) && !later.notes && later.text === s.text && over.credit <= 40 && /^© EOX 2025, CC BY-NC-SA 4\.0, © OpenStreetMap[\s,]*$/.test(over.text) && !over.seen && !over.wide && (!up || (up.sheet > a.sheet + 100 && down.sheet === a.sheet)) && b.map >= (height > 480 ? 50 : 41) && !b.seen && !b.wide && !errs.length,
       `Site Model, Place on a phone of ${width} × ${height}: the map has ${a.map} % of the screen, after the build ${b.map} %; hidden: "${a.seen}${b.seen}"; satellite credit "${s.text}", ${s.credit} px, with the drawing "${over.text.replace(/[\s,]+$/, '')}", ${over.credit} px, whole behind the i; note gone by itself (${later.notes}); sheet ${a.sheet} px, pulled up ${up && up.sheet} ${errs.join(' ')}`);
