@@ -139,7 +139,7 @@ function swMap(kind) {
   const m0 = M; m0.sw[key] = { loading: true, msg: 'Calculating the sun and the shadows…' };
   setTimeout(async () => {
     try {
-      const S = swSurface(), r = await ATSunWind.sun(S, m0.site.lat, m0.site.lng, ATSunWind.seasonDays(season, new Date().getFullYear(), m0.site.lat), { tz: ATSun.guessTz(m0.site.lat, m0.site.lng), stepMin: MS() > 2000 ? 30 : 20, onStep: tick });
+      const S = swSurface(), r = await ATSunWind.sun(S, m0.site.lat, m0.site.lng, ATSunWind.seasonDays(season, new Date().getFullYear(), m0.site.lat), { tz: d => ATSun.guessTz(m0.site.lat, m0.site.lng, d), stepMin: MS() > 2000 ? 30 : 20, onStep: tick });
       m0.sw['sunh:' + season] = { n: S.n, v: r.hours, season }; m0.sw['irr:' + season] = { n: S.n, v: r.kwh, season };
     } catch (e) { console.error(e); m0.sw[key] = { error: 'The sun could not be traced: ' + e.message }; }
     if (M === m0) repaint();

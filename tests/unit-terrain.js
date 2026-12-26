@@ -1,5 +1,5 @@
 // Unit checks: UTM, contours, plates, the ground mesh, shaping, flow, land cover, sea floor, sun and wind. The list of parts is in unit.js.
-const { CV, EX, LD, near, OD, ok, SW, TR, U } = require('./unit-shared.js');
+const { fs, vm, path, root, CV, EX, LD, near, OD, ok, SW, TR, U } = require('./unit-shared.js');
 
 // ---------- Site Model libraries ----------
 // UTM round trip and Sentinel-2 tile names (35TMK covers 25.7–27.1 E, 44.2–45.1 N).
@@ -191,8 +191,26 @@ const sunChecks = (async () => {
     `sun at 40° N: ${open.toFixed(1)} h on open ground on 21 June, ${wOpen.toFixed(1)} h on 21 December and ${behind.toFixed(1)} h just north of the wall; ${r.kwh[at(0, -150)].toFixed(1)} against ${w.kwh[at(0, -150)].toFixed(1)} kWh/m²`);
   const R = SW.rose([{ month: 0, ws: 6, wd: 180 }, { month: 0, ws: 6, wd: 175 }, { month: 6, ws: 3, wd: 0 }, { month: 0, ws: 0.2, wd: 90 }], [11, 0, 1]);
   ok(Math.abs(R.freq[4] - 2 / 3) < 1e-9 && Math.abs(R.calm - 1 / 3) < 1e-9 && R.speed[4] === 6, 'wind rose: winter hours only, eight directions, calm hours apart');
+  await zoneChecks();
   const E = SW.exposure(S, R, { reach: 200 });
   ok(E[at(0, 10)] < 0.6 && E[at(0, -10)] > 0.95, `wind from the south: ${Math.round(100 * E[at(0, 10)])}% just north of the wall, ${Math.round(100 * E[at(0, -10)])}% on its windward side`);
 })();
+
+// Time zones: the hours of the clocks on 15 January and 15 July, summer time included, and the clock time of the
+// highest sun. The name of the zone is what the mocked service says.
+async function zoneChecks() {
+  const places = [['Istanbul', 41.01, 28.98, 'Europe/Istanbul', 3, 3], ['Barcelona', 41.39, 2.17, 'Europe/Madrid', 1, 2], ['New York', 40.71, -74.01, 'America/New_York', -5, -4], ['Sydney', -33.87, 151.21, 'Australia/Sydney', 11, 10], ['Delhi', 28.61, 77.21, 'Asia/Kolkata', 5.5, 5.5]];
+  const own = { window: {}, AbortController, setTimeout, clearTimeout };   // the sun library by itself, so that its mocked network meets no other check
+  own.fetch = u => { const q = new URL(u).searchParams, p = places.find(x => x[1] === +q.get('latitude') && x[2] === +q.get('longitude')); return p ? Promise.resolve({ json: async () => ({ timezone: p[3] }) }) : Promise.reject(new Error('offline')); };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'assets/lib/sun.js'), 'utf8'), own);
+  const SUN = own.window.ATSun;
+  const jan = { Y: 2026, M: 1, D: 15 }, jul = { Y: 2026, M: 7, D: 15 }, got = [];
+  for (const [name, lat, lng] of places) { await SUN.zone(lat, lng); got.push([name, SUN.guessTz(lat, lng, jan), SUN.guessTz(lat, lng, jul)]); }
+  ok(got.every((g, i) => g[1] === places[i][4] && g[2] === places[i][5]), `time zones, January and July: ${got.map(g => g.join(' ')).join(', ')}`);
+  const noon = (lat, lng, d) => { let best = -9, at = 0; for (let m = 0; m < 1440; m++) { const a = SUN.position(new Date(Date.UTC(d.Y, d.M - 1, d.D) + (m - SUN.guessTz(lat, lng, d) * 60) * 6e4), lat, lng).alt; if (a > best) { best = a; at = m; } } return at / 60; };
+  const n = [noon(41.39, 2.17, jan), noon(41.39, 2.17, jul), noon(40.71, -74.01, jul), noon(-33.87, 151.21, jan)];
+  ok(near(n[0], 13, 0.15) && near(n[1], 14, 0.15) && near(n[2], 13, 0.15) && near(n[3], 13.1, 0.15), `highest sun by the clock: Barcelona ${n[0].toFixed(2)} and ${n[1].toFixed(2)} h, New York in July ${n[2].toFixed(2)} h, Sydney in January ${n[3].toFixed(2)} h`);
+  ok(await SUN.zone(48.86, 2.35) === null && SUN.guessTz(48.86, 2.35, jul) === 0 && SUN.guessTz(39.9, 32.8, jan) === 3, 'time zone without an answer: estimated from the longitude, Türkiye UTC+3');
+}
 
 module.exports = { sunChecks, T1 };

@@ -65,6 +65,7 @@ export async function build(opts = {}) {
     return fn().then(v => { store[k] = { v, state: Object.fromEntries(keys.map(x => [x, prog[x]])), note: Object.fromEntries(keys.map(x => [x, stepNote[x]])) }; return v; });
   };
   if (SHAPING) SHAPING.stop(); hideNote();
+  const zoned = ATSun.zone(site.lat, site.lng);   // the clocks of the place, for the sun
   const sig = buildSig(), o = { ...site }, area = AREA, half = ATools.clampHalf(SIZE / 2, ATools.MAX_DRAWN), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
@@ -131,7 +132,7 @@ export async function build(opts = {}) {
   if (wantLod && SIZE > 1000) step('lod2', 'skip', 'up to 1 km squares');
   else if (wantLod) step('lod2', 'run'); else step('lod2', 'skip', 'off');
   const lod = wantLod && SIZE <= 1000 ? run('lod2', () => lodA.buildings3d(o, half, { onStep: s => step('lod2', 'run', s) }).then(r => { step('lod2', 'ok', `${r.buildings.length.toLocaleString('en-US')} buildings${r.failed ? ` · ${r.failed} pages not read` : ''}`); return r; }, e => { step('lod2', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
-  const [jo, OV, G, S2, H, W, BA, WD, WI, CH, LB, SRF] = await Promise.all([osm, ovt, ghsl, s2, hist, s2w, bathy, wd, wind, chm, lod, srf]);
+  const [jo, OV, G, S2, H, W, BA, WD, WI, CH, LB, SRF] = await Promise.all([osm, ovt, ghsl, s2, hist, s2w, bathy, wd, wind, chm, lod, srf, zoned]);
   if (myId !== BUILD_ID) return;
   // The long part: shaped beside the page, so that the page answers meanwhile and Stop works at once.
   const own = OWN && OWN.items && OWN.items.length ? { items: OWN.items, only: $('ownOnly').checked } : null, on = id => $(id).checked;

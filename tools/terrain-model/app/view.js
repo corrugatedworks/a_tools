@@ -273,9 +273,9 @@ function clearMarks() {
   });
 }
 // ---------- Sun ----------
-export const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);
+export const sunTz = (d = sunDate()) => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng, d);
 export function sunDate(v = segVal('sunDay')) { const Y = new Date().getFullYear(); if (v === 'today') { const d = new Date(); return { Y, M: d.getMonth() + 1, D: d.getDate() }; } const [m, d] = v.split('-').map(Number); return { Y, M: m, D: d }; }
-export const sunAt = (t, d = sunDate()) => ATSun.position(new Date(Date.UTC(d.Y, d.M - 1, d.D) + (t - sunTz()) * 36e5), (M || { site }).site.lat, (M || { site }).site.lng);
+export const sunAt = (t, d = sunDate()) => ATSun.position(new Date(Date.UTC(d.Y, d.M - 1, d.D) + (t - sunTz(d)) * 36e5), (M || { site }).site.lat, (M || { site }).site.lng);
 const hhmm = t => `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.round((t % 1) * 60) % 60).padStart(2, '0')}`;
 export const DIR8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 // Point on the sun dome: centre at the lowest ground, radius 1.25 × the half side (scene units).
