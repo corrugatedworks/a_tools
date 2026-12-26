@@ -5,7 +5,7 @@ import { $, M, segVal } from './site.js';
 import { contours, CUT, cutPolys } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { castBy, leafAttrs, planDefs, planTree, sheetSty, sideDefs, sideTreeAt } from './drawing.js';
-import { buildingTris, camera, controls, DIR8, footOf, sun, VX } from './view.js';
+import { buildingTris, camera, controls, DIR8, levelsOf, sun, VX } from './view.js';
 import { layoutNames, NAME, NAME_COLOR, named, spotOf } from './labels.js';
 import { thinTrees } from './print3d.js';
 
@@ -80,7 +80,7 @@ export function viewSvg() {
   const box = r => r.reduce((m, p) => [Math.min(m[0], p[0]), Math.min(m[1], p[1]), Math.max(m[2], p[0]), Math.max(m[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
   const add = (plan, z, faces, name) => { if (!faces.length) return; const pts = faces.flatMap(x => x.rings || x.open || []).flat(), sd = plan.map(p => [E.across(p[0], p[1]), E.away(p[0], p[1])]), S = sd.map(q => q[0]); items.push({ box: box(pts), sd, s0: Math.min(...S), s1: Math.max(...S), d: sd.reduce((a, q) => a + q[1], 0) / sd.length, z, faces, name }); };
   bs.forEach(b => { try {
-    const base = st.house, zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0), faces = [];
+    const base = st.house, { foot: z0, top: z1 } = levelsOf(b, vx), faces = [];
     if (hides && ![...b.outer].some(p => sees(p[0], p[1], z1))) return;
     if (b.lod2) {
       const E2 = new Map(), key = p => p.map(v => Math.round(v * 100)).join(), F = buildingTris(b, vx).map(t => { const [p, q, r] = t, n = [(q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])], l = Math.hypot(...n) || 1, c = [0, 1, 2].map(i => (p[i] + q[i] + r[i]) / 3), v = E.to(...c), m = n.map(x => x / l); return { t, m, on: m[0] * v[0] + m[1] * v[1] + m[2] * v[2] > 0.001, d: E.away(c[0], c[1]) * Math.hypot(v[0], v[1]) - c[2] * v[2], c }; });

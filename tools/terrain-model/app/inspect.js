@@ -6,7 +6,7 @@ import { $, M, picking, rad, segVal } from './site.js';
 import { app, clearMsg, did, ic, msg, phone, step, syncSoon, undo } from './frame.js';
 import { GRID_KINDS, gridMap, isDark, lineLook, sty } from './paint.js';
 import { buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, nameHouses, parts, renderer, requestRender,
-  scene, stage, VX } from './view.js';
+  levelsOf, scene, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
 import { houseOf, nameAt, spotOf } from './labels.js';
@@ -183,7 +183,7 @@ export function selOutline() {
 }
 function roofPoint(b) {   // the middle of the roof, in the view's units (heights exaggerated under the roof only)
   const c = ATTerrain.interiorPoint(b.outer) || b.outer[0];
-  return new THREE.Vector3(c[0], c[1], (b.z0 - M.zRef) * VX() + (b.z1 - b.z0));
+  return new THREE.Vector3(c[0], c[1], levelsOf(b, VX()).top);
 }
 // The arrow stands on the selected roof (not in plan, where up and down cannot be seen).
 export function placeArrow() {
@@ -276,7 +276,7 @@ export function section() {
       if ((p[u] > c) !== (q[u] > c)) xs.push(p[v] + (c - p[u]) / (q[u] - p[u]) * (q[v] - p[v]));
     }));
     xs.sort((m, k) => m - k);
-    const z0 = (b.z0 - M.zRef) * vx, z1 = z0 + (b.z1 - b.z0);
+    const { foot: z0, top: z1 } = levelsOf(b, vx);
     for (let k = 0; k + 1 < xs.length; k += 2) {
       const A = ns ? [xs[k], c] : [c, xs[k]], B = ns ? [xs[k + 1], c] : [c, xs[k + 1]];
       P.push(A[0], A[1], z0, B[0], B[1], z0, B[0], B[1], z1, A[0], A[1], z0, B[0], B[1], z1, A[0], A[1], z1);
