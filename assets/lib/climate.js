@@ -1,4 +1,4 @@
-// a_tools climate library: download a year of ERA5 hours from Open-Meteo, summarise it, and draw the charts.
+// a_tools climate library: download one year or several years of ERA5 hours from Open-Meteo, summarise them, and draw the charts.
 // Used by tools/climate and tools/site-sheet. Every chart function returns an SVG string.
 (function () {
 const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
@@ -14,49 +14,62 @@ async function cached(key, make) {
   try { const v = sessionStorage.getItem(key); if (v) return JSON.parse(v); } catch {}
   const v = await make(); try { sessionStorage.setItem(key, JSON.stringify(v)); } catch {} return v;
 }
-async function fetchYear(site, y) {
+// One year, or the average of the years a to b. Several years are megabytes: they stay in the page, not in the session storage.
+const fetchYear = (site, y) => fetchYears(site, y, y), several = {};
+async function fetchYears(site, a, b) {
   const url = 'https://archive-api.open-meteo.com/v1/archive?' + new URLSearchParams({
-    latitude: site.lat.toFixed(4), longitude: site.lng.toFixed(4), start_date: `${y}-01-01`, end_date: `${y}-12-31`,
+    latitude: site.lat.toFixed(4), longitude: site.lng.toFixed(4), start_date: `${a}-01-01`, end_date: `${b}-12-31`,
     hourly: 'temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,wind_direction_10m,shortwave_radiation',
     wind_speed_unit: 'ms', timezone: 'auto'
   });
-  const j = await cached('atools.om.' + url, () => ATools.fetchJson(url, {}, 45000));
+  const get = () => ATools.fetchJson(url, {}, 60000), one = String(a) === String(b);
+  const j = one ? await cached('atools.om.' + url, get) : await (several[url] ||= get().catch(e => { delete several[url]; throw e; }));
   if (!j.hourly || !j.hourly.time || !j.hourly.time.length) throw Object.assign(new Error('empty'), { why: 'No weather data came back for this place and year.' });
-  const d = analyse(j.hourly, y);
+  const d = analyse(j.hourly, one ? a : `${a}–${b}`);
   d.lat = site.lat;
   return d;
 }
 
+// Hours of one year or of several: sums (rain, sun, degree days) are per year; extremes are of the whole time.
 function analyse(h, year) {
   const n = h.time.length;
   const hours = h.time.map((t, i) => ({
-    month: +t.slice(5, 7) - 1, day: dayOfYear(t), hour: +t.slice(11, 13),
+    month: +t.slice(5, 7) - 1, day: dayOfYear(t), date: t.slice(0, 10), hour: +t.slice(11, 13),
     T: h.temperature_2m[i], RH: h.relative_humidity_2m[i], P: h.precipitation[i] || 0,
     ws: h.wind_speed_10m[i], wd: h.wind_direction_10m[i], G: h.shortwave_radiation[i] || 0
   })).filter(x => x.T != null);
   const days = {};
-  hours.forEach(x => { (days[x.day] ||= { month: x.month, T: [] }).T.push(x.T); });
-  const dayStats = Object.values(days).map(d => ({ month: d.month, max: Math.max(...d.T), min: Math.min(...d.T), mean: avg(d.T) }));
+  hours.forEach(x => { (days[x.date] ||= { month: x.month, y: +x.date.slice(0, 4), T: [], P: 0 }).T.push(x.T); days[x.date].P += x.P; });
+  const dayStats = Object.values(days).map(d => ({ month: d.month, y: d.y, rain: d.P, max: Math.max(...d.T), min: Math.min(...d.T), mean: avg(d.T) }));
+  // Each year by itself, and how many there are.
+  const years = [...new Set(dayStats.map(d => d.y))].map(y => { const ds = dayStats.filter(d => d.y === y); return { y, mean: avg(ds.map(d => d.mean)), rain: sum(ds.map(d => d.rain)), over30: ds.filter(d => d.max > 30).length }; }), N = years.length || 1;
   const months = MONTHS.map((_, m) => {
     const hs = hours.filter(x => x.month === m), ds = dayStats.filter(d => d.month === m);
     const nd = ds.length || 1;
     return {
       max: avg(ds.map(d => d.max)), min: avg(ds.map(d => d.min)), mean: avg(hs.map(x => x.T)),
       absMax: Math.max(...hs.map(x => x.T)), absMin: Math.min(...hs.map(x => x.T)),
-      rain: sum(hs.map(x => x.P)), sun: sum(hs.map(x => x.G)) / 1000 / nd,  // kWh/m²/day
+      rain: sum(hs.map(x => x.P)) / N, sun: sum(hs.map(x => x.G)) / 1000 / nd,  // kWh/m²/day
       RH: avg(hs.map(x => x.RH)),
       cold: hs.filter(x => x.T < 18).length / hs.length, hot: hs.filter(x => x.T > 26).length / hs.length
     };
   });
   return {
-    n: hours.length, year, hours, months,
+    n: hours.length, year, years, hours, months, typical: N > 1 ? typical(hours) : hours,
+    over30: avg(years.map(y => y.over30)), absMax: Math.max(...months.map(m => m.absMax)), absMin: Math.min(...months.map(m => m.absMin)),
     mean: avg(hours.map(x => x.T)),
     range: avg(dayStats.map(d => d.max - d.min)),
-    hdd: sum(dayStats.map(d => Math.max(0, 18 - d.mean))),
-    cdd: sum(dayStats.map(d => Math.max(0, d.mean - 24))),
-    rain: sum(hours.map(x => x.P)),
-    sun: sum(hours.map(x => x.G)) / 1000
+    hdd: sum(dayStats.map(d => Math.max(0, 18 - d.mean))) / N,
+    cdd: sum(dayStats.map(d => Math.max(0, d.mean - 24))) / N,
+    rain: sum(hours.map(x => x.P)) / N,
+    sun: sum(hours.map(x => x.G)) / 1000 / N
   };
+}
+// The mean temperature of every hour of the calendar over several years (days counted on a leap year, so that 1 March is one column).
+function typical(hours) {
+  const at = {};
+  hours.forEach(x => { const day = Math.round((Date.UTC(2024, x.month, +x.date.slice(8, 10)) - Date.UTC(2024, 0, 1)) / 864e5), c = at[day * 24 + x.hour] ||= { day, hour: x.hour, s: 0, n: 0 }; c.s += x.T; c.n++; });
+  return Object.values(at).map(c => ({ day: c.day, hour: c.hour, T: c.s / c.n }));
 }
 function dayOfYear(t) { const d = new Date(t.slice(0, 10) + 'T00:00:00Z'); return Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5); }
 const sum = a => a.reduce((s, x) => s + x, 0);
@@ -219,6 +232,10 @@ function notes(d) {
   else if (d.rain < 400) out.push(`<b>It rains little</b> (${Math.round(d.rain)} mm a year). Rain water tanks, courtyards and plants that need little water suit this place.`);
   else out.push(`<b>Moderate rainfall (${Math.round(d.rain)} mm/year).</b> Wettest month is ${MONTH_NAMES[ms.reduce((b, m, i) => m.rain > ms[b].rain ? i : b, 0)]}.`);
   out.push(`<b>Solar resource ${Math.round(d.sun).toLocaleString('en-US')} kWh/m² per year.</b> ${d.sun > 1500 ? 'This is a lot of sun. Solar panels and solar water heating work well, and windows need shade.' : d.sun > 1100 ? 'This is enough sun for solar panels, so keep the roof free for them.' : 'There is little sun here, so keep the windows free of shade.'}`);
+  if (d.years && d.years.length > 1) {
+    const by = k => d.years.slice().sort((a, b) => a[k] - b[k]), T = by('mean'), R = by('rain'), z = T.length - 1;
+    out.push(`<b>One year is not like another.</b> The mean temperature was between ${r1(T[0].mean)} °C (${T[0].y}) and ${r1(T[z].mean)} °C (${T[z].y}), and the rain between ${Math.round(R[0].rain)} mm (${R[0].y}) and ${Math.round(R[z].rain)} mm (${R[z].y}). The hottest hour of these years was ${r1(d.absMax)} °C and the coldest ${r1(d.absMin)} °C. Check the design against these too, not only against the average.`);
+  }
   out.push(`<b>Comfort.</b> ${Math.round((1 - hotHours - coldHours) * 100)}% of hours fall between 18 and 26 °C outdoors. ${coldHours > hotHours ? 'Most of the other hours are colder.' : 'Most of the other hours are hotter.'}`);
   return out;
 }
@@ -289,6 +306,6 @@ function chartAir(A) {
   return o + '</svg>';
 }
 
-window.ATClimate = { fetchFuture, future, chartFuture, fetchAir, air, chartAir, WHO, MONTHS, MONTH_NAMES, DIRS, BINS, BIN_COLORS, SEASONS, fetchYear, analyse, extremes, localSeason,
+window.ATClimate = { fetchFuture, future, chartFuture, fetchAir, air, chartAir, WHO, MONTHS, MONTH_NAMES, DIRS, BINS, BIN_COLORS, SEASONS, fetchYear, fetchYears, analyse, extremes, localSeason,
   chartTemp, chartHeat, chartComfort, chartRainSun, rose, roseLegend, prevailing, notes, r1 };
 })();

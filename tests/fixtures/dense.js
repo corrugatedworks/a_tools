@@ -94,4 +94,11 @@ function elevation(url) {
   const lat = new URL(url).searchParams.get('latitude').split(',');
   return { elevation: lat.map((_, i) => (i % 10 < 2 ? 0 : 5 + (i % 10) * 6 + Math.floor(i / 10) * 3)) };   // sea on the west edge
 }
-module.exports = { lat0, lng0, osm, walk, meteo, elevation };
+// The years an archive request asks for, one after the other, each a little warmer than the one before.
+function meteoOf(url, year) {
+  const q = new URL(url).searchParams, a = +q.get('start_date').slice(0, 4), b = +q.get('end_date').slice(0, 4);
+  if (a === b) return meteo(year);
+  const out = meteo(a); for (let y = a + 1; y <= b; y++) { const h = meteo(y).hourly; h.temperature_2m = h.temperature_2m.map(t => t == null ? t : +(t + (y - a) * 0.1).toFixed(1)); Object.keys(h).forEach(k => { out.hourly[k] = out.hourly[k].concat(h[k]); }); }
+  return out;
+}
+module.exports = { lat0, lng0, osm, walk, meteo, meteoOf, elevation };

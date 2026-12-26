@@ -437,4 +437,4 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
   .tool .rc-min, .tool .rc-tabs button { min-width: 44px; min-height: 44px; }
   .tool .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
 }
-@media (max-width: 520px) { .topbar { gap: 6px; padding: 0 12px; } .link-btn { padding: 0 6px; } .topbar .fb-open { padding: 0 6px; } }
+@media (max-width: 520px) { .topbar { gap: 6px; padding: 0 12px; } .topbar .crumb { white-space: normal; line-height: 1.2; min-width: 0; } .link-btn { padding: 0 6px; } .topbar .fb-open { padding: 0 6px; } }

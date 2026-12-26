@@ -230,7 +230,20 @@ module.exports = async browser => {
     await ctx.close();
   }
 
-  // 1j. Climate: the climate to 2050 and the air quality cards, with their readings.
+  // 1j. Climate and hazards: ten years by default or one year, the hazards at the top, the climate to 2050 and the air quality cards.
+  {
+    const p = await page(browser, 'tools/climate/index.html');
+    await runBtn(p, 'load'); await p.waitForFunction(() => document.querySelector('#cHaz .notes') && document.querySelector('#cAir svg') && document.getElementById('hAir').textContent !== '–', null, { timeout: 20000 });
+    const read = () => p.evaluate(() => ({ n: data.years.length, rain: Math.round(data.rain), hdd: Math.round(data.hdd), sum: Math.round(data.years.reduce((s, y) => s + y.rain, 0) / data.years.length), cells: data.typical.length, head: document.getElementById('wHead').textContent, notes: document.getElementById('notes').textContent, top: [...document.querySelectorAll('#hStats b')].map(b => b.textContent) }));
+    const ten = await read();
+    ok(ten.n === 10 && ten.rain === ten.sum && ten.cells > 8780 && ten.cells <= 366 * 24 && /the average of 20\d\d–20\d\d/.test(ten.head) && /One year is not like another/.test(ten.notes), `Climate: opens with the average of ten years, sums per year (${ten.head}; rain ${ten.rain} mm, ${ten.hdd} heating degree days)`);
+    ok(/^M7\.4 \(1999\), \d+ km away$/.test(ten.top[0]) && ten.top[1] === '17 km' && /^PM2\.5, [\d.]+ times$/.test(ten.top[2]) && /^\d+$/.test(ten.top[3]), `Climate: earthquake, fault, air and heat stand at the top (${ten.top.join(' · ')})`);
+    await p.evaluate(() => { const y = document.getElementById('year'); y.value = y.options[2].value; y.dispatchEvent(new Event('change', { bubbles: true })); }); await runBtn(p, 'load');
+    await p.waitForFunction(() => data && data.years.length === 1 && document.querySelector('#cHaz .notes'), null, { timeout: 15000 });
+    const one = await read(), link = await p.evaluate(() => ATools.link ? ATools.link() : location.href);
+    ok(one.cells < 8790 && Math.abs(one.hdd - ten.hdd) < ten.hdd * 0.2 && !/One year is not/.test(one.notes) && /^Weather of 20\d\d$/.test(one.head) && !p.errs.length, `Climate: one year alone can be chosen (${one.head}, ${one.hdd} heating degree days; ${link.slice(-40)}; ${p.errs[0] || 'no errors'})`);
+    await p.context().close();
+  }
   {
     const p = await page(browser, 'tools/climate/index.html');
     await runBtn(p, 'load'); await p.waitForSelector('#futLoad'); await p.click('#futLoad'); await p.waitForFunction(() => document.querySelector('#cFuture svg') && document.querySelector('#cAir svg'), null, { timeout: 15000 });

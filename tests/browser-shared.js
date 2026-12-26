@@ -27,7 +27,7 @@ async function page(browser, file, { osm = F.osm(), elev = F.elevation, site = {
     if (/overpass|interpreter/.test(u)) return osm ? json(r, osm) : r.abort();
     if (u.includes('/v1/elevation')) return elev ? json(r, elev(u)) : r.abort();
     if (u.includes('timezone=auto') && u.includes('/v1/forecast')) return json(r, { timezone: new URL(u).searchParams.get('longitude') < 15 ? 'Europe/Madrid' : 'Europe/Istanbul' });
-    if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2024));
+    if (u.includes('archive-api.open-meteo')) return json(r, F.meteoOf(u, 2024));
     if (u.includes('climate-api.open-meteo')) { const q = new URL(u).searchParams, a = q.get('start_date'), b = q.get('end_date'), D = FUT.daily, ix = D.time.map((t, i) => t >= a && t <= b ? i : -1).filter(i => i >= 0); return json(r, { daily: Object.fromEntries(Object.entries(D).map(([k, v]) => [k, ix.map(i => v[i])])) }); }
     if (u.includes('air-quality-api.open-meteo')) return json(r, AIR);
     if (u.includes('earthquake.usgs.gov')) return json(r, { type: 'FeatureCollection', features: [[7.4, 1999, 0.6, 0.4], [6.1, 1963, 0.3, -0.2], [4.8, 2019, -0.1, 0.1]].map(([mag, y, dlng, dlat]) => ({ type: 'Feature', properties: { mag, time: Date.UTC(y, 7, 17), place: 'test' }, geometry: { type: 'Point', coordinates: [lng0 + dlng, lat0 + dlat, 10] } })) });
