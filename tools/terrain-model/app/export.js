@@ -21,6 +21,7 @@ import { printPlan, sheetSvg } from './drawing.js';
 import { sectionDxf } from './sectiondraw.js';
 import { viewSvg } from './viewdraw.js';
 import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
+import { sunDayText, sunning, sunReady } from './sunplan.js';
 
 // ---------- Export scene ----------
 export const pieceOf = b => (b && b.grp ? b.grp.main : b);   // what a click on a piece selects
@@ -213,14 +214,14 @@ async function download(kind, btn) {
 // The long part of a file is made beside the page; b is the window that says so (busyWhile).
 async function write(kind, btn, b) {
     const wait = j => { b.stop(j.stop); return j.done; };
-    if (OUTLINES.includes(kind)) await wait(outlinesReady());
+    const sunny = sunning() && ['svg', 'pdf', 'board'].includes(kind); if (sunny) await wait(sunReady(b.tell)); else if (OUTLINES.includes(kind)) await wait(outlinesReady());
     if (SCENE.includes(kind)) { const { P, ...X } = exportScene({ nurbs: kind === '3dm' && $('xGeom').value === 'nurbs' }), f = await wait(beside('write', [kind, X, base() + '.' + kind], () => {}, JOBS.write)); saveBlob(base() + '.' + kind, f, f.type); }
     if ((kind === 'stl' || kind === '3mf') && $('xFrame').checked) await printFont().catch(e => msg(`${e.message}.`, 'The frame is written without its lettering.', { warn: 1 }));
     if (kind === 'stl' || kind === '3mf') { const o = printOpts(), f = await wait(printBeside(kind, o)); saveBlob(base() + `-${printName(o)}.${kind}`, f, f.type); }
     const cut = $('pWhat').value === 'section';
-    if (kind === 'svg') saveBlob(base() + (cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
+    if (kind === 'svg') saveBlob(base() + (sunny ? '-sun.svg' : cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
     if (kind === 'dxfcut') saveBlob(base() + '-section.dxf', sectionDxf(), 'application/dxf');
-    if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: cut ? 'Section' : 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
+    if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: sunny ? 'Sun before and after' : cut ? 'Section' : 'Site plan', sub: sunny ? sunDayText() : `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${sunny ? 'sun drawing' : cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
     if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
     if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');
     if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');

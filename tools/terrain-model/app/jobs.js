@@ -4,6 +4,7 @@ import { setCut } from './area.js';
 import { classOutlines, coverOutlines, creases, groundLines, groundOutlines, placer, riseOutlines } from './outlines.js';
 import { shape } from './shape.js';
 import { joinReady } from './joined.js';
+import { sunWork } from './sunwork.js';
 import { print3mf, printFont, printStl, printView, use } from './solids.js';
 
 const TYPE = { '3dm': 'application/octet-stream', dxf: 'application/dxf', obj: 'text/plain', glb: 'model/gltf-binary', dae: 'model/vnd.collada+xml', ifc: 'application/x-step', stl: 'model/stl', '3mf': 'model/3mf' };
@@ -36,6 +37,7 @@ export const JOBS = {
     setCut(m.area, m.half); use(m); await Promise.all([joinReady(), o.frame && printFont().catch(() => {})]);
     return kind === 'view' ? printView(o) : file(kind === 'stl' ? printStl(o.scale, o) : await print3mf(o.scale, o), kind);
   },
+  sun: (o, tell) => sunWork(o, tell),   // the sheet "Sun before and after" (sunplan.js)
   laser: (step, args, tell) => LASER[step](...args, tell),
   edges: (pos, T, rings, vx, zRef) => ({ solid: creases(pos, 25), foot: groundLines(T, rings, vx, zRef) })
 };

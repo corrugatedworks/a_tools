@@ -25,6 +25,7 @@
 //   geodata.js  GeoTIFF, GeoJSON, shapefiles, KMZ
 //   drawing.js  plan drawing to scale (.svg, .pdf, print)
 //   mine.js     your own building, drawn or sent by Zoning, in the place of the buildings of the map
+//   sunplan.js  the sheet "Sun before and after"; sunwork.js works it out beside the page
 //   cutline.js  where the model is cut open: west to east, north to south or along a drawn line; the streets it crosses
 //   sectiondraw.js  the section drawn to scale, where the cut stands in the view
 //   viewdraw.js the 3D view as a drawing in lines and areas, such as the isometric one
@@ -44,6 +45,7 @@ import './app/frame.js';
 import './app/area.js';
 import './app/cutline.js';
 import './app/mine.js';
+import './app/sunplan.js';
 import './app/site.js';
 import './app/build.js';
 import './app/paint.js';

@@ -2,7 +2,7 @@
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, rad, segVal, MS } from './site.js';
 import { contours, CUT, spans } from './area.js';
-import { busyWhile, dlg, result } from './frame.js';
+import { busyWhile, dlg, result, syncSoon } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
@@ -16,6 +16,7 @@ import { PARCEL, UNDER } from './files.js';
 import { many, planLeftOut, sectionNeeds, sectionSize, sectionSvg, sideRoom } from './sectiondraw.js';
 import { PROG } from './layout.js';
 import { MINE_COLOR, mineIn } from './mine.js';
+import { sunDayText, sunning, sunNow, sunReady, sunSvg } from './sunplan.js';
 
 // ---------- Plan drawing to scale ----------
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
@@ -37,6 +38,7 @@ function scales(id, list, fits, built, el = $(id), larger = 1) {
 }
 const BIG = 'A2';   // the scale is chosen for this paper
 function sheetFor(built) {
+  if (sunning()) { if (!own('p')) $('pPaper').value = 'A3'; if (!own('o')) $('pOrient').value = 'landscape'; return; }   // its maps are not to scale
   if (!own('p')) { $('pPaper').value = BIG; if (!own('o')) $('pOrient').value = 'landscape'; }
   const both = cutting() && !own('p') && !own('o') ? ['landscape', 'portrait'] : [$('pOrient').value];
   scales('pScale', SCALES, s => both.some(v => inPaper(s, v)), built); fitPaper();
@@ -65,21 +67,24 @@ $('pPaper').addEventListener('change', () => { mine('p'); scaleOptions(); });
 $('pOrient').addEventListener('change', () => { mine('o'); scaleOptions(); });
 ['secN', 'secPlan', 'secLine', 'secDeep', 'secDims'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
 $('pFile').addEventListener('change', () => planNote());
+['sunOn', 'mine'].forEach(id => $(id).addEventListener('change', () => { if (sunning()) planNote(); }));
 $('pScale').addEventListener('change', () => { auto.pScale = 0; fitPaper(); planNote(); });
 $('lScale').addEventListener('change', () => { auto.lScale = 0; });
 function planNote() {
   const what = $('pWhat').value; previewSoon();
   if (what === 'view') { if ($('pFile').value === 'svg') return result('planNote', { nums: [['A3 or smaller', 'size']] }); const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
+  if (what === 'sun') return result('planNote', { nums: [[sunDayText(), 'sun'], [$('pPaper').value, 'paper']] });
   const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(s), over = !inPaper(s), n = cutting() ? many() : 1;
   result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, n > 1 ? n + ' sections' : what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [n > 1 ? `The ${n} sections do not fit on this paper. Choose fewer sections, a smaller scale or a larger paper size.` : `The ${what} does not fit on this paper. Choose a smaller scale or a larger paper size.`] : cutting() && planLeftOut() ? ['There is no room for the plan on this paper. Choose a smaller scale or a larger paper size.'] : [] });
 }
-export const sheetSvg = () => (cutting() ? sectionSvg() : planSvg());
+export const sheetSvg = () => (sunning() ? sunSvg() : cutting() ? sectionSvg() : planSvg());
 // The sheet as it will be saved, small, on the page; it follows the paper, the scale and the cut.
 let prevT = 0, prevUrl = '';
 export function previewSoon() { clearTimeout(prevT); prevT = setTimeout(preview, 350); }
 async function preview() {
   const on = () => M && PROG === 'plan' && $('pWhat').value !== 'view'; if (!on()) return;
-  if (heavy()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
+  if (sunning() && !sunNow()) return busyWhile('Working out the sun', async b => { const j = sunReady(b.tell); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (sunNow() && on() && sunning()) { show(); syncSoon(); } }, { now: true });
+  if (heavy() && !sunning()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
   show();
 }
 function show() {
