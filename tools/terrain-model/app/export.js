@@ -261,7 +261,7 @@ export function whiteOut(c, fill = '#ffffff') {
 export function planPng(px = 4096) {
   const c = paint(px, { trees: true });
   whiteOut(c);
-  if ($('sLabels').checked && (M.places || []).length) {
+  if ($('pNames').checked && (M.places || []).length) {
     const k = px / (2 * M.half), s = px / 1400, g = c.getContext('2d');
     if ($('sBuild').checked) namedPieces().forEach(b => { g.beginPath(); [b.outer, ...b.holes].forEach(r => { r.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] + M.half) * k, (M.half - p[1]) * k)); g.closePath(); }); g.fillStyle = NAME_COLOR.house; g.fill('evenodd'); });
     const items = named().map(p => { const [x, y] = spotOf(p); return { p: { ...p, _side: null }, sx: (x + M.half) * k, sy: (M.half - y) * k }; });
@@ -276,6 +276,8 @@ export const viewPx = () => { const w = stage.clientWidth, h = stage.clientHeigh
 async function viewPng() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
   const again = isDark(), look = () => { parts.ground.material.map.dispose(); parts.ground.material.map = groundTexture(); dress(); nameHouses(); if (segVal('view') === 'section') section(); };
+  const shown = parts.labels && parts.labels.visible, bare = shown && !$('pNames').checked;   // without names, and without the colour of their buildings
+  if (bare) { parts.labels.visible = false; nameHouses(); }
   if (again) { setLight(true); look(); } scene.background = new THREE.Color(viewSty().bg);   // drawings stay light in the dark theme
   renderer.setPixelRatio(viewPr(w, h)); renderer.setSize(w, h, true); renderer.render(scene, camera);
   const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
@@ -283,6 +285,7 @@ async function viewPng() {
   const names = viewNames(w, h), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, names, 1, false);   // light, like the picture
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
   if (again) { setLight(false); look(); } scene.background = new THREE.Color(viewBg());
+  if (bare) { parts.labels.visible = true; nameHouses(); }
   renderer.setPixelRatio(pr); renderer.setSize(w, h, true); requestRender();
   return blob;
 }

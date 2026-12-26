@@ -6,10 +6,11 @@ import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
 import { classOf, demCredit, elevBreaks, ensureExtra, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
-import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, scene, shadows, stage, treeMeshes, updateSun, world } from './view.js';
+import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH } from './inspect.js';
 import { busyWhile, painted } from './frame.js';
 import { isOwn, OWN, PARCEL } from './files.js';
+import { miniSection } from './sectiondraw.js';
 import { dqPill, notes, setMapNote } from './layout.js';
 
 // ---------- Look controls ----------
@@ -112,7 +113,18 @@ const windFrom = () => { if (!M.wind) return null; const R = ATSunWind.rose(M.wi
 // The share of the land less than 2 m above a stream, a lake, the sea or a flow line.
 function lowGround() { let low = 0, land = 0; const ins = nodes(M.T.n, M.half); for (let k = 0; k < M.A.hand.length; k++) { if ((M.sea && M.sea[k]) || (ins && !ins[k])) continue; land++; if (M.A.hand[k] < 2) low++; } return low / (land || 1); }
 const risen = () => { const s = M.sea ? slrClasses('2100') : null; return s ? s.area[2] : null; };
-// ---------- What matters on this site: a few sentences from the numbers, the most important first ----------
+// ---------- The site in figures: a section of the ground, what covers it, the sun and the wind ----------
+const COVERS = [['Buildings', [8], 'var(--ink)'], ['Paving', [7], '#c0b9ad'], ['Trees and shrubs', [1, 2], '#93ab82'], ['Grass', [3], '#cdd8a6'], ['Fields', [4], '#e3d398'], ['Wetland', [5], '#8fbab0'], ['Bare ground', [6], '#dcc7a0'], ['Water', [9], '#8fb4c8']];
+export function figures() {
+  let c = null; try { c = miniSection(); } catch (e) { console.warn(e); }
+  const m = v => Math.round(v) || 0; $('figCut').innerHTML = !c ? '' : `<h3>The ground, west to east</h3><div class="pic">${c.svg}<div class="ends"><span>West</span><span>East</span></div></div><p class="soft sm">This section goes through the middle of the area. The ground lies ${m(c.low) === m(c.high) ? `${m(c.low)} m` : `${m(c.low)} to ${m(c.high)} m`} above the sea on this line.${c.times > 1 ? ` The heights are drawn ${c.times} times larger, so that they can be seen.` : ''}</p>`;
+  const n = M.lc && M.lc.count, all = n ? COVERS.reduce((s, [, k]) => s + k.reduce((a, i) => a + (n[i] || 0), 0), 0) : 0;
+  const parts = all ? COVERS.map(([t, k, col]) => [t, k.reduce((a, i) => a + (n[i] || 0), 0) / all, col]).filter(p => p[1] >= 0.005).sort((a, b) => b[1] - a[1]) : [];
+  $('figCover').innerHTML = !parts.length ? '' : `<h3>Ground cover</h3><div class="cov" role="img" aria-label="${parts.map(([t, v]) => `${t} ${Math.round(100 * v)} %`).join(', ')}">${parts.map(([, v, col]) => `<i style="flex-grow:${v.toFixed(4)};background:${col}"></i>`).join('')}</div><p class="covl">${parts.map(([t, v, col]) => `<span><i style="background:${col}"></i>${t} <b>${Math.round(100 * v)} %</b></span>`).join('')}</p>`;
+  const sunSvg = ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz }).replace(/<rect[^>]*\/>/, '').replace(/<text x="6"[^]*$/, '').replace(/font-size="(8|9|12)"/g, (t, v) => `font-size="${v === '12' ? 22 : 15}"`), wind = roseSvg('year');
+  $('figSun').innerHTML = `<h3>Sun and wind</h3><div class="two"><figure><svg class="sunp" viewBox="0 0 300 300" role="img" aria-label="The path of the sun over the year">${sunSvg}</svg><figcaption>The sun on <i class="jun"></i>21 June, on the <i class="eqx"></i>equinoxes and on <i class="dec"></i>21 December</figcaption></figure>${wind ? `<figure class="rose">${wind}<figcaption>Where the wind comes from, in ${M.wind.year}</figcaption></figure>` : ''}</div>`;
+}
+// ---------- Highlights: a few sentences from the numbers, the most important first ----------
 function matters() {
   const r = M.rep, c = r.classes, out = [], add = (t, p) => out.push([t, p]), b = realB(), w = windFrom(), low = lowGround(), sea = risen(), lat = M.site.lat, h = v => `${Math.round(100 * v)} %`;
   const cs = coverShare(); if (cs != null && cs < COVER_LOW) add(cs < 0.02 ? 'Many buildings are missing here.' : 'Some buildings are missing here.', `${coverSentence()}. To see where, switch on "Missing buildings" under View, Layers.`);
@@ -193,7 +205,7 @@ export function dataQuality() {
 const inOne = r => { const ins = cells(r.n, M.half); return ins ? r.cls.reduce((a, v, q) => a + (v === 1 && ins[q]), 0) : r.count[1]; };
 export function report() {
   $('repName').textContent = `${M.site.name || 'Chosen on the map'}, ${modelText()}`; coords($('repCo'), M.site);
-  dataQuality(); gapSwitch(); if (!M.people) askPeople(); matters(); numbers();
+  dataQuality(); gapSwitch(); if (!M.people) askPeople(); figures(); matters(); numbers();
   const c = M.rep.classes, top = Math.max(...c) || 1, names = ['0–5 % flat', '5–10 % gentle', '10–15 % moderate', '15–25 % steep', 'over 25 %'];
   $('slopeBars').innerHTML = c.map((v, i) => `<div><span>${names[i]}</span><i style="width:${Math.max(1, 100 * v / top)}%"></i><span>${Math.round(v * 100)} %</span></div>`).join('');
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers), list = [`Elevation: ${M.T.src}${demCredit() ? ` from ${demCredit()}` : ''}.`, M.s2 ? `Satellite picture: Sentinel-2, ${M.s2.date}.` : '', `Maps: OpenStreetMap${M.osmTime ? ' as of ' + M.osmTime.slice(0, 10) : ''}.`,

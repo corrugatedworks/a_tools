@@ -1,6 +1,6 @@
 // Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
 import { app, clearMsg, ic, msg, narrow, phone } from './frame.js';
-import { areaText, extentOf, ringOf } from './area.js';
+import { areaText, capped, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
 import { PLACES } from './places.js';
 import { Drawing } from './overlay.js';
@@ -24,6 +24,9 @@ function firstSite() {
   return bare(p);
 }
 export let site = firstSite();
+// The point that was chosen last: by a click, a search, the dice or a link. The middle of a drawn shape (site) can move away
+// from it; another shape starts around this point again (draw.js).
+export let centre = site;
 // The search box shows the name of the place in grey until something is typed, then what can be typed.
 let typed = false; const hint = () => { $('q').placeholder = !typed && site.name || 'Search a place or paste lat, lng'; };
 export let SIZE = 1000, DETAIL = 801, AREA = null;   // AREA: a drawn shape (area.js); null for a square of SIZE metres
@@ -45,7 +48,7 @@ pick.setMinZoom(3.07); pick.options.bounceAtZoomLimits = false;
   pick.eachLayer(l => { if (l instanceof L.TileLayer) { l.once('load', ready); l.once('tileerror', () => setTimeout(ready, 2000)); } });
   setTimeout(ready, 12000);
   $('q').disabled = false; $('go').disabled = false; hint(); }
-const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#b8452c', fillOpacity: 1 }).addTo(pick);
+export const marker = L.circleMarker([site.lat, site.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#b8452c', fillOpacity: 1 }).addTo(pick);
 // The background of the map: the drawn map, or a satellite picture of the whole world without clouds. It is read only when
 // it is asked for: no key, the 2025 edition, for non-commercial use only (CC BY-NC-SA 4.0), which this site is. So it stays
 // on this map: the model and the files, which people may use at work, keep the open pictures. A pixel is 10 m, so no tiles
@@ -113,8 +116,8 @@ function drawSquare() {
   square.setLatLngs((ringOf(AREA) || [[-h, -h], [h, -h], [h, h], [-h, h]]).map(p => Lc.ll(p[0], p[1])));
   window.dispatchEvent(new Event('sm:area'));   // the points to drag and the boxes in the panel (draw.js)
 }
-export function setSite(s, save = true) {
-  site = s; marker.setLatLng([s.lat, s.lng]); drawSquare(); if (over) over.redraw();
+export function setSite(s, save = true, keep = false) {   // keep: the chosen point stays where it is
+  site = s; if (!keep) centre = s; marker.setLatLng([s.lat, s.lng]); drawSquare(); if (over) over.redraw();
   ['where', 'topCo'].forEach(id => coords($(id), s)); $('placeName').textContent = s.name || 'Chosen on the map';
   if (save) { ATools.setSite(s); queueHash(); buildState(); } hint();
   nationalUi();
@@ -129,7 +132,7 @@ setSite(site, false);
 fitMap();
 export let drawing = '';   // the shape that is being drawn on the map (draw.js)
 export const setDrawing = v => { drawing = v; };
-pick.on('click', e => { if (!drawing) { $('found').hidden = true; sheet(false); setSite({ lat: e.latlng.lat, lng: e.latlng.lng }); } });
+pick.on('click', e => { if (drawing !== 'poly') { $('found').hidden = true; sheet(false); setSite({ lat: e.latlng.lat, lng: e.latlng.lng }); } });
 // The dice: another of the places of the first visit, by chance and never the one the map shows. Nothing is built.
 $('roll').addEventListener('click', () => {
   const left = PLACES.filter(p => p.name !== site.name && Math.hypot(p.lat - site.lat, p.lng - site.lng) > 1e-4), p = left[Math.floor(Math.random() * left.length)];
@@ -158,11 +161,13 @@ export function seg(id, fn) {
   }));
 }
 export const segVal = id => (document.querySelector(`#${id} button.on`) || {}).dataset?.v;
-// The side of the square, at most 5 km (ATools.MAX_HALF is half of it); the one place where the area is set.
-const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2); };
+// The side of the square, at most 5 km (ATools.MAX_HALF is half of it), or of the square around a drawn shape; the one place
+// where the area is set.
+const setSize = v => { SIZE = 2 * ATools.clampHalf((+v || 1000) / 2, AREA ? ATools.MAX_DRAWN : ATools.MAX_HALF); };
 // A drawn shape, or null for a square of v metres.
-export function setArea(a, v = SIZE) { AREA = a; setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); drawSquare(); scaleOptions(); queueHash(); buildState(); buildSum(); }
-seg('size', v => { if (v !== 'more') { setArea(null, v); fitMap(); } });   // More: draw.js
+export function setArea(a, v = SIZE) { AREA = capped(a); setSize(a ? Math.ceil(Math.max(...extentOf(a))) : v); drawSquare(); scaleOptions(); queueHash(); buildState(); buildSum(); }
+// The sizes are the side of the square, or the diameter while the shape is a circle. More: draw.js
+seg('size', v => { if (v !== 'more') { setArea(AREA && AREA.t === 'circle' ? { t: 'circle', r: v / 2 } : null, v); fitMap(); } });
 
 seg('detail', v => { DETAIL = +v; });
 seg('ground', () => {});

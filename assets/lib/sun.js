@@ -22,7 +22,8 @@ const Sun = (() => {
   return { position, rad };
 })();
 
-// Polar sun path diagram (300 × 300 user units) for 21 Dec, 20 Mar and 21 Jun of `year`, clock times in UTC+tz.
+// Polar sun path diagram (300 × 300 user units) for 21 Dec, 20 Mar and 21 Jun of `year`, clock times in UTC+tz; tz: the hours, or a function
+// that gives them for a day { Y, M, D }.
 // Returns the inner markup; wrap it in <svg viewBox="0 0 300 300">.
 function pathSvg(lat, lng, { year, tz = 0, now = null } = {}) {
   const rad = Sun.rad, deg = r => r / rad, cx = 150, cy = 150, R = 120;
@@ -42,8 +43,9 @@ function pathSvg(lat, lng, { year, tz = 0, now = null } = {}) {
   [[`${y}-12-21`, '#2f5d8a'], [`${y}-03-20`, '#5d8a3c'], [`${y}-06-21`, '#c0392b']].forEach(([d, c]) => {
     const [Y, M, D] = d.split('-').map(Number);
     let path = '', marks = '';
+    const off = typeof tz === 'function' ? tz({ Y, M, D }) : tz;
     for (let m = 0; m <= 1440; m += 10) {
-      const s = Sun.position(new Date(Date.UTC(Y, M - 1, D) + (m - tz * 60) * 6e4), lat, lng);
+      const s = Sun.position(new Date(Date.UTC(Y, M - 1, D) + (m - off * 60) * 6e4), lat, lng);
       if (s.alt < 0) continue;
       const [x, yy] = pt(s);
       path += (path ? 'L' : 'M') + x.toFixed(1) + ' ' + yy.toFixed(1);
@@ -56,8 +58,34 @@ function pathSvg(lat, lng, { year, tz = 0, now = null } = {}) {
   out += `<text x="6" y="294" font-size="9" fill="#8a8882">${lat.toFixed(3)}, ${lng.toFixed(3)}</text>`;
   return out;
 }
-// Türkiye uses UTC+3 all year; elsewhere start from the longitude estimate.
-function guessTz(lat, lng) {
+// ---------- Time zone ----------
+// Which zone a place is in comes from Open-Meteo (free, no key); what its clocks show on a day, summer time included,
+// from the browser. zone() asks once a place; it gives null when there is no answer, and then guessTz can only estimate.
+const zones = new Map(), asked = new Map(), at = (lat, lng) => lat.toFixed(2) + ',' + lng.toFixed(2);
+function zone(lat, lng) {
+  const k = at(lat, lng);
+  if (zones.has(k)) return Promise.resolve(zones.get(k));
+  if (!asked.has(k)) {
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), 6000);
+    asked.set(k, fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&timezone=auto`, { signal: stop.signal })
+      .then(r => r.json()).then(j => { offsetOf(j.timezone, { Y: 2000, M: 1, D: 1 }); zones.set(k, j.timezone); return j.timezone; })
+      .catch(() => null).finally(() => { clearTimeout(late); asked.delete(k); }));
+  }
+  return asked.get(k);
+}
+// Hours ahead of UTC on a day, read at noon there or near it. An unknown zone name throws.
+function offsetOf(name, { Y, M, D }) {
+  if (!name) throw new Error('no zone');
+  const noon = Date.UTC(Y, M - 1, D, 12), p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: name, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+    .formatToParts(noon).map(x => [x.type, +x.value]));
+  return (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - noon) / 36e5;
+}
+const today = () => { const d = new Date(); return { Y: d.getFullYear(), M: d.getMonth() + 1, D: d.getDate() }; };
+// The hours ahead of UTC at a place on a day { Y, M, D }. Without its zone: Türkiye is UTC+3 all year, elsewhere the
+// longitude gives an estimate.
+function guessTz(lat, lng, day) {
+  const name = zones.get(at(lat, lng));
+  if (name) return offsetOf(name, day || today());
   return lat > 35.8 && lat < 42.2 && lng > 25.6 && lng < 44.9 ? 3 : Math.round(lng / 15);
 }
 // Day length in hours on a given UTC date.
@@ -73,5 +101,5 @@ function noonAltitude(lat, lng, Y, M, D) {
   return best;
 }
 
-window.ATSun = { position: Sun.position, rad: Sun.rad, pathSvg, guessTz, dayLength, noonAltitude };
+window.ATSun = { position: Sun.position, rad: Sun.rad, pathSvg, guessTz, zone, offsetOf, dayLength, noonAltitude };
 })();

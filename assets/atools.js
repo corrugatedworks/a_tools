@@ -103,8 +103,9 @@
   // then (the servers are asked one after the other, 4 s apart, the first answer wins), and go on asking in the background.
   // (Tests set window.ATOOLS_OSM_WAIT / ATOOLS_OSM_RETRY / ATOOLS_OSM_STAGGER.)
   // No area in any tool is larger than a 5 km square (half = 2500 m). Everything that sets an area goes through clampHalf.
-  const MAX_HALF = 2500;
-  const clampHalf = h => Math.min(MAX_HALF, Math.max(1, +h || 0));
+  // One exception: a polygon or a rectangle drawn in the Site Model, which may be up to 10 km across (half = MAX_DRAWN).
+  const MAX_HALF = 2500, MAX_DRAWN = 5000;
+  const clampHalf = (h, max = MAX_HALF) => Math.min(max, Math.max(1, +h || 0));
   const sleep = t => new Promise(r => setTimeout(r, t));
   const hopeless = e => /too (big|large)/.test((e && e.why) || '') || navigator.onLine === false;
   // An answer that is a page, a runtime error or has no elements counts as a failure.
@@ -528,7 +529,7 @@
     return el._rc;
   }
 
-  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer,
+  window.ATools = { CREDIT, getSite, setSite, getParcel, setParcel, showSite, geocode, download, downloadSvg, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, dataLayer,
     theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
   startCounter();
   // The height of the view tool bar (it wraps when narrow) in --vt-h on its parent, so a compass can sit under it.

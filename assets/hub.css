@@ -38,6 +38,8 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 .h-pics { position: absolute; inset: 0 0 0 38%; }
 .h-pics img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity .35s; }
 .h-pics img.on { opacity: 1; }
+.h-pics img.model { transition-duration: 1.2s; }
+.h-place { position: absolute; right: 16px; bottom: 16px; z-index: 1; padding: 3px 8px; border-radius: 6px; background: var(--stage); color: var(--ink); font-size: 12px; opacity: .75; }
 .h-pics img.plan { mix-blend-mode: multiply; }   /* black lines on white: the white goes into the ground */
 .h-intro { position: absolute; z-index: 2; left: 40px; top: 50%; transform: translateY(-50%); width: 360px; }
 .h-intro h2 { font-size: 44px; font-weight: 750; letter-spacing: -.025em; }
@@ -58,7 +60,7 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 .h-cap { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 54px; padding: 12px 24px; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.4; text-wrap: balance; }
 .h-cap small { flex: 0 1 340px; text-align: right; font-size: 13px; color: var(--ink-2); }
 :root:not([data-theme="dark"]) .h-dark, :root[data-theme="dark"] .h-light { display: none !important; }
-@media screen { :root[data-theme="dark"] .h-pics img.plan { filter: invert(1); mix-blend-mode: screen; } }
+@media screen { :root[data-theme="dark"] .h-pics img.plan { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; } }
 
 /* Analyses */
 .h-tools { padding-top: 56px; padding-bottom: 40px; }

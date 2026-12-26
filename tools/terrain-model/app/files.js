@@ -2,7 +2,7 @@
 import './laser.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, AREA, fitMap, M, PRINT, rad, segVal, setArea, setSite, site, SIZE } from './site.js';
-import { decode, encode, inCut } from './area.js';
+import { decode, encode, extentOf, inCut, m2, sized, tooBig } from './area.js';
 import { build, setPin } from './build.js';
 import { ensureExtra } from './paint.js';
 import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, setDay, updateSun, useSun, VX } from './view.js';
@@ -191,8 +191,8 @@ addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.r
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
 const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'under', 'cInt', 'slrSel', 'vx', 'satSrc',
-  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xVx', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pWhat', 'pFile', 'pPaper', 'pOrient', 'pScale',
-  'lThinB', 'lThinW', 'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
+  'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xVx', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pWhat', 'pNames', 'secN', 'secPlan', 'pFile', 'pPaper', 'pOrient', 'pOwn', 'pScale',
+  'lThinB', 'lThinW', 'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lMarks', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'secKind', 'sunDay', 'dlTab'];
 const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference model: not in the link
@@ -255,7 +255,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     setSite(P.site);
     const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
     const g = decode(P.area), sq = document.querySelector(`#size button[data-v="${P.segs.size}"]`);   // 2 and 3 km squares had their own buttons before
-    if (g) setArea(g); else if (sq) press('size', P.segs.size); else if (+P.segs.size) { const v = Math.max(50, Math.min(5000, +P.segs.size)); setArea({ t: 'rect', w: v, h: v }); }
+    if (g) setArea(g); else if (sq) { setArea(null, P.segs.size); press('size', P.segs.size); } else if (+P.segs.size) { const v = Math.max(50, Math.min(5000, +P.segs.size)); setArea({ t: 'rect', w: v, h: v }); }
     fitMap(); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
     if (P.settings && P.settings.xVx == null && P.settings.vx != null) P.settings.xVx = P.settings.vx;   // before the print had its own heights it took those of the view
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
@@ -272,6 +272,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     PRINT.clear(); (P.print || []).forEach(id => PRINT.add(String(id))); laserInfo();
     setPin(P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null);
     buildSum();
+    if (tooBig(AREA)) { $('projNote').textContent = `${note} Its area is ${sized(m2(AREA))} and a model can be at most 25 km², so make the area smaller to build it.`; msg(`This area is ${sized(m2(AREA))}.`, 'A model can be at most 25 km². Make the area smaller to build it.', { warn: 1, id: 'area' }); return; }
     if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; msg(`This link opens ${P.site.name || 'a site'} (${sizeText()}).`, 'The area is large, so it does not start by itself. Press "Build model" to start.', { ic: 'info', ms: 12000 }); return; }
     $('projNote').textContent = `${note} The model is being built again with today\'s data${P.data && P.data.s2 ? ` and the same satellite pictures (${P.data.s2.split('_')[2] || P.data.s2})` : ''}.`;
     await build();
@@ -312,7 +313,7 @@ export function queueHash() { clearTimeout(hashT); hashT = setTimeout(writeHash,
 ['click', 'change', 'input'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('#q')) queueHash(); }, true));
 export async function openLink(h) {
   const P = stateFromHash(h); if (!P) return false;
-  const big = +P.segs.size >= 3000, note = `This is the shared model of ${P.site.name || 'a site'}. The files that the sender added, such as a parcel or a plan, are not in the link.`;
+  const g = decode(P.area), big = (g ? Math.max(...extentOf(g)) : +P.segs.size) >= 3000, note = `This is the shared model of ${P.site.name || 'a site'}. The files that the sender added, such as a parcel or a plan, are not in the link.`;
   try { await applyState(P, { files: false, ask: big, note }); } catch (err) { console.error(err); $('projNote').textContent = 'The link could not be opened: ' + (err.why || err.message); }
   return true;
 }

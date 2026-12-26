@@ -4,9 +4,9 @@ import './sectiondraw.js';   // first, so that the parts run in the order of ../
 import { $, M, segVal } from './site.js';
 import { contours, CUT, cutPolys } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { STYLE, sty } from './paint.js';
+import { castBy, leafAttrs, planDefs, planTree, sheetSty, sideDefs, sideTreeAt } from './drawing.js';
 import { buildingTris, camera, controls, DIR8, footOf, sun, VX } from './view.js';
-import { layoutNames, NAME, NAME_COLOR, named, namedPieces, spotOf } from './labels.js';
+import { layoutNames, NAME, NAME_COLOR, named, spotOf } from './labels.js';
 import { thinTrees } from './print3d.js';
 
 // The eye: how a point of the model lands on the paper (metres, y up), how far away it is, and which way the eye looks.
@@ -28,7 +28,7 @@ const hex2 = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i
 const lerp = (a, b, t) => a.map((v, i) => v + t * (b[i] - v));
 
 export function viewSvg() {
-  const E = eyeOf(), vx = VX(), T = M.T, st = segVal('style') === 'sat' ? STYLE.atlas : sty(), line = '#2b2a27', half = M.half, gz = (x, y) => (ATTerrain.at(T, x, y) - M.zRef) * vx;
+  const E = eyeOf(), vx = VX(), T = M.T, st = sheetSty(), line = '#2b2a27', half = M.half, gz = (x, y) => (ATTerrain.at(T, x, y) - M.zRef) * vx;
   const all = [], Q = (x, y, z) => { const p = E.proj(x, y, z); all.push(p); return p; };
   let k = 1; const f = v => (v * k).toFixed(2), P = p => f(p[0]) + ',' + f(-p[1]), path = (r, close = true) => 'M' + r.map(P).join('L') + (close ? 'Z' : '');
   // ---------- What hides behind a hill ----------
@@ -55,13 +55,13 @@ export function viewSvg() {
   const ring = dense(area[0].outer), sides = []; let run = null, foot = -M.plinth;
   ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length], v = E.to((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0), n = [q[1] - p[1], p[0] - q[0]], l = Math.hypot(...n) || 1, on = (n[0] * v[0] + n[1] * v[1]) / l > 0.02, a = Math.atan2(n[1], n[0]); if (!on) { run = null; return; } if (!run || Math.abs(Math.atan2(Math.sin(a - run.a), Math.cos(a - run.a))) > 0.02) { run = { a, n: [n[0] / l, n[1] / l], pts: [p] }; sides.push(run); } run.pts.push(q); });
   const litOf = n => Math.max(0, n[0] * light[0] + n[1] * light[1]), wall = [];
-  sides.forEach(r => { const up = r.pts.map(p => Q(p[0], p[1], gz(...p))), a = r.pts[0], b = r.pts[r.pts.length - 1]; wall.push({ rings: [[...up, Q(b[0], b[1], foot), Q(a[0], a[1], foot)]], attrs: `fill="${hex2(st.base, '#6e685c', 0.32 * (1 - litOf(r.n)))}" stroke="${line}" stroke-width="0.18" stroke-linejoin="round"` }); });
+  sides.forEach(r => { const up = r.pts.map(p => Q(p[0], p[1], gz(...p))), a = r.pts[0], b = r.pts[r.pts.length - 1]; wall.push({ rings: [[...up, Q(b[0], b[1], foot), Q(a[0], a[1], foot)]], attrs: `fill="${hex2(st.base, st.dark, 0.14 * (1 - litOf(r.n)))}" stroke="${line}" stroke-width="0.18" stroke-linejoin="round"` }); });
   put('Block', '', wall); put('Ground', '', gl);
   const L = M.lay, cov = ATLand.paintOrder(L.cover).map(p => fill(seen(inside(clean([p]))), st.cover[p.cls])).filter(x => x.rings.length); if (cov.length) put('Land cover', '', cov);
   const strip = l => ATLaser.asRegions(ATLaser.strips(l)), sea = r => (M.bathy ? (x, y) => Math.max(gz(x, y), -M.zRef * vx) : gz);
   if ($('sWater').checked) { const w = [...clean(cutPolys(L.sea)), ...clean(cutPolys(L.water)), ...strip(L.waterways.filter(w => !w.tunnel).map(w => ({ pts: w.pts, hw: Math.max(1, w.width) / 2 })))]; put('Water', `stroke="${st.waterLine}" stroke-width="0.12"`, w.map(p => fill(seen(inside([p])), st.water, sea())).filter(x => x.rings.length)); }
   const lines = (pts, closed = false) => { const r = flat ? pts : dense(closed ? [...pts, pts[0]] : pts, false), out = []; let cur = []; r.forEach(p => { if (sees(p[0], p[1], gz(...p)) && Math.abs(p[0]) <= half + 0.1 && Math.abs(p[1]) <= half + 0.1) cur.push(Q(p[0], p[1], gz(...p))); else { if (cur.length > 1) out.push(cur); cur = []; } }); if (cur.length > 1) out.push(cur); return out; };
-  const ci = contourInterval(); if (ci) { const idx = z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6; put('Contours', 'fill="none" stroke="#6b6355"', contours(M.Tx, ci).map(l => ({ open: lines(l.pts, l.closed), attrs: `stroke-width="${idx(l.z) ? 0.2 : 0.09}"` })).filter(x => x.open.length)); }
+  const ci = contourInterval(); if (ci) { const idx = z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6; put('Contours', 'fill="none" stroke="#6b685f" stroke-opacity="0.6"', contours(M.Tx, ci).map(l => ({ open: lines(l.pts, l.closed), attrs: `stroke-width="${idx(l.z) ? 0.15 : 0.08}"` })).filter(x => x.open.length)); }
   if ($('sRoads').checked) {
     const rs = L.roads.filter(r => !r.tunnel && !r.area), of = (car, more) => seen(inside(strip(rs.filter(r => !!r.car === car).map(r => ({ pts: r.pts, hw: Math.max(1.2, r.width) / 2 + more })))));
     put('Roads', `stroke="${st.roadEdge}" stroke-width="0.12" stroke-linejoin="round"`, [fill(of(false, 0), st.path), fill(of(true, 0), st.road)].filter(x => x.rings.length));
@@ -71,16 +71,16 @@ export function viewSvg() {
   const bs = $('sBuild').checked ? M.buildings : [], trees = $('sTrees').checked ? thinTrees(M.trees, 4000) : [];
   // Shadows on the ground: the outline of a building moved along the light by its height, and what lies between.
   if ($('sShadow').checked && segVal('style') !== 'ink' && light[2] > 0.08) {
-    const rr = []; bs.forEach(b => { const h = b.z1 - b.z0, dx = -light[0] / light[2] * h, dy = -light[1] / light[2] * h, r = b.outer; rr.push(r, r.map(p => [p[0] + dx, p[1] + dy])); r.forEach((p, i) => { const q = r[(i + 1) % r.length]; rr.push([p, q, [q[0] + dx, q[1] + dy], [p[0] + dx, p[1] + dy]]); }); });
-    const sh = rr.length ? seen(inside(ATLaser.asRegions(ATLaser.outlines(rr)))) : []; if (sh.length) put('Shadows', '', [{ rings: one(sh).flat(), attrs: 'fill="#2f2b23" fill-opacity="0.2" fill-rule="evenodd"' }]);
+    const rr = bs.flatMap(b => castBy(b.outer, b.z1 - b.z0, light));
+    const sh = rr.length ? seen(inside(ATLaser.asRegions(ATLaser.outlines(rr)))) : []; if (sh.length) put('Shadows', '', [{ rings: one(sh).flat(), attrs: 'fill="#3a3933" fill-opacity="0.2" fill-rule="evenodd"' }]);
   }
   // ---------- What stands on the ground, from the back to the front ----------
-  const hot = new Set($('sLabels').checked ? namedPieces() : []), ink = `stroke="${line}" stroke-width="0.14" stroke-linecap="round" stroke-linejoin="round"`, items = [];
-  const shade = (base, n) => hex2(base, '#6e685c', Math.max(0, Math.min(0.5, 0.42 - 0.5 * Math.max(0, n[0] * light[0] + n[1] * light[1] + n[2] * light[2]))));
+  const ink = `stroke="${line}" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round"`, items = [];
+  const shade = (base, n) => hex2(base, st.dark, Math.max(n[2] > 0.5 ? 0 : 0.06, Math.min(0.4, 0.3 - 0.45 * Math.max(0, n[0] * light[0] + n[1] * light[1] + n[2] * light[2]))));
   const box = r => r.reduce((m, p) => [Math.min(m[0], p[0]), Math.min(m[1], p[1]), Math.max(m[2], p[0]), Math.max(m[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
-  const add = (plan, z, faces, name) => { if (!faces.length) return; const pts = faces.flatMap(x => x.rings || x.open).flat(), sd = plan.map(p => [E.across(p[0], p[1]), E.away(p[0], p[1])]), S = sd.map(q => q[0]); items.push({ box: box(pts), sd, s0: Math.min(...S), s1: Math.max(...S), d: sd.reduce((a, q) => a + q[1], 0) / sd.length, z, faces, name }); };
+  const add = (plan, z, faces, name) => { if (!faces.length) return; const pts = faces.flatMap(x => x.rings || x.open || []).flat(), sd = plan.map(p => [E.across(p[0], p[1]), E.away(p[0], p[1])]), S = sd.map(q => q[0]); items.push({ box: box(pts), sd, s0: Math.min(...S), s1: Math.max(...S), d: sd.reduce((a, q) => a + q[1], 0) / sd.length, z, faces, name }); };
   bs.forEach(b => { try {
-    const base = hot.has(b) ? NAME_COLOR.house : st.house, zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0), faces = [];
+    const base = st.house, zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0), faces = [];
     if (hides && ![...b.outer].some(p => sees(p[0], p[1], z1))) return;
     if (b.lod2) {
       const E2 = new Map(), key = p => p.map(v => Math.round(v * 100)).join(), F = buildingTris(b, vx).map(t => { const [p, q, r] = t, n = [(q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])], l = Math.hypot(...n) || 1, c = [0, 1, 2].map(i => (p[i] + q[i] + r[i]) / 3), v = E.to(...c), m = n.map(x => x / l); return { t, m, on: m[0] * v[0] + m[1] * v[1] + m[2] * v[2] > 0.001, d: E.away(c[0], c[1]) * Math.hypot(v[0], v[1]) - c[2] * v[2], c }; });
@@ -102,20 +102,19 @@ export function viewSvg() {
   } catch (e) { console.warn(e); } });
   trees.forEach(t => {
     const z = gz(t.x, t.y); if (!sees(t.x, t.y, z + t.h * 0.7)) return;
-    const h = t.h, r = Math.min(t.r, h * 0.6), low = t.kind === 'shrub' ? 0 : 0.25 * h, mid = Q(t.x, t.y, z + (h + low) / 2), q = r * E.size(t.x, t.y, z), a = Q(t.x, t.y, z), tip = Q(t.x, t.y, z + h), col = st[t.kind === 'conifer' ? 'conifer' : t.kind === 'shrub' ? 'shrub' : 'tree'], att = `fill="${col}" stroke="#7d8f6c" stroke-width="0.1" stroke-linejoin="round"`, up = Math.max(q, Math.hypot(tip[0] - a[0], tip[1] - a[1]) * (1 - low / h) / 2), faces = [];
-    if (low) faces.push({ open: [[a, mid]], attrs: 'fill="none" stroke="#7d8f6c" stroke-width="0.12"' });
-    if (t.kind === 'conifer' && !E.top) { const b0 = lerp(a, tip, 0.15); faces.push({ rings: [[[b0[0] - q, b0[1]], [b0[0] + q, b0[1]], tip]], attrs: att }); } else faces.push({ rings: [], round: [mid, q, up], attrs: att });
-    const n = Array.from({ length: 6 }, (_, i) => [t.x + r * 0.7 * Math.cos(i * Math.PI / 3), t.y + r * 0.7 * Math.sin(i * Math.PI / 3)]); faces.push({ open: [[[mid[0] - q, mid[1] - up], [mid[0] + q, mid[1] + up]]], none: true }); add(n, z + h, faces, 't');
+    const h = t.h, r = Math.min(t.r, h * 0.6), a = Q(t.x, t.y, z), tip = Q(t.x, t.y, z + h), q = r * E.size(t.x, t.y, z), up = tip[1] - a[1], faces = [{ tree: [t, E.top ? Q(t.x, t.y, z + h) : a, q, up] }], mid = [a[0], a[1] + up / 2];
+    const n = Array.from({ length: 6 }, (_, i) => [t.x + r * 0.7 * Math.cos(i * Math.PI / 3), t.y + r * 0.7 * Math.sin(i * Math.PI / 3)]); faces.push({ open: [[[mid[0] - q, mid[1] - Math.max(q, up / 2)], [mid[0] + q, mid[1] + Math.max(q, up / 2)]]], none: true }); add(n, z + h, faces, 't');
   });
   const order = behindFirst(items);
   const stand = (id, w) => put(id, '', order.filter(o => w.includes(o.name)).flatMap(o => o.faces)); stand(trees.length && bs.length ? 'Buildings and trees' : trees.length ? 'Trees' : 'Buildings', 'bt');
   // ---------- The sheet: a round scale at which the drawing fits on an A3, north, the names and what is drawn ----------
   const B = box(all), W = B[2] - B[0], round = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 20000, 25000, 50000], ax = E.iso ? Math.sqrt(1.5) : 1, scale = round.find(s => W * 1000 * ax / s <= 390 && (B[3] - B[1]) * 1000 * ax / s <= 250) || 50000; k = 1000 * ax / scale;
   const pad = 12, x0 = B[0] * k - pad, y0 = -B[3] * k - pad, w = W * k + 2 * pad, h = (B[3] - B[1]) * k + 2 * pad + 16, esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), layer = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
-  const draw = x => (x.none ? '' : x.round ? `<ellipse cx="${f(x.round[0][0])}" cy="${f(-x.round[0][1])}" rx="${f(x.round[1])}" ry="${f(x.round[2])}" ${x.attrs}/>` : `<path d="${(x.rings || []).map(r => path(r)).join('')}${(x.open || []).map(r => path(r, false)).join('')}" ${x.attrs}/>`);
-  let o = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${w.toFixed(1)}mm" height="${h.toFixed(1)}mm" viewBox="${x0.toFixed(2)} ${y0.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}" font-family="Inter, Arial, sans-serif">\n` + layer('Paper', `<rect x="${x0.toFixed(2)}" y="${y0.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="#ffffff"/>`);
+  const treeAt = (t, a, q, up) => (E.top ? `<g ${leafAttrs(st)}>${planTree(t, a[0] * k, -a[1] * k, q * k)}</g>` : sideTreeAt(t, f(a[0]), f(-a[1]), q * k, up * k, `fill="${st.tree}"`));
+  const draw = x => (x.none ? '' : x.tree ? treeAt(...x.tree) : `<path d="${(x.rings || []).map(r => path(r)).join('')}${(x.open || []).map(r => path(r, false)).join('')}" ${x.attrs}/>`);
+  let o = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${w.toFixed(1)}mm" height="${h.toFixed(1)}mm" viewBox="${x0.toFixed(2)} ${y0.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}" font-family="Inter, Arial, sans-serif">\n<defs>${E.top ? planDefs(k, st) : sideDefs()}</defs>\n` + layer('Paper', `<rect x="${x0.toFixed(2)}" y="${y0.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="#ffffff"/>`);
   shapes.forEach(([id, attrs, list]) => { if (list.length) o += layer(id, list.map(draw).join(''), attrs); });
-  if ($('sLabels').checked && (M.places || []).length) { const s = 0.22, n2 = v => v.toFixed(2), its = named().map(p => { const [x, y, z, up] = spotOf(p), q = E.proj(x, y, (z - M.zRef) * vx + up); return { p: { ...p, _side: null }, sx: q[0] * k, sy: -q[1] * k }; });
+  if ($('pNames').checked && $('sLabels').checked && (M.places || []).length) { const s = 0.22, n2 = v => v.toFixed(2), its = named().map(p => { const [x, y, z, up] = spotOf(p), q = E.proj(x, y, (z - M.zRef) * vx + up); return { p: { ...p, _side: null }, sx: q[0] * k, sy: -q[1] * k }; });
     o += layer('Names', layoutNames(its, { W: w, H: h, x0, y0, s, most: 40 }).map(n => n.rows.map((t, i) => `<text x="${n2(n.x)}" y="${n2(n.y + ((i + 0.5) * NAME.lh + 0.35) * NAME.fs * s)}" text-anchor="middle" font-size="${n2(NAME.fs * s)}" font-weight="${NAME.w}" fill="${NAME_COLOR.light[0]}" stroke="#ffffff" stroke-width="${n2(3.4 * s)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text>`).join('')).join('')); }
   // North: the way it runs on the drawing.
   const c = E.proj(0, 0, 0), nn = E.proj(0, half * 0.2, 0), an = Math.atan2(nn[0] - c[0], nn[1] - c[1]) * 180 / Math.PI, bx = x0 + pad, by = y0 + h;

@@ -203,8 +203,9 @@ const PX = { value: new THREE.Vector2(0.002, 0.002) };   // the width of that li
 export const heavy = () => !!M && M.buildings.length + M.trees.length / 3 + M.T.n * M.T.n / 100 > 8000;
 let EDGING = null;   // the edges being worked out beside the page
 export const edged = () => (EDGING ? EDGING.done.catch(() => {}) : Promise.resolve());
-export function edges() {   // the edges of the buildings and of the base, for the line drawing only
-  const L = parts.lines; L.visible = lineLook(); if (!L.visible) return;
+export const edgeLook = () => lineLook() || ['clay', 'atlas'].includes(segVal('style'));
+export function edges() {   // the edges of the buildings and of the base: thin on Clay and Atlas, stronger in the line drawing
+  const L = parts.lines, ln = lineLook(); L.visible = edgeLook() && parts.ground.visible; if (!edgeLook()) return;
   if (L.userData.of !== parts.buildings.geometry) {
     disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.45, clippingPlanes: [clip] });
     const line = pos => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); return new THREE.LineSegments(g, m); };
@@ -219,7 +220,7 @@ export function edges() {   // the edges of the buildings and of the base, for t
     }
   }
   if (L.children.length < 3) return;
-  L.children[0].visible = L.children[2].visible = parts.buildings.visible; L.children[0].material.color.set(isDark() ? 0xe9e7e2 : 0x1b1b19);
+  L.children[0].visible = L.children[2].visible = parts.buildings.visible; const m = L.children[0].material; m.opacity = ln ? 0.45 : 0.3; m.color.set(ln && isDark() ? 0xe9e7e2 : 0x1b1b19);
 }
 // Unit tree shapes: height 1, crown radius 1 (scaled per tree to r, r, h).
 function unitShapes() {
@@ -257,11 +258,24 @@ function sizeMarks() {
   // furthest to the left, and are left out when the model is seen from above. Where two numbers would meet, one goes.
   const v = camera.position.clone().sub(controls.target).normalize(), [rx, ry] = [-v.y, v.x], flat = v.z > 0.97, ns = flat || v.y < 0.05 ? 'S' : 'N', ew = flat || v.x < 0.05 ? 'W' : 'E', left = ['NW', 'NE', 'SE', 'SW'].reduce((a, b) => { const f = c => (c[1] === 'E' ? rx : -rx) + (c[0] === 'N' ? ry : -ry); return f(b) < f(a) - 1e-3 ? b : a; }), on = new Set([ns, ew, flat ? '' : left]);
   parts.frame.children.forEach(o => { const { at, on: s } = o.userData; o.visible = !hide && on.has(s) && !(at && ((at === left && !flat && phone()) || (at === ns + ew && s === ew))); if (o.isSprite) o.scale.set(k * o.userData.aspect, k, 1); });
+  clearMarks();
+}
+// Seen at a flat angle, as under Section, the numbers of one side run into each other: of two that would meet on the screen
+// only one stays, and the numbers at the ends of the sides go first.
+function clearMarks() {
+  const W = renderer.domElement.clientWidth, H = renderer.domElement.clientHeight, high = MARK_PX * 1.5, kept = [], v = new THREE.Vector3();
+  camera.updateMatrixWorld(); parts.frame.updateMatrixWorld();
+  parts.frame.children.filter(o => o.isSprite && o.visible).sort((a, b) => !a.userData.at - !b.userData.at).forEach(o => {
+    o.getWorldPosition(v).project(camera);
+    // The letters fill the middle of the picture of a number: 12 of 64 px are left free at each side, more above and below.
+    const w = high * o.userData.aspect, x = (v.x + 1) / 2 * W - o.center.x * w, y = (1 - v.y) / 2 * H - (1 - o.center.y) * high, box = [x + high * 0.19 - 3, y + high * 0.2, x + w - high * 0.19 + 3, y + high * 0.8];
+    if (kept.some(q => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) o.visible = false; else kept.push(box);
+  });
 }
 // ---------- Sun ----------
-export const sunTz = () => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng);
+export const sunTz = (d = sunDate()) => ATSun.guessTz((M || { site }).site.lat, (M || { site }).site.lng, d);
 export function sunDate(v = segVal('sunDay')) { const Y = new Date().getFullYear(); if (v === 'today') { const d = new Date(); return { Y, M: d.getMonth() + 1, D: d.getDate() }; } const [m, d] = v.split('-').map(Number); return { Y, M: m, D: d }; }
-export const sunAt = (t, d = sunDate()) => ATSun.position(new Date(Date.UTC(d.Y, d.M - 1, d.D) + (t - sunTz()) * 36e5), (M || { site }).site.lat, (M || { site }).site.lng);
+export const sunAt = (t, d = sunDate()) => ATSun.position(new Date(Date.UTC(d.Y, d.M - 1, d.D) + (t - sunTz(d)) * 36e5), (M || { site }).site.lat, (M || { site }).site.lng);
 const hhmm = t => `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.round((t % 1) * 60) % 60).padStart(2, '0')}`;
 export const DIR8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 // Point on the sun dome: centre at the lowest ground, radius 1.25 × the half side (scene units).
@@ -322,15 +336,20 @@ $('sunPlay').addEventListener('click', () => {
   playing = requestAnimationFrame(stepF); playUi();
 });
 // Wind rose of the chosen season: eight petals, length by frequency, colour by mean speed.
-export function drawRose() {
-  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<p class="soft">The wind data could not be loaded. Build the model again to retry.</p>' : ''; return; }
-  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ['#b7d3d6', '#8cb9be', '#5f9aa1', '#3a777f', '#1d525a'][Math.min(4, Math.floor(v / 1.5))], c = 80;
+export function roseSvg(season) {
+  if (!M || !M.wind) return '';
+  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths(season, M.site.lat)), mx = Math.max(...R.freq, 0.01), col = v => ['#b7d3d6', '#8cb9be', '#5f9aa1', '#3a777f', '#1d525a'][Math.min(4, Math.floor(v / 1.5))], c = 80;
   const at = (r, d) => `${(c + r * Math.sin(d * rad)).toFixed(1)} ${(c - r * Math.cos(d * rad)).toFixed(1)}`;
   let svg = `<svg viewBox="0 0 160 160" role="img" aria-label="Wind rose"><circle cx="80" cy="80" r="62" fill="none" stroke="#dcd8cf"/><circle cx="80" cy="80" r="31" fill="none" stroke="#dcd8cf"/>`;
   R.freq.forEach((f, k) => { if (f <= 0) return; const r = 5 + 57 * f / mx; svg += `<path d="M80 80L${at(r, k * 45 - 19)}A${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${at(r, k * 45 + 19)}Z" fill="${col(R.speed[k])}" stroke="#ffffff" stroke-width="0.8"/>`; });
   svg += ['N', 'E', 'S', 'W'].map((t, k) => `<text x="${80 + 72 * Math.sin(k * Math.PI / 2)}" y="${85 - 72 * Math.cos(k * Math.PI / 2)}" font-size="13" text-anchor="middle" fill="#6d6a63">${t}</text>`).join('') + '</svg>';
+  return svg;
+}
+export function drawRose() {
+  const el = $('rose'); if (!M || !M.wind) { el.innerHTML = M ? '<p class="soft">The wind data could not be loaded. Build the model again to retry.</p>' : ''; return; }
+  const R = ATSunWind.rose(M.wind.hours, ATSunWind.seasonMonths($('season').value, M.site.lat));
   const top = R.freq.indexOf(Math.max(...R.freq)), mean = R.freq.reduce((a, f, k) => a + f * R.speed[k], 0) / Math.max(1e-6, R.freq.reduce((a, f) => a + f, 0)), when = { summer: `in the summer of ${M.wind.year}`, equinox: `in the spring and autumn of ${M.wind.year}`, winter: `in the winter of ${M.wind.year}`, year: `of ${M.wind.year}` }[$('season').value];
-  el.innerHTML = svg + `<div><b>The wind comes mostly from the ${DIR8[top]}.</b><p class="soft">That is ${Math.round(100 * R.freq[top])} % of the hours ${when}. It blows ${mean.toFixed(1)} m/s on average and is calm for ${Math.round(100 * R.calm)} % of the time. Longer petals mean more frequent wind. Darker colours mean stronger wind.</p></div>`;
+  el.innerHTML = roseSvg($('season').value) + `<div><b>The wind comes mostly from the ${DIR8[top]}.</b><p class="soft">That is ${Math.round(100 * R.freq[top])} % of the hours ${when}. It blows ${mean.toFixed(1)} m/s on average and is calm for ${Math.round(100 * R.calm)} % of the time. Longer petals mean more frequent wind. Darker colours mean stronger wind.</p></div>`;
 }
 // The names' anchors: the ground under each place, read again on every draw (the list can change).
 function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }

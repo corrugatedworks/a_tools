@@ -41,7 +41,14 @@ module.exports = async browser => {
   await p.evaluate(() => { document.querySelector('#detail [data-v="201"]').click(); TM.setArea({ t: 'circle', r: 200 }); TM.build(); }); await p.waitForTimeout(200); await built(p);
 
   // 12b. Laser: walls, mosque and church are on the plates; thin buildings can be left out and put back, their size stays;
-  // the .dxf has a layer for each kind of landmark and a white one with their names.
+  // the .dxf has a layer for each kind of landmark and a white one with their names. In the view they are coloured and
+  // named; the Landmarks switch turns both off.
+  {
+    await page('laser'); await still(() => TM.parts.plates && (TM.M.laserNames || []).length); await p.waitForTimeout(400);
+    const look = () => p.evaluate(async () => { await new Promise(r => setTimeout(r, 300)); const c = document.querySelector('canvas#names') || document.querySelector('#names canvas') || [...document.querySelectorAll('#stage canvas')].find(x => !x.classList.contains('gl')), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return { ink: n, col: TM.parts.plates.children.filter(o => o.userData.plain).map(o => '#' + o.material.color.getHexString()), names: TM.M.laserNames.map(x => x.name), row: !document.getElementById('lMarkRow').hidden }; });
+    const on = await look(); await p.click('#lMarks'); const off = await look(); await p.click('#lMarks');
+    ok(on.row && ['Fatih Camii', 'Saint George', 'Test Castle'].every(n => on.names.includes(n)) && on.col.join() === '#d9532c' && off.col.join() === '#fbfaf7' && on.ink > 3000 && off.ink === 0, `Site Model laser: the landmarks are coloured and named in the view, and the Landmarks switch turns it off ${JSON.stringify([on, off])}`);
+  }
   {
     await page('laser'); await p.waitForFunction(() => /plates/.test(document.getElementById('lInfo').innerText));
     const count = () => p.evaluate(() => { const l = TM.laserBlocks(); return { n: l.length, walls: l.filter(x => x.b.wall).length, h: l.filter(x => !x.b.wall).reduce((s, x) => s + x.b.z1 - x.b.z0, 0), said: document.getElementById('lInfo').innerText.replace(/\s+/g, ' ') }; }), a = await count();

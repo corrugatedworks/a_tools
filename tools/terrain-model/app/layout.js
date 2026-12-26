@@ -1,6 +1,6 @@
 // Site Model: the four steps (Place, Explore, Report, Export), the layers, the default view, and the start. The list of parts is in ../app.js.
 import './draw.js';   // first, so that the parts run in the order of ../app.js
-import { areaText, CUT, encode, spans } from './area.js';
+import { areaText, CUT, encode, spans, tooBig } from './area.js';
 import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
@@ -13,7 +13,7 @@ import { ED, editable, editedCount, infoAt, pickLayer, resetEdits, sameSite, SEL
 import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, planPng, sendKind, wallShell } from './export.js';
 import { print3mf, printBodies, printFont, printNote, printOpts, printParts, printPreview, printStl } from './print3d.js';
 import { geoJson, geoTiff } from './geodata.js';
-import { planSvg, scaleOptions } from './drawing.js';
+import { planSvg, previewSoon, scaleOptions } from './drawing.js';
 import { sectionSvg } from './sectiondraw.js';
 import { blockCsv, blockSheets, blockStl, explode, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
 import { AFTER, afterState, applying, clearOwn, copyLink, copyText, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
@@ -90,7 +90,7 @@ $('stage').addEventListener('pointerdown', e => { if (e.target.matches('canvas.g
 let legOpen = false;
 export function notes() {
   const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
-  const ai = on && (sat ? src === 'satlas' : (under || segVal('style') === 'atlas' && !k) && M.satlas && M.satlas.rgb);
+  const ai = on && (sat ? src === 'satlas' : under && M.satlas && M.satlas.rgb);
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
   $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = GL_ROWS[k || (sat ? 'img:' + src : '')].name + (k === 'slope' ? ', per cent' : '');
   $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
@@ -111,7 +111,8 @@ export const eta = () => SIZE > 3500 ? ['about 2 minutes', 120] : SIZE > 1400 ? 
 export function buildState() {
   const b = $('build'), done = !!M && builtSig != null, dirtySig = done && buildSig() !== builtSig, back = done && !dirtySig;
   $('buildLabel').textContent = !done ? 'Build model' : back ? 'Back to the model' : placeSig() === builtPlace ? 'Build again' : 'Build the new place';
-  $('buildSum').textContent = back ? '' : eta()[0]; $('buildAgain').hidden = !back;
+  const over = tooBig(AREA); b.setAttribute('aria-disabled', over);   // a press says why (build)
+  $('buildSum').textContent = back || over ? '' : eta()[0]; $('buildAgain').hidden = !back;
   const kept = done && ED.h.size && placeSig() !== builtPlace && !sameSite(ED.site, site); $('buildWarn').hidden = !kept; if (kept) $('buildWarn').textContent = `If you build the new place, you lose the ${ED.h.size === 1 ? 'height you changed on 1 building' : `heights you changed on ${ED.h.size} buildings`}.`;
   b.classList.toggle('pri', !back); b.classList.toggle('qt', back); b.classList.toggle('dirty', dirtySig);
 }
@@ -127,7 +128,7 @@ function fileUi() {
   $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs'); $('dlInfo').hidden = !MORE[PROG];
   if (M && PROGS[PROG][1] == null && PROG !== 'print') result('modelNote', { nums: [[MS() < 1000 ? `${spans(M.half).map(Math.round).join(' × ')} m` : `${spans(M.half).map(v => +(v / 1000).toFixed(2)).join(' × ')} km`, 'area'], [new Set(M.buildings.map(b => b.grp || b)).size.toLocaleString('en-US'), 'buildings'], ...($('xTree').value === 'off' ? [] : [[M.trees.length.toLocaleString('en-US'), 'trees']])] });
   if (PROG === 'gis') result('gisNote', { warn: k === 'tifmap' && !$('mapOn').value ? ['There is no map on the model. Choose one under View, Layers.'] : [] });
-  const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = !cut; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
+  const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = $('secSet').hidden = !cut; $('secNote').textContent = +$('secN').value > 1 ? 'The sections are cut at equal distances. You see one of them in the view, and the slider under the model moves them all.' : 'The section is cut where you see it in the view. You can move it with the slider under the model.'; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
   // The view is a picture (.png) or a drawing in lines (.svg); the cut model has its drawing under Section.
   const see = what === 'view', cutView = see && segVal('view') === 'section', off = { pdf: see, svg: cutView, png: cut }; all('[data-v]', f).forEach(b => { b.hidden = !!off[b.dataset.v]; });
   if (off[$('pFile').value]) { $('pFile').value = see ? 'png' : 'pdf'; syncSoon(); } $('isoRow').hidden = !see || segVal('view') === 'iso'; $('viewSvgNote').hidden = !see || $('pFile').value !== 'svg';
@@ -135,6 +136,12 @@ function fileUi() {
 const info = () => { const r = all('#dlSum .res').find(e => !e.hidden); dlg(`<h2>${{ print: 'About the print', laser: 'How the files are made', plan: 'About the drawings' }[PROG]}</h2>${phone() && r ? all('p', r).map(e => e.outerHTML).join('') : ''}<ul class="facts">${MORE[PROG]().filter(Boolean).map(t => `<li>${t}</li>`).join('')}</ul><button type="button" class="btn qt wide" data-close>Close</button>`); };
 // A section is drawn where the cut stands, so the view shows it.
 $('pWhat').addEventListener('change', () => { if ($('pWhat').value === 'section' && segVal('view') !== 'section') press('view', 'section'); });
+// The style is the one of Look, chosen from here too.
+$('drawStyle').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { document.querySelector(`#style [data-v="${b.dataset.v}"]`).click(); previewSoon(); } });
+onSync(() => { const v = segVal('style'); all('#drawStyle button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); }); });
+// A section has no names. The picture of the view shows them only when the view does.
+onSync(() => { $('pNamesRow').hidden = $('pWhat').value === 'section'; const no = $('pWhat').value === 'view' && !$('sLabels').checked; $('pNames').disabled = no; $('pNamesRow').classList.toggle('off', no); });
+$('pNames').addEventListener('change', () => previewSoon());
 $('isoTurn').addEventListener('click', () => { press('view', 'iso'); syncSoon(); });
 $('dlInfo').addEventListener('click', info); $('dlSum').addEventListener('click', e => { if (e.target.closest('[data-do=info]')) info(); });
 $('dlGo').addEventListener('click', () => { const x = document.querySelector(`[data-x="${fileKind()}"]`); if (x) x.click(); });
@@ -307,7 +314,7 @@ const doBuild = async () => {
 };
 $('build').onclick = () => { if (M && builtSig != null && buildSig() === builtSig && !AFTER) job('explore'); else doBuild(); };
 $('buildAgain').onclick = doBuild;
-window.TM = { busy: busyWhile, sectionSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { busy: busyWhile, sectionSvg, planSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 panel(); sync(); fitMap();
 addEventListener('resize', () => { if (!M) fitMap(); });
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.

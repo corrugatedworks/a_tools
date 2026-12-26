@@ -12,13 +12,13 @@ import { camera, clip, namesCv, parts, renderer, requestRender, stage, VX } from
 // and no dot. Long names break into two or three lines. Names never touch: lower tiers give way first, then later ones
 // in the list. They keep their size on the screen whatever the zoom, and only places inside the area are named.
 export const NAME = { fs: 13, w: 600, lh: 1.15, max: 128 };
-export const NAME_COLOR = { light: ['#0f4d54', '#ffffff', '#000000'], dark: ['#a5dcde', '#1b1c1e', '#ffffff'], plates: ['#ffffff', '#1c1b19', '#ffffff'], house: '#8cc2c3' };
+export const NAME_COLOR = { light: ['#0f4d54', '#ffffff', '#000000'], dark: ['#a5dcde', '#1b1c1e', '#ffffff'], house: '#8cc2c3' };
 const nameFont = (s = 1) => `${NAME.w} ${(NAME.fs * s).toFixed(2)}px "Public Sans", Inter, system-ui, "Segoe UI", sans-serif`;
 // Names written all in capitals are set in sentence case; very long ones are cut.
-function nameText(n) {
+function nameText(n, most = 34) {
   let t = String(n || '').replace(/\s*\([^)]*\)\s*$/, '').trim().replace(/\s+/g, ' ');   // "Aya Efimia Kilisesi (İstanbul)"
   if (/\p{L}{3}/u.test(t) && t === t.toUpperCase()) { const tr = /[ÇĞİÖŞÜ]/.test(t) ? 'tr' : undefined; t = t.toLocaleLowerCase(tr).replace(/(^|[\s(\-–/])(\p{L})/gu, (m, a, c) => a + c.toLocaleUpperCase(tr)); }
-  return t.length > 34 ? t.slice(0, 32).trim() + '…' : t;
+  return t.length > most ? t.slice(0, most - 2).trim() + '…' : t;
 }
 const measureG = document.createElement('canvas').getContext('2d');
 const wide = t => { measureG.font = nameFont(); return measureG.measureText(t).width; };
@@ -65,7 +65,7 @@ export function layoutNames(items, { W, H, s = 1, most = 24, x0 = 0, y0 = 0, blo
 }
 // Draw laid-out names on a 2D canvas (s: canvas pixels per screen pixel; hot: the place under the pointer or selected).
 export function paintNames(g, placed, s, dark, hot = null) {
-  const c = NAME_COLOR[dark === 'plates' ? dark : dark ? 'dark' : 'light']; g.save(); g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = nameFont(s);
+  const c = NAME_COLOR[dark ? 'dark' : 'light']; g.save(); g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = nameFont(s);
   placed.forEach(n => n.rows.forEach((t, i) => {
     const y = n.y + (i + 0.5) * NAME.fs * NAME.lh * s; g.strokeStyle = c[1]; g.globalAlpha = 0.9; g.lineWidth = 3.4 * s; g.strokeText(t, n.x, y); g.globalAlpha = 1; g.fillStyle = hot && hot(n.p) ? c[2] : c[0]; g.fillText(t, n.x, y);
   }));
@@ -75,11 +75,46 @@ export function paintNames(g, placed, s, dark, hot = null) {
 // tool bar, the cube and the hint line; at most about one per 55 000 px² of open view (5 to 16).
 export let NAMES = [];
 let hover = null;
-// The names of the landmarks over the plates of the laser cutter (laser.js, nameFrames): white, as in the file.
+// What lies over the view, as boxes in its pixels.
+function overView(ids) {
+  const sr = stage.getBoundingClientRect(); return ids.map($).filter(e => e && !e.hidden && e.offsetParent)
+    .map(e => { const r = e.getBoundingClientRect(); return { x0: r.left - sr.left, y0: r.top - sr.top, x1: r.right - sr.left, y1: r.bottom - sr.top }; }).filter(b => b.x1 > b.x0 && b.y1 > b.y0);
+}
+// The names of the landmarks over the plates of the laser cutter (laser.js, nameMarks): white boxes beside the model, each
+// with a line to its building.
 function plateNames(w, h) {
-  if (!M || !laserOn() || !$('lExplode').checked || !(M.laserNames || []).length || !parts.plates) return [];
-  const v = new THREE.Vector3(), items = []; M.laserNames.forEach(p => { v.set(...p.at).project(camera); if (v.z > -1 && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) items.push({ p, sx: (v.x + 1) / 2 * w, sy: (1 - v.y) / 2 * h }); });
-  return layoutNames(items, { W: w, H: h, most: 14 });
+  if (!M || !laserOn() || !$('lExplode').checked || !$('lMarks').checked || !(M.laserNames || []).length || !parts.plates) return [];
+  const v = new THREE.Vector3(), items = [], seenBox = b => { const X = [], Y = []; for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [b[4], b[5]]) { v.set(x, y, z).project(camera); X.push((v.x + 1) / 2 * w); Y.push((1 - v.y) / 2 * h); } return { x0: Math.min(...X), x1: Math.max(...X), y0: Math.min(...Y), y1: Math.max(...Y) }; };
+  M.laserNames.forEach(p => { v.set(...p.at).project(camera); if (v.z > -1 && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) items.push({ p, sx: (v.x + 1) / 2 * w, sy: (1 - v.y) / 2 * h, own: seenBox(p.box) }); });
+  v.set(0, 0, 0).project(camera);
+  return layoutTags(items, { W: w, H: h, mid: [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h], blocked: overView(['cube', 'bar', 'extra', 'chgPlace', 'tleft', 'vInfo']), most: Math.max(4, Math.min(14, Math.round(w * h / 40000))) });
+}
+// Each box goes as near to its point as there is room, rather away from the middle of the model and up; not on another
+// box, on another point or over a line. The last place is tried first, so that the boxes stay while the view turns.
+const TAG = { h: 26, pad: 10 };
+function layoutTags(items, { W, H, mid, blocked, most }) {
+  const out = [], hits = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, cross = (a, b, c, d) => { const s = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return s(a, b, c) !== s(a, b, d) && s(c, d, a) !== s(c, d, b); };
+  const through = (a, b, q) => cross(a, b, [q.x0, q.y0], [q.x1, q.y1]) || cross(a, b, [q.x0, q.y1], [q.x1, q.y0]), order = items.map((it, i) => ({ ...it, i, text: nameText(it.p.name, W < 700 ? 26 : 48) })).filter(it => it.text).sort((a, b) => a.p.tier - b.p.tier || a.i - b.i).slice(0, most);
+  for (const it of order) {
+    const w = wide(it.text) + 2 * TAG.pad, away = Math.atan2(it.sy - mid[1], it.sx - mid[0]), at = [it.sx, it.sy]; let best = null;
+    const test = (dx, dy, cost) => {
+      const x = it.sx + dx, y = it.sy + dy, b = { x0: x - w / 2 - 5, x1: x + w / 2 + 5, y0: y - TAG.h / 2 - 5, y1: y + TAG.h / 2 + 5 }; cost += 60 * order.filter(o => hits(o.own, b)).length;   // rather not over a landmark
+      if (best && cost >= best.cost) return;
+      if (b.x0 < 4 || b.y0 < 4 || b.x1 > W - 4 || b.y1 > H - 4 || blocked.some(o => hits(o, b)) || order.some(o => o.sx > b.x0 && o.sx < b.x1 && o.sy > b.y0 && o.sy < b.y1)) return;
+      if (out.some(o => hits(o, b) || cross(at, [x, y], o.at, [o.x, o.y]) || through(at, [x, y], o) || through(o.at, [o.x, o.y], b))) return;
+      best = { cost, dx, dy, x, y, ...b };
+    };
+    if (it.p._tag) test(...it.p._tag, -1);
+    if (!best || best.cost > 0) for (const r of [44, 70, 100, 140, 190, 250, 320]) for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; test(Math.cos(a) * r * 1.3, Math.sin(a) * r, r + 70 * (1 - Math.cos(a - away)) + 40 * (1 + Math.sin(a))); }
+    if (best) { it.p._tag = [best.dx, best.dy]; out.push({ p: it.p, text: it.text, at, w, ...best }); }
+  }
+  return out;
+}
+function paintTags(g, tags) {
+  const ink = '#1c1b19', dot = (t, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(t.at[0], t.at[1], r, 0, 7); g.fill(); }; g.save(); g.lineJoin = g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = nameFont();
+  for (const [c, lw] of [['#ffffff', 3.6], [ink, 1.3]]) tags.forEach(t => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(...t.at); g.lineTo(t.x, t.y); g.stroke(); dot(t, lw > 2 ? 4.6 : 3.4, c); });
+  tags.forEach(t => { const x = t.x - t.w / 2, y = t.y - TAG.h / 2; g.beginPath(); g.roundRect(x, y, t.w, TAG.h, 6); g.fillStyle = '#ffffff'; g.fill(); g.strokeStyle = ink; g.lineWidth = 1.2; g.stroke(); g.fillStyle = ink; g.fillText(t.text, t.x, t.y + 1); });
+  g.restore();
 }
 const isHot = p => p === hover || !!(SEL && houseOf(p) && (houseOf(p) === SEL || houseOf(p).grp && houseOf(p).grp === SEL.grp));
 export function viewNames(w, h) {
@@ -90,8 +125,7 @@ export function viewNames(w, h) {
     if (v.z < -1 || v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return;
     items.push({ p, sx: (v.x + 1) / 2 * w, sy: (1 - v.y) / 2 * h });
   });
-  const sr = stage.getBoundingClientRect(), blocked = ['cube', 'bar', 'extra', 'proj', 'legBox', 'chips', 'vInfo'].map($).filter(e => e && !e.hidden && e.offsetParent)
-    .map(e => { const r = e.getBoundingClientRect(); return { x0: r.left - sr.left, y0: r.top - sr.top, x1: r.right - sr.left, y1: r.bottom - sr.top }; }).filter(b => b.x1 > b.x0 && b.y1 > b.y0);
+  const blocked = overView(['cube', 'bar', 'extra', 'proj', 'legBox', 'chips', 'vInfo']);
   const open = w * h - blocked.reduce((a, b) => a + Math.max(0, Math.min(w, b.x1) - Math.max(0, b.x0)) * Math.max(0, Math.min(h, b.y1) - Math.max(0, b.y0)), 0);
   if (parts.frame && parts.frame.visible) parts.frame.children.forEach(o => { if (!o.isSprite || !o.visible) return; v.copy(o.position).project(camera); const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h; blocked.push({ x0: x - 24, y0: y - 10, x1: x + 24, y1: y + 10 }); });
   return layoutNames(items, { W: w, H: h, blocked, first: hover, most: Math.max(5, Math.min(16, Math.round(open / 55000))) });
@@ -100,7 +134,7 @@ export function drawNames() {
   const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
   if (namesCv.width !== Math.round(w * pr) || namesCv.height !== Math.round(h * pr)) { namesCv.width = Math.round(w * pr); namesCv.height = Math.round(h * pr); }
   const g = namesCv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, namesCv.width, namesCv.height);
-  const plates = plateNames(w, h); if (plates.length) { g.setTransform(pr, 0, 0, pr, 0, 0); paintNames(g, plates, 1, 'plates'); }
+  const plates = plateNames(w, h); if (plates.length) { g.setTransform(pr, 0, 0, pr, 0, 0); paintTags(g, plates); }
   NAMES = viewNames(w, h); if (!NAMES.length) return;
   g.setTransform(pr, 0, 0, pr, 0, 0); paintNames(g, NAMES, 1, isDark(), isHot);
 }

@@ -68,11 +68,11 @@ function lit(S, alt, az, out = new Uint8Array(S.n * S.n)) {
   return out;
 }
 
-// Sun positions through a day, clock time in UTC+tz, every stepMin minutes.
+// Sun positions through a day, clock time in UTC+tz (hours, or a function of the day), every stepMin minutes.
 function positions(lat, lng, { Y, M, D }, tz = 0, stepMin = 20) {
-  const out = [];
+  const out = [], off = typeof tz === 'function' ? tz({ Y, M, D }) : tz;
   for (let m = stepMin / 2; m < 1440; m += stepMin) {
-    const s = ATSun.position(new Date(Date.UTC(Y, M - 1, D) + (m - tz * 60) * 6e4), lat, lng);
+    const s = ATSun.position(new Date(Date.UTC(Y, M - 1, D) + (m - off * 60) * 6e4), lat, lng);
     if (s.alt > 0.5 * rad) out.push({ t: m / 60, alt: s.alt, az: s.az });
   }
   return out;

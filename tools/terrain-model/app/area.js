@@ -1,14 +1,18 @@
 // Site Model: the area that is built when it is not a plain square: a circle, a polygon or a rectangle. The data is loaded
 // for the square around it, then everything in the model is cut to its outline. The list of parts is in ../app.js.
 // A shape is { t: 'circle', r }, { t: 'rect', w, h } or { t: 'poly', p: [[x, y], …] }, in metres around the site.
-export const MIN = 50, MAX = 5000;
+// A circle is at most MAX metres across, like the square; a polygon or a rectangle may be wider (ATools.MAX_DRAWN is half of
+// it), but none may hold more than BIG square metres: such a shape is shown with its area and is not built.
+export const MIN = 50, MAX = 5000, BIG = 25e6;
+export const tooBig = a => !!a && m2(a) >= BIG + 5000;   // from 25.01 km², as the page writes it
+export const capped = a => (a && a.t === 'circle' && a.r > MAX / 2 ? { ...a, r: MAX / 2 } : a);
 export const ringOf = a => !a ? null : a.t === 'circle' ? Array.from({ length: 96 }, (_, i) => [a.r * Math.cos(i * Math.PI / 48), a.r * Math.sin(i * Math.PI / 48)])
   : a.t === 'rect' ? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x * a.w / 2, y * a.h / 2]) : a.p;
 const range = (p, k) => { const v = p.map(q => q[k]); return [Math.min(...v), Math.max(...v)]; };
 export const boundsOf = p => [...range(p, 0), ...range(p, 1)];   // west, east, south, north
 export const extentOf = a => { if (a.t === 'circle') return [2 * a.r, 2 * a.r]; if (a.t === 'rect') return [a.w, a.h]; const [w, e, s, n] = boundsOf(a.p); return [e - w, n - s]; };
 export const m2 = a => (a.t === 'circle' ? Math.PI * a.r * a.r : a.t === 'rect' ? a.w * a.h : Math.abs(ATTerrain.signedArea(a.p)));
-export const dist = v => (v >= 1000 ? +(v / 1000).toFixed(2) + ' km' : Math.round(v) + ' m'), sized = v => (v < 1e6 ? (v / 1e4).toFixed(1) + ' ha' : (v / 1e6).toFixed(2) + ' km²');
+export const dist = v => (v >= 1000 ? +(v / 1000).toFixed(2) + ' km' : Math.round(v) + ' m'), sized = v => (v < 9950 ? Math.round(v).toLocaleString('en-US') + ' m²' : v < 1e6 ? (v / 1e4).toFixed(1) + ' ha' : (v / 1e6).toFixed(2) + ' km²');
 export const areaText = a => (a.t === 'circle' ? 'Circle, ' + dist(2 * a.r) : a.t === 'rect' ? `${Math.round(a.w)} × ${Math.round(a.h)} m` : 'Polygon, ' + sized(m2(a)));
 // The shape in a link and in a project file.
 export const encode = a => (!a ? '' : a.t === 'circle' ? 'c' + Math.round(a.r) : a.t === 'rect' ? `r${Math.round(a.w)}x${Math.round(a.h)}` : 'p' + a.p.map(q => q.map(Math.round).join(',')).join(';'));
@@ -17,7 +21,7 @@ export function decode(s) {
   if ((m = /^c(\d+)$/.exec(s))) a = { t: 'circle', r: +m[1] };
   else if ((m = /^r(\d+)x(\d+)$/.exec(s))) a = { t: 'rect', w: +m[1], h: +m[2] };
   else if (/^p-?\d+,-?\d+(;-?\d+,-?\d+){2,199}$/.test(s || '')) a = { t: 'poly', p: s.slice(1).split(';').map(q => q.split(',').map(Number)) };
-  return a && !problem(a) ? a : null;
+  a = capped(a); return a && !problem(a) ? a : null;
 }
 const side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
 export function crosses(p) {
@@ -27,8 +31,8 @@ export function crosses(p) {
 }
 // What is wrong with a shape, as a title and a sentence; null when it can be built.
 export function problem(a) {
-  const [w, h] = extentOf(a);
-  if (Math.max(w, h) > MAX + 1) return ['That area is too large.', 'It can be at most 5 km across.'];
+  const [w, h] = extentOf(a), most = a.t === 'circle' ? MAX : 2 * ATools.MAX_DRAWN;
+  if (Math.max(w, h) > most + 1) return ['That area is too large.', `It can be at most ${most / 1000} km across.`];
   if (Math.min(w, h) < MIN - 1) return ['That area is too small.', 'It has to be at least 50 m across.'];
   if (a.t === 'poly' && crosses(a.p)) return ['The sides cross each other.', 'Undo the last corner and go around the area once.'];
   return null;

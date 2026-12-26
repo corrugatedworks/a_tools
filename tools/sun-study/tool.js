@@ -27,7 +27,8 @@ const centroid = pts => {
 };
 // The point studied: the middle of your building, else the site you tapped.
 const centre = () => (footprint.length >= 3 ? (([lat, lng]) => ({ ...site, lat, lng }))(centroid(footprint)) : { ...site });
-function setSite(s, save = true) { site = s; if (save) ATools.setSite(s); drawBox(); }
+let tzTyped = false;   // the UTC offset follows the place and the day until it is typed
+function setSite(s, save = true) { site = s; tzTyped = false; if (save) ATools.setSite(s); drawBox(); }
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
   try { const s = await ATools.geocode(q); if (!s) return alert('This place was not found.'); map.setView([s.lat, s.lng], 18); setSite(s); afterMove(); }
@@ -55,7 +56,7 @@ function setFootprint(ll, h) {
   footprint = ll; plotLayer.clearLayers(); H.at = null;
   if (h) $('h').value = Math.round(h * 2) / 2;
   if (footprint.length >= 3) L.polygon(footprint, { color: '#1b1b19', weight: 3, fillColor: '#c8553d', fillOpacity: .55, interactive: false }).addTo(plotLayer);
-  const c = centre(); setSite(c); $('tz').value = ATSun.guessTz(c.lat, c.lng);
+  const c = centre(); setSite(c);
   $('runFacades').disabled = footprint.length < 3; $('fStatus').textContent = footprint.length >= 3 ? 'Ready. Check the height, then analyse.' : 'Draw or pick a building first.';
   clearHours(); clearFacades(); afterMove();
 }
@@ -130,7 +131,7 @@ function drawNeighbours() {
   });
   $('nbInfo').textContent = `${list.length} neighbouring buildings within ${NB} m, ${known} with a height in OpenStreetMap. Tap one to set its height.`;
 }
-async function afterMove() { await neighbours(); drawNeighbours(); renderShadows(); }
+async function afterMove() { const c = centre(); ATSun.zone(c.lat, c.lng).then(z => z && renderShadows()); await neighbours(); drawNeighbours(); renderShadows(); }
 ['oGhsl', 'defH'].forEach(id => $(id).addEventListener('change', () => { nb.at = null; afterMove(); }));
 $('h').addEventListener('input', () => { renderShadows(); clearHours(); clearFacades(); });
 
@@ -158,7 +159,9 @@ function sunTimes(lat, lng) {
 }
 function renderShadows() {
   if (!$('sDate').value) return;
-  const c = centre(), mins = +$('t').value, h = parseFloat($('h').value) || 0, sun = ATSun.position(sDate(), c.lat, c.lng);
+  const c = centre(), mins = +$('t').value, h = parseFloat($('h').value) || 0, zoneTz = d => ATSun.guessTz(c.lat, c.lng, d);
+  if (!tzTyped) { const [Y, M, D] = $('sDate').value.split('-').map(Number); $('tz').value = zoneTz({ Y, M, D }); }
+  const sun = ATSun.position(sDate(), c.lat, c.lng);
   $('tLabel').textContent = hm(mins) + ' · ' + tzLabel();
   $('alt').textContent = sun.alt > 0 ? deg(sun.alt).toFixed(1) + '°' : 'Below horizon';
   $('az').textContent = deg(sun.az).toFixed(0) + '° ' + compass8(sun.az);
@@ -168,7 +171,7 @@ function renderShadows() {
   $('dayl').textContent = t.rise != null && t.set != null ? hm(t.set - t.rise) : '–';
   document.querySelectorAll('#sPresets .chip').forEach(ch => ch.classList.toggle('on', $('sDate').value.endsWith(ch.dataset.d)));
   $('printInfo').innerHTML = `<p><b>${$('sDate').value}</b>, ${S.multi ? '09:00 · 12:00 · 15:00' : hm(mins)} (${tzLabel()})<br>Site ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)} · Building height ${h} m</p>`;
-  $('sunpath').innerHTML = ATSun.pathSvg(c.lat, c.lng, { year: $('sDate').value.slice(0, 4), tz: parseFloat($('tz').value) || 0, now: sun });
+  $('sunpath').innerHTML = ATSun.pathSvg(c.lat, c.lng, { year: $('sDate').value.slice(0, 4), tz: tzTyped ? parseFloat($('tz').value) || 0 : zoneTz, now: sun });
   shadowLayer.clearLayers();
   if (mode !== 'shadows') return;
   const times = S.multi ? [540, 720, 900] : [mins], colors = S.multi ? ['#4a6fa5', '#26344f', '#6b4a8a'] : ['#26344f'];
@@ -179,6 +182,7 @@ function renderShadows() {
   });
 }
 document.querySelectorAll('#sPresets .chip').forEach(b => b.onclick = () => { $('sDate').value = $('sDate').value.slice(0, 4) + '-' + b.dataset.d; renderShadows(); });
+$('tz').addEventListener('input', () => { tzTyped = true; });
 ['t', 'sDate', 'tz'].forEach(id => $(id).addEventListener('input', renderShadows));
 $('multi').onclick = () => { S.multi = !S.multi; $('multi').classList.toggle('primary', S.multi); renderShadows(); };
 $('play').onclick = () => {
@@ -551,7 +555,6 @@ function sunSheet() {
 
 // ---------- Start ----------
 $('sDate').value = new Date().getFullYear() + '-12-21';
-$('tz').value = ATSun.guessTz(site.lat, site.lng);
 hPreset('03-20');
 setMode(['shadows', 'hours', 'facades'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'shadows');
 afterMove();

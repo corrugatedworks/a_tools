@@ -43,14 +43,15 @@ async function make() {
   $('notes').innerHTML = ''; $('bKeys').innerHTML = '';
 
   // Sun is computed locally, so it appears at once.
-  const tz = ATSun.guessTz(s.lat, s.lng);
-  $('sun').innerHTML = `<svg viewBox="0 0 300 300">${ATSun.pathSvg(s.lat, s.lng, { year, tz })}</svg>`;
+  const drawSun = () => { $('sun').innerHTML = `<svg viewBox="0 0 300 300">${ATSun.pathSvg(s.lat, s.lng, { year, tz: d => ATSun.guessTz(s.lat, s.lng, d) })}</svg>`; };
+  drawSun();
   const jun = s.lat >= 0 ? [6, 21] : [12, 21], dec = s.lat >= 0 ? [12, 21] : [6, 21];
   const sun = {
     longDay: ATSun.dayLength(s.lat, s.lng, year, ...jun), shortDay: ATSun.dayLength(s.lat, s.lng, year, ...dec),
     highNoon: ATSun.noonAltitude(s.lat, s.lng, year, ...jun), lowNoon: ATSun.noonAltitude(s.lat, s.lng, year, ...dec)
   };
-  $('sunLegend').innerHTML = `<span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:#5d8a3c"></i>20 Mar</span><span><i style="background:#2f5d8a"></i>21 Dec</span><span>Times UTC${tz >= 0 ? '+' : ''}${tz}</span>`;
+  $('sunLegend').innerHTML = `<span><i style="background:#c0392b"></i>21 Jun</span><span><i style="background:#5d8a3c"></i>20 Mar</span><span><i style="background:#2f5d8a"></i>21 Dec</span><span id="sunClock">Times estimated from the longitude</span>`;
+  ATSun.zone(s.lat, s.lng).then(z => { if (!z) return; drawSun(); $('sunClock').textContent = `Clock time of ${z.replace(/_/g, ' ')}, summer time included`; });
 
   const [fab, cli, gh] = await Promise.allSettled([ATFabric.load(s, R), ATClimate.fetchYear(s, year), ATData.context(s, Math.min(R, 250))]);
   const C = gh.status === 'fulfilled' ? gh.value : null, G = C && C.ghsl;
