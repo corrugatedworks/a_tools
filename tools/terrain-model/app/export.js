@@ -18,6 +18,7 @@ import { ha } from './report.js';
 import { printBeside, printFont, printName, printOpts, thinTrees } from './print3d.js';
 import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, outlinesReady, shapeZip } from './geodata.js';
 import { printPlan, sheetSvg } from './drawing.js';
+import { sectionDxf } from './sectiondraw.js';
 import { viewSvg } from './viewdraw.js';
 import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
 
@@ -217,6 +218,7 @@ async function write(kind, btn, b) {
     if (kind === 'stl' || kind === '3mf') { const o = printOpts(), f = await wait(printBeside(kind, o)); saveBlob(base() + `-${printName(o)}.${kind}`, f, f.type); }
     const cut = $('pWhat').value === 'section';
     if (kind === 'svg') saveBlob(base() + (cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
+    if (kind === 'dxfcut') saveBlob(base() + '-section.dxf', sectionDxf(), 'application/dxf');
     if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: cut ? 'Section' : 'Site plan', sub: `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', svg: c.svg, aspect: c.aspect }); msg(`The ${cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
     if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
     if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');

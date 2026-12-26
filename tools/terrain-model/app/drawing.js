@@ -13,7 +13,7 @@ import { seasonText } from './report.js';
 import { analysisPolys, lcPolys, outlinesReady, slrPolys } from './geodata.js';
 import { laserInfo, laserUi, sheetWH } from './laser.js';
 import { PARCEL, UNDER } from './files.js';
-import { planLeftOut, sectionNeeds, sectionSize, sectionSvg } from './sectiondraw.js';
+import { many, planLeftOut, sectionNeeds, sectionSize, sectionSvg, sideRoom } from './sectiondraw.js';
 import { PROG } from './layout.js';
 
 // ---------- Plan drawing to scale ----------
@@ -22,7 +22,7 @@ const SCALES = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];   // 1, 2
 const MORE = [100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];   // for models, where 1:2500 is usual too
 const paperWH = () => ATSheet.size($('pPaper').value, $('pOrient').value);
 const cutting = () => $('pWhat').value === 'section' && !!M, drawn = s => (cutting() ? sectionSize(s) : [MS(), MS()]);   // metres
-const inPaper = (s, way = $('pOrient').value) => { const [pw, ph] = ATSheet.size($('pPaper').value, way), A = ATSheet.area(pw, ph, { legend: true }), [w, h] = drawn(s), side = cutting() ? 12 : 0; return w * 1000 / s + side <= A.w + 0.01 && h * 1000 / s + side <= A.h + 0.01; };
+const inPaper = (s, way = $('pOrient').value) => { const [pw, ph] = ATSheet.size($('pPaper').value, way), A = ATSheet.area(pw, ph, { legend: true }), [w, h] = drawn(s), side = cutting() ? sideRoom() : 0; return w * 1000 / s + side <= A.w + 0.01 && h * 1000 / s + side <= A.h + 0.01; };
 // The scales are three buttons and a number: the buttons are the largest scale that fits, one larger and one smaller. A
 // typed scale stays, also when it does not fit: the page says so. auto: the scales chosen here and not by the person.
 // The paper follows the drawing in the same way: the smallest that holds it at its scale, until the person chooses one.
@@ -43,7 +43,7 @@ function sheetFor(built) {
 function fitPaper() {
   if (own('p')) return;
   // Sections may also stand on an upright paper, where that one is smaller, until the person chooses.
-  const s = +$('pScale').value, side = cutting() ? 12 : 0, both = !own('o') ? (cutting() ? ['landscape', 'portrait'] : ['landscape']) : [$('pOrient').value];
+  const s = +$('pScale').value, side = cutting() ? sideRoom() : 0, both = !own('o') ? (cutting() ? ['landscape', 'portrait'] : ['landscape']) : [$('pOrient').value];
   for (const { size: [w, h], most = 'A0' } of cutting() ? sectionNeeds(s) : [{ size: drawn(s) }]) for (const p of ['A4', 'A3', 'A2', 'A1', 'A0']) {
     // Of two ways that hold the drawing, the one that it fills better.
     const free = v => { const A = ATSheet.area(...ATSheet.size(p, v), { legend: true }), x = 1 - (w * 1000 / s + side) / A.w, y = 1 - (h * 1000 / s + side) / A.h; return Math.min(x, y) < -1e-4 ? 9 : Math.max(x, y); }, o = both.slice().sort((a, b) => free(a) - free(b))[0];
@@ -62,14 +62,14 @@ export function scaleOptions(built = false) {   // built: another place was buil
 }
 $('pPaper').addEventListener('change', () => { mine('p'); scaleOptions(); });
 $('pOrient').addEventListener('change', () => { mine('o'); scaleOptions(); });
-['secN', 'secPlan'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
+['secN', 'secPlan', 'secLine', 'secDeep', 'secDims'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
 $('pFile').addEventListener('change', () => planNote());
 $('pScale').addEventListener('change', () => { auto.pScale = 0; fitPaper(); planNote(); });
 $('lScale').addEventListener('change', () => { auto.lScale = 0; });
 function planNote() {
   const what = $('pWhat').value; previewSoon();
   if (what === 'view') { if ($('pFile').value === 'svg') return result('planNote', { nums: [['A3 or smaller', 'size']] }); const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
-  const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(s), over = !inPaper(s), n = cutting() ? +$('secN').value : 1;
+  const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(s), over = !inPaper(s), n = cutting() ? many() : 1;
   result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, n > 1 ? n + ' sections' : what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [n > 1 ? `The ${n} sections do not fit on this paper. Choose fewer sections, a smaller scale or a larger paper size.` : `The ${what} does not fit on this paper. Choose a smaller scale or a larger paper size.`] : cutting() && planLeftOut() ? ['There is no room for the plan on this paper. Choose a smaller scale or a larger paper size.'] : [] });
 }
 export const sheetSvg = () => (cutting() ? sectionSvg() : planSvg());
@@ -86,7 +86,8 @@ function show() {
 }
 $('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img class="sheet" src="${$('sheetImg').src}" alt="The sheet"><button type="button" class="btn qt wide" data-close>Close</button>`); });
 $('pWhat').addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); });
-['secPos', 'secDir'].forEach(id => $(id).addEventListener(id === 'secPos' ? 'input' : 'click', () => { if (cutting()) setTimeout(planNote); }));
+$('secPos').addEventListener('input', () => { if (cutting()) setTimeout(planNote); }); $('secFlip').addEventListener('change', () => { if (cutting()) planNote(); });
+$('secDir').addEventListener('click', () => { if (cutting()) setTimeout(scaleOptions); });   // another cut has another length
 scaleOptions();
 // The colours of the drawings: white roofs and almost no colour, soft greens with Atlas, the tones of timber with the wood
 // model. leaf: trees from above (fill, its opacity, line); tree: trees from the side; dot: the marks on the ground.

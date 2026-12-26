@@ -24,6 +24,7 @@
 //   joined.js   the buildings of the 3D print: the pieces of each joined into one solid, thin ones made thicker
 //   geodata.js  GeoTIFF, GeoJSON, shapefiles, KMZ
 //   drawing.js  plan drawing to scale (.svg, .pdf, print)
+//   cutline.js  where the model is cut open: west to east, north to south or along a drawn line; the streets it crosses
 //   sectiondraw.js  the section drawn to scale, where the cut stands in the view
 //   viewdraw.js the 3D view as a drawing in lines and areas, such as the isometric one
 //   laser.js    laser plates, sheets and files; buildings picked for 3D printing
@@ -40,6 +41,7 @@ import './app/first.js';
 import './app/tips.js';
 import './app/frame.js';
 import './app/area.js';
+import './app/cutline.js';
 import './app/site.js';
 import './app/build.js';
 import './app/paint.js';

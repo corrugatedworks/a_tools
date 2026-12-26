@@ -9,12 +9,13 @@ import { buildScene, camera, controls, DIR0, dirty, dayText, dress, fit, go, hit
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
-import { ED, editable, editedCount, infoAt, pickLayer, resetEdits, sameSite, SEL, select, setHeight, undoEdit } from './inspect.js';
+import { ED, editable, editedCount, forgetLine, infoAt, lining, pickLayer, resetEdits, sameSite, SEL, select, setHeight, undoEdit } from './inspect.js';
 import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, planPng, sendKind, wallShell } from './export.js';
 import { joinReady, print3mf, printBodies, printFont, printNote, printOpts, printParts, printPreview, printStl } from './print3d.js';
 import { geoJson, geoTiff } from './geodata.js';
 import { planSvg, previewSoon, scaleOptions } from './drawing.js';
-import { sectionSvg } from './sectiondraw.js';
+import { sectionDxf, sectionSvg } from './sectiondraw.js';
+import { cutFrame, streets } from './cutline.js';
 import { blockCsv, blockSheets, blockStl, explode, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
 import { AFTER, afterState, applying, clearOwn, copyLink, copyText, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
   REF, removeFile, setAfter, takeFile, unsaved, setApplying, UNDER } from './files.js';
@@ -55,9 +56,9 @@ export function job(j) {
 export function setTab(t) { TAB = t; modes(); panel(); }
 // ---------- Export: the program, and the file it takes ----------
 const PROGS = { rhino: ['3dm'], sketchup: ['dae'], autocad: ['dxf'], bim: ['ifc'], blender: ['glb'], other: ['obj'], plan: ['pdf', 'draw'], gis: ['geojson', 'gis'], print: ['3mf'], laser: ['ldxf', 'laser'] };
-const EXT = { ldxf: '.dxf', lbrn: '.lbrn2', lpdf: '.pdf', lsvg: '.svg', pngplan: '.png', svgview: '.svg', shp: '.zip', tifslope: '.tif', tifhand: '.tif', tifmap: '.tif' };
+const EXT = { ldxf: '.dxf', lbrn: '.lbrn2', lpdf: '.pdf', lsvg: '.svg', pngplan: '.png', svgview: '.svg', dxfcut: '.dxf', shp: '.zip', tifslope: '.tif', tifhand: '.tif', tifmap: '.tif' };
 const FMT = { other: 'obj', gis: 'geojson', print: '3mf', laser: 'ldxf' };
-const planKind = () => ($('pWhat').value === 'view' ? ($('pFile').value === 'svg' ? 'svgview' : 'png') : $('pFile').value === 'png' && $('pWhat').value === 'plan' ? 'pngplan' : $('pFile').value === 'svg' ? 'svg' : 'pdf');
+const planKind = () => ($('pWhat').value === 'view' ? ($('pFile').value === 'svg' ? 'svgview' : 'png') : $('pFile').value === 'png' && $('pWhat').value === 'plan' ? 'pngplan' : ['svg', 'dxf'].includes($('pFile').value) ? { svg: 'svg', dxf: 'dxfcut' }[$('pFile').value] : 'pdf');
 const fileKind = () => (PROG === 'plan' ? planKind() : FMT[PROG]) || (PROG && PROGS[PROG][0]);
 export function setProg(p) {
   if (picking) pickMode(false);
@@ -81,9 +82,9 @@ export function barUi() {
   const v = segVal('view'), la = laserOn(), sec = v === 'section' && !la && JOB !== 'place';
   const pl = la && !!parts.plates; $('secBox').hidden = !sec; $('lExpBox').hidden = !pl; $('extra').hidden = JOB === 'place' || (!sec && !pl);
   const pj = $('proj'), kind = $('secKind'); (phone() ? pj : $('secBox')).append(kind); pj.hidden = !(phone() && sec);
-  all('#secDir button').forEach(b => { b.textContent = { ew: phone() ? 'N–S' : 'North–south', ns: phone() ? 'E–W' : 'East–west' }[b.dataset.v]; });
+  all('#secDir button').forEach(b => { b.textContent = { ew: phone() ? 'N–S' : 'North–south', ns: phone() ? 'E–W' : 'East–west', line: phone() ? 'Line' : 'Draw a line' }[b.dataset.v]; }); $('secFlipGo').hidden = !!lining;
   $('barMore').classList.toggle('on', phone() && (v === 'section' || $('measureBtn').classList.contains('on')));
-  const st = $('stage'), room = (st.clientWidth - $('bar').offsetWidth) / 2;
+  const st = $('stage'), room = (st.clientWidth - Math.max($('bar').offsetWidth, $('extra').offsetWidth)) / 2;
   $('hint').hidden = JOB === 'place' || moved > 2 || v === 'plan' || la || st.clientWidth < 1000 || room < 185 || !matchMedia('(hover:hover)').matches;
 }
 $('stage').addEventListener('pointerdown', e => { if (e.target.matches('canvas.gl') && ++moved > 2) $('hint').hidden = true; }, true);
@@ -118,6 +119,11 @@ export function buildState() {
 }
 export function buildSum() { $('placeSize').textContent = sizeText(); }
 onSync(() => { buildState(); buildSum(); if (M) { notes(); barUi(); } fileUi(); });
+// The streets that the cut crosses, as a sentence: how wide the space between the buildings is, and how high they are.
+function streetText() {
+  const l = streets(cutFrame()), r = Math.round, one = s => `${s.name || 'A street'} is ${r(s.w)} m wide between the buildings, which are ${r(s.l) === r(s.r) ? r(s.l) : `${r(s.l)} and ${r(s.r)}`} m high here`;
+  return !l.length ? 'The cut crosses no street with buildings on both sides.' : l.length < 3 ? l.map(one).join('. ') + '.' : `The cut crosses ${l.length} streets with buildings on both sides. The space between the buildings is ${r(Math.min(...l.map(s => s.w)))} to ${r(Math.max(...l.map(s => s.w)))} m wide.`;
+}
 function fileUi() {
   const ed = M ? editedCount() : 0; $('expNote').hidden = !ed; $('expNote').textContent = ed ? `The files have the ${ed === 1 ? 'height you changed on 1 building' : `heights you changed on ${ed} buildings`}.` : '';
   if (!PROG) return;
@@ -128,9 +134,10 @@ function fileUi() {
   $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs'); $('dlInfo').hidden = !MORE[PROG];
   if (M && PROGS[PROG][1] == null && PROG !== 'print') result('modelNote', { nums: [[MS() < 1000 ? `${spans(M.half).map(Math.round).join(' × ')} m` : `${spans(M.half).map(v => +(v / 1000).toFixed(2)).join(' × ')} km`, 'area'], [new Set(M.buildings.map(b => b.grp || b)).size.toLocaleString('en-US'), 'buildings'], ...($('xTree').value === 'off' ? [] : [[M.trees.length.toLocaleString('en-US'), 'trees']])] });
   if (PROG === 'gis') result('gisNote', { warn: k === 'tifmap' && !$('mapOn').value ? ['There is no map on the model. Choose one under View, Layers.'] : [] });
-  const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = $('secSet').hidden = !cut; $('secNote').textContent = +$('secN').value > 1 ? 'The sections are cut at equal distances. You see one of them in the view, and the slider under the model moves them all.' : 'The section is cut where you see it in the view. You can move it with the slider under the model.'; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
+  const what = $('pWhat').value, cut = what === 'section', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = $('secSet').hidden = !cut; const free = cut && M && cutFrame().free; $('secNRow').hidden = free; $('secStreet').hidden = !cut; if (cut && M) $('secStreet').textContent = streetText();
+  $('secNote').textContent = free ? 'The section follows the line you drew. You can move it with the slider under the model.' : +$('secN').value > 1 ? 'The sections are cut at equal distances. You see one of them in the view, and the slider under the model moves them all.' : 'The section is cut where you see it in the view. You can move it with the slider under the model.'; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${cut ? 'section' : 'plan'} for the Site Board`;
   // The view is a picture (.png) or a drawing in lines (.svg); the cut model has its drawing under Section.
-  const see = what === 'view', cutView = see && segVal('view') === 'section', off = { pdf: see, svg: cutView, png: cut }; all('[data-v]', f).forEach(b => { b.hidden = !!off[b.dataset.v]; });
+  const see = what === 'view', cutView = see && segVal('view') === 'section', off = { pdf: see, svg: cutView, png: cut, dxf: !cut }; all('[data-v]', f).forEach(b => { b.hidden = !!off[b.dataset.v]; });
   if (off[$('pFile').value]) { $('pFile').value = see ? 'png' : 'pdf'; syncSoon(); } $('isoRow').hidden = !see || segVal('view') === 'iso'; $('viewSvgNote').hidden = !see || $('pFile').value !== 'svg';
 }
 const info = () => { const r = all('#dlSum .res').find(e => !e.hidden); dlg(`<h2>${{ print: 'About the print', laser: 'How the files are made', plan: 'About the drawings' }[PROG]}</h2>${phone() && r ? all('p', r).map(e => e.outerHTML).join('') : ''}<ul class="facts">${MORE[PROG]().filter(Boolean).map(t => `<li>${t}</li>`).join('')}</ul><button type="button" class="btn qt wide" data-close>Close</button>`); };
@@ -254,12 +261,12 @@ export function layoutAfterBuild(stay = false) {   // stay: only your own file c
 
 // ---------- Default view: everything that is only about looking, as it is after the first build ----------
 // Changed heights stay. It can be undone like any other step.
-const VIEW_IDS = ['mapOn', 'under', 'glOver', 'satSrc', 'slrSel', 'cInt', 'vx', 'season', 'sunTime', 'secPos', 'sBuild', 'sRoads', 'sTrees', 'sWater', 'sFlow', 'sMetro', 'sLabels', 'sGap', 'sShade', 'sShadow', 'sGrid', 'sPaths'], VIEW_SEGS = ['style', 'sunDay', 'secDir', 'secKind', 'view'];
+const VIEW_IDS = ['mapOn', 'under', 'glOver', 'satSrc', 'slrSel', 'cInt', 'vx', 'season', 'sunTime', 'secPos', 'secLine', 'secFlip', 'sBuild', 'sRoads', 'sTrees', 'sWater', 'sFlow', 'sMetro', 'sLabels', 'sGap', 'sShade', 'sShadow', 'sGrid', 'sPaths'], VIEW_SEGS = ['style', 'sunDay', 'secDir', 'secKind', 'view'];
 const snap = () => ({ ids: Object.fromEntries(VIEW_IDS.map(id => { const e = $(id); return [id, e.type === 'checkbox' ? e.checked : e.value]; })), segs: Object.fromEntries(VIEW_SEGS.map(id => [id, segVal(id)])), sun: sunUsed, ci: ciMore });
 const DEFAULT_VIEW = snap();
 const camAt = () => ({ p: camera.position.clone(), t: controls.target.clone(), z: camera.zoom, dirty });
 // Is the model to be drawn anew? Not for the hour of the sun, the place of the section or the heights (built above).
-const redraws = (a, b) => a.segs.style !== b.segs.style || VIEW_IDS.some(id => !['sunTime', 'secPos', 'vx'].includes(id) && a.ids[id] !== b.ids[id]);
+const redraws = (a, b) => a.segs.style !== b.segs.style || VIEW_IDS.some(id => !['sunTime', 'secPos', 'secLine', 'secFlip', 'vx'].includes(id) && a.ids[id] !== b.ids[id]);
 function restore(s, cam) {
   if ($('measureBtn').classList.contains('on')) $('measureBtn').click(); select(null);
   const was = snap();
@@ -309,16 +316,17 @@ addEventListener('keydown', e => {
 const themeUi = () => all('[data-do="theme"]').forEach(b => { b.setAttribute('aria-pressed', ATools.theme() === 'dark'); }); window.addEventListener('atools:theme', themeUi); themeUi();
 
 const doBuild = async () => {
-  const P = AFTER; setAfter(null); await build();
+  const P = AFTER; setAfter(null); await build(); if (M && cutFirst) { cutFirst = false; press('view', 'section'); }
   if (P && M) { setApplying(true); try { afterState(P, false); } finally { setApplying(false); queueHash(); } }   // a large shared model: its layer and view
 };
+let cutFirst = location.hash === '#section';   // the old address of Site Section: the first model opens cut
 $('build').onclick = () => { if (M && builtSig != null && buildSig() === builtSig && !AFTER) job('explore'); else doBuild(); };
 $('buildAgain').onclick = doBuild;
-window.TM = { busy: busyWhile, sectionSvg, planSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, joinReady, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { busy: busyWhile, sectionSvg, sectionDxf, cutFrame, streets, forgetLine, planSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, joinReady, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 panel(); sync(); fitMap();
 addEventListener('resize', () => { if (!M) fitMap(); });
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.
-if (location.hash.length > 1) openLink(location.hash);
+if (location.hash.length > 1 && !cutFirst) openLink(location.hash);
 else {   // the area the other tools keep is used too
   const c = ATools.getArea(), g = decode(c), v = /^s\d+$/.test(c) && Math.max(50, Math.min(5000, +c.slice(1)));
   const own = v && document.querySelector(`#size button[data-v="${v}"]`);   // a square of another size is a rectangle here
