@@ -18,6 +18,7 @@ module.exports = async browser => {
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
+      if ((m = q.match(/npm\/manifold-3d@4\.0\.0\/(.*)$/))) return file(r, path.join(NM, 'manifold-3d', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -166,6 +167,7 @@ module.exports = async browser => {
       }
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
+      if ((m = q.match(/npm\/manifold-3d@4\.0\.0\/(.*)$/))) return file(r, path.join(NM, 'manifold-3d', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -231,6 +233,7 @@ module.exports = async browser => {
       }
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
+      if ((m = q.match(/npm\/manifold-3d@4\.0\.0\/(.*)$/))) return file(r, path.join(NM, 'manifold-3d', m[1]));
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
       if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });

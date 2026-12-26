@@ -15,7 +15,7 @@ function frameOf(dir = segVal('secDir'), pos = +$('secPos').value) {
 const FOOT = 0.03;   // the ground shown under the lowest point of the cut, as a share of the width
 const heights = (F, vx = VX()) => { let lo = Infinity, hi = -Infinity; const n = 200; for (let i = 0; i <= n; i++) { const p = F.at(F.u0 + (F.u1 - F.u0) * i / n, 0); if (inCut(...p)) lo = Math.min(lo, ATTerrain.at(M.T, p[0], p[1]) * vx); } if (lo === Infinity) lo = M.T.min * vx;
   for (let j = 0; j <= 60; j++) for (let i = 0; i <= n; i++) { const p = F.at(F.u0 + (F.u1 - F.u0) * i / n, F.deep * j / 60); if (inCut(...p)) hi = Math.max(hi, ATTerrain.at(M.T, p[0], p[1]) * vx); } if (hi === -Infinity) hi = M.T.max * vx;
-  M.buildings.forEach(b => { const d = F.d(b.outer[0]); if (d > -30 && d < F.deep + 30) hi = Math.max(hi, b.z0 * vx + b.z1 - b.z0); }); if ($('sTrees').checked) M.trees.forEach(t => { const d = F.d([t.x, t.y]); if (d > 0 && d < F.deep) hi = Math.max(hi, ATTerrain.at(M.T, t.x, t.y) * vx + t.h); });
+  M.buildings.forEach(b => { const d = F.d(b.outer[0]); if (d > -30 && d < F.deep + 30) hi = Math.max(hi, ATModel.levels(b, vx).top); }); if ($('sTrees').checked) M.trees.forEach(t => { const d = F.d([t.x, t.y]); if (d > 0 && d < F.deep) hi = Math.max(hi, ATTerrain.at(M.T, t.x, t.y) * vx + t.h); });
   const w = F.u1 - F.u0; return [lo - Math.max(3, FOOT * w), hi]; };
 // The cuts of the sheet, the farthest one first: the one in the view, or several at equal distances, one of which is the
 // one in the view. Of several, each shows what stands before the next one.
@@ -70,7 +70,7 @@ function cutLoops(tris, F) {
 // The parts of a building that the cut goes through, as loops of [u, z].
 function cutParts(b, F, vx) {
   const ds = b.outer.map(F.d); if (Math.max(...ds) <= 0 || Math.min(...ds) >= 0) return [];
-  const z0 = b.z0 * vx, z1 = z0 + b.z1 - b.z0, lift = M.zRef * vx; let l = b.lod2 ? cutLoops([...buildingTris(b, vx)], F) : [];
+  const { foot: z0, top: z1 } = ATModel.levels(b, vx), lift = M.zRef * vx; let l = b.lod2 ? cutLoops([...buildingTris(b, vx)], F) : [];
   if (!l.length || l.some(r => r.length < 3)) l = spans(b, F).map(([p, q]) => [[p, z0 - lift], [q, z0 - lift], [q, z1 - lift], [p, z1 - lift]]);
   return l.map(r => r.map(([u, z]) => [u, z + lift]));
 }
@@ -121,11 +121,11 @@ function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
   const cut = [];
   if ($('sBuild').checked) M.buildings.forEach(b => { try {
     const ds = b.outer.map(F.d), dmin = Math.min(...ds), dmax = Math.max(...ds); if (dmax <= 0 || dmin >= F.deep) return;
-    const z0 = b.z0 * vx, z1 = z0 + b.z1 - b.z0, lift = M.zRef * vx;
+    const { foot, top: z1 } = ATModel.levels(b, vx), lift = M.zRef * vx;
     if (dmin < 0) cutParts(b, F, vx).forEach(r => cut.push({ b, r }));
     if (b.lod2) { const tris = buildingTris(b, vx).map(t => t.map(p => [p[0], p[1], p[2] + lift])), seen = tris.map(t => behind(t, F.d)).filter(Boolean).map(r => r.map(p => [F.u(p), p[2]])), d = Math.max(0.01, ds.reduce((a, v) => a + Math.max(0, v), 0) / ds.length);
       items.push([d, `<path d="${union(seen).map(r => path(r)).join('')}" ${tone(d)} ${ink(d)}/>${creases(tris, m => (F.ew ? m[0] : m[1]) <= -0.02).filter(([p, q]) => F.d(p) > 0 && F.d(q) > 0).map(l => `<path d="${path(l.map(p => [F.u(p), p[2]]), false)}" ${ink(d)}/>`).join('')}`]); return; }
-    const foot = b.lift != null ? z0 + b.lift : z0, R = b.outer, n = R.length;
+    const R = b.outer, n = R.length;
     const front = R.map((p, i) => { const q = R[(i + 1) % n]; return F.u(q) - F.u(p) > 0.01; });   // the outline runs anticlockwise: these face the eye
     R.forEach((p, i) => { if (!front[i]) return; let a = p, q = R[(i + 1) % n], da = F.d(a), dq = F.d(q); if (da <= 0 && dq <= 0) return;
       const open = [da < 0, dq < 0]; if (open[0]) { a = lerp(a, q, da / (da - dq)); da = 0; } else if (open[1]) { q = lerp(a, q, da / (da - dq)); dq = 0; }

@@ -126,17 +126,19 @@ function plinthGeometry() {
 }
 // Where a solid starts, from its base: a little under the ground, or a merlon on top of its wall piece (lift).
 export const footOf = (b, sink) => (b.lift != null ? b.lift : -sink);
+// Its foot, its top and the ground its roof counts from, in the heights of the view.
+export function levelsOf(b, vx) { const l = ATModel.levels(b, vx), z = M.zRef * vx; return { foot: l.foot - z - (b.lift != null ? 0 : 0.3), top: l.top - z, mid: l.mid - z }; }
 export function buildingTris(b, vx) {
-  if (b.lod2) return lodTris(b, (b.z0 - M.zRef) * vx - 0.3, (b.zm - M.zRef) * vx);
-  const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0), rings = [b.outer, ...b.holes];
-  return [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true)];
+  const { foot, top, mid } = levelsOf(b, vx), rings = [b.outer, ...b.holes];
+  if (b.lod2) return lodTris(b, foot, mid);
+  return [...ATModel.walls(rings, foot, top), ...ATModel.cap(rings, top, true), ...(b.up ? ATModel.cap(rings, foot, false) : [])];
 }
 // The triangles of a plain block as buildingTris gives them, kept as x, y and whether a corner is at the top (1) or the
 // foot (0): only the heights change with the setting for the heights and with an edit, and a city has 40 000 blocks.
 const blocks = new WeakMap();
 function blockOf(b) {
   let k = blocks.get(b); if (k && k.of === b.outer) return k;
-  const f = []; try { [...ATModel.walls([b.outer, ...b.holes], 0, 1), ...ATModel.cap([b.outer, ...b.holes], 1, true)].forEach(t => t.forEach(p => f.push(p[0], p[1], p[2]))); } catch (e) { f.length = 0; }
+  const f = []; try { const rs = [b.outer, ...b.holes]; [...ATModel.walls(rs, 0, 1), ...ATModel.cap(rs, 1, true), ...(b.up ? ATModel.cap(rs, 0, false) : [])].forEach(t => t.forEach(p => f.push(p[0], p[1], p[2]))); } catch (e) { f.length = 0; }
   blocks.set(b, k = { of: b.outer, f: Float64Array.from(f) }); return k;
 }
 export function buildingGeometry() {
@@ -144,7 +146,7 @@ export function buildingGeometry() {
   const n = all.reduce((a, f) => a + f.length, 0), P = new Float32Array(n), C = new Float32Array(n); let q = 0;
   M.buildings.forEach((b, i) => {
     const f = all[i], q0 = q; if (b.lod2) for (let k = 0; k < f.length; k++) P[q++] = f[k];
-    else { const zb = (b.z0 - M.zRef) * vx, z0 = zb + footOf(b, 0.3), z1 = zb + (b.z1 - b.z0); for (let k = 0; k < f.length; k += 3) { P[q++] = f[k]; P[q++] = f[k + 1]; P[q++] = f[k + 2] ? z1 : z0; } }
+    else { const { foot: z0, top: z1 } = levelsOf(b, vx); for (let k = 0; k < f.length; k += 3) { P[q++] = f[k]; P[q++] = f[k + 1]; P[q++] = f[k + 2] ? z1 : z0; } }
     C.fill(0.86 + 0.14 * ((i * 0.618) % 1), q0, q);   // the tone: each wood block a little different
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return finish(g);

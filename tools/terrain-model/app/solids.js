@@ -1,7 +1,7 @@
 // Site Model: the solids of the 3D print, and its files, from the parts of the model alone. Nothing here touches the page,
 // so that it also runs beside it, in a worker (jobs.js); print3d.js is the page's side. The list of parts is in ../app.js.
 import { CUT, extents } from './area.js';
-import { wallShell } from './shape.js';
+import { printBuildings } from './joined.js';
 
 let M = null;   // the model the solids are made of
 export const use = m => { M = m; };
@@ -251,7 +251,7 @@ function footOf(rim) {
 // never deeper than half the width; roads narrower than 0.4 mm (one nozzle) are not cut.
 const recessDepth = w => (w < 0.4 ? 0 : Math.round(10 * Math.min(1, Math.max(0.4, w / 4), w / 2)) / 10);
 // Closed print block in millimetres at 1:scale (ground with walls and a base, buildings sunk into it): the ground as one
-// shell, each building and each tree as its own closed shell (a wall with its towers and merlons is one). Roads are empty recesses in the ground (recessDepth).
+// shell, each building (all its pieces joined, see joined.js) and each tree as its own closed shell. Roads are empty recesses in the ground (recessDepth).
 // Water lies 1 mm under the ground when asked, else level with it; in the .3mf it is a body of its own, 0.6 mm thick,
 // either way. Green areas are flush with the
 // ground, a coloured body 0.6 mm thick in the .3mf and no step in the one-colour .stl (o.stl). Woods stand as a mass
@@ -259,7 +259,7 @@ const recessDepth = w => (w < 0.4 ? 0 : Math.round(10 * Math.min(1, Math.max(0.4
 // (GROOVE) when asked: in the ground of the .stl, on the water body of the .3mf. The frame with its lettering closes it.
 export function printParts(scale, o) {
   const T = M.T, half = M.half, vx = o.vx || 1, mm = 1000 / scale, n0 = T.n, stepN = Math.max(1, Math.ceil(n0 / 401)), nx = Math.ceil((n0 - 1) / stepN) + 1;
-  const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, S = half * mm, BX = extents(half).map(v => v * mm), dw = 1, C = ATLand.COVER, shells = [];
+  const zb = -o.base, Z = z => (z - T.min) * vx * mm + 0.6, S = half * mm, BX = extents(half).map(v => v * mm), dw = 1, C = ATLand.COVER;
   const src = i => Math.min(n0 - 1, i * stepN), mmAt = s => (-half + s * T.step) * mm, srcAt = y => (y / mm + half) / T.step;
   const xs = Float64Array.from({ length: nx }, (_, i) => mmAt(src(i)));
   // Outlines in millimetres; a point on the square's edge is moved 1 mm out, so the nodes on the edge count as inside.
@@ -398,11 +398,8 @@ export function printParts(scale, o) {
   };
   for (let k = 0; k + 1 < ny; k++) for (let i = 0; i + 1 < nx; i++) { const a = k * nx + i, b = a + 1, c = a + nx + 1, d = a + nx; tri(a, b, c); tri(a, c, d); }
   if (cut) footOf(rim).forEach(t => tris.push(t.map(([x, y]) => [x, y, zb])));
-  let top = -Infinity;
-  const joined = new Set(), flatten = t => t.map(p => [p[0] * mm, p[1] * mm, p[2]]);
-  (M.groups || []).forEach(g => { const bs = g.map(k => M.buildings[k]), s = wallShell(bs, b => Z(b.z0) - 0.4, b => Z(b.z0) + (b.z1 - b.z0) * mm); if (!s) return;
-    shells.push(s.map(flatten)); bs.forEach(b => { joined.add(b); top = Math.max(top, Z(b.z0) + (b.z1 - b.z0) * mm); }); });
-  M.buildings.forEach(b => { if (joined.has(b)) return; try { const z0 = Z(b.z0) + (b.lift != null ? b.lift * mm : -0.4), z1 = Z(b.z0) + (b.z1 - b.z0) * mm, rings = [b.outer, ...b.holes].map(r => r.map(p => [p[0] * mm, p[1] * mm])); top = Math.max(top, z1); shells.push([...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)]); } catch (e) {} });
+  // The buildings, each one closed solid, a little into the ground (deeper than a road recess or the water).
+  const bl = printBuildings(M, { mm, vx, Z, floor: zb + 0.3, ground: (x, y) => Z(ATTerrain.at(T, x / mm, y / mm)) - 1 }), shells = bl.shells; let top = bl.top;
   const body = k => (bodyOf.has(k) ? bodyOf.get(k).tris : []), kindAt = kd => fields.findIndex(f => f.kind === kd);
   const water = W >= 0 ? body(W) : [], green = body(kindAt('green')), woods = body(kindAt('wood'));
   for (const t of tris) for (const p of t) top = Math.max(top, p[2]);
@@ -425,7 +422,7 @@ export function printParts(scale, o) {
     const L = frameLayout(BX[1] - BX[0], o), fr = printFrame(BX, edgeTop + 1, zb, o, L, cut && cut.ring.map(p => p.map(v => Math.max(-S, Math.min(S, v)))));
     ({ fw, fs, ft } = L); frame = fr.frame; text = fr.text; frameCut = fr.cut; top = Math.max(top, fr.top);
   }
-  return { ground: tris, buildings: shells, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
+  return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart }, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
 }
 export function printStl(scale, o) {
   const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);
@@ -449,5 +446,5 @@ export function printView(o) {
     let n = 0, q = 0; b.shells.forEach(s => { n += s.length; }); const pos = new Float32Array(n * 9);
     b.shells.forEach(s => s.forEach(t => t.forEach(p => { pos[q++] = p[0]; pos[q++] = p[1]; pos[q++] = p[2]; }))); return { name: b.name, color: b.color, pos };
   });
-  return { bodies, size: pp.size, scale: pp.scale, mm: pp.mm, trees: pp.trees.length, treesLeft: pp.treesLeft, text: pp.text.length };
+  return { bodies, size: pp.size, scale: pp.scale, mm: pp.mm, trees: pp.trees.length, treesLeft: pp.treesLeft, text: pp.text.length, fit: pp.fit };
 }

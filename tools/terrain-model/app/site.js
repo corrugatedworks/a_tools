@@ -94,13 +94,40 @@ window.addEventListener('atools:theme', () => { square.setStyle({ color: areaInk
 // The credit of the map stands over the start card on a phone, whatever its height is.
 new ResizeObserver(() => pick.getContainer().style.setProperty('--card', Math.max(0, $('start').offsetHeight - 10) + 'px')).observe($('start'));
 // On a phone the start card is a sheet: pulled up or touched at its grip, it shows everything; a place chosen on the map, or
-// pulling it down, makes it low again. Opening one of its lists pulls it up too.
-const sheet = up => { $('start').classList.toggle('tall', up); $('startGrip').setAttribute('aria-expanded', up); if (!up) $('start').scrollTop = 0; };
+// pulling it down, makes it low again. Opening one of its lists pulls it up too. Pulled further down than low, it stays where
+// the finger left it, whatever is chosen on the map, until it is opened again (the grip, a pull up, one of its lists).
+let kept = null;   // the height it was pulled down to
+const keepAt = px => { const c = $('start'); kept = px; c.style.height = c.style.maxHeight = px == null ? '' : px + 'px'; if (px != null) c.scrollTop = 0; };
+const sheet = up => { if (up) keepAt(null); $('start').classList.toggle('tall', up); $('startGrip').setAttribute('aria-expanded', up); if (!up && kept == null) $('start').scrollTop = 0; };
 { const c = $('start'), g = $('startGrip'); let d = null, dragged = false;
-  g.addEventListener('pointerdown', e => { d = { y: e.clientY, h: c.offsetHeight, by: 0 }; dragged = false; g.setPointerCapture(e.pointerId); });
-  g.addEventListener('pointermove', e => { if (!d) return; d.by = d.y - e.clientY; if (Math.abs(d.by) < 6 && !dragged) return; dragged = true; c.style.maxHeight = '88%'; c.style.height = Math.max(120, d.h + d.by) + 'px'; });
-  for (const n of ['pointerup', 'pointercancel']) g.addEventListener(n, () => { if (!d) return; c.style.height = c.style.maxHeight = ''; if (dragged && Math.abs(d.by) > 24) sheet(d.by > 0); d = null; });
-  g.addEventListener('click', () => { if (!dragged) sheet(!c.classList.contains('tall')); dragged = false; });
+  const begin = y => ({ y, h: c.offsetHeight, by: 0, on: false, was: kept, tall: c.classList.contains('tall') });
+  const follow = () => { c.style.maxHeight = '88%'; c.style.height = Math.max(c.querySelector('h1').offsetTop * 2, d.h + d.by) + 'px'; };
+  const release = () => {
+    const to = d.h + d.by, h1 = c.querySelector('h1'), least = h1.offsetTop + h1.offsetHeight + 24;
+    if (Math.abs(d.by) <= 24) { keepAt(d.was); return sheet(d.tall); }
+    keepAt(null); sheet(false); const low = c.offsetHeight;
+    if (to < low - 24) keepAt(Math.max(least, to)); else if (d.by > 0 && (d.was == null || to > low + 48)) sheet(true);
+  };
+  // A finger pulls it from anywhere, as long as its own content has nothing to scroll that way (touch events: a browser
+  // takes a pointer away as soon as it starts to scroll).
+  c.addEventListener('touchstart', e => { d = null; if (e.touches.length > 1 || !phone() || !narrowSheet()) return; const t = e.touches[0];
+    d = { ...begin(t.clientY), x: t.clientX, grip: !!e.target.closest('.grip,h1'), field: !!e.target.closest('input,select,textarea,#found') }; }, { passive: true });
+  c.addEventListener('touchmove', e => {
+    if (!d) return; const t = e.touches[0], by = d.y - t.clientY;
+    if (!d.on) {
+      if (!by && t.clientX === d.x) return;
+      if (Math.abs(t.clientX - d.x) > Math.abs(by) || !(d.grip || d.was != null || (!d.field && by < 0 && c.scrollTop <= 0))) { d = null; return; }
+    }
+    if (e.cancelable) e.preventDefault();
+    d.by = by; if (!d.on && Math.abs(by) < 6) return; d.on = true; follow();
+  }, { passive: false });
+  for (const n of ['touchend', 'touchcancel']) c.addEventListener(n, () => { if (d && d.on) release(); d = null; });
+  g.addEventListener('pointerdown', e => { dragged = false; if (e.pointerType === 'touch') return; d = begin(e.clientY); g.setPointerCapture(e.pointerId); });
+  g.addEventListener('pointermove', e => { if (!d || e.pointerType === 'touch') return; d.by = d.y - e.clientY; if (Math.abs(d.by) < 6 && !dragged) return; dragged = true; follow(); });
+  for (const n of ['pointerup', 'pointercancel']) g.addEventListener(n, e => { if (!d || e.pointerType === 'touch') return; if (dragged) release(); d = null; });
+  g.addEventListener('click', () => { if (!dragged) { if (kept != null) { keepAt(null); sheet(false); } else sheet(!c.classList.contains('tall')); } dragged = false; });
+  // Hidden (a model is built) or no longer a sheet (the phone turned on its side): it starts again as it was.
+  new ResizeObserver(() => { if (kept != null && (!c.offsetHeight || !phone() || !narrowSheet())) keepAt(null); }).observe(c);
   $('placeAdv').addEventListener('toggle', e => { if (!e.target.open || !phone()) return; if (app.classList.contains('start')) sheet(true); else document.documentElement.style.setProperty('--shp', '56dvh'); }, true);
   matchMedia('(orientation:landscape)').addEventListener('change', () => { if (phone() && !drawing) setTimeout(() => { pick.invalidateSize(); fitMap(); }, 300); }); }
 // Shows the whole area in the part of the map that the start card leaves free.
