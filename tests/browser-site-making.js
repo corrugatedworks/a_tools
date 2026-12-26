@@ -40,6 +40,19 @@ module.exports = async browser => {
     ok(p1 && p2 && p1 !== p2 && !/does not fit on this paper/.test(n1) && /1:300/.test(n2) && /does not fit on this paper/.test(n2) && !s.a.bad && Math.abs(s.a.box[2] - s.mm) < 0.1 && s.a.cut >= s.hit && s.hit > 0 && s.a.behind > 50 && s.a.roofs > 0 && s.a.strip && s.a.bare && /A3/.test(n1) && s.a.ground !== s.b.ground && /towards the north/.test(s.a.text) && /towards the east/.test(s.c.text) && s.view === 'section' && s.png && /section/.test(n3) && /\.pdf/.test(go) && /\.svg/.test(goS) && /pixels/.test(n4) && /\.png/.test(goV),
       `Site Model Drawings: preview of the sheet; the smallest paper that holds the plan; the section with its ground as one line, no text in the drawing (${s.a.roofs / 2} building heights and the levels on layers that are off) and the plan with the cut over it; "${n1}"; "${n2}"; section ${s.a.box[2]} mm wide at 1:${s.scale}, ${s.a.cut} parts cut for ${s.hit} buildings on the line, ${s.a.behind} pieces behind, moves and turns with the cut; "${n3}"; "${n4}"`);
   }
+  // 11c. Drawings: the style is chosen here too, and the names can be left off the sheet.
+  {
+    await page('plan'); await tap('[data-for="pWhat"] [data-v="plan"]');
+    const r = await p.evaluate(async () => {
+      const $ = id => document.getElementById(id), W = () => new Promise(q => setTimeout(q, 200)), tap = async q => { document.querySelector(q).click(); await W(); }, on = q => document.querySelector(q + ' button.on')?.dataset.v;
+      const places = TM.M.places; TM.M.places = [{ x: 0, y: 0, name: 'Checked Square', tier: 1 }]; const sheet = () => new DOMParser().parseFromString(TM.planSvg(), 'image/svg+xml').documentElement.textContent;
+      const was = on('#style'); await tap('#drawStyle [data-v="wood"]'); const look = on('#style'), wood = TM.planSvg(); await tap('#style [data-v="atlas"]'); const back = on('#drawStyle'), atlas = TM.planSvg(); await tap(`#style [data-v="${was}"]`);
+      const a = sheet(); await tap('#pNames'); const b = sheet(); await tap('#pNames'); TM.M.places = places;
+      await tap('[data-for="pWhat"] [data-v="section"]'); const hidden = $('pNamesRow').hidden; await tap('[data-for="pWhat"] [data-v="plan"]');
+      return { look, back, differ: wood !== atlas, a: a.includes('Checked'), b: b.includes('Checked'), kept: /site model/i.test(b) && /OpenStreetMap/.test(b), hidden };
+    });
+    ok(r.look === 'wood' && r.back === 'atlas' && r.differ && r.a && !r.b && r.kept && r.hidden, `Site Model Drawings: the style follows Look both ways, names can be left off: ${JSON.stringify(r)}`);
+  }
   // 11c. Several sections on one sheet, with the plan over them and without it; the paper follows, and stays when chosen.
   {
     const r = await p.evaluate(async () => {
