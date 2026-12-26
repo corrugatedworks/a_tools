@@ -10,6 +10,7 @@ import { $, M, rad, seg, segVal, site, MS } from './site.js';
 import { contourInterval } from './build.js';
 import { isDark, lineLook, lodTris, paint, sty, viewBg, viewSty } from './paint.js';
 import { drawNames, namedPieces } from './labels.js';
+import { MINE_COLOR, mineIn } from './mine.js';
 import { clearPins, drawCut, placeArrow, section, select, selOutline, stopLine } from './inspect.js';
 import { cutFrame, cutKind, lineOf } from './cutline.js';
 import { seasonText } from './report.js';
@@ -356,8 +357,17 @@ export function drawRose() {
 }
 // The names' anchors: the ground under each place, read again on every draw (the list can change).
 function placeLabels() { (M.places || []).forEach(p => { p._z = null; }); const gr = new THREE.Group(); gr.name = 'names'; return gr; }
+// Your own building in its colour, over the block that stands in the model (its child, so that it is seen when that is).
+export function mineLook() {
+  const B = parts.buildings; if (!B) return; [...B.children].forEach(o => { B.remove(o); o.geometry.dispose(); worn.push(o.material); });
+  const P = mineIn().flatMap(b => { try { return buildingTris(b, VX()).flat(2); } catch (e) { return []; } }); if (!P.length) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  const o = { color: MINE_COLOR, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5, clippingPlanes: [clip] }, m = new THREE.Mesh(g, lineLook() ? new THREE.MeshBasicMaterial(o) : new THREE.MeshStandardMaterial({ ...o, roughness: 1 })); m.receiveShadow = true; B.add(m);
+}
+export function againTrees() { if (!parts.trees) return; world.remove(parts.trees); disposeGroup(parts.trees); parts.trees = treeMeshes(viewSty()); parts.trees.visible = $('sTrees').checked; world.add(parts.trees); dress(); }
 // The buildings that have a name are coloured while the names show; a faint copy shows through what stands in front.
 export function nameHouses() {
+  mineLook();
   const gr = parts.labels; if (!gr) return; disposeGroup(gr); if (!gr.visible) return;
   const P = [], vx = VX(); namedPieces().forEach(b => { try { buildingTris(b, vx).forEach(t => t.forEach(p => P.push(p[0], p[1], p[2]))); } catch (e) {} }); if (!P.length) return;
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();

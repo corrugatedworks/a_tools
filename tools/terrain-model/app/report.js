@@ -107,7 +107,7 @@ export const seasonText = (wind = false) => ({ summer: wind ? 'June to August' :
 export const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');
 const pc = (a, n) => { const v = n ? 100 * a / n : 0; return `${v > 0 && v < 1 ? 'under 1' : v > 99 && v < 100 ? 'over 99' : Math.round(v)} %`; };
 const fmt = v => Math.round(v).toLocaleString('en-US'), cap = t => t.replace(/^./, c => c.toUpperCase());
-const realB = () => M.buildings.filter(x => !x.wall && !x.bridge);
+const realB = () => M.buildings.filter(x => !x.wall && !x.bridge && !x.mine);   // the buildings of the data
 const guessH = x => !x.known && !x.edited && x.est !== '3dbag' && x.est !== 'wikidata';   // a height from satellite data or a rule
 const windFrom = () => { if (!M.wind) return null; const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); return { dir: DIR8[k], share: R.freq[k] }; };
 // The share of the land less than 2 m above a stream, a lake, the sea or a flow line.

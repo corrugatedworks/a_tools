@@ -15,6 +15,7 @@ import { laserInfo, laserUi, sheetWH } from './laser.js';
 import { PARCEL, UNDER } from './files.js';
 import { many, planLeftOut, sectionNeeds, sectionSize, sectionSvg, sideRoom } from './sectiondraw.js';
 import { PROG } from './layout.js';
+import { MINE_COLOR, mineIn } from './mine.js';
 
 // ---------- Plan drawing to scale ----------
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
@@ -165,7 +166,7 @@ export function planParts(at, mm, st, keep = () => true) {
     // Shadows on the ground, of the buildings and, round, of the trees.
     shadows: light => { const l = M.buildings.filter(b => keep(b.outer)), f = [-light[0] / light[2], -light[1] / light[2]]; return `<path d="${unite(l.flatMap(b => castBy(b.outer, b.z1 - b.z0, light))).map(dp).join('')}" fill-rule="evenodd"/>` + `<g fill-opacity="${usual(mm) < 1.2 ? 0.16 : 0.45}">${M.trees.filter(t => t.kind !== 'shrub' && t.r * mm > 0.4 && keep([[t.x, t.y]])).map(t => { const q = at([t.x + f[0] * t.h * 0.3, t.y + f[1] * t.h * 0.3]); return `<circle cx="${q[0].toFixed(2)}" cy="${q[1].toFixed(2)}" r="${(t.r * mm * 0.95).toFixed(2)}"/>`; }).join('')}</g>`; },
     onRoofs: light => `<path d="${roofShadows(M.buildings.filter(b => keep(b.outer)), light).map(dp).join('')}" fill-rule="evenodd"/>`,
-    buildings: () => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${b.bridge ? ' stroke-width="0.06"' : ''}/>` + (b.lod2 ? creases([...buildingTris(b, VX())], m => m[2] > 0.02).map(l => `<path d="${d(l)}" stroke-width="0.08"/>`).join('') : '')).join('') };
+    buildings: () => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${b.bridge ? ' stroke-width="0.06"' : b.mine ? ` fill="${MINE_COLOR}"` : ''}/>` + (b.lod2 ? creases([...buildingTris(b, VX())], m => m[2] > 0.02).map(l => `<path d="${d(l)}" stroke-width="0.08"/>`).join('') : '')).join('') };
 }
 export const roofAttrs = (st, mm) => `fill="${st.house}" stroke="${INK}" stroke-width="${mm >= 1.9 ? 0.3 : mm >= 0.9 ? 0.24 : mm >= 0.45 ? 0.17 : mm >= 0.19 ? 0.11 : 0.06}" stroke-linejoin="round"`, SHADE = 'fill="#3a3933" fill-opacity="0.34"', fifth = ci => z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
 export function planSvg() {
@@ -239,7 +240,7 @@ export function planNames(at, ox, oy, w, h) {
 // The a_tools sheet around the plan: title, site, legend (with the sun paths and the wind rose), notes and sources.
 function titleBlock(pw, ph, scale, ci, st) {
   const half = M.half, Lc = ATUtm.local(M.site), z = ATUtm.toUtm(M.site.lat, M.site.lng), sw = Lc.ll(-half, -half), ne = Lc.ll(half, half);
-  const rows = [['Buildings', st.house], ['Trees (mapped or placed by rule)'], ['Water', st.water], ['Woods', st.cover.wood, 'dotsW'], ['Parks and grass', st.cover.park, 'dots'], ['Fields', st.cover.farmland, 'rows']];
+  const rows = [['Buildings', st.house], ...(mineIn().length ? [['The proposed building', MINE_COLOR]] : []), ['Trees (mapped or placed by rule)'], ['Water', st.water], ['Woods', st.cover.wood, 'dotsW'], ['Parks and grass', st.cover.park, 'dots'], ['Fields', st.cover.farmland, 'rows']];
   let lg = rows.map(([t, c, m], i) => (c ? [c, m && `url(#${m})`].filter(Boolean).map(v => `<rect x="0" y="${i * 5.4}" width="6" height="3.8" fill="${v}" stroke="${i ? '#8d877b' : INK}" stroke-width="${i ? 0.1 : 0.2}"/>`).join('') : `<g ${leafAttrs(st)}>${planTree({ x: 1, y: 2 }, 2, i * 5.4 + 1.9, 2)}${planTree({ x: 3, y: 5, kind: 'conifer' }, 4.9, i * 5.4 + 2.2, 1.4)}</g>`) + `<text x="9" y="${i * 5.4 + 3}" font-size="2.7">${t}</text>`).join('');
   let lh = rows.length * 5.4 + 3;
   lg += `<g transform="translate(0 ${lh})"><g transform="scale(${36 / 300})">${ATSun.pathSvg(M.site.lat, M.site.lng, { year: new Date().getFullYear(), tz: sunTz }).replace(/<rect[^>]*\/>/, '')}</g><text y="40" font-size="2.3" fill="#4a4945">Sun paths: 21 Jun, equinox, 21 Dec</text>`;

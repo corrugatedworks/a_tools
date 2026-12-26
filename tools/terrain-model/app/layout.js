@@ -9,7 +9,8 @@ import { buildScene, camera, controls, DIR0, dirty, dayText, dress, fit, go, hit
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
-import { ED, editable, editedCount, forgetLine, infoAt, lining, pickLayer, resetEdits, sameSite, SEL, select, setHeight, undoEdit } from './inspect.js';
+import { mineFacts, mineIn, mineOf } from './mine.js';
+import { drawMine, ED, editable, editedCount, fmtH, forgetLine, infoAt, lining, pickLayer, resetEdits, sameSite, SEL, select, setHeight, setMine, undoEdit } from './inspect.js';
 import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, planPng, sendKind, wallShell } from './export.js';
 import { joinReady, print3mf, printBodies, printFont, printNote, printOpts, printParts, printPreview, printStl } from './print3d.js';
 import { geoJson, geoTiff } from './geodata.js';
@@ -250,6 +251,15 @@ $('sMetro').addEventListener('change', e => {
   if (!M || !$('sMetro').checked || (M.lay.metro || []).length) return;
   setTimeout(() => { $('sMetro').checked = false; repaint(); sync(); }, 350); if (e.isTrusted) msg('There is no metro here.', 'Metro lines show in cities that have one.', { ic: 'info', id: 'nometro' });
 });
+// Your own building: what stands there, and the buttons to draw it, draw it again or take it off.
+onSync(() => {
+  const has = !!mineOf(), f = has && M ? mineFacts() : null, n = v => Math.round(v).toLocaleString('en-US');
+  $('mineNote').textContent = !has ? 'Draw the outline of a building and give it a height. It takes the place of the buildings that stand there now, in the model, the drawings and the files.'
+    : !f ? 'Your building is outside this area.' : `It covers ${n(f.area)} m² of ground and is ${fmtH(f.h)} m high. With ${f.n === 1 ? 'one floor' : f.n + ' floors'} it has ${n(f.gfa)} m² of floor area.${f.out ? ` ${f.out === 1 ? 'One building' : f.out + ' buildings'} of the map ${f.out === 1 ? 'was' : 'were'} left out for it.` : ''}${f.from === 'z' ? ' This mass comes from Zoning. It is only a first check, so always check the zoning certificate.' : ''}`;
+  $('mineDraw').querySelector('span').textContent = has ? 'Draw it again' : 'Draw your building'; $('mineDraw').disabled = !M; $('mineDel').hidden = !has;
+});
+$('mineDraw').addEventListener('click', () => { if (phone()) shut(true); drawMine(); });
+$('mineDel').addEventListener('click', () => setMine(''));
 onSync(() => { const n = M ? editedCount() : 0; $('nh').hidden = !n; if (n) $('nh').querySelector('small').textContent = `You changed the height of ${n === 1 ? '1 building' : n + ' buildings'}.`; });
 $('nhReset').addEventListener('click', () => { resetEdits(); msg('All buildings have their first height again.', '', { ic: 'undo', ms: 9000, id: 'height', links: [['Undo', undo]] }); });
 export function filesStep() { foldSums(); }
@@ -322,7 +332,7 @@ const doBuild = async () => {
 let cutFirst = location.hash === '#section';   // the old address of Site Section: the first model opens cut
 $('build').onclick = () => { if (M && builtSig != null && buildSig() === builtSig && !AFTER) job('explore'); else doBuild(); };
 $('buildAgain').onclick = doBuild;
-window.TM = { busy: busyWhile, sectionSvg, sectionDxf, cutFrame, streets, forgetLine, planSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, joinReady, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { drawMine, setMine, mineIn, busy: busyWhile, sectionSvg, sectionDxf, cutFrame, streets, forgetLine, planSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, joinReady, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, planPng, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, blockStl, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 panel(); sync(); fitMap();
 addEventListener('resize', () => { if (!M) fitMap(); });
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.

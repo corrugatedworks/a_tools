@@ -5,6 +5,7 @@ import { contours, CUT, inCut } from './area.js';
 import { cutFrame, onModel, spans, streets } from './cutline.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { buildingTris, VX } from './view.js';
+import { MINE_COLOR } from './mine.js';
 
 const FOOT = 0.03;   // the ground shown under the lowest point of the cut, as a share of the width
 const within = p => Math.abs(p[0]) < M.half + 1e-6 && Math.abs(p[1]) < M.half + 1e-6 && inCut(...p), written = () => $('secDims').checked;   // written: with heights, levels and the widths of the streets
@@ -111,7 +112,7 @@ function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
   const T = M.T, ink0 = '#1b1b19', X = u => (ox + (u - F.u0) * mm).toFixed(2), Y = z => (oy - (z - lo) * mm).toFixed(2);
   const path = (r, close = true) => r.map((p, i) => (i ? 'L' : 'M') + X(p[0]) + ',' + Y(p[1])).join('') + (close ? 'Z' : ''), layer = (id, body, attrs) => group(nr < 0 ? id : id + ' ' + 'ABCDEFG'[nr], body, attrs);
   // What stands behind the cut gets lighter with the distance: buildings light grey, trees as soft crowns.
-  const away = d => Math.sqrt(Math.min(1, Math.max(0, d / Math.max(1, F.see)))), look = sheetSty(), tone = d => `fill="${mix('#d9d8d4', '#f4f4f2', away(d))}"`, ink = d => `stroke="${mix('#96948d', '#c9c7c1', away(d))}" stroke-width="${(0.13 - 0.07 * away(d)).toFixed(2)}"`;
+  const away = d => Math.sqrt(Math.min(1, Math.max(0, d / Math.max(1, F.see)))), look = sheetSty(), tone = (d, b) => `fill="${b && b.mine ? mix(MINE_COLOR, '#ffffff', 0.3 + 0.3 * away(d)) : mix('#d9d8d4', '#f4f4f2', away(d))}"`, ink = d => `stroke="${mix('#96948d', '#c9c7c1', away(d))}" stroke-width="${(0.13 - 0.07 * away(d)).toFixed(2)}"`;
   const st = Math.max(T.step, W / 400), ground = d => groundAt(F, d, st, vx);
   const fill = g => path([...g, [g[g.length - 1][0], lo], [g[0][0], lo]]);
   // Everything behind the cut, from the back to the front: slices of the ground (they hide what stands lower behind
@@ -131,7 +132,7 @@ function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
       const open = [da < 0, dq < 0]; if (open[0]) { a = lerp(a, q, da / (da - dq)); da = 0; } else if (open[1]) { q = lerp(a, q, da / (da - dq)); dq = 0; }
       const turn = (j, k) => { if (!front[j]) return true; const v = m => { const s = R[m], e = R[(m + 1) % n], l = Math.hypot(e[0] - s[0], e[1] - s[1]); return [(e[0] - s[0]) / l, (e[1] - s[1]) / l]; }, x = v(j), y = v(k); return x[0] * y[0] + x[1] * y[1] < 0.94; };
       const ua = F.u(a), uq = F.u(q), d = (da + dq) / 2, L = open[0] || turn((i + n - 1) % n, i), Q = open[1] || turn((i + 1) % n, i), line = `M${X(ua)},${Y(foot)}${L ? 'L' : 'M'}${X(ua)},${Y(z1)}L${X(uq)},${Y(z1)}${Q ? 'L' : 'M'}${X(uq)},${Y(foot)}L${X(ua)},${Y(foot)}`;
-      items.push([d, `<path d="${path([[ua, foot], [ua, z1], [uq, z1], [uq, foot]])}" ${tone(d)} stroke="none"/><path d="${line}" fill="none" ${ink(d)}/>`]); });
+      items.push([d, `<path d="${path([[ua, foot], [ua, z1], [uq, z1], [uq, foot]])}" ${tone(d, b)} stroke="none"/><path d="${line}" fill="none" ${ink(d)}/>`]); });
   } catch (e) { console.warn(e); } });
   if ($('sTrees').checked) M.trees.map(t => [F.d([t.x, t.y]), t]).filter(([d, t]) => { const u = F.u([t.x, t.y]); return d > 0 && d < F.see && u > F.u0 - t.r && u < F.u1 + t.r; }).sort((a, b) => a[0] - b[0]).slice(0, 2500).forEach(([d, t]) => {
     const u = F.u([t.x, t.y]), z = ATTerrain.at(T, t.x, t.y) * vx, h = t.h;
@@ -150,7 +151,7 @@ function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
   if (held) s += `<clipPath id="ends"><rect x="${X(F.u0)}" y="${(+Y(hi) - 20).toFixed(2)}" width="${(W * mm).toFixed(2)}" height="${(+Y(lo) - +Y(hi) + 40).toFixed(2)}"/></clipPath>`;
   s += layer('Levels', levels.map(z => `<path d="M${X(F.u0)},${Y(z * vx)}H${X(F.u1)}" stroke-dasharray="1.2 1.2"/><path d="M${X(F.u0)},${Y(z * vx)}h-2M${X(F.u1)},${Y(z * vx)}h2"/><text x="${(+X(F.u0) - 3).toFixed(2)}" y="${(+Y(z * vx) + 0.75).toFixed(2)}" text-anchor="end" stroke="none">${z} m</text>`).join(''), off + 'stroke="#a8a398" stroke-width="0.1" fill="#4a4945" font-size="2.2"');
   s += layer('Behind the cut', (sky.length > 1 ? `<path d="${fill(sky)}"/><path d="${path(sky, false)}" fill="none" stroke="#b9b7b0" stroke-width="0.1"/>` : '') + items.map(i => i[1]).join(''), held + 'fill="#ffffff" stroke-linejoin="round" stroke-linecap="round"');
-  s += layer('Cut buildings', cut.map(c => `<path d="${path(c.r)}"/>`).join(''), held + `fill="#ffffff" stroke="${ink0}" stroke-width="${mm >= 0.9 ? 0.6 : 0.4}" stroke-linejoin="round"`);
+  s += layer('Cut buildings', cut.map(c => `<path d="${path(c.r)}"${c.b.mine ? ` fill="${MINE_COLOR}"` : ''}/>`).join(''), held + `fill="#ffffff" stroke="${ink0}" stroke-width="${mm >= 0.9 ? 0.6 : 0.4}" stroke-linejoin="round"`);
   // The water is a pale band under its surface: down to the sea floor where it is known, or fading out. The ground is one
   // heavy line; on lakes and rivers of unknown depth it ends at the shore.
   const deepOf = r => r.some(q => q[1] < -0.3), pale = wat.filter(r => !deepOf(r)), hid = new Set(pale.flatMap(r => r.slice(1, -1))), solid = line.flatMap(g => { const out = []; let run = []; g.forEach(q => { if (hid.has(q)) { if (run.length > 1) out.push(run); run = []; } else run.push(q); }); if (run.length > 1) out.push(run); return out; });
