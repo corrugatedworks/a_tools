@@ -15,8 +15,9 @@ module.exports = async browser => {
     p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_FAILED|status of 404/.test(m.text()) && p.errs.push(m.text()));
     p.on('dialog', d => { p.errs.push('dialog: ' + d.message()); d.dismiss(); });
     // The listed mosque of 42 m (Q1 below) stands in a building of its own with no mapped height. The fixture is random: without
-    // this the point falls beside whatever the draw puts there, and one with a mapped height rightly keeps its own.
-    const osm = F.osm(), byQ1 = g => (g || []).some(q => Math.hypot((q.lon - lng0) / mLng - 60, (q.lat - lat0) / mLat - 40) < 30); let satlasHits = 0;
+    // this the point falls beside whatever the draw puts there, and one with a mapped height rightly keeps its own. The
+    // monument below stands free too: one inside a house is left out.
+    const osm = F.osm(), byQ1 = g => (g || []).some(q => [[60, 40], [150, -150]].some(([x, y]) => Math.hypot((q.lon - lng0) / mLng - x, (q.lat - lat0) / mLat - y) < 30)); let satlasHits = 0;
     osm.elements = osm.elements.filter(e => !(e.tags && e.tags.building && (byQ1(e.geometry) || (e.members || []).some(m => byQ1(m.geometry)))));
     osm.elements.push({ type: 'way', id: 880201, tags: { building: 'yes' }, geometry: [[50, 30], [70, 30], [70, 50], [50, 50], [50, 30]].map(LL) });
     const srf = require('./fixtures/ghsl-file.js').ghslFile(new Uint8Array(512 * 512).fill(100));
@@ -193,7 +194,7 @@ module.exports = async browser => {
     {
       const wait = () => p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled && !document.getElementById('progress').offsetParent, null, { timeout: 120000 }).catch(e => p.errs.push('own: ' + e.message));
       const stat = () => p.evaluate(() => { const o = b => b.tags && b.tags['atools:source'] === 'own file', all = TM.M.buildings.filter(b => !b.wall && !b.bridge && !b.spire);
-        return { own: all.filter(o).length, map: all.filter(b => !o(b)).length, from: TM.M.from, ownH: all.filter(o).map(b => Math.round(b.z1 - b.z0)), note: document.getElementById('ownNote').textContent }; });
+        return { own: all.filter(o).length, map: all.filter(b => !o(b)).length, from: TM.M.from, ownH: all.filter(o).map(b => Math.round(b.height)), note: document.getElementById('ownNote').textContent }; });
       const before = await stat();
       const seaTop = await p.evaluate(() => { const M = TM.M; if (!M.sea || M.bathy) return null; let mx = -9, n = 0; for (let k = 0; k < M.sea.length; k++) if (M.sea[k]) { n++; mx = Math.max(mx, M.T.z[k]); } return { n, mx }; });
       ok(!seaTop || seaTop.mx <= 0.001, `Site Model: the flat sea stays at sea level after benches and pads (${seaTop ? seaTop.n + ' sea nodes, highest ' + seaTop.mx.toFixed(3) + ' m' : 'no sea in this square'})`);
