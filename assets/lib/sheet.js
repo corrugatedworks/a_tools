@@ -364,7 +364,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   const dl = document.createElement('dialog'); dl.className = 'at-sheet';
   dl.innerHTML = `<div class="sh-in"><div class="sh-side"><div><div class="lab">Sheet</div><h2>${esc(opts.title || 'Drawing sheet')}</h2></div>
     <div><div class="lab">Paper</div><div class="sh-pick"></div></div><div class="sh-meta"></div>${opts.note ? `<p class="hint" style="margin:0">${esc(opts.note)}</p>` : ''}
-    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Board">+ Site board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
+    <div class="sh-acts"><button class="btn primary sh-pdf" type="button">Print · PDF</button><div class="row"><button class="btn sh-svg" type="button">SVG</button><button class="btn sh-png" type="button">PNG</button></div>${opts.noBoard ? '' : '<button class="btn sh-board" type="button" title="Keep this drawing for the Site Board">+ Site Board</button>'}<button class="btn sh-close" type="button">Close</button></div></div>
     <div class="sh-prev"><button class="x sh-close" type="button" aria-label="Close">×</button><div class="pages"></div></div></div>`;
   document.body.appendChild(dl);
   let cur = [], P = null, n = 0;
