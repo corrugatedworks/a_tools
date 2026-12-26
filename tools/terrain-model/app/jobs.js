@@ -3,6 +3,7 @@
 import { setCut } from './area.js';
 import { classOutlines, coverOutlines, creases, groundLines, groundOutlines, placer, riseOutlines } from './outlines.js';
 import { shape } from './shape.js';
+import { joinReady } from './joined.js';
 import { print3mf, printFont, printStl, printView, use } from './solids.js';
 
 const TYPE = { '3dm': 'application/octet-stream', dxf: 'application/dxf', obj: 'text/plain', glb: 'model/gltf-binary', dae: 'model/vnd.collada+xml', ifc: 'application/x-step', stl: 'model/stl', '3mf': 'model/3mf' };
@@ -32,7 +33,7 @@ export const JOBS = {
   },
   // The 3D print of the model m: a file, or the solids for the view.
   async print(kind, o, m) {
-    setCut(m.area, m.half); use(m); if (o.frame) await printFont().catch(() => {});
+    setCut(m.area, m.half); use(m); await Promise.all([joinReady(), o.frame && printFont().catch(() => {})]);
     return kind === 'view' ? printView(o) : file(kind === 'stl' ? printStl(o.scale, o) : await print3mf(o.scale, o), kind);
   },
   laser: (step, args, tell) => LASER[step](...args, tell),

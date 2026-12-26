@@ -41,6 +41,13 @@ function dome(x, y, z, rr, hh, nu = 20, nv = 6) {
   for (let i = 0; i < nu; i++) out.push(away([c, P(i + 1, 0), P(i, 0)], [x, y, z + hh]));   // base, facing down
   return out;
 }
+// Where a building starts and ends when the ground's heights are times vx: { foot, top, mid } (mid: the ground its roof
+// shape counts from). Only the ground is stretched. The pieces of a stack (zr, see stand in fabric.js) share one ground, and
+// a piece that starts above it (up) keeps its distance to it. A merlon starts on top of its wall (lift).
+function levels(b, vx = 1) {
+  if (b.zr == null) { const z = b.z0 * vx; return { foot: z + (b.lift || 0), top: z + b.z1 - b.z0, mid: (b.zm == null ? b.z0 : b.zm) * vx }; }
+  const mid = b.zr * vx, top = mid + b.z1 - b.zr; return { foot: b.up ? mid + b.z0 - b.zr : Math.min(b.z0 * vx, top - 1), top, mid };
+}
 // Building with the shape the drawing uses: g = { z0, z1, top, rr, domeH, pyrH }.
 function building(b, g) {
   const rings = [b.outer, ...(b.holes || [])], out = walls(rings, g.z0, g.z1);
@@ -217,5 +224,5 @@ function stl(m) {
   return buf;
 }
 
-window.ATModel = { shell, cap, walls, dome, building, spire, ground, obj, dxf, stl, normal };
+window.ATModel = { levels, shell, cap, walls, dome, building, spire, ground, obj, dxf, stl, normal };
 })();

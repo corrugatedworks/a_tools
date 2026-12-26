@@ -265,6 +265,7 @@ export function buildingGroups(bs) {
     const k = [a, b].sort().join('+');
     return { 'merlon+wall': 0.05, 'wall+wall': 0.3, 'bld+part': 0.3, 'part+part': 0.3 }[k] ?? -1;
   };
+  const onTop = (a, b) => (a.up || b.up) && a.zr === b.zr;   // a building that starts on top of another one is one with it
   const K = bs.map(kind), box = bs.map(b => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; b.outer.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return [x0, y0, x1, y1]; });
   const up = bs.map((_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
   const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
@@ -276,7 +277,7 @@ export function buildingGroups(bs) {
   const seen = new Set();
   cells.forEach(list => {
     for (let p = 0; p < list.length; p++) for (let q = p + 1; q < list.length; q++) {
-      const i = list[p], j = list[q], t = tol(K[i], K[j]); if (t < 0) continue;
+      const i = list[p], j = list[q], t = tol(K[i], K[j]) < 0 && onTop(bs[i], bs[j]) ? 0.05 : tol(K[i], K[j]); if (t < 0) continue;
       const pk = i < j ? i * 1e6 + j : j * 1e6 + i; if (seen.has(pk)) continue; seen.add(pk);
       const A = box[i], B = box[j]; if (A[0] > B[2] + t || B[0] > A[2] + t || A[1] > B[3] + t || B[1] > A[3] + t) continue;
       if (root(i) !== root(j) && dist(bs[i], bs[j]) <= t) up[root(i)] = root(j);
