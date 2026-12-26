@@ -4,10 +4,10 @@ const m2 = a => Math.round(a).toLocaleString('en-US') + ' m²';
 let lang = 'intl';
 
 const TERMS = {
-  intl: { cov: 'Site coverage', far: 'FAR', hmax: 'Height limit', ex: 'FAR-exempt area', use: 'FAR used', gfa: 'Achievable floor area',
-          exHint: 'Some local rules do not count stairs, shafts or parking in the FAR. Type the extra area here, or leave 0 if unsure.' },
-  tr:   { cov: 'TAKS', far: 'KAKS (Emsal)', hmax: 'Hmax', ex: 'Emsal dışı alan', use: 'Emsal used', gfa: 'Emsal area + exempt',
-          exHint: 'Under the Planned Areas Zoning Regulation, areas excluded from emsal (stairs, lifts, shafts, parking, shelters…) are capped at 30% of the emsal area.' }
+  intl: { cov: 'Site coverage', far: 'FAR', hmax: 'Height limit', ex: 'FAR-exempt area', use: 'Share of the FAR used', gfa: 'Largest floor area',
+          exHint: 'Some local rules do not count stairs, shafts or parking in the FAR. Type the extra area here, or leave 0 if you are not sure.' },
+  tr:   { cov: 'TAKS', far: 'KAKS (Emsal)', hmax: 'Hmax', ex: 'Emsal dışı alan', use: 'Share of the emsal used', gfa: 'Largest floor area, with the area outside the emsal',
+          exHint: 'Under the Planned Areas Zoning Regulation, the areas that do not count in the emsal (stairs, lifts, shafts, parking, shelters and others) may be up to 30 % of the emsal area.' }
 };
 
 // The buildable area of the real parcel, kept while the parcel and setbacks stay the same.
@@ -61,27 +61,27 @@ function render() {
 
   const covLimited = r.covA < r.setbackA;
   const label = { far: t.far, height: t.hmax, setbacks: 'Setbacks' }[r.governs];
-  $('gov').textContent = label + ' governs';
+  $('gov').textContent = label;
   $('limits').innerHTML = [
-    [r.P ? 'Inside the setbacks' : 'Setback box', r.P ? m2(r.setbackA) : `${r.bw.toFixed(1)} × ${r.bd.toFixed(1)} m = ${m2(r.setbackA)}`, !covLimited],
-    [`${t.cov} ${v('cov')}`, `max footprint ${m2(r.covA)}`, covLimited],
+    ['Area inside the setbacks', r.P ? m2(r.setbackA) : `${r.bw.toFixed(1)} × ${r.bd.toFixed(1)} m = ${m2(r.setbackA)}`, !covLimited],
+    [`${t.cov} ${v('cov')}`, `footprint up to ${m2(r.covA)}`, covLimited],
     [`${t.far} ${v('far')}`, `${m2(r.farA)}${r.ex ? ' + ' + Math.round(r.ex * 100) + '% = ' + m2(r.totalAllowed) : ''}`, r.governs === 'far'],
-    [`${t.hmax} ${r.hmax || '–'} m`, isFinite(r.floorsByH) ? `max ${r.floorsByH} floors` : 'no limit', r.governs === 'height'],
-    ['Floors to use full ' + t.far, r.floorsNeeded ? r.floorsNeeded + ' floors' : '–', false],
-    ['Unused allowance', r.totalAllowed - r.gfa > 1 ? m2(r.totalAllowed - r.gfa) : 'none', false]
+    [`${t.hmax} ${r.hmax || '–'} m`, isFinite(r.floorsByH) ? `up to ${r.floorsByH} ${r.floorsByH === 1 ? 'floor' : 'floors'}` : 'no limit', r.governs === 'height'],
+    ['Floors needed to use all of the ' + t.far, r.floorsNeeded || '–', false],
+    ['Floor area that cannot be used', r.totalAllowed - r.gfa > 1 ? m2(r.totalAllowed - r.gfa) : 'none', false]
   ].map(([k, val, on]) => `<div><span>${k}${on ? ' <b class="bad">●</b>' : ''}</span><b>${val}</b></div>`).join('');
   if (r.governs === 'height' && r.floorsByH > 0)
-    $('limits').innerHTML += `<div><span>Footprint needed to use full ${t.far} within ${t.hmax}</span><b>${m2(r.totalAllowed / r.floorsByH)}</b></div>`;
+    $('limits').innerHTML += `<div><span>Footprint needed to use all of the ${t.far} within the ${t.hmax === 'Hmax' ? 'Hmax' : 'height limit'}</span><b>${m2(r.totalAllowed / r.floorsByH)}</b></div>`;
 
   // Floor table
   let rows = '', lvl = 0, total = 0;
   for (let i = 0; i < r.floors; i++) {
     const a = Math.min(r.foot, r.gfa - total);
     total += a;
-    rows = `<tr><td>${i === 0 ? 'Ground' : 'Floor ' + i}</td><td>+${lvl.toFixed(2)}</td><td>${m2(a)}</td></tr>` + rows;
+    rows = `<tr><td>${i === 0 ? 'Ground floor' : 'Floor ' + i}</td><td>+${lvl.toFixed(2)}</td><td>${m2(a)}</td></tr>` + rows;
     lvl += i === 0 ? r.gf : r.fh;
   }
-  $('floors').innerHTML = `<thead><tr><th>Storey</th><th>Level (m)</th><th>Area</th></tr></thead><tbody>${rows}</tbody>` +
+  $('floors').innerHTML = `<thead><tr><th>Floor</th><th>Level (m)</th><th>Area</th></tr></thead><tbody>${rows}</tbody>` +
     `<tfoot><tr><td>Total</td><td>${r.height.toFixed(1)} m</td><td>${m2(r.gfa)}</td></tr></tfoot>`;
 
   if (r.P) { drawParcelPlan(r); drawParcelAxo(r); } else { drawPlan(r); drawAxo(r); }
@@ -103,7 +103,7 @@ function drawPlan(r) {
   const X = x => ox + x * S, Y = y => oy + (r.D - y) * S;   // y = 0 at the street (bottom)
   const fx = r.ss + (r.bw - r.fw) / 2, fy = r.sf;
   let s = `<rect width="400" height="400" fill="#fff"/>`;
-  s += `<rect x="${X(0)}" y="${Y(r.D)}" width="${r.W * S}" height="${r.D * S}" fill="#f0eee8" stroke="#a09d95"/>`;
+  s += `<rect x="${X(0)}" y="${Y(r.D)}" width="${r.W * S}" height="${r.D * S}" fill="#fff" stroke="#1b1b19" stroke-width="1.2"/>`;
   s += `<rect x="${X(r.ss)}" y="${Y(r.sf + r.bd)}" width="${r.bw * S}" height="${r.bd * S}" fill="none" stroke="#8a8882" stroke-dasharray="5 4"/>`;
   s += `<rect x="${X(fx)}" y="${Y(fy + r.fd)}" width="${r.fw * S}" height="${r.fd * S}" fill="#c8553d" fill-opacity=".85"/>`;
   s += `<text x="${X(fx + r.fw / 2)}" y="${Y(fy + r.fd / 2) + 4}" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">${Math.round(r.foot)} m²</text>`;
@@ -139,7 +139,7 @@ function drawAxo(r) {
   const Q = (x, y, z) => { const p = P(x, y, z); return (p[0] + dx).toFixed(1) + ',' + (p[1] + dy).toFixed(1); };
   const poly = (pts, fill, stroke, extra = '') => `<polygon points="${pts.map(p => Q(...p)).join(' ')}" fill="${fill}" stroke="${stroke}" ${extra}/>`;
   let s = `<rect width="400" height="400" fill="#fff"/>`;
-  s += poly([[0, 0, 0], [r.W, 0, 0], [r.W, r.D, 0], [0, r.D, 0]], '#f0eee8', '#a09d95');
+  s += poly([[0, 0, 0], [r.W, 0, 0], [r.W, r.D, 0], [0, r.D, 0]], '#fff', '#1b1b19');
   s += poly([[r.ss, r.sf, 0], [r.ss + r.bw, r.sf, 0], [r.ss + r.bw, r.sf + r.bd, 0], [r.ss, r.sf + r.bd, 0]], 'none', '#8a8882', 'stroke-dasharray="4 3"');
   const x0 = r.ss + (r.bw - r.fw) / 2, y0 = r.sf, x1 = x0 + r.fw, y1 = y0 + r.fd, H = r.height;
   if (r.hmax > 0) {
@@ -168,7 +168,7 @@ const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], dir = b => DIRS[Math.
 function usePar(p, save = true) {
   PAR = p; if (save) ATools.setParcel(p);
   CTX = null; O = p ? ATParcel.middle(p) : null; poly = p ? ATParcel.local(p, O) : null; front = poly ? ATParcel.longest(poly) : 0;
-  if (p && !poly) { $('pNote').textContent = 'The file has no closed outline: draw the parcel on the map instead.'; }
+  if (p && !poly) { $('pNote').textContent = 'There is no closed outline in this file. Draw the parcel on the map instead.'; }
   else if (p) { $('pNote').textContent = `${p.name || 'Parcel'}: ${poly.length} corners, ${m2(Math.abs(ATParcel.area(poly)))}.`; if (save) { const s0 = ATools.getSite() || {}; ATools.setSite({ lat: O.lat, lng: O.lng, name: s0.name || p.name || 'Parcel' }); } }
   $('front').innerHTML = poly ? ATParcel.edges(poly).map(e => `<option value="${e.i}"${e.i === front ? ' selected' : ''}>Edge ${e.i + 1} · ${fmt1(e.len)} m · faces ${dir(e.bearing)}</option>`).join('') : '';
   $('ctxNote').textContent = 'The largest possible building is then shown on the real ground, with the buildings around it from OpenStreetMap.';
@@ -214,12 +214,12 @@ $('pDraw').onclick = () => {
   pmapInit();
   if (drawing) return finishDraw();
   drawing = true; draft = []; $('pmap').classList.add('drawing'); $('pDraw').textContent = 'Finish (or double-tap)'; pmap.doubleClickZoom.disable();
-  $('pNote').textContent = 'Tap each corner of the parcel in turn, then press Finish.'; showPar();
+  $('pNote').textContent = 'Tap the corners of the parcel one after the other, then press Finish.'; showPar();
 };
 // The ground and the buildings around (shared data layer and heights), centred on the parcel.
 $('ctxLoad').onclick = async () => {
   if (!O) return; const R = 120;
-  $('ctxLoad').disabled = true; $('ctxNote').innerHTML = '<span class="spinner"></span>Loading terrain and buildings…';
+  $('ctxLoad').disabled = true; $('ctxNote').innerHTML = '<span class="spinner"></span>The ground and the buildings are loading…';
   const [T, J, C] = await Promise.allSettled([ATTerrain.load(O, R, { n: 49 }), ATFabric.fetchMasses(O, R), ATData.context(O, R)]);
   const t = T.status === 'fulfilled' ? T.value : null, ground = t ? (x, y) => ATTerrain.at(t, x, y) : () => 0;
   let ms = [];
@@ -227,7 +227,7 @@ $('ctxLoad').onclick = async () => {
   const zs = poly.map(([x, y]) => ground(x, y)), zmin = Math.min(...zs), zmax = Math.max(...zs);
   CTX = { T: t, ms, ground, zmin, zmax, R };
   $('ctxNote').textContent = (t ? (zmax - zmin < 1 ? `The ground of the parcel is flat, at ${Math.round(zmin)}–${Math.round(zmax)} m. ` : `The ground of the parcel is at ${Math.round(zmin)}–${Math.round(zmax)} m and falls ${fmt1(zmax - zmin)} m across it. `) : 'The terrain could not be loaded, so the ground is flat. ')
-    + (J.status === 'fulfilled' ? `${ms.length} buildings around, existing buildings on the parcel left out.` : ATools.errorText(J.reason, 'buildings'));
+    + (J.status === 'fulfilled' ? `There are ${ms.length} buildings around it. The buildings that stand on the parcel today are left out.` : ATools.errorText(J.reason, 'buildings'));
   $('ctxLoad').disabled = false; render();
 };
 // Plan of the parcel: the plot, the setback line, the footprint, the street edge, edge lengths and the neighbours.
@@ -236,8 +236,8 @@ function drawParcelPlan(r) {
   const pad = 50, S = Math.min((400 - 2 * pad) / (x1 - x0 || 1), (400 - 2 * pad) / (y1 - y0 || 1)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const X = x => (200 + (x - cx) * S).toFixed(1), Y = y => (200 - (y - cy) * S).toFixed(1), ring = rg => 'M' + rg.map(p => X(p[0]) + ' ' + Y(p[1])).join('L') + 'Z';
   let s = `<rect width="400" height="400" fill="#fff"/>`;
-  if (CTX) s += `<path d="${CTX.ms.map(m => ring(m.outer)).join('')}" fill="#e7e4dc" stroke="#b9b5ab" stroke-width=".6"/>`;
-  s += `<path d="${ring(P)}" fill="#f0eee8" stroke="#a09d95" stroke-width="1"/>`;
+  if (CTX) s += `<path d="${CTX.ms.map(m => ring(m.outer)).join('')}" fill="#fff" stroke="#a5a5a2" stroke-width=".6"/>`;
+  s += `<path d="${ring(P)}" fill="#fff" stroke="#1b1b19" stroke-width="1.2"/>`;
   s += `<path d="${r.G.B.regions.map(g => ring(g.outer) + g.holes.map(ring).join('')).join('')}" fill="none" stroke="#8a8882" stroke-dasharray="5 4" fill-rule="evenodd"/>`;
   s += `<path d="${r.G.FP.regions.map(g => ring(g.outer) + g.holes.map(ring).join('')).join('')}" fill="#c8553d" fill-opacity=".85" fill-rule="evenodd"/>`;
   const E = ATParcel.edges(P);
@@ -280,7 +280,7 @@ let rT = 0; document.querySelectorAll('input:not([type=file])').forEach(i => i.a
 $('svgPlan').onclick = () => ATools.downloadSvg($('plan'), 'zoning-plan.svg');
 $('svgAxo').onclick = () => ATools.downloadSvg($('axo'), 'zoning-massing.svg');
 $('print').onclick = () => ATSheet.fromPage({ title: 'Zoning envelope', kicker: 'Zoning', name: 'zoning-sheet', statsRoot: document.querySelector('.zres'),
-  sources: 'Rules as entered. Check the plan notes and the local regulation before design. Made with a_tools.' });
+  sources: 'The rules are the ones typed in. Check the zoning certificate, the plan notes and the local regulation before you design. Made with a_tools.' });
 const s = ATools.getSite();
 if (s && s.lat > 35.8 && s.lat < 42.2 && s.lng > 25.6 && s.lng < 44.9) $('lang').children[1].click();
 render();
