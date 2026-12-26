@@ -18,6 +18,7 @@
 //                            Undo, notes and measuring; the Report page
 //   browser-site-controls.js Site Model, controls no other part uses: what to load, shaping the ground, mouse, section
 //   browser-site-cut.js      Site Model, the section along a drawn line, its .dxf; the old address of Site Section
+//   browser-site-mine.js     Site Model, your own building, drawn or sent by Zoning
 //   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
 //   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
 //                            sending a file
@@ -40,6 +41,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-explore.js')(browser);
   await require('./browser-site-controls.js')(browser);
   await require('./browser-site-cut.js')(browser);
+  await require('./browser-site-mine.js')(browser);
   await require('./browser-site-making.js')(browser);
   await require('./browser-site-start.js')(browser);
   await require('./browser-site-laser.js')(browser);
