@@ -38,6 +38,8 @@ html, body { font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 .h-pics { position: absolute; inset: 0 0 0 38%; }
 .h-pics img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity .35s; }
 .h-pics img.on { opacity: 1; }
+.h-pics img.model { transition-duration: 1.2s; }
+.h-place { position: absolute; right: 16px; bottom: 16px; z-index: 1; padding: 3px 8px; border-radius: 6px; background: var(--stage); color: var(--ink); font-size: 12px; opacity: .75; }
 .h-pics img.plan { mix-blend-mode: multiply; }   /* black lines on white: the white goes into the ground */
 .h-intro { position: absolute; z-index: 2; left: 40px; top: 50%; transform: translateY(-50%); width: 360px; }
 .h-intro h2 { font-size: 44px; font-weight: 750; letter-spacing: -.025em; }

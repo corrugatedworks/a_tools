@@ -2,7 +2,7 @@
 // <tool>.jpg for each tool, and site-<output>.webp for the block of the Site Model (light, -dark, and -small for the buttons).
 // Run: cd tests && node hub-images.js [name ...]   (no names: all of them). Needs the network; takes a few minutes.
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
-const ROOT = path.join(__dirname, '..'), OUT = path.join(ROOT, 'assets', 'hub');
+const ROOT = path.join(__dirname, '..'), OUT = process.env.HUB_OUT || path.join(ROOT, 'assets', 'hub');
 // The pages are served over http by a small server here (the Site Model is an ES module, which file:// does not load).
 const http = require('http'), TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
 let BASE = '';
@@ -12,6 +12,7 @@ function serve() {
   return new Promise(res => srv.listen(0, '127.0.0.1', () => { BASE = `http://127.0.0.1:${srv.address().port}/`; res(srv); }));
 }
 const KADIKOY = { lat: 40.9875, lng: 29.0263, name: 'Kadıköy, İstanbul' }, BARCELONA = { lat: 41.3917, lng: 2.1649, name: 'Barcelona' }, HALLSTATT = { lat: 47.5622, lng: 13.6493, name: 'Hallstatt' };
+const SHOWN = 'mont-saint-michel@500,naarden@1000,sultanahmet@500,verdon@1000,giza@1000';
 const HIDE = '.results, .view-tools, .compass, .view-hint, .tm-scale, .maplegend, .map-legend, .leaflet-control-container, .ss-bar, .umbar, .isobar { display: none !important; }';
 
 async function open(browser, file, site, opts = {}) {
@@ -47,7 +48,7 @@ async function cutTool(b, name) {
 }
 // The object in a view of the Site Model with a little of its ground around it, 1280 × 1000 px, and the small one: a part
 // from the middle, so that the buildings can be told apart at 76 px.
-async function cutObject(b, png, name, part = 0.27) {
+async function cutObject(b, png, name, part = 0.27, small = true) {
   const p = await b.newPage();
   const out = await p.evaluate(async ([src, small]) => { const im = new Image(); im.src = src; await im.decode(); const L = 40, T = 60, w = im.naturalWidth - 50, h = im.naturalHeight - 70, a = document.createElement('canvas'); a.width = w; a.height = h;
     const g = a.getContext('2d', { willReadFrequently: true }); g.drawImage(im, -L, -T); const d = g.getImageData(0, 0, w, h).data, at = (x, y) => (y * w + x) * 4, bg = [0, 1, 2].map(i => d[at(w - 30, h - 20) + i]); let x0 = w, y0 = h, x1 = 0, y1 = 0;
@@ -55,7 +56,7 @@ async function cutObject(b, png, name, part = 0.27) {
     const M = 40, bw = x1 - x0 + 2 * M, bh = y1 - y0 + 2 * M, W = Math.max(bw, bh * 1.28), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     return [[1280, 1000, 1, 0, 0], [192, 150, small, 0.02, -0.03]].map(([cw, ch, part, ox, oy]) => { const V = W * part, X = cx + ox * W, Y = cy + oy * W, c = document.createElement('canvas'), k = cw / V, q = c.getContext('2d'); c.width = cw; c.height = ch; q.fillStyle = `rgb(${bg})`; q.fillRect(0, 0, cw, ch); q.imageSmoothingQuality = 'high';
       q.drawImage(a, x0 - M, y0 - M, bw, bh, cw / 2 - (X - x0 + M) * k, ch / 2 - (Y - y0 + M) * k, bw * k, bh * k); return c.toDataURL('image/webp', 0.8).split(',')[1]; }); }, ['data:image/png;base64,' + png.toString('base64'), part]);
-  ['', '-small'].forEach((s, i) => { const f = path.join(OUT, name + s + '.webp'); fs.writeFileSync(f, Buffer.from(out[i], 'base64')); console.log('  saved', path.basename(f), (fs.statSync(f).size / 1024).toFixed(0) + ' kB'); }); await p.close();
+  (small ? ['', '-small'] : ['']).forEach((s, i) => { const f = path.join(OUT, name + s + '.webp'); fs.writeFileSync(f, Buffer.from(out[i], 'base64')); console.log('  saved', path.basename(f), (fs.statSync(f).size / 1024).toFixed(0) + ' kB'); }); await p.close();
 }
 
 // The plan sheet of the Site Model without its frame and names, 1280 × 1000 px on white, and a part of it for the small one.
@@ -74,7 +75,7 @@ async function siteModel(b, place, size, dark) {
   await until(p, () => window.TM && TM.M && !document.getElementById('build').disabled);
   await p.addStyleTag({ content: '#top, #jobs, #shut, #cube, #stage > *:not(canvas.gl), #stage > *:not(canvas.gl) * { visibility: hidden !important; }' });
   await p.evaluate(() => { document.getElementById('app').classList.add('shut'); dispatchEvent(new Event('resize')); TM.setView('persp'); });
-  return { p, ev: (f, a) => p.evaluate(f, a), keep: async (name, wait = 1500, part) => { await p.waitForTimeout(wait); await until(p, () => !document.querySelector('dialog[open]')); await p.waitForTimeout(1200); await cutObject(b, await p.screenshot(), 'site-' + name + (dark ? '-dark' : ''), part); } };
+  return { p, ev: (f, a) => p.evaluate(f, a), keep: async (name, wait = 1500, part, small) => { await p.waitForTimeout(wait); await until(p, () => !document.querySelector('dialog[open]')); await p.waitForTimeout(1200); await cutObject(b, await p.screenshot(), 'site-' + name + (dark ? '-dark' : ''), part, small); } };
 }
 
 const JOBS = {
@@ -109,6 +110,20 @@ const JOBS = {
       await p.waitForTimeout(3000); await until(p, () => !document.querySelector('dialog[open]') && /\d+\s*plates/.test(document.getElementById('lInfo').textContent) && !/…/.test(document.getElementById('lInfo').textContent));
       await keep('laser', 2000);
       await p.context().close();
+    }
+  },
+  // The other places whose models take turns with Barcelona on the hub (assets/hub.js): places of the first visit of the
+  // Site Model, each at the size that shows it best. PLACES=id@size,… tries others.
+  async places(b) {
+    const { PLACES } = await import(require('url').pathToFileURL(path.join(ROOT, 'tools', 'terrain-model', 'app', 'places.js')).href);
+    for (const [id, size] of (process.env.PLACES || SHOWN).split(',').map(t => t.split('@'))) {
+      const q = PLACES.find(x => x.id === id);
+      for (const dark of process.env.LIGHT ? [false] : [false, true]) {
+        try {
+          const { p, ev, keep } = await siteModel(b, { lat: q.lat, lng: q.lng, name: q.name }, +size, dark);
+          await ev(() => document.querySelector('#style [data-v=atlas]').click()); await keep('model-' + id, 2500, undefined, false); await p.context().close();
+        } catch (e) { console.log('  failed:', id, e.message.split('\n')[0]); }
+      }
     }
   },
   async plan(b) { const { p, ev } = await siteModel(b, BARCELONA, 500, false); await ev(() => document.querySelector('#style [data-v=atlas]').click()); await cutPlan(b, await ev(() => TM.planSvg())); await p.context().close(); },
@@ -161,7 +176,7 @@ const JOBS = {
   for (const [k, job] of Object.entries(JOBS)) {
     if (want.length && !want.includes(k)) continue;
     console.log(k); const t0 = Date.now();
-    try { await job(b); if (!['site', 'plan', 'maps'].includes(k)) await cutTool(b, k); } catch (e) { console.log('  failed:', e.message.split('\n')[0]); }
+    try { await job(b); if (!['site', 'places', 'plan', 'maps'].includes(k)) await cutTool(b, k); } catch (e) { console.log('  failed:', e.message.split('\n')[0]); }
     console.log('  ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s');
   }
   await b.close(); srv.close();
