@@ -27,12 +27,13 @@ function classify(t) {
 }
 // What a landmark is, in plain words. A church with a garden or a famous one is a church first.
 const FAITH = { muslim: 'mosque', christian: 'church', jewish: 'synagogue', buddhist: 'Buddhist temple', hindu: 'Hindu temple', sikh: 'gurdwara', shinto: 'shrine' };
-const KIND = { townhall: 'town hall', arts_centre: 'arts centre', concert_hall: 'concert hall', attraction: 'sight', wayside_shrine: 'shrine', building: '', yes: '', no: '' };
+const KIND = { townhall: 'town hall', arts_centre: 'arts centre', concert_hall: 'concert hall', attraction: 'sight', wayside_shrine: 'shrine', building: '', heritage: '', architecture: '', yes: '', no: '' };
+const PLAIN = /^(yes|office|apartments|residential|house|commercial|retail|public|civic)$/;   // says nothing about a landmark
 function kindOf(t, square) {
   const word = v => (v in KIND ? KIND[v] : String(v || '').replace(/_/g, ' ')), b = t.building || '';
   const own = t.amenity === 'place_of_worship' ? (/^(mosque|church|chapel|cathedral|synagogue|temple|shrine|monastery)$/.test(b) ? b : FAITH[t.religion] || 'place of worship') : '';
   const civic = /^(townhall|theatre|arts_centre|library|university|courthouse|concert_hall)$/.test(t.amenity || '') ? word(t.amenity) : '', see = /^(museum|gallery|viewpoint)$/.test(t.tourism || '') ? t.tourism : '';
-  const what = own || word(t.historic) || civic || see || (t.tourism === 'artwork' ? word(t.artwork_type) : '') || word(t.man_made) || (square ? 'square' : '') || word(t.leisure) || word(t.tourism) || word(t.amenity) || word(b) || 'building';
+  const what = own || word(t.historic) || civic || see || (t.tourism === 'artwork' ? word(t.artwork_type) : '') || word(t.man_made) || (square ? 'square' : '') || word(t.leisure) || word(t.tourism) || word(t.amenity) || (PLAIN.test(b) ? '' : word(b)) || 'building';
   return t.historic && t.historic !== 'no' ? 'historic ' + what : t.heritage ? 'listed ' + what : what;
 }
 const POI_COM = t => t.shop || /^(restaurant|cafe|bar|fast_food|bank|pharmacy|pub)$/.test(t.amenity || '') || t.office;

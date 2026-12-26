@@ -1,9 +1,9 @@
-// Browser checks: every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, Walkability, shared layout, Climate. The list of parts is in browser.js.
+// Browser checks: every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, shared layout, Climate. The list of parts is in browser.js.
 const { F, json, kx0, ky0, lat0, LEAF, lng0, ok, page, path, ROOT, runBtn } = require('./browser-shared.js');
 
 module.exports = async browser => {
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
-  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'walkability', 'site-sheet', 'precedents', 'site-section', 'urban-map']) {
+  for (const t of ['index.html', 'sun-study', 'climate', 'zoning', 'site-sheet', 'precedents', 'site-section', 'urban-map']) {
     const p = await page(browser, t.endsWith('.html') ? t : `tools/${t}/index.html`);
     for (const id of ['load', 'run']) if (await p.$(`#${id}:not([disabled])`)) { await runBtn(p, id).catch(e => p.errs.push('run: ' + e.message)); break; }
     ok(!p.errs.length, `${t} opens and runs without errors ${p.errs.length ? JSON.stringify(p.errs.slice(0, 2)) : ''}`);
@@ -163,29 +163,6 @@ module.exports = async browser => {
     const z = await p.evaluate(() => ({ area: $('plotA').textContent, foot: $('rFoot').textContent, gfa: $('rGFA').textContent, floors: $('rFloors').textContent, edges: $('front').options.length, shared: !!ATools.getParcel(), plan: document.querySelectorAll('#plan path').length, axo: /c8553d|rgb\(2/.test($('axo').innerHTML) }));
     ok(z.area === '1,452 m²' && z.foot === '581 m²' && z.gfa === '2,903 m²' && z.floors === '5' && z.edges === 5 && z.shared && z.plan >= 3 && z.axo && !p.errs.length, `Zoning: a TKGM-style parcel file gives its own area, footprint, floor area and 5 floors, in plan and 3D, and is shared ${JSON.stringify(z)}`);
     await p.context().close();
-  }
-
-  // 1h. Walkability on stand-in data: ways with geometry but no node ids (OpenFreeMap, Overture) still make a network.
-  {
-    const mLat = ky0, mLng = kx0, g = (x, y) => ({ lat: lat0 + y / mLat, lon: lng0 + x / mLng }), els = [];
-    for (let k = -6; k <= 6; k++) { els.push({ type: 'way', id: 7000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(x => g(x, k * 100)) }); els.push({ type: 'way', id: 8000 + k, tags: { highway: 'residential' }, geometry: [-600, -300, 0, 300, 600].map(y => g(k * 100, y)) }); }
-    [[50, 50, { amenity: 'cafe' }], [-120, 80, { shop: 'supermarket' }], [200, -150, { amenity: 'school' }], [-250, -60, { amenity: 'pharmacy' }], [30, -220, { highway: 'bus_stop' }], [400, 300, { leisure: 'park' }]].forEach(([x, y, t], i) => els.push({ type: 'node', id: 9000 + i, ...g(x, y), lat: g(x, y).lat, lon: g(x, y).lon, tags: t }));
-    const p = await page(browser, 'tools/walkability/index.html', { osm: { elements: els } });
-    await runBtn(p, 'load');
-    const w = await p.evaluate(() => ({ st: document.getElementById('status').textContent, score: document.getElementById('score').textContent }));
-    ok(/street segments/.test(w.st) && w.score === '6/6' && !p.errs.length, `Walkability: streets without node ids (stand-in sources) still form a network that reaches all six needs (${w.st} · ${w.score})`);
-    await p.context().close();
-    // Stand-in streets lose the shared point at a T-junction and are cut at tile edges: the side street ends 2 m off the
-    // main road (not on a point of it) and is cut in two, 0.7 m apart; the café on it is still reached.
-    const t = [{ type: 'way', id: 1, tags: { highway: 'primary' }, geometry: [[-600, 0], [0, 0], [600, 0]].map(([x, y]) => g(x, y)) },
-      { type: 'way', id: 2, tags: { highway: 'residential' }, geometry: [[300, 2], [300, 200]].map(([x, y]) => g(x, y)) },
-      { type: 'way', id: 3, tags: { highway: 'residential' }, geometry: [[300.5, 200.5], [300, 400]].map(([x, y]) => g(x, y)) },
-      { type: 'node', id: 4, lat: g(300, 390).lat, lon: g(300, 390).lon, tags: { amenity: 'cafe' } }];
-    const p2 = await page(browser, 'tools/walkability/index.html', { osm: { elements: t } });
-    await runBtn(p2, 'load');
-    const food = await p2.evaluate(() => [...document.querySelectorAll('#cats .cat')].find(c => /Food/.test(c.textContent)).textContent);
-    ok(!/none/.test(food) && /min/.test(food) && !p2.errs.length, `Walkability: a T-junction without a shared point and a street cut at a tile edge still connect (${food.replace(/\s+/g, ' ').trim()})`);
-    await p2.context().close();
   }
 
   // 1i. The tool panel widens by dragging its edge, between 300 px and half the window, and remembers its width.

@@ -7,7 +7,7 @@ const STOPN = { bus: 'Bus stops', dolmus: 'Dolmuş stops', tram: 'Tram stops', m
 const WAYS = [['Motorway, trunk, primary', 'major', 1.6, /^(motorway|trunk|primary)/], ['Secondary', 'secondary', 1.3, /^secondary/], ['Tertiary', 'tertiary', 1.1, /^tertiary/], ['Local streets', 'local', 0.9, /^(residential|unclassified|living_street|service|track)$/],
   ['Pedestrian streets', 'ped', 0.9, /^pedestrian$/], ['Footpaths, steps', 'foot', 0.3, /^(footway|path|steps)$/], ['Cycleways', 'cycle', 0.4, /^cycleway$/]];
 const railOf = k => (k === 'subway' ? 'metro' : /tram|light_rail/.test(k) ? 'tram' : 'rail');
-const nice2 = v => { const k = 10 ** Math.max(0, Math.floor(Math.log10(v || 1)) - 1); return Math.round(v / k) * k; };   // two figures: an estimate
+const nice2 = v => { const k = 10 ** (Math.floor(Math.log10(v || 1)) - 1); return +(Math.round(v / k) * k).toPrecision(12); };   // two figures: an estimate
 
 function numbers(D, pop) {
   const B = D.buildings.filter(b => b.in), sum = (l, f) => l.reduce((s, x) => s + f(x), 0), N = { n: B.length, foot: sum(B, b => b.area), gfa: sum(B, b => b.area * (b.fl || 0)), est: B.filter(b => b.flEst).length, noFl: B.filter(b => b.fl == null).length };
@@ -43,11 +43,13 @@ function numbers(D, pop) {
   return N;
 }
 
+const isOld = t => !!t.heritage || (!!t.historic && t.historic !== 'no');
 // Buildings far from a stop or a green space are marked only where some are near: else a sentence is enough.
 const someFar = v => v != null && v > 0 && v < 0.9995;
 // The rows and the sentences of one sheet, for its legend and for the panel. A row: { sw: its sign, label, val }.
 const pct = v => (v > 0 && v < 0.005 ? 'under 1 %' : Math.round(100 * v) + ' %'), ha = v => fmt(v / 1e4, v < 1e5 ? 2 : 1) + ' ha', box = key => ({ box: key });
 function rowsOf(kind) {
+  if (kind === 'walk') return walkRows();
   const D = data, N = D.N, out = [], notes = [], put = (head, unit, rows) => rows.length && out.push({ head, unit, rows });
   const people = N.people ? `About ${fmt(N.people)} people live in the area (GHS-POP, 2025).` : '';
   if (kind === 'landuse') {
@@ -67,7 +69,7 @@ function rowsOf(kind) {
     notes.push(`Green spaces cover ${fmt(100 * N.green / N.land, 1)} % of the land.`, N.people && N.publicGreen ? `There are about ${fmt(nice2(N.publicGreen / N.people), N.publicGreen / N.people < 10 ? 1 : 0)} m² of public green space per resident.` : '', N.toGreen != null ? `${pct(N.toGreen)} of the floor area is within ${TO_GREEN} m of a public green space of 0.5 ha or more, in a straight line.` : '');
   } else if (kind === 'landmarks') {
     put('Landmarks', '', D.marks.map((m, i) => ({ sw: { mark: i + 1, listed: m.listed }, label: m.name, val: m.kind[0].toUpperCase() + m.kind.slice(1), wd: m.wd })));
-    put('Buildings', '', [{ sw: box('heritage'), label: 'Historic or listed building' }]);
+    if (D.buildings.some(b => b.in && isOld(b.t))) put('Buildings', '', [{ sw: box('heritage'), label: 'Historic or listed building' }]);
     notes.push(D.marks.length ? D.marks.some(m => m.listed) && 'A filled circle is a listed building or place.' : 'No named historic places, monuments, attractions or civic buildings are mapped here.');
   } else if (kind === 'density') {
     put('Height', 'buildings · footprint', [...N.floors.map(r => ({ sw: box(r.k), label: r.n, val: `${fmt(r.c)} · ${pct(r.a / N.foot)}` })), ...(N.est && N.est < N.n ? [{ sw: { edge: 1 }, label: 'Floors estimated, grey edge', val: fmt(N.est) }] : [])]);

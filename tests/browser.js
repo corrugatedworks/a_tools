@@ -2,10 +2,11 @@
 // Needs Playwright with Chromium, plus leaflet and earcut from npm (see tests/package.json).
 // One file per topic, run in this order:
 //   browser-shared.js        the mocked network, page() and runBtn(), ok() and the count of failures
-//   browser-tools.js         every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, Walkability,
-//                            shared layout, Climate
+//   browser-tools.js         every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, shared
+//                            layout, Climate
 //   browser-place.js         what the tools share: the place, the area, the link, a phone; estimated uses
 //   browser-drawings.js      Site Section, Urban Analysis
+//   browser-walk.js          Urban Analysis, the Walking sheet
 //   browser-site-model.js    Site Model: build, layout, your files, laser, the downloads
 //   browser-site-exports.js  the same page: NURBS, the 3D files read back, 3D print, maps, results card, imagery
 //   browser-site-view.js     the same page: mouse, view cube, place names, land cover, sun and wind, project file,
@@ -31,6 +32,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-tools.js')(browser);
   await require('./browser-place.js')(browser);
   await require('./browser-drawings.js')(browser);
+  await require('./browser-walk.js')(browser);
   const site = await require('./browser-site-model.js')(browser);
   await require('./browser-site-exports.js')(site);
   await require('./browser-site-view.js')(site);

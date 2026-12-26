@@ -1,105 +1,15 @@
 <!doctype html>
-<html lang="en" data-themes>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://cdn.jsdelivr.net https://gc.zgo.at; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Walkability · a_tools</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-<link rel="stylesheet" href="../../assets/atools.css">
-<style>
-  .cats { display: grid; gap: 6px; }
-  .cat { display: grid; grid-template-columns: 14px 1fr auto auto auto; gap: 8px; align-items: center; font-size: 12.5px;
-    padding: 7px 10px; background: var(--surface-2); border-radius: var(--radius-sm); }
-  .cat i { width: 10px; height: 10px; border-radius: 50%; }
-  .cat b { font-variant-numeric: tabular-nums; min-width: 22px; text-align: right; }
-  .cat .near { color: var(--muted); font-size: 11.5px; min-width: 48px; text-align: right; }
-  .cat.head { background: none; color: var(--muted); font-size: 11px; padding: 0 10px; }
-  .score { display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--on-ink); border-radius: var(--radius-sm); padding: 12px; }
-  .score b { font-size: 30px; font-weight: 700; line-height: 1; }
-  .score span { font-size: 12px; color: var(--on-ink-2); }
-  .maplegend { position: absolute; left: 12px; bottom: 26px; z-index: 500; background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--radius-sm); padding: 8px 10px; font-size: 12px; display: grid; gap: 4px; }
-  .maplegend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: 2px; }
-</style>
+<meta http-equiv="refresh" content="0; url=../urban-map/index.html#walk">
+<link rel="canonical" href="../urban-map/index.html#walk">
+<script src="../../assets/redirect.js"></script>
 </head>
-<body>
-<header class="topbar">
-  <a class="brand" href="../../index.html"><span class="brand-mark"></span>a_tools</a>
-  <span class="crumb">/ <b>Walkability</b></span>
-  <span class="spacer"></span>
-  <span class="site-pill" id="sitePill" hidden></span>
-</header>
-
-<main class="tool">
-  <aside class="panel staged">
-    <div class="panel-body">
-      <h1>Walkability</h1>
-      <p class="lead">This tool shows how far people can walk from the site in 5, 10 and 15 minutes, and which daily needs they can reach.</p>
-      <div class="group noprint" id="gSite">
-        <p class="group-title"><span class="step">1</span>Site</p>
-        <div class="row">
-          <input id="q" type="text" placeholder="Search a place">
-          <button id="go" class="btn" style="flex:0 0 auto">Go</button>
-        </div>
-        <p class="hint">You can also choose the place on the map.</p>
-      </div>
-      <div class="group noprint" id="gWalker">
-        <p class="group-title"><span class="step">2</span>Walker</p>
-        <div class="seg" id="speed">
-          <button data-v="3.6">Slow · 3.6 km/h</button><button data-v="4.8" class="on">Average · 4.8</button><button data-v="6">Brisk · 6</button>
-        </div>
-      </div>
-    </div>
-    <div class="action-bar">
-      <p class="hint" id="status" aria-live="polite"></p>
-      <button id="load" class="btn primary main">Analyse walkability<span class="action-sum" id="loadSum">4.8 km/h</span></button>
-    </div>
-  </aside>
-
-  <div class="canvas map">
-    <div id="map" class="fill"></div>
-    <div class="maplegend">
-      <span><i style="background:#2f8a5d"></i>0–5 min</span>
-      <span><i style="background:#e0a23a"></i>5–10 min</span>
-      <span><i style="background:#c8553d"></i>10–15 min</span>
-    </div>
-    <section class="results" id="results" hidden>
-      <div class="rc-head">
-        <div class="rc-top"><b id="rcTitle">Walkability</b><span class="rc-meta" id="rcMeta"></span></div>
-        <div class="rc-tabs"><button data-tab="reach">Within reach</button><button data-tab="network">Network</button><button data-tab="export">Export</button></div>
-      </div>
-      <div class="rc-body">
-        <div class="rc-pane" data-tab="reach">
-          <div class="score" style="margin-top:12px"><b id="score">–</b><div><div id="scoreT" style="font-weight:600">Not analysed yet</div><span>of the daily needs are within a 15-minute walk</span></div></div>
-          <div class="cats" id="cats" style="margin-top:12px"></div>
-          <p class="hint">The table shows how many are within 5 and 10 minutes, and the walk to the nearest one.</p>
-        </div>
-        <div class="rc-pane" data-tab="network">
-          <div class="stats" style="margin-top:12px">
-            <div class="stat"><b id="sLen">–</b><span>Walkable streets in 15 min</span></div>
-            <div class="stat"><b id="sReach">–</b><span>Furthest point reached</span></div>
-            <div class="stat"><b id="sPop5">–</b><span>People within 5 min</span></div>
-            <div class="stat"><b id="sPop15">–</b><span>People within 15 min</span></div>
-          </div>
-        </div>
-        <div class="rc-pane" data-tab="export">
-          <button id="print" class="btn block" style="margin-top:12px">Sheet · PDF</button>
-          <p class="note">Walking times follow the streets and paths in OpenStreetMap. Slopes, stairs and waiting at crossings are not included.</p>
-        </div>
-      </div>
-    </section>
-  </div>
-</main>
-
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-<script src="../../assets/atools.js"></script>
-<script src="../../assets/lib/place.js"></script>
-<script src="../../assets/lib/sheet.js"></script>
-<script src="../../assets/lib/utm.js"></script>
-<script src="../../assets/lib/ghsl.js"></script>
-<script src="tool.js"></script>
+<body style="font: 15px system-ui, sans-serif; padding: 40px">
+<p>Walkability is now part of <a href="../urban-map/index.html#walk">Urban Analysis</a>.</p>
 </body>
 </html>

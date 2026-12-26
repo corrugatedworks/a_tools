@@ -97,8 +97,8 @@
         <div class="what">Every building in the Netherlands with its real roof shape (LoD 2.2), from the national building register and lidar. Used only for sites in the Netherlands, up to 1 km squares.</div>
         <div class="where"><b>Read from</b> api.3dbag.nl.<div class="tools"><span>Site Model</span></div></div></div>
       <div class="item"><h3><a href="https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php" target="_blank" rel="noopener">GHSL · GHS-POP</a><span class="lic">CC BY 4.0 · EC JRC</span></h3>
-        <div class="what">How many people live in every 90 m square (2025 estimate), so Walkability can say how many people live within a 5, 10 and 15 minute walk, and the Site Model report how many live in and around the site.</div>
-        <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Site Model</span><span>Walkability</span></div></div></div>
+        <div class="what">How many people live in every 90 m square (2025 estimate), so the Urban Analysis can say how many people live in the area and within a 5, 10 and 15 minute walk, and the Site Model report how many live in and around the site.</div>
+        <div class="where"><b>Read from</b> the JRC's cloud-optimised GeoTIFF, only the squares around your site.<div class="tools"><span>Site Model</span><span>Urban Analysis</span></div></div></div>
       <div class="item"><h3><a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a><span class="lic">CC0</span></h3>
         <div class="what">Heights of towers, minarets, churches and other landmarks, and which buildings are listed monuments.</div>
         <div class="where"><b>Read from</b> www.wikidata.org: the items that the map names in its wikidata tags, and the items near the site (its geosearch; query.wikidata.org as a second way to list them). The details of each item come from the same API.<div class="tools"><span>every tool that draws buildings</span></div></div></div>
@@ -111,16 +111,16 @@
     <div class="src">
       <div class="item"><h3><a href="https://mapterhorn.com" target="_blank" rel="noopener">Mapterhorn</a><span class="lic">open, per source</span></h3>
         <div class="what">Ground levels as map tiles: the Copernicus 30 m model worldwide, and finer national models where countries publish them.</div>
-        <div class="where"><b>Read from</b> tiles.mapterhorn.com.<div class="tools"><span>Site Model</span><span>Site Section</span><span>Zoning</span></div></div></div>
+        <div class="where"><b>Read from</b> tiles.mapterhorn.com.<div class="tools"><span>Site Model</span><span>Urban Analysis</span><span>Site Section</span><span>Zoning</span></div></div></div>
       <div class="item"><h3><a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a><span class="lic">open, per source (Mapzen)</span></h3>
         <div class="what">The same kind of ground model, used when Mapterhorn does not answer.</div>
         <div class="where"><b>Read from</b> Amazon S3 (elevation-tiles-prod).<div class="tools"><span>as a stand-in</span></div></div></div>
       <div class="item"><h3>GEM-15 bare-ground model (Google)<span class="lic">CC BY 4.0</span></h3>
         <div class="what">Ground levels at 15 m with roofs and trees taken off, for the <i>Bare ground</i> choice. An elevation model, not imagery.</div>
-        <div class="where"><b>Read from</b> the public climate-and-sustainability bucket on Google Cloud Storage.<div class="tools"><span>Site Model</span></div></div></div>
+        <div class="where"><b>Read from</b> the public climate-and-sustainability bucket on Google Cloud Storage.<div class="tools"><span>Site Model</span><span>Urban Analysis</span></div></div></div>
       <div class="item"><h3><a href="https://zenodo.org/records/14900180" target="_blank" rel="noopener">GEDTM30</a> (OpenGeoHub)<span class="lic">CC BY 4.0</span></h3>
         <div class="what">A 30 m bare-ground model of the world, used for <i>Bare ground</i> where GEM-15 has no data.</div>
-        <div class="where"><b>Read from</b> s3.opengeohub.org.<div class="tools"><span>Site Model</span></div></div></div>
+        <div class="where"><b>Read from</b> s3.opengeohub.org.<div class="tools"><span>Site Model</span><span>Urban Analysis</span></div></div></div>
       <div class="item"><h3><a href="https://open-meteo.com/en/docs/elevation-api" target="_blank" rel="noopener">Open-Meteo elevation</a><span class="lic">CC BY 4.0</span></h3>
         <div class="what">Copernicus 90 m ground levels for single points, the last fallback for a section.</div>
         <div class="where"><b>Read from</b> api.open-meteo.com.<div class="tools"><span>Site Section</span></div></div></div>

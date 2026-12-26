@@ -93,10 +93,10 @@ const JOBS = {
     await shot(card, 'climate'); await p.context().close();
   },
   async walk(b) {
-    const p = await open(b, 'tools/walkability/index.html', KADIKOY);
-    await p.click('#load'); await until(p, () => /analysed/.test(document.getElementById('status').textContent) && !document.getElementById('load').disabled);
-    await p.addStyleTag({ content: HIDE }); await p.waitForTimeout(1500);
-    await shot(p.locator('#map'), 'walk'); await p.context().close();
+    const p = await open(b, 'tools/urban-map/index.html#walk', KADIKOY);
+    await p.click('#run'); await until(p, () => tab === 'walk' && document.getElementById('atBusy').hidden);
+    await p.evaluate(() => { const v = walkBox(); document.querySelector('.um-page').innerHTML = `<svg viewBox="${v.x} ${v.y} ${v.w} ${v.h}">${mapLayer('walk', v, walkScale(), 'hub-')}</svg>`; });
+    await shot(p.locator('.um-page svg'), 'walk'); await p.context().close();
   },
   // The block of the Site Model: one place and the things made from it, in light and dark; the map is of a place with slopes.
   async site(b) {

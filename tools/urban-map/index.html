@@ -25,7 +25,7 @@
 
     <div class="panel-body" data-show="area">
       <h1>Urban Analysis</h1>
-      <p class="lead">This tool draws maps of land use, transport, open space, landmarks, density and figure-ground for the area you choose. You can print each map to scale or save it as a drawing.</p>
+      <p class="lead">This tool draws maps of land use, transport, open space, landmarks, density, figure-ground and walking distances for the area you choose. You can print each map to scale or save it as a drawing.</p>
       <div class="group" id="gPlace">
         <div class="um-line"><span class="label">Place</span><button type="button" class="um-link" id="change">Change</button></div>
         <b class="um-place" id="placeNow"></b>
@@ -50,11 +50,21 @@
       <h1 id="rcTitle"></h1>
       <p class="lead" id="rcMeta"></p>
       <div class="note" id="osmNote" hidden></div>
+      <div class="group" id="walkGroup" hidden>
+        <div class="seg" id="walkBy"><button type="button" data-v="time" class="on">Minutes</button><button type="button" data-v="tr">Türkiye planning rule</button></div>
+        <div id="walkTime">
+          <p class="label" style="margin:14px 0 6px">Walking speed</p>
+          <div class="seg" id="speed"><button type="button" data-v="3.6">Slow · 3.6 km/h</button><button type="button" data-v="4.8" class="on">Average · 4.8</button><button type="button" data-v="6">Brisk · 6</button></div>
+          <div class="switches" style="margin:12px 0 0"><label class="switch"><input type="checkbox" id="slope" checked>Count the slope</label></div>
+        </div>
+      </div>
       <div class="group" id="cntGroup"><div id="cnt"></div></div>
       <div class="group" id="gSheet">
+        <div id="scaleGroup">
         <div class="um-line"><span class="label">Scale</span><label class="um-num">1:<input id="scaleOwn" type="number" min="100" max="200000" step="1" aria-label="Any scale"></label></div>
         <div class="seg" id="scale"></div>
         <p class="note" id="scaleBad" hidden></p>
+        </div>
         <p class="label" style="margin:14px 0 6px">Paper</p>
         <div id="paper"></div>
         <p class="label" style="margin:14px 0 6px">Style</p>
@@ -93,6 +103,7 @@
       <button type="button" data-t="landmarks" disabled>Landmarks</button>
       <button type="button" data-t="density" disabled>Density</button>
       <button type="button" data-t="figure" disabled>Figure-ground</button>
+      <button type="button" data-t="walk" disabled>Walking</button>
       <button type="button" data-t="atlas" disabled>Atlas</button>
     </div></nav>
     <div id="map"></div>
@@ -105,11 +116,14 @@
 <script src="../../assets/lib/utm.js"></script>
 <script src="../../assets/lib/fabric.js"></script>
 <script src="../../assets/lib/ghsl.js"></script>
+<script src="../../assets/lib/cog.js"></script>
+<script src="../../assets/lib/terrain.js"></script>
 <script src="../../assets/lib/sheet.js"></script>
 <script src="base.js"></script>
 <script src="area.js"></script>
 <script src="data.js"></script>
 <script src="numbers.js"></script>
+<script src="walk.js"></script>
 <script src="draw.js"></script>
 <script src="tool.js"></script>
 </body>

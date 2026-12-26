@@ -1,14 +1,14 @@
 // Browser checks: what the tools share. The place in the panel (assets/lib/place.js), the area, the link, a phone, and what the
 // maps say about things that are only estimated. The list of parts is in browser.js.
 const { box, F, ok, page } = require('./browser-shared.js');
-const PICKERS = ['climate', 'site-sheet', 'walkability', 'site-section', 'sun-study', 'precedents'];
+const PICKERS = ['climate', 'site-sheet', 'site-section', 'sun-study', 'precedents'];
 
 module.exports = async browser => {
   // 1. A tap on the map asks before the place moves; coordinates can be typed; a failed search says so without a window.
   {
-    const p = await page(browser, 'tools/walkability/index.html'), at = () => p.evaluate(() => ATools.getSite()), s0 = await at(), asked = [];
+    const p = await page(browser, 'tools/precedents/index.html'), at = () => p.evaluate(() => ATools.getSite()), s0 = await at(), asked = []; await p.evaluate(() => pmap.setView([site.lat, site.lng], 16, { animate: false }));
     p.on('dialog', d => { asked.push(d.message()); d.dismiss(); });
-    const m = await (await p.$('#map')).boundingBox(), tap = () => p.mouse.click(m.x + m.width / 2 + 60, m.y + m.height / 2 + 40);
+    const m = await (await p.$('#pmap')).boundingBox(), tap = () => p.mouse.click(m.x + m.width / 3, m.y + m.height / 2 + 40);
     await tap(); await p.waitForSelector('.pl-move'); const s1 = await at(); await p.click('.pl-move'); const s2 = await at(); await p.waitForFunction(() => !document.querySelector('.pl-move'));
     ok(s1.lat === s0.lat && s2.lat !== s0.lat && s2.name === s0.name && await p.evaluate(() => site.lat === ATools.getSite().lat), `Place: a tap on the map asks first, then the place moves and keeps the name it is near (${s0.lat} → ${s1.lat} → ${s2.lat.toFixed(5)})`);
     const go = async t => { await p.fill('#q', t); await p.click('#go'); await p.waitForFunction(() => !document.getElementById('go').disabled); return [await p.textContent('.pl-msg'), await at()]; };
@@ -55,7 +55,7 @@ module.exports = async browser => {
   }
 
   // 5. On a phone nothing is wider than the screen, what is touched is at least 40 px high, and the map is on the first screen.
-  for (const t of ['climate', 'walkability', 'site-section', 'site-sheet', 'sun-study', 'urban-map', 'zoning', 'precedents']) {
+  for (const t of ['climate', 'site-section', 'site-sheet', 'sun-study', 'urban-map', 'zoning', 'precedents']) {
     const p = await page(browser, `tools/${t}/index.html`); await p.setViewportSize({ width: 393, height: 760 }); await p.reload(); await p.waitForTimeout(300);
     const r = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, bar: document.querySelector('.topbar').scrollWidth - innerWidth, map: (e => (e ? Math.round(e.getBoundingClientRect().top) : null))(document.querySelector('.leaflet-container')),
       low: [...document.querySelectorAll('.topbar button:not(.theme-btn), .tool button, .tool select, .tool input')].filter(e => e.getClientRects().length && !/checkbox|radio|range|file/.test(e.type) && !e.closest('p') && e.id !== 'pull' && e.getBoundingClientRect().height < 40).map(e => e.id || e.className || e.textContent.slice(0, 12)) }));

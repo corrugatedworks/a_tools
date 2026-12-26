@@ -10,7 +10,6 @@ Free, browser-based design tools for architects and architecture students.
 | Sun Study (shadows, sun hours, facades) | Prototype | [`tools/sun-study/`](tools/sun-study/index.html) |
 | Climate | Prototype | [`tools/climate/`](tools/climate/index.html) |
 | Zoning | Prototype | [`tools/zoning/`](tools/zoning/index.html) |
-| Walkability | Prototype | [`tools/walkability/`](tools/walkability/index.html) |
 | Site Board | Prototype | [`tools/site-sheet/`](tools/site-sheet/index.html) |
 | Precedents | Prototype | [`tools/precedents/`](tools/precedents/index.html) |
 | Site Section | Prototype | [`tools/site-section/`](tools/site-section/index.html) |
