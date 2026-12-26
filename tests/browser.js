@@ -2,7 +2,7 @@
 // Needs Playwright with Chromium, plus leaflet and earcut from npm (see tests/package.json).
 // One file per topic, run in this order:
 //   browser-shared.js        the mocked network, page() and runBtn(), ok() and the count of failures
-//   browser-tools.js         every tool opens and runs, Sun Study, place search, hub, sheets, Zoning, Walkability,
+//   browser-tools.js         every tool opens and runs, place search, hub, sheets, Zoning, Walkability,
 //                            shared layout, Climate
 //   browser-place.js         what the tools share: the place, the area, the link, a phone; estimated uses
 //   browser-drawings.js      Urban Analysis
