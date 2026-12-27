@@ -79,8 +79,9 @@ function planNote() {
 }
 export const sheetSvg = () => (sunning() ? sunSvg() : cutting() ? sectionSvg() : planSvg());
 // The sheet as a picture shows it: like the view, white lines on dark with Linework in the dark theme (without a map, whose
-// colours have a meaning, and not the sun drawing). The .pdf and the .svg stay dark on white, for paper.
-export const pictureSvg = () => { const s = sheetSvg(); return !sunning() && lineLook() && isDark() && !$('mapOn').value ? s.replace(/<\/svg>\s*$/, '<rect width="100%" height="100%" fill="#e4e3e1" style="mix-blend-mode:difference"/></svg>') : s; };
+// colours have a meaning, and not the sun drawing). White becomes the dark of the view, black its light
+// lines, and every grey stays between them, so that no tone falls together with the ground. The .pdf and the .svg stay dark on white, for paper.
+export const pictureSvg = () => { const s = sheetSvg(); return !sunning() && lineLook() && isDark() && !$('mapOn').value ? s.replace(/<\/svg>\s*$/, [['#ffffff', 'difference'], ['#e1e0dd', 'multiply'], ['#1b1c1e', 'screen']].map(([c, m]) => `<rect width="100%" height="100%" fill="${c}" style="mix-blend-mode:${m}"/>`).join('') + '</svg>') : s; };
 // The sheet at 300 dots an inch; a large one at as many as a browser can hold.
 export const sheetPng = () => { const [w, h] = paperWH(); return ATSheet.png(pictureSvg(), null, Math.min(300, Math.sqrt(6e7 / (w * h)) * 25.4)); };
 window.addEventListener('atools:theme', () => previewSoon());
