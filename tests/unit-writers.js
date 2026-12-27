@@ -134,7 +134,7 @@ const rhinoChecks = (async () => {
   const n = 5, sq = [[0, 0], [10, 0], [10, 10], [0, 10]], XR = { ...X7, title: 'Test', site: { lat: 40.5, lng: 29.25 }, north: [0, 1], layers: [...X7.layers, ['Buildings', [230, 90, 40]]],
     meshes: [{ name: 'g', layer: 'Terrain', pos: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 1]), idx: new Uint32Array([0, 1, 2]) }],
     surfaces: [{ layer: 'Terrain', name: 'Ground', n, half: 20, step: 10, z: Float32Array.from({ length: n * n }, (_, i) => i % 7) }],
-    extrusions: [{ layer: 'Buildings', name: 'Han', outer: sq, holes: [], z0: 2, z1: 14 }],
+    extrusions: [{ layer: 'Buildings', name: 'Han', outer: sq, holes: [[[3, 3], [3, 6], [6, 6], [6, 3]]], z0: 2, z1: 14 }],
     lines: [{ layer: 'Terrain', pts: [[0, 0, 0], [5, 5, 1], [9, 2, 1]], name: 'c' }], points: [{ layer: 'Terrain', p: [1, 1, 1], name: 'p' }] };
   const bytes = await c.window.ATExport.write3dm(XR), head = Buffer.from(bytes.slice(0, 32)).toString('latin1'), rh = await rhino3dm(), doc = rh.File3dm.fromByteArray(new Uint8Array(bytes));
   ok(/^3D Geometry File Format +70$/.test(head) && doc.archiveVersion === 70, `Rhino .3dm: archive version 7 in the header and read back (${head.trim().split(/ +/).pop()}, ${doc.archiveVersion})`);
@@ -144,7 +144,18 @@ const rhinoChecks = (async () => {
   ok(layers.length === 4 && trees && trees.color.g === 140 && bl.color.r === 230 && han && han.name === 'Han' && layers[han.layerIndex].name === 'Buildings', `Rhino .3dm: layers, the sub-layer, colours and names come back (${layers.map(l => l.fullPath).join(', ')})`);
   const defs = doc.instanceDefinitions(), xf = ref && ref.xform;
   ok(defs.count === 1 && defs.get(0).name === 'TREE' && defs.get(0).getObjectIds().length === 1 && ref && ref.parentIdefId === defs.get(0).id && near(xf.m00, 2, 1e-9) && near(xf.m22, 8, 1e-9) && near(xf.m03, 1, 1e-9) && near(xf.m23, 3, 1e-9), 'Rhino .3dm: the tree block and its placed copy come back, with place and size');
-  ok(srf && srf.degree(0) === 3 && srf.points().countU === n && ext && near(bb.min[2], 2, 1e-6) && near(bb.max[2], 14, 1e-6), `Rhino .3dm: the ground is a cubic NURBS surface, a building an extrusion (${JSON.stringify(kinds)})`);
+  ok(srf && srf.degree(0) === 3 && srf.points().countU === n && ext && ext.profileCount === 2 && near(bb.min[2], 2, 1e-6) && near(bb.max[2], 14, 1e-6), `Rhino .3dm: the ground is a cubic NURBS surface, a building with a courtyard an extrusion (${JSON.stringify(kinds)})`);
+  { // Courtyards: an L-shaped building with two of them, from every corner, both ways round, near 0, 0 and at UTM coordinates.
+    const L = [[0, 0], [20, 0], [20, 20], [14, 20], [14, 10], [0, 10]], yards = [[[3, 3], [3, 6], [9, 6], [9, 3]], [[15, 12], [15, 18], [18, 18], [18, 12]]], all = [];
+    const turn = (r, a) => r.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]), low = r => [0, 1].map(k => Math.min(...r.map(q => q[k])));
+    for (const a of [0, 0.6, 2.5]) for (const back of [0, 1]) L.forEach((_, i) => { const r = turn(L, a); if (back) r.reverse(); all.push({ layer: 'Buildings', name: 'L', outer: [...r.slice(i), ...r.slice(0, i)], holes: yards.map(h => turn(h, a)), z0: 2, z1: 14 }); });
+    for (const [E, N] of [[0, 0], [668000, 4540000]]) {
+      const d = rh.File3dm.fromByteArray(new Uint8Array(await c.window.ATExport.write3dm({ ...XR, P: (x, y, z) => [x + E, y + N, z], meshes: [], surfaces: [], lines: [], points: [], blocks: {}, inserts: [], extrusions: all }))); let good = 0;
+      all.forEach((e, i) => { const g = d.objects().get(i).geometry(), b = g.getBoundingBox(), br = g.toBrep(false), at = (box, r) => low(r).every((v, k) => near(box.min[k], v + [E, N][k], 1e-4));
+        if (g.profileCount === 3 && at(b, e.outer) && near(b.min[2], 2, 1e-6) && near(b.max[2], 14, 1e-6) && e.holes.every((h, k) => at(g.profile3d(k + 1, 0).getBoundingBox(), h)) && br && br.isValid && br.faces().count === 16) good++; });
+      ok(good === all.length, `Rhino .3dm, NURBS: ${good} of ${all.length} buildings stand upright with both courtyards in their place (origin ${E}, ${N})`);
+    }
+  }
   const ea = doc.settings().earthAnchorPoint;
   ok(near(ea.earthBasepointLatitude, 40.5, 1e-9) && near(ea.earthBasepointLongitude, 29.25, 1e-9) && doc.settings().modelUnitSystem.value === rh.UnitSystem.Meters.value, 'Rhino .3dm: the location of the model and the metres come back');
 })();

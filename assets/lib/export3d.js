@@ -74,10 +74,13 @@ async function write3dm(X) {
     add(ns, attr(sf.layer, sf.name));
   });
   (X.extrusions || []).forEach(e => {
-    const curve = r => { const pl = new rh.Polyline(r.length + 1); [...r, r[0]].forEach(p => { const q = X.P(p[0], p[1], e.z0); pl.add(q[0], q[1], q[2]); }); const cv = pl.toPolylineCurve(); pl.delete(); return cv; };
-    const oc = curve(e.outer), ex = rh.Extrusion.create(oc, e.z1 - e.z0, true); oc.delete();
+    // The plane is given, level at the first corner: the one the library finds by itself turns with the outline, and a
+    // clockwise one would go down instead of up. A courtyard is only taken in the coordinates of that plane, at height 0.
+    const o = X.P(e.outer[0][0], e.outer[0][1], e.z0);
+    const curve = (r, a) => { const pl = new rh.Polyline(r.length + 1); [...r, r[0]].forEach(p => { const q = X.P(p[0], p[1], e.z0); pl.add(q[0] - a[0], q[1] - a[1], q[2] - a[2]); }); const cv = pl.toPolylineCurve(); pl.delete(); return cv; };
+    const oc = curve(e.outer, [0, 0, 0]), ex = rh.Extrusion.createWithPlane(oc, { origin: o, xAxis: [1, 0, 0], yAxis: [0, 1, 0], zAxis: [0, 0, 1] }, e.z1 - e.z0, true); oc.delete();
     if (!ex) return;
-    (e.holes || []).forEach(h => { const hc = curve(h); try { ex.addInnerProfile(hc); } catch (err) {} hc.delete(); });
+    (e.holes || []).forEach(h => { const hc = curve(h, o); try { ex.addInnerProfile(hc); } catch (err) {} hc.delete(); });
     add(ex, attr(e.layer, e.name));
   });
   X.lines.forEach(l => {
