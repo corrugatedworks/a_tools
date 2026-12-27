@@ -576,7 +576,7 @@ export function blockSheets() {
   return { id: 'buildings', t: wood ? 0 : p.bt, get sheets() { return pk.get(); }, ready: async onP => { await inSlices(view(), onP); return pk.ready(onP); }, W, H, blocks: bl, get preview() { return atOnce(view()); }, title: `${name} · 1:${p.scale} · ${what}` };
 }
 export function blockCsv() {
-  const p = laserParams(), q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const p = laserParams(), q = v => `"${String(v).replace(/"/g, '""').replace(/^(?=[=+\-@\t\r])/, "'")}"`;   // a name that starts like a formula gets an apostrophe, so that a spreadsheet does not run it
   return 'number,name,height_m,height_mm_at_1_' + p.scale + ',made_as,stands_on_plate,height_to_cut_mm,sheets_of_' + p.bt + 'mm,base_m_above_sea,height_source,landmark\r\n' +
     laserBlocks().filter(x => !x.mute).map(x => [x.no, q(x.name), x.h.toFixed(1), x.hMm.toFixed(1), x.print ? '3d print' : p.make === 'wood' ? 'wood' : p.make === 'off' ? '' : 'laser layers', x.plate, x.cutMm.toFixed(1), x.print || p.make !== 'layers' && p.make !== 'mixed' ? '' : x.layers, x.z0.toFixed(1), x.b.edited ? 'edited' : x.b.known ? 'osm' : x.b.est || 'default', x.kind ? KIND[x.kind].toLowerCase() : ''].join(',')).join('\r\n') + '\r\n';
 }
