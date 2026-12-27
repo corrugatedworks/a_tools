@@ -7,7 +7,7 @@ import { SEL } from './inspect.js';
 import { JOB, laserOn, printOn } from './layout.js';
 import { camera, clip, namesCv, parts, renderer, requestRender, stage, VX } from './view.js';
 
-// ---------- Place names: one look in the view, the plan PNG and the plan SVG ----------
+// ---------- Place names: one look in the view and on the plan sheet ----------
 // A name stands on the roof of its building, which is coloured, or on the ground when the place is no building: no line
 // and no dot. Long names break into two or three lines. Names never touch: lower tiers give way first, then later ones
 // in the list. They keep their size on the screen whatever the zoom, and only places inside the area are named.

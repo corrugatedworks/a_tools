@@ -5,7 +5,7 @@ import { contours, CUT, spans } from './area.js';
 import { busyWhile, dlg, result, syncSoon } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
+import { demCredit, GRID_KINDS, gridMap, isDark, lcRamp, lineLook, mapColor, sty, STYLE } from './paint.js';
 import { buildingTris, heavy, sun, sunTz, VX } from './view.js';
 import { layoutNames, NAME, named, spotOf } from './labels.js';
 import { fmtH } from './inspect.js';
@@ -78,6 +78,12 @@ function planNote() {
   result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, n > 1 ? n + ' sections' : what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [n > 1 ? `The ${n} sections do not fit on this paper. Choose fewer sections, a smaller scale or a larger paper size.` : `The ${what} does not fit on this paper. Choose a smaller scale or a larger paper size.`] : cutting() && planLeftOut() ? ['There is no room for the plan on this paper. Choose a smaller scale or a larger paper size.'] : [] });
 }
 export const sheetSvg = () => (sunning() ? sunSvg() : cutting() ? sectionSvg() : planSvg());
+// The sheet as a picture shows it: like the view, white lines on dark with Linework in the dark theme (without a map, whose
+// colours have a meaning, and not the sun drawing). The .pdf and the .svg stay dark on white, for paper.
+export const pictureSvg = () => { const s = sheetSvg(); return !sunning() && lineLook() && isDark() && !$('mapOn').value ? s.replace(/<\/svg>\s*$/, '<rect width="100%" height="100%" fill="#e4e3e1" style="mix-blend-mode:difference"/></svg>') : s; };
+// The sheet at 300 dots an inch; a large one at as many as a browser can hold.
+export const sheetPng = () => { const [w, h] = paperWH(); return ATSheet.png(pictureSvg(), null, Math.min(300, Math.sqrt(6e7 / (w * h)) * 25.4)); };
+window.addEventListener('atools:theme', () => previewSoon());
 // The sheet as it will be saved, small, on the page; it follows the paper, the scale and the cut.
 let prevT = 0, prevUrl = '';
 export function previewSoon() { clearTimeout(prevT); prevT = setTimeout(preview, 350); }
@@ -88,7 +94,7 @@ async function preview() {
   show();
 }
 function show() {
-  try { const url = URL.createObjectURL(new Blob([sheetSvg()], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
+  try { const url = URL.createObjectURL(new Blob([$('pFile').value === 'png' ? pictureSvg() : sheetSvg()], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
 }
 $('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img class="sheet" src="${$('sheetImg').src}" alt="The sheet"><button type="button" class="btn qt wide" data-close>Close</button>`); });
 $('pWhat').addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); });

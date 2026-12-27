@@ -39,5 +39,5 @@ export const JOBS = {
   },
   sun: (o, tell) => sunWork(o, tell),   // the sheet "Sun before and after" (sunplan.js)
   laser: (step, args, tell) => LASER[step](...args, tell),
-  edges: (pos, T, rings, vx, zRef) => ({ solid: creases(pos, 25), foot: groundLines(T, rings, vx, zRef) })
+  edges: (pos, T, rings, vx, zRef) => { const soft = []; return { solid: creases(pos, 25, soft), soft: Float32Array.from(soft), foot: groundLines(T, rings, vx, zRef) }; }
 };
