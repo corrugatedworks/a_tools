@@ -40,13 +40,15 @@ function svg(Q, F, km = 150) {
   o += `<circle cx="${S / 2}" cy="${S / 2}" r="3.5" fill="#1b1b19" stroke="#fff"/><text x="${S - 10}" y="16" text-anchor="end" font-weight="600">N ↑</text>`;
   return o + '</svg>';
 }
+// The names of the faults come from outside and the notes are put in the page as HTML.
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function notes(Q, F) {
   const out = [], big = Q.filter(q => q.mag >= 6).sort((a, b) => a.km - b.km), top = Q.slice().sort((a, b) => b.mag - a.mag)[0];
   if (top) out.push(`<b>${Q.length} earthquakes of magnitude 4.5 or more</b> within 150 km since 1900; the largest M${top.mag.toFixed(1)} in ${top.year}, ${Math.round(top.km)} km away.`);
   else out.push('No earthquakes of magnitude 4.5 or more are recorded within 150 km since 1900.');
   if (big.length) out.push(`${big.length} of magnitude 6 or more; the nearest ${Math.round(big[0].km)} km away (M${big[0].mag.toFixed(1)}, ${big[0].year}).`);
   const f = F[0];
-  if (f) out.push(`<b>Nearest active fault ${f.km < 1 ? 'under the site' : Math.round(f.km * 10) / 10 + ' km away'}</b>${f.name ? ': ' + f.name : ''}${f.slip ? ' (' + f.slip.toLowerCase().replace(/_/g, ' ') + ')' : ''}${f.rate ? `, slipping about ${f.rate} mm a year` : ''}.`);
+  if (f) out.push(`<b>Nearest active fault ${f.km < 1 ? 'under the site' : Math.round(f.km * 10) / 10 + ' km away'}</b>${f.name ? ': ' + esc(f.name) : ''}${f.slip ? ' (' + esc(f.slip.toLowerCase().replace(/_/g, ' ')) + ')' : ''}${f.rate ? `, slipping about ${f.rate} mm a year` : ''}.`);
   else out.push('No mapped active fault within 150 km.');
   if ((f && f.km < 25) || big.some(q => q.km < 50)) out.push('Before you decide on the structure and the massing, check the official earthquake map and the ground class (in Türkiye, the TDTH map of AFAD).');
   return out;

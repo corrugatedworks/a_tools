@@ -264,7 +264,9 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
       PARCEL = P.parcel || null;
       OWN = P.ownBuildings && P.ownBuildings.items ? P.ownBuildings : null; OWN_FILE = null; $('ownNote').textContent = OWN ? `${ownNoteText()} (from the project)` : '';
       UNDER = null;
-      if (P.underlay && P.underlay.image) { const img = new Image(); img.src = P.underlay.image; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); UNDER = { canvas: c, w: c.width, h: c.height, name: P.underlay.name }; }
+      if (P.underlay && /^data:image\//.test(P.underlay.image)) {   // only a picture inside the file: opening a project asks no other server
+        const img = new Image(); img.src = P.underlay.image; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); UNDER = { canvas: c, w: c.width, h: c.height, name: P.underlay.name };
+      }
       filesUi();
       $('parcelNote').textContent = PARCEL ? `${PARCEL.name} (from the project).` : $('parcelNote').textContent;
     }

@@ -259,7 +259,8 @@ $('blist').addEventListener('click', e => {
   document.querySelectorAll(`[data-star="${r.dataset.rm}"]`).forEach(s => { s.classList.remove('on'); s.textContent = '☆'; });
 });
 $('csv').onclick = () => {
-  const q = s => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
+  // Text that starts like a formula gets an apostrophe, so that a spreadsheet does not run a name from the open data; numbers stay.
+  const q = s => `"${typeof s === 'string' && /^[=+\-@\t\r]/.test(s) ? "'" : ''}${String(s == null ? '' : s).replace(/"/g, '""')}"`;
   const rows = [['name', 'architects', 'year', 'type', 'country', 'lat', 'lng', 'wikidata', 'wikipedia', 'photo', 'openstreetmap']].concat(board().map(x =>
     [x.name, x.architects, yearText(x.year), x.type, x.country, x.lat, x.lng, /^Q/.test(x.id) ? 'https://www.wikidata.org/wiki/' + x.id : '', x.article, x.file ? 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(x.file) : '', x.osm ? 'https://www.openstreetmap.org/' + x.osm : '']));
   ATools.download('precedents.csv', rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');

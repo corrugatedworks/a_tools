@@ -38,7 +38,7 @@ Data: map tiles © OpenStreetMap contributors (openstreetmap.org standard tiles,
 
 `assets/atools.js` has a small `CONFIG` block at the top:
 
-- `feedbackKey`: a [Web3Forms](https://web3forms.com) access key. Feedback from the **Feedback** button arrives by e-mail. Left empty, the button opens a prefilled GitHub issue instead.
+- `feedbackKey`: a [Web3Forms](https://web3forms.com) access key. Feedback from the **Feedback** button arrives by e-mail. Left empty, the button opens a prefilled GitHub issue instead. The form has a hidden field (`botcheck`) that people never fill; when it is filled, nothing is sent.
 - `goatcounter`: a [GoatCounter](https://www.goatcounter.com) site code for a cookie-free visit and download counter. Left empty, nothing is counted.
 
 Both keys are public by design: they can only send, not read.
