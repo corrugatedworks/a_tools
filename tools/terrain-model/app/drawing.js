@@ -16,7 +16,7 @@ import { PARCEL, UNDER } from './files.js';
 import { many, planLeftOut, sectionNeeds, sectionSize, sectionSvg, sideRoom } from './sectiondraw.js';
 import { PROG } from './layout.js';
 import { MINE_COLOR, mineIn } from './mine.js';
-import { sunDayText, sunning, sunNow, sunReady, sunSvg } from './sunplan.js';
+import { sunDayText, sunLimit, sunning, sunNow, sunReady, sunSvg } from './sunplan.js';
 
 // ---------- Plan drawing to scale ----------
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
@@ -73,7 +73,7 @@ $('lScale').addEventListener('change', () => { auto.lScale = 0; });
 function planNote() {
   const what = $('pWhat').value; previewSoon();
   if (what === 'view') { if ($('pFile').value === 'svg') return result('planNote', { nums: [['A3 or smaller', 'size']] }); const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
-  if (what === 'sun') return result('planNote', { nums: [[sunDayText(), 'sun'], [$('pPaper').value, 'paper']] });
+  if (what === 'sun') return result('planNote', { nums: [[sunDayText(), 'sun'], [$('pPaper').value, 'paper']], warn: [sunLimit()].filter(Boolean) });
   const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(s), over = !inPaper(s), n = cutting() ? many() : 1;
   result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, n > 1 ? n + ' sections' : what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [n > 1 ? `The ${n} sections do not fit on this paper. Choose fewer sections, a smaller scale or a larger paper size.` : `The ${what} does not fit on this paper. Choose a smaller scale or a larger paper size.`] : cutting() && planLeftOut() ? ['There is no room for the plan on this paper. Choose a smaller scale or a larger paper size.'] : [] });
 }

@@ -42,6 +42,13 @@ module.exports = async browser => {
     ok(d.own === 4 && d.says === c.says && /-sun\.svg$/.test(f.suggestedFilename()), `Site Model, sun: the link opens the same sheet, the file is ${f.suggestedFilename()}`);
   }
   await p.close();
+  // 17b2. A large area: the middle 2 by 2 km, and the page and the sheet say so.
+  {
+    const q = await open(); await q.evaluate(() => document.querySelector('#size [data-v="5000"]').click()); await q.click('#build'); await built(q);
+    await q.evaluate(() => { TM.job('export'); TM.setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); }); await ready(q); await q.waitForTimeout(600);
+    const r = await q.evaluate(() => { const r = TM.sunNow(); return { area: r.area, cell: r.cell, page: document.getElementById('planNote').textContent, svg: /limited to 2 × 2 km/.test(TM.sunSvg().replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')), edge: /ends at the edge/.test(TM.sunSvg()) }; }); if (process.env.SHOT) { await q.click('#sheetBox'); await q.waitForTimeout(800); await q.screenshot({ path: process.env.SHOT }); await q.keyboard.press('Escape'); await q.setViewportSize({ width: 375, height: 812 }); await q.waitForTimeout(600); await q.screenshot({ path: process.env.SHOT.replace('.png', '-m.png') }); } await q.close();
+    ok(r.area.join() === '-1000,1000,-1000,1000' && r.cell === 5 && /limited to 2 × 2 km/.test(r.page) && r.svg && !r.edge, `Site Model, sun: of 5 km the sheet covers the middle 2 km, a point every ${r.cell} m, and says so ${JSON.stringify(r)}`);
+  }
   // 17c. The old address of Sun Study: the first model opens at the sun drawing.
   {
     const o = await ctx.newPage(); o.on('pageerror', e => errs.push(e.message)); await o.goto('https://atools.test/tools/sun-study/index.html'); await o.waitForURL(/terrain-model/); await o.waitForFunction(() => window.TM); await o.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.getElementById('build').click(); }); await built(o); await ready(o);
