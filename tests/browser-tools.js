@@ -73,7 +73,7 @@ module.exports = async browser => {
   // 1d2. The feedback form: the hidden field for robots is out of sight, out of the tab order and out of the accessibility tree. When it
   // is filled nothing is sent; a person's message goes out once, with the field empty. The server is a stand-in: nothing leaves the test.
   for (const [file, open] of [['index.html', p => p.click('[data-feedback]')], ['tools/terrain-model/index.html', p => p.evaluate(() => ATools.feedback())]]) {
-    const p = await page(browser, file), posts = [];
+    const p = await page(browser, file, { osm: null }), posts = [];   // no map data: another one would move the random seed of the fixture for the parts after this
     await p.route('https://api.web3forms.com/**', r => { if (r.request().method() === 'POST') posts.push(JSON.parse(r.request().postData())); return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: '{"success":true}' }); });
     await open(p); await p.waitForSelector('#atFeedback[open]');
     const trap = await p.evaluate(() => { const i = document.querySelector('#atFeedback [name=botcheck]'), r = i.getBoundingClientRect(); return i.tabIndex === -1 && !!i.closest('[aria-hidden=true]') && r.right < 0 && i.value === ''; });
@@ -90,9 +90,9 @@ module.exports = async browser => {
 
   // 1d3. Names from outside: the name of a fault is text in the notes, and a name that starts like a formula is not one in the .csv.
   {
-    const p = await page(browser, 'tools/climate/index.html'), n = await p.evaluate(() => { const d = document.createElement('div'); d.innerHTML = ATHazards.notes([], [{ name: '<i id="in1">A</i> & B', slip: '<i id="in2">X</i>', rate: 1, km: 5 }]).join(''); return [!!d.querySelector('#in1, #in2'), d.textContent.includes('<i id="in1">A</i> & B')]; });
+    const p = await page(browser, 'tools/climate/index.html', { osm: null }), n = await p.evaluate(() => { const d = document.createElement('div'); d.innerHTML = ATHazards.notes([], [{ name: '<i id="in1">A</i> & B', slip: '<i id="in2">X</i>', rate: 1, km: 5 }]).join(''); return [!!d.querySelector('#in1, #in2'), d.textContent.includes('<i id="in1">A</i> & B')]; });
     await p.context().close();
-    const q = await page(browser, 'tools/precedents/index.html'); await q.evaluate(() => saveBoard([{ id: 'Q1', name: '=HYPERLINK("http://x.example","a")', architects: '@B', year: 1900, lat: -33.8, lng: -70.6 }, { id: 'Q2', name: 'Plain "house"' }]));
+    const q = await page(browser, 'tools/precedents/index.html', { osm: null }); await q.evaluate(() => saveBoard([{ id: 'Q1', name: '=HYPERLINK("http://x.example","a")', architects: '@B', year: 1900, lat: -33.8, lng: -70.6 }, { id: 'Q2', name: 'Plain "house"' }]));
     const [dl] = await Promise.all([q.waitForEvent('download'), q.evaluate(() => document.getElementById('csv').click())]), L = require('fs').readFileSync(await dl.path(), 'utf8').split('\n'); await q.context().close();
     ok(!n[0] && n[1] && L[1].startsWith(`"'=HYPERLINK(""http://x.example"",""a"")","'@B","1900","","","-33.8","-70.6",`) && L[2].startsWith('"Plain ""house""","","'), `Names from outside: a fault with markup in its name is text; the .csv of Precedents holds no formula, and its numbers stay ${JSON.stringify([n, L[1], L[2]])}`);
   }
