@@ -1,7 +1,7 @@
 // Site Model: the scene written to the 3D files, and the download buttons. The list of parts is in ../app.js.
 import './report.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { busyWhile, msg } from './frame.js';
+import { busyWhile, msg, syncSoon } from './frame.js';
 import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { placer } from './outlines.js';
@@ -209,7 +209,7 @@ async function download(kind, btn) {
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
   try { await busyWhile('Making the file', b => write(kind, btn, b)); if (kind === 'pdf') { if (sending) msg('Save the drawing first, then attach it.', 'Choose “Save as PDF” in the print window. Then add that file to your e-mail or to Drive.', { ic: 'info', id: 'send' }); printPlan(); } }
   catch (e) { if (e && e.stopped) msg('Stopped.', 'No file was made.', { ic: 'info' }); else { console.error(e); msg('The file could not be made.', (e && e.why) || (e && e.message) || '', { warn: 1 }); } }
-  btn.textContent = label; btn.disabled = false;
+  btn.textContent = label; btn.disabled = false; syncSoon();   // Download and Send follow this button (fileUi)
 }
 // The long part of a file is made beside the page; b is the window that says so (busyWhile).
 async function write(kind, btn, b) {

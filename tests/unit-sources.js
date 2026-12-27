@@ -48,6 +48,12 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
     }
     if (/<[a-z][^>]*\son[a-z]+=["']/i.test(s.replace(/<script[\s\S]*?<\/script>/g, ''))) bad.push(f + ': inline handler');
   }
+  // What a shared link shows: a title, a sentence and a picture that is there, on every page a person can share.
+  const noCard = ['index.html', 'sources.html', ...['terrain-model', 'urban-map', 'climate', 'zoning', 'precedents', 'site-sheet'].map(t => `tools/${t}/index.html`)].filter(f => {
+    const s = fs.readFileSync(path.join(root, f), 'utf8'), at = (re, m = re.exec(s)) => m ? m[1] : '', pic = at(/property="og:image" content="https:\/\/corrugatedworks\.github\.io\/a_tools\/([^"]+)"/), icon = at(/rel="icon" href="([^"]+)"/);
+    return !at(/property="og:title" content="([^"]+)"/) || !at(/name="description" content="([^"]+)"/) || !pic || !fs.existsSync(path.join(root, pic)) || !icon || !fs.existsSync(path.join(root, path.dirname(f), icon));
+  });
+  ok(!noCard.length, `shared links: every page has a title, a description, a picture and an icon ${noCard.join(', ')}`);
   ok(pages.length >= 16 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
 }
 

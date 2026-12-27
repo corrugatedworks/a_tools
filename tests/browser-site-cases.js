@@ -230,6 +230,7 @@ module.exports = async browser => {
       if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
       if (q === 'https://api.3dbag.nl/collections/pand/items') {
         bagAsked++; const s = new URL(u).searchParams, [x0, y0, x1, y1] = s.get('bbox').split(',').map(Number), off = +s.get('offset') || 0;
+        if (s.get('offset') === '0') return r.fulfill({ status: 400, headers: { 'Access-Control-Allow-Origin': '*' }, body: '' });   // as the server does since December 2026
         const page = off ? { ...bagPage({ cx: 0, cy: 0, houses: [] }), numberMatched: 6 } : bagPage({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, houses: [{ id: '1', ox: 0, oy: 0, w: 12, d: 8, e: 6, r: 3 }, { id: '2', ox: 40, oy: -30, w: 8, d: 10, e: 9, r: 4 }, { id: '3', ox: 122, oy: 0, w: 10, d: 8, e: 5, r: 2 }] });
         return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(page) });
       }

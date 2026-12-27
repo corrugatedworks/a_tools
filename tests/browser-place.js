@@ -59,6 +59,9 @@ module.exports = async browser => {
     const p = await page(browser, `tools/${t}/index.html`); await p.setViewportSize({ width: 393, height: 760 }); await p.reload(); await p.waitForTimeout(300);
     const r = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, bar: document.querySelector('.topbar').scrollWidth - innerWidth, map: (e => (e ? Math.round(e.getBoundingClientRect().top) : null))(document.querySelector('.leaflet-container')),
       low: [...document.querySelectorAll('.topbar button:not(.theme-btn), .tool button, .tool select, .tool input')].filter(e => e.getClientRects().length && !/checkbox|radio|range|file/.test(e.type) && !e.closest('p') && e.id !== 'pull' && e.getBoundingClientRect().height < 40).map(e => e.id || e.className || e.textContent.slice(0, 12)) }));
-    ok(r.wide <= 0 && r.bar <= 0 && !r.low.length && (/zoning|climate|site-sheet/.test(t) || (r.map != null && r.map < 300)), `Phone: ${t} fits and can be touched (${JSON.stringify(r)})`); await p.context().close();
+    ok(r.wide <= 0 && r.bar <= 0 && !r.low.length && (/zoning|climate|site-sheet/.test(t) || (r.map != null && r.map < 300)), `Phone: ${t} fits and can be touched (${JSON.stringify(r)})`);
+    // A message is seen: nothing lies over it (it lets the finger through, so it is made solid to ask).
+    const top = await p.evaluate(async () => { ATools.toast('A message'); const e = document.getElementById('atToast'); e.style.pointerEvents = 'auto'; await new Promise(f => setTimeout(f, 400)); const q = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); });
+    ok(top, `Phone: a message in ${t} is not hidden by the panel`); await p.context().close();
   }
 };
