@@ -345,6 +345,8 @@
     L.control.scale({ metric: true, imperial: false, maxWidth: 160 }).addTo(map);
     // A small map in the tool panel opens full size over the drawing area: at the start (opts.start) and from its ⤢ button.
     const box = map.getContainer();
+    // The map takes the whole of its box when a panel beside it closes, opens or is pulled wider, not only with the window.
+    new ResizeObserver(() => { if (box.clientWidth && box.clientHeight) map.invalidateSize({ animate: false }); }).observe(box);
     if (box.closest('.panel')) {
       const bar = document.createElement('div'); bar.className = 'map-full-bar';
       bar.innerHTML = `<span>${matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} the map to choose the place, or search in the panel.</span><button type="button" class="btn primary">Use this place</button>`;

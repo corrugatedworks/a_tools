@@ -43,13 +43,15 @@ export function panel() {
   $('progList').hidden = !!PROG; $('progPage').hidden = !PROG; $('dlFoot').hidden = JOB !== 'export' || !PROG; $('foot').hidden = !first && $('buildRow').hidden && $('dlFoot').hidden;
   all('#jobs [data-job]').forEach(b => { b.classList.toggle('on', b.dataset.job === JOB); b.disabled = first; });
   const map = $('map'), was = map.hidden; map.hidden = !first && JOB !== 'place'; if (was && !map.hidden) { pick.invalidateSize(); fitMap(); pick.setZoom(pick.getZoom() - 2, { animate: false }); }   // the last chosen place, with what is around it
-  $('chgPlace').hidden = first || JOB === 'place'; app.classList.toggle('chg', !$('chgPlace').hidden);
+  $('backModel').hidden = first || JOB !== 'place'; $('chgPlace').hidden = first || JOB === 'place'; app.classList.toggle('chg', !$('chgPlace').hidden);
   ['bar', 'cube'].forEach(id => { $(id).hidden = first || JOB === 'place'; });
   if (shown !== key) { body.scrollTop = PAGE_AT[key] || 0; shown = key; }
   updateSun(); barUi(); notes(); requestRender();
 }
+let cameFrom = 'explore';   // the step that Back to model returns to
 export function job(j) {
   if (!M) return;
+  if (j === 'place' && JOB !== 'place') cameFrom = JOB;
   if (picking) pickMode(false);
   if (SEL) select(null);
   JOB = j; if (phone()) shut(false);
@@ -148,7 +150,8 @@ function sunPage() {
   const says = sunSays(), tips = wallAdvice(); $('sunSays').textContent = says.join(' ') || 'The sun is being worked out.';
   $('sunNoMine').hidden = !!mineOf(); $('sunTips').hidden = !tips.length; const l = $('sunTipList'), t = tips.map(x => `<li>${x}</li>`).join(''); if (l.dataset.t !== t) { l.dataset.t = t; l.innerHTML = t; }
 }
-$('sunDraw').addEventListener('click', () => { job('explore'); setTab('layers'); if (phone()) shut(true); drawMine(); });
+// The outline is drawn on the model beside this page: the page stays, and shows the sun with the building once it is worked out.
+$('sunDraw').addEventListener('click', () => { if (phone()) shut(true); drawMine(); });
 const info = () => { const r = all('#dlSum .res').find(e => !e.hidden); dlg(`<h2>${{ print: 'About the print', laser: 'How the files are made', plan: 'About the drawings' }[PROG]}</h2>${phone() && r ? all('p', r).map(e => e.outerHTML).join('') : ''}<ul class="facts">${MORE[PROG]().filter(Boolean).map(t => `<li>${t}</li>`).join('')}</ul><button type="button" class="btn qt wide" data-close>Close</button>`); };
 // A section is drawn where the cut stands, so the view shows it.
 $('pWhat').addEventListener('change', () => { if ($('pWhat').value === 'section' && segVal('view') !== 'section') press('view', 'section'); });
@@ -324,6 +327,7 @@ document.addEventListener('click', e => {
   if ((b = t('#xTabs [data-tab]'))) return setTab(b.dataset.tab);
   if ((b = t('[data-prog]'))) return setProg(b.dataset.prog);
   if ((b = t('[data-fmt] [data-v]'))) { FMT[b.closest('[data-fmt]').dataset.fmt] = b.dataset.v; fileUi(); return; }
+  if (t('#backModel')) return job(cameFrom);
   if (t('#placeBtn,#chgPlace') && M) { job('place'); if (!phone()) $('q').focus(); }
 });
 addEventListener('keydown', e => {

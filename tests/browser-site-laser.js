@@ -64,6 +64,14 @@ module.exports = async browser => {
     const seen = []; for (const j of ['explore', 'report', 'export']) { await p.evaluate(j => TM.job(j), j); seen.push((await at()).btn); }
     await p.click('#chgPlace'); await p.waitForTimeout(300); const a = await at(), box = await p.locator('#map').boundingBox();
     await p.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.7); await p.waitForTimeout(300); const moved = await at();
+    // The panel closes: the map fills the room, also after zooming out; Back to model returns to the step from before.
+    const room = () => p.evaluate(() => { const b = document.getElementById('pick').getBoundingClientRect(), l = [...document.querySelectorAll('#pick .leaflet-tile')].map(e => e.getBoundingClientRect().right); return { w: Math.round(b.width), gap: Math.round(b.right - Math.max(...l)) }; });
+    const w0 = await room(); await p.click('#shut'); await p.waitForTimeout(400); await p.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6); await p.mouse.wheel(0, 300); await p.waitForTimeout(900); const w1 = await room(); await p.click('#shut'); await p.waitForTimeout(300);
+    const look = () => p.evaluate(() => { const r = q => { const e = document.querySelector(q); return e.hidden ? '' : [e.getBoundingClientRect().x, e.getBoundingClientRect().y].map(Math.round).join(); }; return { back: r('#backModel'), chg: r('#chgPlace'), job: TM.job_ }; }), l0 = await look();
+    await p.click('#backModel'); await p.waitForTimeout(300); const l1 = await look(), dark = await p.evaluate(() => { const c = () => getComputedStyle(document.getElementById('body')).colorScheme, b = document.querySelector('[data-do=theme]'), a = [c()]; b.click(); a.push(c()); b.click(); return a.join(); });
+    ok(w1.w > w0.w + 200 && w1.gap <= 0, `Site Model: with the panel closed the map fills the room ${JSON.stringify([w0, w1])}`);
+    ok(l0.back && !l0.chg && l0.job === 'place' && l1.job === 'export' && !l1.back && l1.chg === l0.back, `Site Model: “Back to model” stands where “Change location” was and returns to Export ${JSON.stringify([l0, l1])}`);
+    ok(['light,dark', 'dark,light'].includes(dark), `Site Model: scroll bars and fields follow the dark mode (${dark})`);
     await p.evaluate(() => TM.job('explore')); await p.click('#chgPlace'); await p.waitForTimeout(300); const b = await at();
     ok(seen.every(Boolean) && a.map && !a.btn && a.q && a.off < 6 && a.part < 0.4 && a.go === 'Back to the model', `Site Model: “Change location” opens the map at the place, with the land around it ${JSON.stringify(a)}`);
     ok(moved.co !== a.co && moved.off > 50 && b.co === moved.co && b.off < 6 && b.model && b.go === 'Build the new place', `Site Model: the map opens again at the place chosen last ${JSON.stringify(b)}`);

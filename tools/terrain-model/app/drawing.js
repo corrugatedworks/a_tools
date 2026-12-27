@@ -2,7 +2,7 @@
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, rad, segVal, MS } from './site.js';
 import { contours, CUT, spans } from './area.js';
-import { busyWhile, dlg, result, syncSoon } from './frame.js';
+import { busyWhile, dlg, msg, result, syncSoon } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
@@ -83,7 +83,11 @@ let prevT = 0, prevUrl = '';
 export function previewSoon() { clearTimeout(prevT); prevT = setTimeout(preview, 350); }
 async function preview() {
   const on = () => M && PROG === 'plan' && $('pWhat').value !== 'view'; if (!on()) return;
-  if (sunning() && !sunNow()) return busyWhile('Working out the sun', async b => { const j = sunReady(b.tell); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (sunNow() && on() && sunning()) { show(); syncSoon(); } }, { now: true });
+  $('sheetBox').classList.toggle('old', sunning() && !sunNow());   // the sheet from before stands there, pale, until the new one is ready
+  if (sunning() && !sunNow()) {   // beside the page, so that the building can be changed meanwhile; the page says that it is being worked out
+    try { await sunReady().done; } catch (e) { if (!e.stopped) { console.warn(e); msg('The sun could not be worked out.', '', { warn: 1, id: 'sun' }); } return; }
+    if (sunNow() && on() && sunning()) { $('sheetBox').classList.remove('old'); show(); syncSoon(); } return;
+  }
   if (heavy() && !sunning()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
   show();
 }
