@@ -220,8 +220,8 @@ export function renderNote() {
   if (n.osmT0) { const t = Math.round((Date.now() - n.osmT0) / 1000); card('<i class="spin"></i>', 'Waiting for OpenStreetMap', `Until it answers, the model uses data from other maps. ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); }
   if (LATE && !lateHidden) card(ic('info'), 'The data from OpenStreetMap has arrived.', 'The model still uses the data from other maps.', link('data-late="use"', 'Use the OpenStreetMap data'), 'data-late="hide" title="You can still take the data from the report"');
   if (n.msg) card(ic('info'), escH(n.msg), '', '', 'data-note="msg"');
-  if (n.cover) card(ic('info'), n.cover.match(/^[^.]+\./)[0], escH(n.cover.replace(/^[^.]+\. /, '')) + ' You can add the missing buildings to OpenStreetMap and then build the model again.', (M && M.outlineCover && M.outlineCover.gap.length && !$('sGap').checked ? link('data-gap="show"', 'Show where') : '') +
-    (M ? `<a class="link" href="https://www.openstreetmap.org/edit#map=18/${M.site.lat.toFixed(5)}/${M.site.lng.toFixed(5)}" target="_blank" rel="noopener">Add them</a>` : ''), 'data-gap="dismiss"', 'w slim');
+  if (n.cover) card(ic('info'), n.cover.match(/^[^.]+\./)[0], escH(n.cover.replace(/^[^.]+\. /, '')) + ' If you have the outlines, you can add them from a file under Place, Your own file.',
+    M && M.outlineCover && M.outlineCover.gap.length ? link('data-gap="show"', $('sGap').checked ? 'Hide' : 'Show where') : '', 'data-gap="dismiss"', 'w slim');
   const f = n.failed, one = k => `<p>${escH(failText(k))} ${link(`data-retry="${k}"`, 'Retry', 'quiet')}</p>`;
   if (f.length && failHidden !== f.join()) card(ic('info'), f.length === 1 ? 'One data source did not answer.' : `${f.length} sources did not answer.`, 'The model has less detail.', `<details id="noteWhich"${whichOpen || f.length === 1 ? ' open' : ''}><summary>What is missing${ic('chev')}</summary>${f.map(one).join('')}</details>` + (f.length > 1 ? link(`data-retry="${f.join()}"`, 'Try all again') : ''), 'data-note="failed"', 'w');
   el.innerHTML = rows.join(''); el.hidden = !rows.length;
@@ -240,7 +240,9 @@ function useLate() {
 document.addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-gap]'), l = e.target.closest && e.target.closest('[data-late]'), x = e.target.closest && e.target.closest('[data-note]');
   if (x) { if (x.dataset.note === 'msg') noteState.msg = ''; else failHidden = noteState.failed.join(); renderNote(); return; }
   if (l) { if (l.dataset.late === 'use') useLate(); else { lateHidden = true; renderNote(); } return; }
-  if (g) { if (g.dataset.gap === 'show') { $('sGap').checked = true; repaint(); } else noteState.cover = ''; renderNote(); return; }
+  // The button turns the colour of the missing buildings on and off; closing the note turns it off too.
+  if (g) { const show = g.dataset.gap === 'show', was = $('sGap').checked; $('sGap').checked = show && !was; if (!show) noteState.cover = ''; if ($('sGap').checked !== was) repaint();
+    renderNote(); const again = show && document.querySelector('#dataNote [data-gap="show"]'); if (again) again.focus({ preventScroll: true }); return; }
   const b = e.target.closest && e.target.closest('[data-retry]'); if (b) retrySteps(b.dataset.retry.split(',')); });
 // After a build: show what did not answer, and follow the stand-in's OpenStreetMap request until it answers or gives up.
 function watchOsm(id, jo, key0) {

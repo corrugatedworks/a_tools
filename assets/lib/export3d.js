@@ -107,7 +107,10 @@ async function write3dm(X) {
     ea.modelBasePoint = [b[0], b[1], 0]; ea.modelNorth = [nn[0], nn[1], 0]; ea.modelEast = [nn[1], -nn[0], 0];
     ea.name = X.title || 'Site'; doc.settings().earthAnchorPoint = ea;
   } catch (err) {}
-  return doc.toByteArray();
+  // Archive version 7, so that Rhino 7 and newer open the file (rhino3dm on its own writes the version it was made for, 8).
+  const opt = new rh.File3dmWriteOptions(); opt.version = 7;
+  const bytes = doc.toByteArrayOptions(opt); opt.delete();
+  return bytes;
 }
 
 // ---------- Lighter meshes and lines for the files ----------

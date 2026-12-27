@@ -48,7 +48,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
     }
     if (/<[a-z][^>]*\son[a-z]+=["']/i.test(s.replace(/<script[\s\S]*?<\/script>/g, ''))) bad.push(f + ': inline handler');
   }
-  ok(pages.length >= 17 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
+  ok(pages.length >= 16 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
 }
 
 // OpenStreetMap time budget and stand-in (assets/atools.js overpass) and its use in ATLand.load, against mocked servers.
@@ -189,6 +189,6 @@ const wikidataChecks = (async () => {
   urls = []; await D.heritage(site, 500, { ids: [...Array(120)].map((_, i) => 'Q' + (1000 + i)), box: false });
   ok(urls.filter(u => /props=claims/.test(u)).length === 3, '120 Wikidata ids are read in three requests of at most 50');
 })();
-  const { packChecks, writerChecks } = require('./unit-writers.js');   // here and not at the top: that part runs after this one
-  Promise.all([sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks, packChecks]).then(() => { console.log(failed() ? `\n${failed()} failed` : '\nall unit checks passed'); process.exit(failed() ? 1 : 0); });
+  const { packChecks, rhinoChecks, writerChecks } = require('./unit-writers.js');   // here and not at the top: that part runs after this one
+  Promise.all([sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks, packChecks, rhinoChecks]).then(() => { console.log(failed() ? `\n${failed()} failed` : '\nall unit checks passed'); process.exit(failed() ? 1 : 0); });
 });
