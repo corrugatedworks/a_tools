@@ -127,7 +127,7 @@ const S = [
   { id: 'lib-leaflet', name: 'Leaflet (jsDelivr)', licence: 'BSD-2-Clause', tools: ['all'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', range: true, cors: false } },
   { id: 'lib-rhino3dm', name: 'rhino3dm.js (jsDelivr)', licence: 'MIT', tools: ['site-model'],
-    probe: { url: 'https://cdn.jsdelivr.net/npm/rhino3dm@8.17.0/rhino3dm.min.js', range: true } },
+    probe: { url: 'https://cdn.jsdelivr.net/npm/rhino3dm@8.35.0/rhino3dm.min.js', range: true } },
   { id: 'lib-earcut', name: 'earcut (jsDelivr)', licence: 'ISC', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js', range: true, cors: false } },
   { id: 'lib-pdfjs', name: 'pdf.js (jsDelivr)', licence: 'Apache 2.0', tools: ['site-model'],

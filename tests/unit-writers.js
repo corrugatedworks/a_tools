@@ -156,6 +156,12 @@ const rhinoChecks = (async () => {
       ok(good === all.length, `Rhino .3dm, NURBS: ${good} of ${all.length} buildings stand upright with both courtyards in their place (origin ${E}, ${N})`);
     }
   }
+  { // Many block definitions: rhino3dm up to 8.17 broke its memory at the third one ("memory access out of bounds").
+    const ball = { layer: 'Vegetation::Trees', pos: Float64Array.from({ length: 360 }, (_, i) => Math.sin(i)), idx: Uint32Array.from({ length: 120 }, (_, i) => i) }, N = 12; let said = '', back = 0;
+    try { const d = rh.File3dm.fromByteArray(new Uint8Array(await c.window.ATExport.write3dm({ ...XR, blocks: Object.fromEntries(Array.from({ length: N }, (_, i) => ['B' + i, ball])), inserts: [] }))), t = d.instanceDefinitions();
+      for (let i = 0; i < t.count; i++) { const o = d.objects().findId(t.get(i).getObjectIds()[0]); if (o && o.geometry().vertices().count === 120 && o.geometry().faces().count === 40) back++; } } catch (e) { said = e.message; }
+    ok(back === N, `Rhino .3dm: ${back} of ${N} blocks come back whole ${said}`);
+  }
   const ea = doc.settings().earthAnchorPoint;
   ok(near(ea.earthBasepointLatitude, 40.5, 1e-9) && near(ea.earthBasepointLongitude, 29.25, 1e-9) && doc.settings().modelUnitSystem.value === rh.UnitSystem.Meters.value, 'Rhino .3dm: the location of the model and the metres come back');
 })();

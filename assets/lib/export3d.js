@@ -8,12 +8,13 @@
 //   points: [{ layer, p: [x, y, z], name }],
 //   blocks: { NAME: { layer, pos, idx } } unit geometry, inserts: [{ block, layer, p: [x, y, z], s: [sx, sy, sz] }] }
 (function () {
-const RHINO = 'https://cdn.jsdelivr.net/npm/rhino3dm@8.17.0/';
+const RHINO = 'https://cdn.jsdelivr.net/npm/rhino3dm@8.35.0/';
 let rhinoP = null;
-// The script is loaded once; each export gets a fresh module instance, because rhino3dm 8.17 can leave its heap
-// corrupted after a file with block definitions, and the next export in the same instance then crashes the page.
+// The script is loaded once; each export gets a fresh module instance, so no file meets the memory of the one before.
+// Not older than 8.32: up to 8.17 the library broke its own memory when a block definition was added, and on some sites
+// the file then ended in "memory access out of bounds" (tests/unit-writers.js adds many blocks to see it).
 function rhinoFactory() {
-  const SRI = 'sha384-Ay9JCMdzpOK7vq/eFRwM4CfkB9hS6oIMoIWQ5Cjg+q9KIooJCKMkZSXx+4nO5x+o';   // the exact 8.17.0 file
+  const SRI = 'sha384-FSbOk/pgN9XjMde8llv82JExiRi9nVcf/oMtVcKSlMZUfVQLiabP/PJxPKtubfwA';   // the exact 8.35.0 file
   if (!rhinoP && typeof document === 'undefined') rhinoP = fetch(RHINO + 'rhino3dm.min.js', { integrity: SRI, credentials: 'omit' })   // in a worker there is no script tag
     .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }).then(t => { importScripts(URL.createObjectURL(new Blob([t], { type: 'text/javascript' }))); return self.rhino3dm; })
     .catch(e => { throw Object.assign(e, { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }); });
@@ -29,7 +30,7 @@ function rhinoFactory() {
 }
 // The .wasm the script would fetch itself is fetched here instead, checked against its SHA-384, and handed over.
 let wasmP = null;
-const rhinoWasm = () => wasmP || (wasmP = fetch(RHINO + 'rhino3dm.wasm', { integrity: 'sha384-IXuH/YkgmzaQbFqb+UqlBEzkqZtR3dTr6XbyG9O1UXVKYpBaS7mZCk1hCrGZtQ9S', credentials: 'omit' })
+const rhinoWasm = () => wasmP || (wasmP = fetch(RHINO + 'rhino3dm.wasm', { integrity: 'sha384-oyV4iIMpKuuriRSzJc0VOcjQtQhYNLkOxaT6SxdnfoSh0/ou6vcbA3uZuQ4MO2OE', credentials: 'omit' })
   .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
   .catch(e => { wasmP = null; throw Object.assign(e, { why: 'The Rhino file library could not be loaded. Check the connection or use DXF.' }); }));
 const rhino = () => Promise.all([rhinoFactory(), rhinoWasm()]).then(([f, wasmBinary]) => f({ wasmBinary, locateFile: n => RHINO + n }));
@@ -52,9 +53,8 @@ async function write3dm(X) {
   });
   const attr = (layer, name) => { const a = new rh.ObjectAttributes(); a.layerIndex = idx[layer] != null ? idx[layer] : 0; if (name) a.name = String(name).slice(0, 120); return a; };
   const mesh = (pos, ix, P) => {
-    // Ask the mesh for its vertex and face lists on every call, and delete the wrapper at once: holding the list
-    // wrappers across calls corrupts rhino3dm 8.17's heap (the next block definition then crashes the page), and
-    // leaving them undeleted, one per vertex and face, ends in "memory access out of bounds" (at any ground detail).
+    // Ask the mesh for its vertex and face lists on every call, and delete the wrapper at once: left undeleted, one per
+    // vertex and face, they fill the memory of the library.
     const m = new rh.Mesh(), use = (list, f) => { f(list); list.delete(); };
     for (let i = 0; i < pos.length; i += 3) { const q = P(pos[i], pos[i + 1], pos[i + 2]); use(m.vertices(), v => v.add(q[0], q[1], q[2])); }
     for (let i = 0; i < ix.length; i += 3) use(m.faces(), f => f.addTriFace(ix[i], ix[i + 1], ix[i + 2]));
