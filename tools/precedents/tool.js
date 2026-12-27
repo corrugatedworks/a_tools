@@ -303,9 +303,5 @@ ATools.inLink('kinds', () => { const t = Object.keys(on).filter(k => on[k]).join
 
 drawMap(); fitPlace(); render();
 new MutationObserver(() => { drawPlace(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });   // the colours of the other theme
-// From the Programme: ?type=library (school, house, office, housing, museum) starts a search for that kind of building.
-const T = { library: 'Q7075 Q856584', school: 'Q1244442 Q3914', house: 'Q3947 Q3950', office: 'Q1021645', housing: 'Q13402009 Q11755880', museum: 'Q33506', theatre: 'Q24354 Q153562 Q1060829', hospital: 'Q16917', hotel: 'Q27686' };
-const askedType = T[new URLSearchParams(location.search).get('type')];
-if (askedType) { choose('where', 'world'); $('sort').value = 'known'; reset(); $('type').value = askedType; fitPlace(); render(); }
 // The search starts by itself when there is a site, after a link has set the controls (it does so when the page is ready).
-document.addEventListener('DOMContentLoaded', () => { started = true; if (world() ? askedType || picked.arch || picked.style || picked.country || $('type').value : site) run(); });
+document.addEventListener('DOMContentLoaded', () => { started = true; if (world() ? picked.arch || picked.style || picked.country || $('type').value : site) run(); });
