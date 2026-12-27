@@ -1,7 +1,7 @@
 // a_tools data source registry: every outside address the tools read from, in one list.
 // Read by the nightly check (tests/sources-check.js, .github/workflows/sources.yml), which asks each one from the site's
 // origin, as a browser would, and opens an issue when one stops answering or stops sending CORS headers.
-// Later: sources.html, sheet credits and the report's source list can be made from this list too.
+// sources.html (plain words) and docs/data-sources.md (this list as a table) are written by hand and follow it: change them together.
 //
 // Entry: { id, name, licence, credit, tools: [...], probe: { url, tile, range, post, cors }, group, known }
 // - credit: the line to print where the source is used (when it asks for one).
@@ -17,15 +17,15 @@
 (function () {
 const S = [
   // ---------- Maps and buildings ----------
-  { id: 'overpass-fr', group: 'overpass', name: 'Overpass API (overpass.openstreetmap.fr)', licence: 'ODbL', tools: ['all'],
+  { id: 'overpass-fr', group: 'overpass', name: 'Overpass API (overpass.openstreetmap.fr)', licence: 'ODbL', tools: ['site-model', 'urban-map', 'zoning', 'precedents'],
     probe: { url: 'https://overpass.openstreetmap.fr/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
-  { id: 'overpass-de', group: 'overpass', name: 'Overpass API (overpass-api.de)', licence: 'ODbL', tools: ['all'],
+  { id: 'overpass-de', group: 'overpass', name: 'Overpass API (overpass-api.de)', licence: 'ODbL', tools: ['site-model', 'urban-map', 'zoning', 'precedents'],
     probe: { url: 'https://overpass-api.de/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
-  { id: 'overpass-vk', group: 'overpass', name: 'Overpass API (maps.mail.ru)', licence: 'ODbL', tools: ['all'],
+  { id: 'overpass-vk', group: 'overpass', name: 'Overpass API (maps.mail.ru)', licence: 'ODbL', tools: ['site-model', 'urban-map', 'zoning', 'precedents'],
     probe: { url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', post: '[out:json][timeout:20];node(40.985,29.024,40.99,29.03)[amenity];out 1;' } },
-  { id: 'openfreemap', name: 'OpenFreeMap', licence: 'ODbL', tools: ['all'],
+  { id: 'openfreemap', name: 'OpenFreeMap', licence: 'ODbL', tools: ['site-model', 'urban-map', 'zoning'],
     probe: { url: 'https://tiles.openfreemap.org/planet' } },
-  { id: 'overture', name: 'Overture Maps (PMTiles bucket)', licence: 'ODbL · CDLA Permissive 2.0', tools: ['site-model', 'all'],
+  { id: 'overture', name: 'Overture Maps (PMTiles bucket)', licence: 'ODbL · CDLA Permissive 2.0', tools: ['site-model', 'urban-map', 'zoning'],
     probe: { url: 'https://overturemaps-extras-us-west-2.s3.amazonaws.com/?list-type=2&prefix=tiles/&delimiter=/' } },
   { id: 'nominatim', name: 'Nominatim (place search)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Kad%C4%B1k%C3%B6y' } },
@@ -44,7 +44,7 @@ const S = [
     nightly: false },   // a few queries a day per connection: the shared check server is refused (403)
 
   // ---------- Building heights and people ----------
-  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet'],
+  { id: 'ghsl-h', name: 'GHSL GHS-BUILT-H', licence: 'CC BY 4.0', tools: ['site-model', 'urban-map', 'zoning'],
     credit: 'GHS-BUILT-H R2023A, European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-h-anbh/r2023a/4326/3asec/2018/GHS_BUILT_H_ANBH_E2018_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
   { id: 'ghsl-c', name: 'GHSL GHS-BUILT-C (10 m height bands and use)', licence: 'CC BY 4.0', tools: ['site-model', 'zoning'],
@@ -53,13 +53,13 @@ const S = [
   { id: 'ghsl-s', name: 'GHSL GHS-BUILT-S (10 m built-up surface, to check the building outlines)', licence: 'CC BY 4.0', tools: ['site-model'],
     credit: 'GHS-BUILT-S R2023A (2018), European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-built-s/r2023a/54009/10m/2018/GHS_BUILT_S_E2018_GLOBE_R2023A_54009_10_V1_0.tif', range: true } },
-  { id: 'ghsl-pop', name: 'GHSL GHS-POP', licence: 'CC BY 4.0', tools: ['urban-map', 'site-model'], credit: 'GHS-POP R2023A (2025), European Commission JRC (CC BY 4.0)',
+  { id: 'ghsl-pop', name: 'GHSL GHS-POP', licence: 'CC BY 4.0', tools: ['site-model', 'urban-map'], credit: 'GHS-POP R2023A (2025), European Commission JRC (CC BY 4.0)',
     probe: { url: 'https://jrc-ghsl.s3.amazonaws.com/ghs-pop/r2023a/4326/3asec/2025/GHS_POP_E2025_GLOBE_R2023A_4326_3ss_V1_0.tif', range: true } },
   { id: 'wsf-evo', name: 'World Settlement Footprint Evolution (DLR)', licence: 'CC BY 4.0', tools: ['urban-map'], credit: 'World Settlement Footprint Evolution 1985–2015, DLR (CC BY 4.0)',
     probe: { url: 'https://geoservice.dlr.de/eoc/land/wms?service=WMS&version=1.1.1&request=GetMap&layers=WSF_Evolution&styles=&srs=EPSG:4326&format=image/png&width=8&height=8&bbox=29.02,40.98,29.03,40.99' } },
-  { id: 'wikidata-sparql', name: 'Wikidata Query Service', licence: 'CC0', tools: ['site-model', 'precedents', 'all'],
+  { id: 'wikidata-sparql', name: 'Wikidata Query Service', licence: 'CC0', tools: ['precedents', 'site-model', 'zoning'],
     probe: { url: 'https://query.wikidata.org/sparql?format=json&query=ASK%7B%7D' } },
-  { id: 'wikidata-geosearch', name: 'Wikidata API (items near a point, and the entity API)', licence: 'CC0', tools: ['site-model'],
+  { id: 'wikidata-geosearch', name: 'Wikidata API (items near a point, and the entity API)', licence: 'CC0', tools: ['site-model', 'zoning'],
     probe: { url: 'https://www.wikidata.org/w/api.php?action=query&list=geosearch&gscoord=42.0247%7C35.1508&gsradius=500&gslimit=5&format=json&origin=*' } },
   { id: 'wikidata-api', name: 'Wikidata API (search suggestions)', licence: 'CC0', tools: ['precedents'],
     probe: { url: 'https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Sinan&language=en&limit=1&format=json&origin=*' } },
@@ -71,9 +71,9 @@ const S = [
     probe: { url: 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=nearcoord%3A5km%2C39.925%2C32.837%20%22architectural%20competition%22&srlimit=1&format=json&origin=*' } },
 
   // ---------- Ground and sea floor ----------
-  { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'urban-map'],
+  { id: 'mapterhorn', name: 'Mapterhorn terrain tiles', licence: 'open, per source', tools: ['site-model', 'urban-map', 'zoning'],
     probe: { url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', tile: 12 } },
-  { id: 'aws-terrain', name: 'AWS Terrain Tiles', licence: 'open, per source (Mapzen)', tools: ['site-model'],
+  { id: 'aws-terrain', name: 'AWS Terrain Tiles', licence: 'open, per source (Mapzen)', tools: ['site-model', 'urban-map', 'zoning'],
     probe: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', tile: 12 } },
   { id: 'gem15', name: 'GEM-15 bare-ground model (15 m)', licence: 'CC BY 4.0', tools: ['site-model', 'urban-map'],
     credit: 'GEM-15 DTM, CC BY 4.0. This dataset is produced by Google',
@@ -114,6 +114,8 @@ const S = [
     probe: { url: 'https://climate-api.open-meteo.com/v1/climate?latitude={lat}&longitude={lng}&start_date=2050-01-01&end_date=2050-01-02&models=EC_Earth3P_HR&daily=temperature_2m_max' } },
   { id: 'om-air', name: 'Open-Meteo air quality (CAMS)', licence: 'Copernicus, free with credit', tools: ['climate'],
     probe: { url: 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lng}&hourly=pm10&past_days=1&forecast_days=1' } },
+  { id: 'om-zone', name: 'Open-Meteo time zone', licence: 'CC BY 4.0', tools: ['site-model', 'site-sheet'],
+    probe: { url: 'https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lng}&timezone=auto' } },
   { id: 'usgs-quakes', name: 'USGS earthquake catalogue', licence: 'public domain', tools: ['climate'],
     probe: { url: 'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude={lat}&longitude={lng}&maxradiuskm=100&minmagnitude=5&limit=1' } },
   { id: 'gem-faults', name: 'GEM Global Active Faults', licence: 'CC BY-SA 4.0', tools: ['climate'],
@@ -138,7 +140,7 @@ const S = [
     probe: { url: 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js', range: true } },
   { id: 'font-barlow', name: 'Barlow Semi Condensed font (Fontsource, jsDelivr)', licence: 'SIL Open Font License 1.1', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/@fontsource/barlow-semi-condensed@5.3.1/files/barlow-semi-condensed-latin-500-normal.woff', range: true } },
-  { id: 'fonts', name: 'Google Fonts (Inter, JetBrains Mono)', licence: 'OFL', tools: ['all'],
+  { id: 'fonts', name: 'Google Fonts (Public Sans, Schibsted Grotesk, Inter, JetBrains Mono)', licence: 'OFL', tools: ['all'],
     probe: { url: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap', cors: false } },
   { id: 'goatcounter', name: 'GoatCounter (visit counter)', licence: 'service', tools: ['all'],
     probe: { url: 'https://gc.zgo.at/count.v4.js' } },
