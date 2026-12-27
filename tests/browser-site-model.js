@@ -33,7 +33,7 @@ module.exports = async browser => {
       if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
       if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
       if ((m = q.match(/npm\/manifold-3d@4\.0\.0\/(.*)$/))) return file(r, path.join(NM, 'manifold-3d', m[1]));
-      if ((m = q.match(/npm\/rhino3dm@8\.17\.0\/(.*)$/))) return file(r, path.join(NM, 'rhino3dm', m[1]));
+      if ((m = q.match(/npm\/rhino3dm@8\.35\.0\/(.*)$/))) return file(r, path.join(NM, 'rhino3dm', m[1]));
       if ((m = q.match(/npm\/pdfjs-dist@6\.5\.438\/(.*)$/))) return file(r, path.join(NM, 'pdfjs-dist', m[1]));
       if ((m = q.match(/npm\/opentype\.js@1\.3\.4\/(.*)$/))) return file(r, path.join(NM, 'opentype.js', m[1]));
       if ((m = q.match(/npm\/@fontsource\/barlow-semi-condensed@5\.3\.1\/(.*)$/))) return file(r, path.join(NM, '@fontsource', 'barlow-semi-condensed', m[1]));
@@ -252,7 +252,7 @@ module.exports = async browser => {
     }
     const failedDl = Object.keys(sizes).filter(k => !sizes[k]); if (failedDl.length) console.log('  (no download event for: ' + failedDl.join(' ') + ')');
     const again = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.evaluate(() => document.querySelector('[data-x="3dm"]').click())]).then(([d]) => d.path()).then(f => fs.statSync(f).size).catch(() => 0);
-    ok(again === sizes['3dm'], `Site Model: a second .3dm export matches the first (${again} bytes; rhino3dm used to corrupt its heap on block definitions)`);
+    ok(again === sizes['3dm'], `Site Model: a second .3dm export matches the first (${again} bytes)`);
     ok(Object.values(sizes).every(v => v > 500), `Site Model: every download is made (${Object.entries(sizes).map(([k, v]) => k + ' ' + (v / 1e3).toFixed(0) + ' kB').join(', ')}) ${p.errs.join(' ')}`);
     return { ctx, p, satlasHits: () => satlasHits };   // the next two parts go on with this page
   }
