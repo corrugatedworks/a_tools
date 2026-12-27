@@ -52,7 +52,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cutPolys(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
   // overlaps another or a mapped building.
-  const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, buildings)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt));
+  const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, buildings)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt, lay.rails || []));
   // Minarets, bell towers and monuments (OpenStreetMap nodes) by rule, next to the mosque or church they belong to.
   const spires = want.b ? cut(ATLand.spireSolids({ spires: lay.spires || [], monuments: lay.monuments || [] }, buildings, WD, gAt)) : [];
   buildings = buildings.concat(walls, spires, decks);

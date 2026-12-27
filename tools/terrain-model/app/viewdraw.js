@@ -64,9 +64,9 @@ export function viewSvg() {
   const lines = (pts, closed = false) => { const r = flat ? pts : dense(closed ? [...pts, pts[0]] : pts, false), out = []; let cur = []; r.forEach(p => { if (sees(p[0], p[1], gz(...p)) && Math.abs(p[0]) <= half + 0.1 && Math.abs(p[1]) <= half + 0.1) cur.push(Q(p[0], p[1], gz(...p))); else { if (cur.length > 1) out.push(cur); cur = []; } }); if (cur.length > 1) out.push(cur); return out; };
   const ci = contourInterval(); if (ci) { const idx = z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6; put('Contours', 'fill="none" stroke="#6b685f" stroke-opacity="0.6"', contours(M.Tx, ci).map(l => ({ open: lines(l.pts, l.closed), attrs: `stroke-width="${idx(l.z) ? 0.15 : 0.08}"` })).filter(x => x.open.length)); }
   if ($('sRoads').checked) {
-    const rs = L.roads.filter(r => !r.tunnel && !r.area), of = (car, more) => seen(inside(strip(rs.filter(r => !!r.car === car).map(r => ({ pts: r.pts, hw: Math.max(1.2, r.width) / 2 + more })))));
+    const rs = L.roads.filter(r => !r.tunnel && !r.area && !(r.bridge && $('sBuild').checked)), of = (car, more) => seen(inside(strip(rs.filter(r => !!r.car === car).map(r => ({ pts: r.pts, hw: Math.max(1.2, r.width) / 2 + more })))));
     put('Roads', `stroke="${st.roadEdge}" stroke-width="0.12" stroke-linejoin="round"`, [fill(of(false, 0), st.path), fill(of(true, 0), st.road)].filter(x => x.rings.length));
-    const rail = L.rails.filter(r => !r.tunnel).map(r => ({ open: lines(r.pts), attrs: '' })).filter(x => x.open.length); if (rail.length) put('Rails', `fill="none" stroke="${st.rail}" stroke-width="0.25" stroke-dasharray="1.6 0.8"`, rail);
+    const rail = L.rails.filter(r => !r.tunnel && !(r.bridge && $('sBuild').checked)).map(r => ({ open: lines(r.pts), attrs: '' })).filter(x => x.open.length); if (rail.length) put('Rails', `fill="none" stroke="${st.rail}" stroke-width="0.25" stroke-dasharray="1.6 0.8"`, rail);
   }
   if ($('sFlow').checked) put('Flow lines', 'fill="none" stroke="#5f8fb5" stroke-linecap="round"', M.A.streams.map(s => ({ open: lines(s.pts), attrs: `stroke-width="${Math.max(0.15, Math.log10(s.area / 1e4 + 1) * 0.3).toFixed(2)}"` })).filter(x => x.open.length));
   const bs = $('sBuild').checked ? M.buildings : [], trees = $('sTrees').checked ? thinTrees(M.trees, 4000) : [];

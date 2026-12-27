@@ -29,6 +29,8 @@
 //                            another place after a model
 //   browser-late.js          run last, they move the random seed of the fixture: OpenStreetMap busy,
 //                            Precedents
+//   browser-site-clicks.js   after them for the same reason: Site Model, what a click means, slim towers, the ground
+//                            under bridges, the cut of a dome
 const { chromium, failed } = require('./browser-shared.js');
 
 (async () => {
@@ -52,6 +54,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-start.js')(browser);
   await require('./browser-site-laser.js')(browser);
   await require('./browser-late.js')(browser);
+  await require('./browser-site-clicks.js')(browser);
 
   await browser.close();
   console.log(failed() ? `\n${failed()} failed` : '\nall browser checks passed'); process.exit(failed() ? 1 : 0);

@@ -34,14 +34,15 @@ module.exports = async browser => {
     await p.waitForFunction(() => document.getElementById('progress').hidden, null, { timeout: 10000 }).catch(() => {});   // the build card covers the view a moment
     // A building whose roof is clear on the screen (left of the card), and the click lands on it. The made-up buildings
     // change from run to run and may overlap, and a notice may cover some: such places are passed over.
-    const pick = skip => p.evaluate(skip => {
+    const pick = skip => p.evaluate(async skip => {
+      const { hitOn } = await import('./app/view.js');   // the face under the pointer: a higher building may stand in the same place
       const M = TM.M, cv = document.querySelector('#stage canvas').getBoundingClientRect(), rc = { left: innerWidth }, vx = +document.getElementById('vx').value, V = TM.camera.position.constructor;
       const list = M.buildings.filter(b => TM.editable(b) && !skip.includes(b.gid)).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer)));
       for (const b of list) {
         const c = ATTerrain.interiorPoint(b.outer) || b.outer[0], s = new V(c[0], c[1], (b.z0 - M.zRef) * vx + (b.z1 - b.z0)).project(TM.camera);
         const x = cv.left + (s.x + 1) / 2 * cv.width, y = cv.top + (1 - s.y) / 2 * cv.height;
         if (x < cv.left + 300 || x > rc.left - 300 || y < cv.top + 140 || y > cv.bottom - 160) continue;
-        const h = TM.hitAt({ clientX: x, clientY: y }); if (h && ATFabric.inside([h.x, h.y], b.outer) && M.buildings.find(o => !o.bridge && ATFabric.inside([h.x, h.y], o.outer)).gid === b.gid && document.elementFromPoint(x, y) === document.querySelector('#stage canvas')) return { x, y };
+        const h = hitOn({ clientX: x, clientY: y }); if (h && h.b && h.b.gid === b.gid && document.elementFromPoint(x, y) === document.querySelector('#stage canvas')) return { x, y };
       }
       return null;
     }, skip);

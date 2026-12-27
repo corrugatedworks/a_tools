@@ -1,12 +1,12 @@
 // Site Model: a click in the view: what is there, measuring, building heights by hand. The list of parts is in ../app.js.
 import './labels.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { cutFrame, lineOf, onModel, SHORTEST, spans } from './cutline.js';
+import { cutFrame, cutLoops, lineOf, onModel, SHORTEST, spans } from './cutline.js';
 import { $, M, picking, rad, segVal } from './site.js';
 import { app, clearMsg, did, ic, msg, phone, step, syncSoon, undo } from './frame.js';
 import { GRID_KINDS, gridMap, isDark, lineLook, sty } from './paint.js';
-import { againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, mineLook, nameHouses, parts, renderer, requestRender,
-  levelsOf, scene, setView, stage, VX } from './view.js';
+import { againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, hitOn, mineLook, nameHouses, parts, renderer, requestRender,
+  levelsOf, scene, setView, slimAt, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
 import { houseOf, nameAt, spotOf } from './labels.js';
@@ -40,7 +40,8 @@ const KINDS = { mosque: 'Mosque', church: 'Church', chapel: 'Chapel', cathedral:
 const ROOFS = { gabled: 'Pitched roof', hipped: 'Hipped roof', 'half-hipped': 'Half-hipped roof', pyramidal: 'Pyramid roof', skillion: 'Roof with one slope', dome: 'Dome', onion: 'Onion dome', cone: 'Cone roof', conical: 'Cone roof', round: 'Round roof', gambrel: 'Gambrel roof', mansard: 'Mansard roof', saltbox: 'Saltbox roof' };
 const mainOf = b => b.grp && b.grp.main !== b ? b.grp.main : null;   // a piece with no name of its own takes its building's
 export const nameOf = b => { const t = b.tags || {}, m = mainOf(b); return b.landmark || t.name || (m && (m.landmark || (m.tags || {}).name)) || ''; };
-const kindOf = b => { const t = b.tags || {}; return b.wall ? 'Wall' : b.bridge ? 'Bridge' : ['tourism', 'amenity', 'historic', 'man_made', 'shop', 'office', 'building'].map(k => KINDS[t[k]]).find(Boolean) || 'Building'; };
+const SPIRES = { minaret: 'Minaret', 'bell tower': 'Bell tower', monument: 'Monument' };
+const kindOf = b => { const t = b.tags || {}; return b.spire ? SPIRES[b.spire] || 'Tower' : b.wall ? (t.historic === 'tower' ? 'Tower' : 'Wall') : b.bridge ? 'Bridge' : ['tourism', 'amenity', 'historic', 'man_made', 'shop', 'office', 'building'].map(k => KINDS[t[k]]).find(Boolean) || 'Building'; };
 const titleOf = b => nameOf(b) || kindOf(b);
 const m1 = v => (+v).toFixed(1).replace(/\.0$/, '');
 // What is known about a building, as short lines for its card.
@@ -66,8 +67,10 @@ export function infoAt(p) {   // p: a point in the model (z scaled by the exagge
 }
 const heightSource = b => b.mine ? (b.mine === 'z' ? 'The height comes from Zoning. This is only a first check, so always check the zoning certificate.' : 'You gave this height.') : b.edited ? `You changed this height. It was ${m1(b.h0 || 0)} m.` : b.est === '3dbag' ? `The height${b.lod2 ? ' and the roof shape' : ''} come${b.lod2 ? '' : 's'} from 3DBAG, measured from the air${b.bag.year ? ' in ' + b.bag.year : ''}.` : b.known ? (isOwn(b) ? 'The height comes from your file.' : 'The height comes from OpenStreetMap.') : b.est === 'wikidata' ? 'The height comes from Wikidata.' : b.est === 'landmark rule' ? 'The height is a guess, from the kind of landmark.' : b.est === 'ghsl' ? 'The height is an estimate from satellite data, an average over 90 m.' : b.est === 'ghsl-c' ? `The height is an estimate from satellite data (${b.band}).` : 'The height is a guess, from the kind of building.';
 export const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// A mark at a point: 5 pixels in radius on the screen, however near the view is.
 function pin(p, col = 0xc8553d) {
-  const r = M.half * 0.006, s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
+  const s = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: col, depthTest: false })); s.frustumCulled = false;
+  s.onBeforeRender = (r, _, cam) => { const h = r.domElement.clientHeight || 600; s.scale.setScalar(5 * (cam.isPerspectiveCamera ? 2 * Math.abs(cam.getWorldDirection(new THREE.Vector3()).dot(s.position.clone().sub(cam.position))) * Math.tan(cam.fov * rad / 2) : (cam.top - cam.bottom) / cam.zoom) / h); s.updateMatrixWorld(true); };
   s.position.copy(p); s.renderOrder = 12; pinLayer.add(s); return s;
 }
 export function clearPins() { pinLayer.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); pinLayer.clear(); }
@@ -96,6 +99,11 @@ $('measureBtn').addEventListener('click', () => {
   $('measureBtn').classList.toggle('on', measuring); stage.classList.toggle('measuring', measuring); if (measuring) msg(phone() ? 'Tap two points on the model.' : 'Click two points on the model.', phone() ? '' : 'The distance, the height difference and the slope between them will be shown.', { ic: 'meas', id: 'measure' }); else clearMsg('measure');
   requestRender();
 });
+// The building that a click means: a slim one next to the pointer (a finger is wider than a mouse; over another building it
+// has to be nearer), else the one whose face is under it, else the one whose outline is around that point.
+function buildingAt(e, h) {
+  const own = h && h.b && !h.b.bridge ? h.b : null, tol = e.pointerType === 'touch' ? 16 : 8; return slimAt(e, h, own ? tol * 0.4 : tol) || own || (h && M.buildings.find(m => !m.bridge && ATFabric.inside([h.p.x, h.p.y], m.outer))) || null;
+}
 // A click is a press and release that hardly moved; a double-click (focus) cancels the info of its first click.
 let down = null;
 // (on the stage, in the capture phase: the orbit handler on the canvas stops the event for others)
@@ -104,9 +112,9 @@ stage.addEventListener('pointerup', e => {
   if (!down || !M || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > (e.pointerType === 'touch' ? 8 : 4)) return;
   const n = !picking && !measuring && !lining && nameAt(e); clearTimeout(clickT);
   if (n && houseOf(n.p)) { const b = houseOf(n.p), [x, y] = spotOf(n.p); clickT = setTimeout(() => { const at = new THREE.Vector3(x, y, 0); open(b, at, e); }, 260); return; }
-  const p = hitAt(e);
+  const hit = hitOn(e), at = lining || measuring ? null : buildingAt(e, hit), p = hit ? hit.p : at && roofPoint(at);
   if (lining) { if (p) linePoint(p); requestRender(); return; }
-  if (picking) { if (p) togglePrint(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))); return; }
+  if (picking) { if (p) togglePrint(at); return; }
   if (!p) { if (!measuring) select(null); return; }
   if (measuring) {
     if (!mA || mA.done) { clearPins(); mA = { p: p.clone() }; pin(p); clearMsg('measure'); note(p, phone() ? 'Now tap the second point.' : 'Now click the second point.'); }
@@ -121,7 +129,7 @@ stage.addEventListener('pointerup', e => {
   }
   // With something open, a tap beside a building only closes it; a second tap on the selected building closes its card.
   clickT = setTimeout(() => {
-    const b = pieceOf(M.buildings.find(m => !m.bridge && ATFabric.inside([p.x, p.y], m.outer))), open_ = noteOpen() || !!SEL;
+    const b = pieceOf(at), open_ = noteOpen() || !!SEL;
     if (selectable(b)) return b === SEL ? select(null) : open(b, p, e);
     select(null); if (open_) return; if (!b) pin(p); note(p, b ? `<b>${escH(titleOf(b))}</b><br>${m1(b.height || b.z1 - b.z0)} m high` : infoAt(p), true);
   }, 260);
@@ -162,7 +170,7 @@ const step1 = (id, l, name, a, b, k, unit) => `<div class="fld"><span>${l}</span
 function cardHtml(b, p) {
   const t = escH(titleOf(b)), own = editable(pieceOf(b)), h = b.height || b.z1 - b.z0;
   return (phone() ? `<button type="button" class="back" data-be="close" aria-label="Close this building" data-notip>${ic('back')}<span>${t}</span></button>` : `<div class="t"><h3>${t}</h3><button type="button" class="ib" data-be="close" aria-label="Close" data-notip>${ic('x')}</button></div>`) + `<p class="soft">${kindLine(b)}${own ? '' : `, ${m1(h)} m high`}</p>` +
-    (own ? step1('beM', 'Height', 'Height', 'One metre lower', 'One metre higher', 1, 'm') + step1('beF', 'Floors', 'Floors', 'One floor less', 'One floor more', floorH(), '') + `<div id="bback" hidden><button type="button" class="btn qt" id="beUndo">${ic('undo')}Undo</button><button type="button" class="btn qt" id="beReset">${ic('reset')}Reset height</button></div>` : '') +
+    (own ? step1('beM', 'Height', 'Height', 'One metre lower', 'One metre higher', 1, 'm') + step1('beF', 'Floors', 'Floors', 'One floor less', 'One floor more', floorH(), '') + `<div id="bback" hidden><button type="button" class="btn qt" id="beUndo">${ic('undo')}Undo</button><button type="button" class="btn qt" id="beReset">${ic('reset')}Reset height</button></div>` : '') + (b.mine ? '<button type="button" class="link" id="beOff">Take it off the model</button>' : '') +
     `<p class="soft" id="bsrc">${heightSource(b)}</p><ul class="facts">${factsOf(b, p)}</ul>`;
 }
 // The card follows the selected building (a field being typed in keeps its text).
@@ -248,7 +256,7 @@ $('vInfo').addEventListener('change', e => {
 $('vInfo').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.dispatchEvent(new Event('change', { bubbles: true })); if (e.key !== 'Escape') e.stopPropagation(); });
 $('vInfo').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.be) select(null); else if (b.id === 'beUndo') { undo(); editUi(); } else if (b.id === 'beReset') resetEdit(SEL); else if (b.dataset.dh && SEL) setHeight(SEL, (SEL.height || SEL.z1 - SEL.z0) + +b.dataset.dh);
+  if (b.dataset.be) select(null); else if (b.id === 'beUndo') { undo(); editUi(); } else if (b.id === 'beReset') resetEdit(SEL); else if (b.id === 'beOff') setMine(''); else if (b.dataset.dh && SEL) setHeight(SEL, (SEL.height || SEL.z1 - SEL.z0) + +b.dataset.dh);
 });
 // Dragging the arrow: up is taller. The roof follows the pointer when close; far away at most half a metre a pixel.
 $('bArrow').addEventListener('pointerdown', e => {
@@ -284,6 +292,8 @@ export function section() {
   // Buildings: the cut line through each footprint gives intervals; each interval is a rectangle from base to roof.
   M.buildings.forEach(b => {
     const { foot: z0, top: z1 } = levelsOf(b, vx);
+    const loops = b.lod2 && b.outer.some(p => F.d(p) > 0) && b.outer.some(p => F.d(p) < 0) ? cutLoops(buildingTris(b, vx), F) : [];   // a dome or a roof: its own shape
+    if (loops.length && loops.every(r => r.length > 2)) { loops.forEach(r => ATModel.cap([r], 0, true).forEach(t => t.forEach(([u, z]) => { const A = F.at(u, 0); P.push(A[0], A[1], z); }))); return; }
     spans(b, F).forEach(([l, r]) => { const A = F.at(l, 0), B = F.at(r, 0); P.push(A[0], A[1], z0, B[0], B[1], z0, B[0], B[1], z1, A[0], A[1], z0, B[0], B[1], z1, A[0], A[1], z1); });
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -311,7 +321,9 @@ function linePoint(p) {
 }
 const endLine = () => { lining = null; clearPins(); clearMsg('line'); $('vInfo').hidden = true; stage.classList.remove('measuring'); };
 // Another button or Esc: back to the line there was, or to the cut from west to east. to: the view that comes is another one.
-export function stopLine(to) { if (!lining) return; const own = lining.pts && lining.from; endLine(); if (own) { if (!to) setView(own); syncSoon(); return; } if (segVal('secDir') === 'line' && !lineOf()) document.querySelectorAll('#secDir button').forEach(b => b.classList.toggle('on', b.dataset.v === 'ns')); if (!to) setView('section'); syncSoon(); }
+// (the button of the view goes with it: the drawing may have begun in another one)
+const backTo = v => { document.querySelectorAll('#view button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); setView(v); };
+export function stopLine(to) { if (!lining) return; const own = lining.pts && lining.from; endLine(); if (own) { if (!to) backTo(own); syncSoon(); return; } if (segVal('secDir') === 'line' && !lineOf()) document.querySelectorAll('#secDir button').forEach(b => b.classList.toggle('on', b.dataset.v === 'ns')); if (!to) setView('section'); syncSoon(); }
 // Another place was built: the line belongs to the old one.
 export function forgetLine() { stopLine(true); $('secLine').value = ''; $('secFlip').value = ''; if (segVal('secDir') === 'line') document.querySelectorAll('#secDir button').forEach(b => b.classList.toggle('on', b.dataset.v === 'ns')); }
 $('secFlipGo').addEventListener('click', () => { $('secFlip').value = $('secFlip').value ? '' : '1'; setView('section'); $('secFlip').dispatchEvent(new Event('change', { bubbles: true })); });
@@ -333,7 +345,7 @@ function corner(p) {
 function closeOutline() {
   const L = lining && lining.pts; if (!L || L.length < 3) return;
   if (crosses(L) || Math.abs(ATTerrain.signedArea(L)) < 4) { lining.pts = []; clearPins(); $('vInfo').hidden = true; msg('This outline crosses itself.', 'Please go around the building again, one corner after the other.', { warn: 1, id: 'line' }); return; }
-  const Lc = ATUtm.local(M.site), to = lining.from, old = mineOf(), h = old && old.from === 'd' ? old.h : 4 * floorH(); endLine(); setView(to);
+  const Lc = ATUtm.local(M.site), to = lining.from, old = mineOf(), h = old && old.from === 'd' ? old.h : 4 * floorH(); endLine(); backTo(to);
   setMine(mineText({ h, n: Math.max(1, Math.round(h / floorH())), from: 'd', polys: [{ outer: L.map(q => { const g = Lc.ll(q[0], q[1]); return [g.lat, g.lng]; }), holes: [] }] }));
   const b = mineIn()[0], r = stage.getBoundingClientRect(); if (!b) return; const c = ATTerrain.interiorPoint(b.outer) || b.outer[0];
   open(b, new THREE.Vector3(c[0], c[1], 0), { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); if (!phone()) $('beM').select();
