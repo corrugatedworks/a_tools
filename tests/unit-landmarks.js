@@ -31,6 +31,12 @@ const { open, vol } = require('./unit-mesh.js');
   ok(near(union([...body(withH), house]), body(withH).reduce((s, b) => s + ar(b), 0) + 150, 0.1) && withH.filter(isT).length === 3 && withH.some(b => isT(b) && b.tags.name === 'Kule' && near(ar(b), 70.7, 0.1)), 'walls stop at a mapped building, and a mapped tower takes the place of the one by rule');
   const D = LA.bridgeSolids([{ pts: [[0, 0], [40, 0]], width: 7, bridge: true }], (x, y) => x < 5 || x > 35 ? 50 : 38);
   ok(D.length >= 7 && D.every(b => b.z1 >= 50.2 && b.z1 < 51) && D.every(b => b.z1 - b.z0 > 1), `bridges: a 40 m deck stays at the level of its banks (${Math.min(...D.map(b => b.z1)).toFixed(1)}–${Math.max(...D.map(b => b.z1)).toFixed(1)} m) over a 12 m deep valley`);
+  // A railway has a deck of its own, but not on the deck of a road.
+  const road = { pts: [[0, 0], [40, 0]], width: 12, bridge: true }, R = LA.bridgeSolids([road], () => 0, [{ pts: [[0, 1], [40, 1]], bridge: true }, { pts: [[0, 30], [40, 30]], bridge: true }, { pts: [[0, 60], [40, 60]] }]);
+  ok(R.length === 14 && R.filter(b => b.outer.every(q => q[1] >= 28 && q[1] <= 32)).length === 7, `bridges: a railway bridge stands on ${R.length - 7} pieces of its own, a tram on a road bridge on none`);
+  // The outline of a fort is its grounds (Fort de Vaux, way 26334940; Douaumont, way 244501602); a wall is one that is mapped as a wall.
+  const kind = [{ historic: 'fort', landuse: 'grass' }, { historic: 'fort', natural: 'grassland', military: 'fort' }, { historic: 'castle', castle_type: 'fortress' }, { historic: 'castle', barrier: 'wall' }, { castle_type: 'defensive', barrier: 'wall' }, { historic: 'castle_wall' }, { historic: 'fort', barrier: 'city_wall' }, { historic: 'yes', barrier: 'wall' }].map(LA.wallKind);
+  ok(kind.join() === ',,,castle,castle,castle,city,wall', `walls stand only where a wall is mapped, not around the grounds of a fort (${kind.map(k => k || 'none').join(', ')})`);
 }
 
 

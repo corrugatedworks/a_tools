@@ -34,9 +34,9 @@ module.exports = async browser => {
   }
   // 9c. The card of a building: name, height by steps, metres and floors, one Undo for everything, Reset; the notes.
   {
-    const spot = await p.evaluate(() => { const M = TM.M, V = TM.camera.position.constructor, c = document.querySelector('#stage canvas.gl').getBoundingClientRect();
+    const spot = await p.evaluate(async () => { const { hitOn } = await import('./app/view.js'), M = TM.M, V = TM.camera.position.constructor, c = document.querySelector('#stage canvas.gl').getBoundingClientRect();
       for (const b of M.buildings) { if (!TM.editable(b) || b.z1 - b.z0 < 6) continue; const m = ATTerrain.interiorPoint(b.outer), q = new V(m[0], m[1], b.z0 - M.zRef + b.z1 - b.z0).project(TM.camera), x = c.left + (q.x + 1) / 2 * c.width, y = c.top + (1 - q.y) / 2 * c.height;
-        if (x < c.left + 350 || x > c.right - 450 || y < c.top + 100 || y > c.bottom - 150 || document.elementFromPoint(x, y).className !== 'gl') continue; const h = TM.hitAt({ clientX: x, clientY: y }); if (h && Math.hypot(h.x - m[0], h.y - m[1]) < 1) return { x, y, h: b.z1 - b.z0, gid: b.gid }; } return null; });
+        if (x < c.left + 350 || x > c.right - 450 || y < c.top + 100 || y > c.bottom - 150 || document.elementFromPoint(x, y).className !== 'gl') continue; const h = hitOn({ clientX: x, clientY: y }); if (h && h.b && h.b.gid === b.gid && Math.hypot(h.p.x - m[0], h.p.y - m[1]) < 1) return { x, y, h: b.z1 - b.z0, gid: b.gid }; } return null; });
     const C = () => p.evaluate(() => ({ text: document.getElementById('vInfo').innerText, h: +document.getElementById('beM').value, f: +document.getElementById('beF').value, undo: !document.getElementById('beUndo').hidden, reset: !document.getElementById('beReset').hidden, n: Object.keys(TM.edits).length, row: document.getElementById('nh').hidden ? '' : document.querySelector('#nh small').textContent }));
     if (!spot) { ok(false, 'Site Model card: no building to click'); } else {
       await p.mouse.click(spot.x, spot.y); await card(); const a = await C(); await p.click('#vInfo [aria-label="One metre higher"]'); const b = await C(); await p.click('#vInfo [aria-label="One floor more"]'); const c = await C(); await p.fill('#beF', '2'); await p.press('#beF', 'Enter'); const d = await C();

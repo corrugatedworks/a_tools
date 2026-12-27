@@ -35,6 +35,15 @@ export function spans(b, F) {
   const x = []; [b.outer, ...b.holes].forEach(r => r.forEach((p, i) => { const q = r[(i + 1) % r.length], a = F.d(p), c = F.d(q); if ((a > 0) !== (c > 0)) x.push(F.u(p) + (F.u(q) - F.u(p)) * a / (a - c)); }));
   x.sort((a, c) => a - c); const out = []; for (let i = 0; i + 1 < x.length; i += 2) out.push([x[i], x[i + 1]]); return out;
 }
+const lerp = (a, b, t) => a.map((v, i) => v + t * (b[i] - v));
+// The loops in which the cut goes through a building, as [u, z].
+export function cutLoops(tris, F) {
+  const next = new Map(), key = p => p.map(v => Math.round(v * 200)).join(), pts = new Map(), res = [];
+  tris.forEach(t => { const x = []; t.forEach((p, i) => { const q = t[(i + 1) % 3], a = F.d(p), b = F.d(q); if ((a > 0) !== (b > 0)) { const m = lerp(p, q, a / (a - b)); x.push([a > 0, [F.u(m), m[2]]]); } }); if (x.length !== 2) return;
+    const [from, to] = x[0][0] ? [x[0][1], x[1][1]] : [x[1][1], x[0][1]], k = key(from), j = key(to); if (k === j) return; pts.set(k, from); pts.set(j, to); (next.get(k) || next.set(k, []).get(k)).push(j); });
+  for (const [s, l] of next) while (l.length) { const r = [pts.get(s)]; let k = l.pop(), n = 0; while (k !== s && n++ < 5000) { r.push(pts.get(k)); const m = next.get(k); if (!m || !m.length) break; k = m.pop(); } if (r.length > 1) res.push(r); }
+  return res;
+}
 // The streets that the cut crosses: the space between the buildings on both sides, where a street runs through it at more
 // than 45° to the cut (along the cut it would measure the length of the street). w: its width; l, r: the heights of the
 // buildings on the left and on the right over the ground in front of them.
