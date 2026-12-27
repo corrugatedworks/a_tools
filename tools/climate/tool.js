@@ -1,13 +1,19 @@
 const $ = id => document.getElementById(id);
 const { MONTH_NAMES, chartTemp, chartHeat, chartComfort, chartRainSun, r1 } = ATClimate;
-let data = null, windSeason = 'year', run = 0;
+let data = null, shown = null, windSeason = 'year', run = 0;
 
 // ---------- Location ----------
 const saved = ATools.getSite();
 let site = saved || { lat: 41.0082, lng: 28.9784, name: 'Istanbul' };
 const pick = ATools.baseMap('pick', [site.lat, site.lng], saved ? 12 : 10, { start: true });
 const marker = L.circleMarker([site.lat, site.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#c8553d', fillOpacity: 1 }).addTo(pick);
-function setSite(s) { site = s; marker.setLatLng([s.lat, s.lng]); }
+function setSite(s) { site = s; marker.setLatLng([s.lat, s.lng]); if (!$('load').disabled) otherPlace(); }
+// The figures stay on the page when the place changes: say which place they are of. The sheet carries that place too.
+const nameOf = s => s.name || 'the place you chose first';
+function otherPlace() {
+  if (!shown) return; const same = shown.lat === site.lat && shown.lng === site.lng;
+  $('status').textContent = same ? '' : `The figures on this page are still those of ${nameOf(shown)}. Press “Analyse climate” to load the new place.`;
+}
 ATPlace.mount({ map: pick, zoom: 11, onChange: setSite });
 // The average of the last ten whole years comes first; any of them can be looked at by itself.
 const lastYear = new Date().getFullYear() - 1, TEN = `${lastYear - 9}–${lastYear}`;
@@ -23,18 +29,19 @@ async function load() {
   $('wHead').textContent = y === 'avg' ? `Weather, the average of ${TEN}` : `Weather of ${y}`;
   const more = Promise.allSettled([ATClimate.fetchAir(here), ATHazards.quakes(here, 150), ATHazards.faults(here, 150)]);
   more.then(R => { if (me === run) hazardStats(R); });
-  $('load').disabled = true;
+  $('load').disabled = $('print').disabled = true;
   try {
     data = y === 'avg' ? await ATClimate.fetchYears(here, lastYear - 9, lastYear) : await ATClimate.fetchYear(here, y);
     $('status').textContent = `Loaded ${data.n.toLocaleString('en-US')} hours for ${label}.`;
-    render();
+    shown = here; render(); if (site !== here) otherPlace();
   } catch (e) {
+    data = null; shown = here;
     // The other cards (hazards, climate to 2050, air quality) come from other servers: show them anyway.
     $('status').textContent = ATools.errorText(e, 'weather data') + ' The cards below come from other sources.';
     $('sheet').innerHTML = '';
   }
   extras(more, here);
-  $('load').disabled = false;
+  $('load').disabled = $('print').disabled = false;
 }
 
 // The hazards at the top of the page: each figure leads to its card.
@@ -115,5 +122,5 @@ function drawRose() {
 }
 
 $('load').onclick = () => { pick.atFull && pick.atFull(false); load(); };
-$('print').onclick = () => ATSheet.fromPage({ title: 'Climate and hazards', kicker: 'Climate and hazards', subtitle: () => data ? (data.years.length > 1 ? `Weather: the average of ${data.year}` : `Weather of ${data.year}`) : '', name: 'climate-sheet', root: $('sheet'), statsRoot: $('cres'),
+$('print').onclick = () => ATSheet.fromPage({ title: 'Climate and hazards', kicker: 'Climate and hazards', subtitle: () => data ? (data.years.length > 1 ? `Weather: the average of ${data.year}` : `Weather of ${data.year}`) : '', name: 'climate-sheet', site: () => shown, root: $('sheet'), statsRoot: $('cres'),
   sources: 'Weather: Open-Meteo historical archive (ERA5 reanalysis, ECMWF / Copernicus). Earthquakes: USGS. Active faults: GEM Global Active Faults, CC BY-SA 4.0. Air quality: CAMS / Copernicus. Comfort band 18–26 °C is a rule of thumb. Made with a_tools.' });

@@ -79,7 +79,10 @@ module.exports = async browser => {
     const seen = []; for (const dark of [false, true]) { if (dark) await p.click('.theme-btn'); for (const k of ['model', 'plan', 'laser', 'print', 'maps']) { await p.click(`.h-out[data-out=${k}]`);
       await p.waitForFunction(([k, d]) => { const on = document.querySelectorAll('#hPics img.on'); return on.length === 1 && on[0].naturalWidth && on[0].getAttribute('src') === `assets/hub/site-${k}${d && k !== 'plan' ? '-dark' : ''}.webp`; }, [k, dark], { timeout: 5000 }).catch(() => {});
       seen.push(await p.evaluate(() => { const on = [...document.querySelectorAll('#hPics img.on')]; return [on.length, on[0] && on[0].naturalWidth ? on[0].getAttribute('src') : '', document.getElementById('hSay').textContent, document.querySelectorAll('.h-out[aria-pressed=true]').length].join('|'); })); } }
-    await p.click('.theme-btn'); await p.click('[data-feedback]'); const fb = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = d.open && /only to answer you/.test(d.querySelector('#fbMail + p').textContent) && !!d.querySelector('a[href="https://web3forms.com"][rel=noopener]'); d.close(); return on; });
+    await p.click('.theme-btn'); await p.click('[data-feedback]'); const fb = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = d.open && /only to answer you/.test(d.querySelector('#fbMail + p').textContent) && !!d.querySelector('a[href="https://web3forms.com"][rel=noopener]'); return on; });
+    // Enter in the e-mail field sends (here the server is away, and the window says so); Close closes.
+    await p.fill('#fbMsg', 'A test'); await p.fill('#fbMail', 'a@example.com'); await p.press('#fbMail', 'Enter'); await p.waitForFunction(() => /was not sent/.test(document.querySelector('#atFeedback .fb-note').textContent), null, { timeout: 5000 }).catch(() => {});
+    const sent = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = d.open && /was not sent/.test(d.querySelector('.fb-note').textContent) && d.querySelector('#fbMsg').value === 'A test'; d.querySelector('.fb-close').click(); return on && !d.open; }); ok(sent, 'Feedback: Enter in the e-mail field sends the message, a failure is said, Close closes');
     await p.setViewportSize({ width: 375, height: 800 }); const side = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.setViewportSize({ width: 1366, height: 900 });
     ok(new Set(seen.map(s => s.split('|')[1])).size === 9 && new Set(seen.map(s => s.split('|')[2])).size === 5 && seen.every(s => /^1\|assets.*\|1$/.test(s)) && fb && side <= 0, `Hub: five outputs of the Site Model, each with its picture (light and dark) and its sentence; Send feedback opens the window, which says what the e-mail address is for; fits a phone ${JSON.stringify(seen.map(s => s.split('|')[1].replace('assets/hub/', '')))}`);
     // Under "3D model" the places take turns, with their names; each picture is loaded when its turn comes, and they stay
@@ -230,7 +233,15 @@ module.exports = async browser => {
     await p.waitForFunction(() => data && data.years.length === 1 && document.querySelector('#cHaz .notes'), null, { timeout: 15000 });
     const one = await read(), link = await p.evaluate(() => ATools.link ? ATools.link() : location.href);
     ok(one.cells < 8790 && Math.abs(one.hdd - ten.hdd) < ten.hdd * 0.2 && !/One year is not/.test(one.notes) && /^Weather of 20\d\d$/.test(one.head) && !p.errs.length, `Climate: one year alone can be chosen (${one.head}, ${one.hdd} heating degree days; ${link.slice(-40)}; ${p.errs[0] || 'no errors'})`);
+    // Another place without a new run: the page says whose figures these are, and the sheet carries that place.
+    await p.fill('#q', '1.29, 103.85'); await p.click('#go'); const said = await p.evaluate(() => document.getElementById('status').textContent);
+    await p.click('#print'); await p.waitForSelector('dialog[open] .pages svg'); const sheet = await p.evaluate(() => { const t = document.querySelector('dialog[open] .pages').textContent; document.querySelector('dialog[open] .sh-close').click(); return t; });
+    ok(/still those of Kadıköy/.test(said) && /Kadıköy/.test(sheet) && !/103\.85/.test(sheet), `Climate: after another place is chosen the figures and the sheet keep the name of theirs (${said})`);
     await p.context().close();
+    // On a phone the map stays under the action bar.
+    const q = await page(browser, 'tools/climate/index.html'); await q.setViewportSize({ width: 375, height: 667 }); await q.reload(); await q.waitForTimeout(500);
+    const hid = await q.evaluate(() => { const b = document.getElementById('load'), r = b.getBoundingClientRect(), m = document.getElementById('pick').getBoundingClientRect(); let n = 0; for (let i = 1; i < 10; i++) for (let j = 1; j < 4; j++) { const e = document.elementFromPoint(r.left + r.width * i / 10, r.top + r.height * j / 4); if (!e || !b.contains(e)) n++; } return { n, over: m.bottom > r.top && m.top < r.bottom }; });
+    ok(hid.over && !hid.n, `Climate on a phone: the map does not cover the main button (${hid.n} of 27 points hidden)`); await q.context().close();
   }
   {
     const p = await page(browser, 'tools/climate/index.html');

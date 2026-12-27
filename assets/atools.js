@@ -395,9 +395,9 @@
         <input id="fbMail" name="mail" type="email" autocomplete="email" aria-describedby="fbMailNote">
         <p class="fb-lead" id="fbMailNote">I use your e-mail address only to answer you. The message is sent through <a href="https://web3forms.com" target="_blank" rel="noopener">Web3Forms</a>.</p>
         <p class="fb-note" aria-live="polite"></p>
-        <div class="fb-actions"><button class="btn" value="cancel" formnovalidate>Close</button><button class="btn primary" value="send">Send</button></div>
+        <div class="fb-actions"><button type="button" class="btn fb-close">Close</button><button class="btn primary" value="send">Send</button></div>
       </form>`;
-      document.body.appendChild(d);
+      document.body.appendChild(d); d.querySelector('.fb-close').onclick = () => d.close();   // not a submit button: Enter in the e-mail field would press it
       d.querySelector('form').addEventListener('submit', async ev => {
         if (ev.submitter && ev.submitter.value !== 'send') return;
         ev.preventDefault();

@@ -213,7 +213,7 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 
 /* Toast: a short message at the bottom of the window */
 .at-toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); max-width: min(560px, calc(100% - 32px)); background: var(--ink); color: var(--on-ink);
-  font-size: 13px; line-height: 1.45; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 1000; }
+  font-size: 13px; line-height: 1.45; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 2000; }   /* above the panel of a phone (1001), below the waiting window */
 .at-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- Waiting window (ATools.busyWhile) ---------- */
@@ -346,6 +346,7 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 @media (max-width: 820px) {
   .panel.staged, .panel.staged > .panel-body { overflow: visible; }
   .action-bar { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -6px 18px rgba(0,0,0,.06); }
+  .panel .leaflet-container { isolation: isolate; }   /* the layers of the map (400 to 1000) stay under the action bar */
 }
 @media print { .action-bar { display: none; } .panel.staged > .panel-body { overflow: visible; } }
 

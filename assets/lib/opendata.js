@@ -192,7 +192,7 @@ function bagParse(j, L) {
 async function bag3d(o, half, { max = 4000, onStep = () => {} } = {}) {
   const L = ATUtm.local(o), C = [[-half, -half], [half, -half], [half, half], [-half, half]].map(([x, y]) => { const ll = L.ll(x, y); return toRd(ll.lat, ll.lng); });
   const bb = [Math.min(...C.map(c => c[0])), Math.min(...C.map(c => c[1])), Math.max(...C.map(c => c[0])), Math.max(...C.map(c => c[1]))].map(v => v.toFixed(1)).join(',');
-  const page = async off => (await timed(`${BAG}?bbox=${bb}&limit=100&offset=${off}`, 30000)).json();
+  const page = async off => (await timed(`${BAG}?bbox=${bb}&limit=100${off ? `&offset=${off}` : ''}`, 30000)).json();   // the server refuses offset=0
   const first = await page(0), objs = first.numberMatched || 0, buildings = bagParse(first, L);
   if (objs / 2 > max) throw Object.assign(new Error('too many'), { why: `3DBAG has ${Math.round(objs / 2).toLocaleString('en-US')} buildings in this square, more than this tool reads at once: choose a smaller square for the roof shapes.` });
   const offs = []; for (let off = 100; off < objs; off += 100) offs.push(off);

@@ -120,6 +120,18 @@ const JOBS = {
       }
     }
   },
+  // The picture a shared link shows (og:image of every page), 1200 × 630, from the picture of Sultanahmet, and the icon as .png.
+  async share(b) {
+    const uri = (f, t) => `data:${t};base64,` + fs.readFileSync(path.join(ROOT, 'assets', f)).toString('base64'), p = await b.newPage({ viewport: { width: 1200, height: 630 } });
+    await p.setContent(`<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..700&family=Schibsted+Grotesk:wght@500..800&display=swap">
+      <style>* { margin: 0; box-sizing: border-box } body { background: #e8e7e0; position: relative; overflow: hidden; height: 630px; color: #1b1b19 } .pic { position: absolute; right: -70px; top: 30px; width: 830px }
+      .name { position: absolute; left: 64px; top: 64px; display: flex; align-items: center; gap: 14px; font: 700 34px 'Schibsted Grotesk' } h1 { position: absolute; left: 64px; top: 146px; font: 700 60px/1.06 'Schibsted Grotesk'; letter-spacing: -.02em }
+      small { position: absolute; left: 64px; bottom: 36px; font: 400 17px 'Public Sans'; color: #5d5b54 }</style>
+      <img class="pic" src="${uri('hub/site-model-sultanahmet.webp', 'image/webp')}"><div class="name"><span class="mark"></span>a_tools</div><h1>Open Data<br>Site Analysis</h1><small>© OpenStreetMap contributors, Copernicus</small>
+      <style>.mark { width: 34px; height: 34px; border: 3.5px solid #1b1b19; border-radius: 7px; position: relative } .mark::after { content: ""; position: absolute; right: 4px; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: #c8553d }</style>`);
+    await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(800); await shot(p, 'share');
+    await p.setViewportSize({ width: 180, height: 180 }); await p.setContent(`<body style="margin:0"><img width="180" height="180" src="${uri('icon.svg', 'image/svg+xml')}">`); await p.screenshot({ path: path.join(ROOT, 'assets', 'icon-180.png') }); await p.close();
+  },
   async plan(b) { const { p, ev } = await siteModel(b, BARCELONA, 500, false); await ev(() => document.querySelector('#style [data-v=atlas]').click()); await cutPlan(b, await ev(() => TM.planSvg())); await p.context().close(); },
   async maps(b) { for (const dark of [false, true]) { const { p, ev, keep } = await siteModel(b, HALLSTATT, 1000, dark); await ev(() => { document.getElementById('sTrees').click(); TM.layer('slope'); }); await keep('maps', 2500, 0.5); await p.context().close(); } },
   async zoning(b) {
@@ -151,7 +163,7 @@ const JOBS = {
   for (const [k, job] of Object.entries(JOBS)) {
     if (want.length && !want.includes(k)) continue;
     console.log(k); const t0 = Date.now();
-    try { await job(b); if (!['site', 'places', 'plan', 'maps'].includes(k)) await cutTool(b, k); } catch (e) { console.log('  failed:', e.message.split('\n')[0]); }
+    try { await job(b); if (!['site', 'places', 'plan', 'maps', 'share'].includes(k)) await cutTool(b, k); } catch (e) { console.log('  failed:', e.message.split('\n')[0]); }
     console.log('  ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s');
   }
   await b.close(); srv.close();
