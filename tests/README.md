@@ -10,7 +10,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `unit-laser.js` | laser files, sheets, boundary files and your building outlines |
 | `unit-heights.js` | building heights, GHSL, coverage of the outlines, bare ground, national adapters |
 | `unit-sources.js` | shapefiles, source registry, security policy, OpenStreetMap, Wikidata; prints the result |
-| `unit-writers.js` | GeoTIFF, DXF, packing, glTF, COLLADA, 3MF, IFC, Overture tiles, drawing sheets, parcels |
+| `unit-writers.js` | GeoTIFF, DXF, packing, `.3dm` (archive version 7, read back), glTF, COLLADA, 3MF, IFC, Overture tiles, drawing sheets, parcels |
 | `unit-landmarks.js` | castles, walls, bridges, mosques, churches, monuments |
 | `browser-shared.js` | the mocked network, counts the failures |
 | `browser-tools.js` | every tool opens; search, hub, sheets, Zoning, the Site Board, shared layout, Climate |

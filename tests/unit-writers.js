@@ -1,5 +1,5 @@
 // Unit checks: cover classes, GeoTIFF, .dxf, packing of laser sheets, .glb, .dae, .3mf, .ifc, Overture tiles, drawing sheets, parcels. The list of parts is in unit.js.
-const { ctx, EX, GIS, LD, LZ, M, near, ok, OV, PM, TR } = require('./unit-shared.js');
+const { ctx, EX, fs, GIS, LD, LZ, M, near, ok, OV, path, PM, root, TR, vm } = require('./unit-shared.js');
 const { dxfOpening } = require('./unit-laser.js');
 
 // Multipolygon rings assembled from split member ways.
@@ -125,6 +125,29 @@ const packChecks = (async () => {
 
 // glTF, COLLADA, 3MF and IFC from one small scene: a 3 × 3 ground, a 10 × 8 × 12 m building, a contour, a label, a
 // tree; with a made-up UTM origin, so the centred writers take it off and record it.
+// Rhino: the file is of archive version 7 (Rhino 7 and newer open it), and layers, blocks, NURBS and the location come back.
+// The writer runs as in the worker, with the library and its .wasm from node_modules instead of the network.
+const rhinoChecks = (async () => {
+  const dir = path.join(root, 'tests/node_modules/rhino3dm'), rhino3dm = require(dir), wasm = fs.readFileSync(path.join(dir, 'rhino3dm.wasm'));
+  const c = { window: {}, console, Blob, URL: { createObjectURL: () => '' }, importScripts() {}, self: { rhino3dm }, fetch: async u => ({ ok: true, text: async () => '', arrayBuffer: async () => { if (!/\.wasm$/.test(u)) throw new Error(u); return wasm; } }) };
+  vm.createContext(c); vm.runInContext(fs.readFileSync(path.join(root, 'assets/lib/export3d.js'), 'utf8'), c);
+  const n = 5, sq = [[0, 0], [10, 0], [10, 10], [0, 10]], XR = { ...X7, title: 'Test', site: { lat: 40.5, lng: 29.25 }, north: [0, 1], layers: [...X7.layers, ['Buildings', [230, 90, 40]]],
+    meshes: [{ name: 'g', layer: 'Terrain', pos: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 1]), idx: new Uint32Array([0, 1, 2]) }],
+    surfaces: [{ layer: 'Terrain', name: 'Ground', n, half: 20, step: 10, z: Float32Array.from({ length: n * n }, (_, i) => i % 7) }],
+    extrusions: [{ layer: 'Buildings', name: 'Han', outer: sq, holes: [], z0: 2, z1: 14 }],
+    lines: [{ layer: 'Terrain', pts: [[0, 0, 0], [5, 5, 1], [9, 2, 1]], name: 'c' }], points: [{ layer: 'Terrain', p: [1, 1, 1], name: 'p' }] };
+  const bytes = await c.window.ATExport.write3dm(XR), head = Buffer.from(bytes.slice(0, 32)).toString('latin1'), rh = await rhino3dm(), doc = rh.File3dm.fromByteArray(new Uint8Array(bytes));
+  ok(/^3D Geometry File Format +70$/.test(head) && doc.archiveVersion === 70, `Rhino .3dm: archive version 7 in the header and read back (${head.trim().split(/ +/).pop()}, ${doc.archiveVersion})`);
+  const layers = Array.from({ length: doc.layers().count }, (_, i) => doc.layers().get(i)), kinds = {}, objs = doc.objects(); let ref = null, ext = null, srf = null, han = null;
+  for (let i = 0; i < objs.count; i++) { const o = objs.get(i), g = o.geometry(), k = g.constructor.name; kinds[k] = (kinds[k] || 0) + 1; if (k === 'InstanceReference') ref = g; if (k === 'Extrusion') { ext = g; han = o.attributes(); } if (k === 'NurbsSurface') srf = g; }
+  const trees = layers.find(l => l.fullPath === 'Vegetation::Trees'), bl = layers.find(l => l.name === 'Buildings'), bb = ext && ext.getBoundingBox();
+  ok(layers.length === 4 && trees && trees.color.g === 140 && bl.color.r === 230 && han && han.name === 'Han' && layers[han.layerIndex].name === 'Buildings', `Rhino .3dm: layers, the sub-layer, colours and names come back (${layers.map(l => l.fullPath).join(', ')})`);
+  const defs = doc.instanceDefinitions(), xf = ref && ref.xform;
+  ok(defs.count === 1 && defs.get(0).name === 'TREE' && defs.get(0).getObjectIds().length === 1 && ref && ref.parentIdefId === defs.get(0).id && near(xf.m00, 2, 1e-9) && near(xf.m22, 8, 1e-9) && near(xf.m03, 1, 1e-9) && near(xf.m23, 3, 1e-9), 'Rhino .3dm: the tree block and its placed copy come back, with place and size');
+  ok(srf && srf.degree(0) === 3 && srf.points().countU === n && ext && near(bb.min[2], 2, 1e-6) && near(bb.max[2], 14, 1e-6), `Rhino .3dm: the ground is a cubic NURBS surface, a building an extrusion (${JSON.stringify(kinds)})`);
+  const ea = doc.settings().earthAnchorPoint;
+  ok(near(ea.earthBasepointLatitude, 40.5, 1e-9) && near(ea.earthBasepointLongitude, 29.25, 1e-9) && doc.settings().modelUnitSystem.value === rh.UnitSystem.Meters.value, 'Rhino .3dm: the location of the model and the metres come back');
+})();
 const writerChecks = (async () => {
   const g = new Float64Array(27), gi = []; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) g.set([-10 + 10 * i, -10 + 10 * j, 50 + i], 3 * (j * 3 + i));
   for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = j * 3 + i; gi.push(a, a + 1, a + 4, a, a + 4, a + 3); }
@@ -208,4 +231,4 @@ ok(cl2.length === 2 && near(cl2[0][0][0], 0, 1e-9) && near(cl2[1][cl2[1].length 
   ok(lp.length === 4 && near(Math.abs(PC.area(lp)), 25.57 * 22.11, 6) && PC.area(lp) > 0, `parcel: a lat/lng ring becomes a counter-clockwise polygon in metres around its middle (${Math.abs(PC.area(lp)).toFixed(0)} m²)`);
 }
 
-module.exports = { packChecks, writerChecks };
+module.exports = { packChecks, rhinoChecks, writerChecks };
