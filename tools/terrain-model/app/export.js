@@ -6,18 +6,18 @@ import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { placer } from './outlines.js';
 import { $, M, modelText, MS, segVal } from './site.js';
-import { contours, CUT, cutMesh, many, nodes, ringOf } from './area.js';
+import { contours, CUT, cutMesh, many, nodes } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { gridMap, imgCredit, isDark, lcRamp, lodTris, MAPS, paint, setLight, sty, viewBg, viewSty } from './paint.js';
-import { camera, domeAt, dress, footOf, groundTexture, nameHouses, parts, renderer, requestRender, scene, stage, sunAt, sunDate } from './view.js';
-import { layoutNames, NAME_COLOR, named, namedPieces, paintNames, spotOf, viewNames } from './labels.js';
-import { fmtH, section } from './inspect.js';
+import { gridMap, isDark, lcRamp, lodTris, MAPS } from './paint.js';
+import { camera, domeAt, footOf, parts, renderer, requestRender, scene, stage, sunAt, sunDate, widen } from './view.js';
+import { paintNames, viewNames } from './labels.js';
+import { fmtH } from './inspect.js';
 import { buildingGroups, clipToSquare, wallShell } from './shape.js';
 export { buildingGroups, clipSquare, clipToSquare, groupBuildings, wallShell } from './shape.js';
 import { ha } from './report.js';
 import { printBeside, printFont, printName, printOpts, thinTrees } from './print3d.js';
 import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, outlinesReady, shapeZip } from './geodata.js';
-import { printPlan, sheetSvg, sourceText } from './drawing.js';
+import { printPlan, sheetPng, sheetSvg, sourceText } from './drawing.js';
 import { sectionDxf } from './sectiondraw.js';
 import { viewSvg } from './viewdraw.js';
 import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
@@ -203,7 +203,7 @@ export function fileMb(kind) {
   const N = M.T.n * M.T.n, area = kind.startsWith('tif') ? 1 : many(N, nodes(M.T.n, M.half)) / N, tris = parts.buildings ? parts.buildings.geometry.attributes.position.count / 3 : 0;
   return (c[0] * N * area + c[1] * tris + ($('xTree').value === 'mesh' ? c[2] : 120) * (c[2] ? M.trees.length : 0)) / 1e6;
 }
-const SCENE = ['3dm', 'dxf', 'obj', 'glb', 'dae', 'ifc'], OUTLINES = [...SCENE, 'svg', 'pdf', 'board', 'shp', 'kmz', 'geojson', 'kml'];   // the files that need the outlines of the analysis
+const SCENE = ['3dm', 'dxf', 'obj', 'glb', 'dae', 'ifc'], OUTLINES = [...SCENE, 'svg', 'pdf', 'pngsheet', 'board', 'shp', 'kmz', 'geojson', 'kml'];   // the files that need the outlines of the analysis
 async function download(kind, btn) {
   if (!M) return;
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
@@ -214,7 +214,7 @@ async function download(kind, btn) {
 // The long part of a file is made beside the page; b is the window that says so (busyWhile).
 async function write(kind, btn, b) {
     const wait = j => { b.stop(j.stop); return j.done; };
-    const sunny = sunning() && ['svg', 'pdf', 'board'].includes(kind); if (sunny) await wait(sunReady(b.tell)); else if (OUTLINES.includes(kind)) await wait(outlinesReady());
+    const sunny = sunning() && ['svg', 'pdf', 'pngsheet', 'board'].includes(kind); if (sunny) await wait(sunReady(b.tell)); else if (OUTLINES.includes(kind)) await wait(outlinesReady());
     if (SCENE.includes(kind)) { const { P, ...X } = exportScene({ nurbs: kind === '3dm' && $('xGeom').value === 'nurbs' }), f = await wait(beside('write', [kind, X, base() + '.' + kind], () => {}, JOBS.write)); saveBlob(base() + '.' + kind, f, f.type); }
     if ((kind === 'stl' || kind === '3mf') && $('xFrame').checked) await printFont().catch(e => msg(`${e.message}.`, 'The frame is written without its lettering.', { warn: 1 }));
     if (kind === 'stl' || kind === '3mf') { const o = printOpts(), f = await wait(printBeside(kind, o)); saveBlob(base() + `-${printName(o)}.${kind}`, f, f.type); }
@@ -224,7 +224,7 @@ async function write(kind, btn, b) {
     if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: sunny ? 'Sun before and after' : cut ? 'Section' : 'Site plan', sub: sunny ? sunDayText() : `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', lat: M.site.lat, lng: M.site.lng, svg: c.svg, aspect: c.aspect, sources: sourceText() }); msg(`The ${sunny ? 'sun drawing' : cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
     if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
     if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');
-    if (kind === 'pngplan') saveBlob(base() + '-plan.png', await new Promise(r => creditStrip(planPng()).toBlob(r)), 'image/png');
+    if (kind === 'pngsheet') saveBlob(base() + (sunny ? '-sun.png' : cut ? '-section.png' : '-plan.png'), await sheetPng(), 'image/png');
     if (kind === 'tif' || kind === 'tifslope' || kind === 'tifhand') saveBlob(base() + { tif: '-elevation.tif', tifslope: '-slope.tif', tifhand: '-height-above-water.tif' }[kind], geoTiff({ tif: M.T.z, tifslope: M.A.slope, tifhand: M.A.hand }[kind]), 'image/tiff');
     if (kind === 'tifmap') {
       const k = $('mapOn').value, v = k ? mapValues(k) : null;
@@ -247,50 +247,24 @@ async function write(kind, btn, b) {
 document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => download(b.dataset.x, b)));
 export const sendKind = kind => sendNext(() => download(kind, document.querySelector(`[data-x="${kind}"]`)));
 
-// The plan PNG carries its credit line at the foot, the imagery's when one is shown.
-function creditStrip(c) {
-  const g = c.getContext('2d'), px = c.width, fs = Math.round(px / 160), txt = [imgCredit(), '© OpenStreetMap contributors', coverClause(), ATools.CREDIT || ''].filter(Boolean).join(' · ');
-  g.font = `${fs}px Inter, Arial, sans-serif`; const w = g.measureText(txt).width;
-  g.fillStyle = 'rgba(255,255,255,0.82)'; g.fillRect(0, px - fs * 1.8, w + fs * 1.4, fs * 1.8);
-  g.fillStyle = '#2b2a27'; g.fillText(txt, fs * 0.7, px - fs * 0.55);
-  return c;
-}
 // A painted plan without what lies outside a drawn area: white there, or see-through with fill null.
 export function whiteOut(c, fill = '#ffffff') {
   if (!CUT) return c; const k = c.width / (2 * M.half), g = c.getContext('2d');
   g.globalCompositeOperation = 'destination-in'; g.beginPath(); CUT.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] + M.half) * k, (M.half - p[1]) * k)); g.fillStyle = '#000'; g.fill();
   if (fill) { g.globalCompositeOperation = 'destination-over'; g.fillStyle = fill; g.fillRect(0, 0, c.width, c.height); } g.globalCompositeOperation = 'source-over'; return c;
 }
-// The plan PNG: the painted plan with the names on top (when Labels is on), sized for a 4096 px picture.
-export function planPng(px = touch() ? 2800 : 4096) {
-  const c = paint(px, { trees: true });
-  whiteOut(c);
-  if ($('pNames').checked && (M.places || []).length) {
-    const k = px / (2 * M.half), s = px / 1400, g = c.getContext('2d');
-    if ($('sBuild').checked) namedPieces().forEach(b => { g.beginPath(); [b.outer, ...b.holes].forEach(r => { r.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p[0] + M.half) * k, (M.half - p[1]) * k)); g.closePath(); }); g.fillStyle = NAME_COLOR.house; g.fill('evenodd'); });
-    const items = named().map(p => { const [x, y] = spotOf(p); return { p: { ...p, _side: null }, sx: (x + M.half) * k, sy: (M.half - y) * k }; });
-    paintNames(c.getContext('2d'), layoutNames(items, { W: px, H: px, s, most: 40 }), s, false);
-  }
-  return c;
-}
 // The file of the view is named after what it shows.
 const viewName = () => (segVal('view') === 'iso' ? '-isometric' : '-view');
 const touch = () => matchMedia('(pointer:coarse)').matches;   // a phone or a tablet: smaller pictures
 const viewPr = (w, h) => (touch() ? Math.max(1, Math.min(3, 2048 / Math.max(w, h))) : Math.min(4, 3000 / Math.max(w, h) + 1));
 export const viewPx = () => { const w = stage.clientWidth, h = stage.clientHeight, r = viewPr(w, h); return [Math.floor(w * r), Math.floor(h * r)]; };
+// The view as it stands on the screen, in its theme and with its names, with more pixels and lines as heavy as there.
 async function viewPng() {
-  const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
-  const again = isDark(), look = () => { parts.ground.material.map.dispose(); parts.ground.material.map = groundTexture(); dress(); nameHouses(); if (segVal('view') === 'section') section(); };
-  const shown = parts.labels && parts.labels.visible, bare = shown && !$('pNames').checked;   // without names, and without the colour of their buildings
-  if (bare) { parts.labels.visible = false; nameHouses(); }
-  if (again) { setLight(true); look(); } scene.background = new THREE.Color(viewSty().bg);   // drawings stay light in the dark theme
-  renderer.setPixelRatio(viewPr(w, h)); renderer.setSize(w, h, true); renderer.render(scene, camera);
-  const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
-  const g = c.getContext('2d'); g.drawImage(src, 0, 0);
-  const names = viewNames(w, h), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, names, 1, false);   // light, like the picture
-  const blob = await new Promise(r => c.toBlob(r, 'image/png')); c.width = c.height = 0;
-  if (again) { setLight(false); look(); } scene.background = new THREE.Color(viewBg());
-  if (bare) { parts.labels.visible = true; nameHouses(); }
-  renderer.setPixelRatio(pr); renderer.setSize(w, h, true); requestRender();
-  return blob;
+  const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio(), r = viewPr(w, h);
+  renderer.setPixelRatio(r); renderer.setSize(w, h, true);
+  const thin = widen(r / pr), c = document.createElement('canvas');
+  try { renderer.render(scene, camera); const src = renderer.domElement; c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); }
+  finally { thin(); renderer.setPixelRatio(pr); renderer.setSize(w, h, true); requestRender(); }
+  const g = c.getContext('2d'), k = c.width / w; g.setTransform(k, 0, 0, k, 0, 0); paintNames(g, viewNames(w, h), 1, isDark());
+  const blob = await new Promise(r => c.toBlob(r, 'image/png')); c.width = c.height = 0; return blob;
 }

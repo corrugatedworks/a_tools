@@ -23,8 +23,9 @@ export const classOutlines = (r, half, labels) => ATCover.regions(r, [1, 2, 3, 4
 
 // The edges of a mesh of single triangles where two faces meet at more than an angle (degrees), and its open edges: the
 // same lines in the same order as THREE.EdgesGeometry gives, with numbers for the points in place of texts, which a city
-// has millions of. → Float32Array of line ends.
-export function creases(pos, angle) {
+// has millions of. → Float32Array of line ends. soft: takes the edges that bend less (the facets of a tower or a dome), as
+// both ends and the normals of the two faces: one of them is the outline of the shape from some side (outlineOf).
+export function creases(pos, angle, soft = null) {
   const least = Math.cos(Math.PI / 180 * angle), n = pos.length / 3, id = new Uint32Array(n), pts = new Map(), edge = new Map(), out = [], N = [0, 0, 0], h = [0, 0, 0];
   for (let i = 0; i < n; i++) { const k = `${Math.round(pos[3 * i] * 1e4)},${Math.round(pos[3 * i + 1] * 1e4)},${Math.round(pos[3 * i + 2] * 1e4)}`; let v = pts.get(k); if (v === undefined) pts.set(k, v = pts.size); id[i] = v; }
   const add = (a, b) => { for (const k of [a, b]) out.push(pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]); };
@@ -34,11 +35,20 @@ export function creases(pos, angle) {
     N[0] = uy * vz - uz * vy; N[1] = uz * vx - ux * vz; N[2] = ux * vy - uy * vx; const l = N[0] * N[0] + N[1] * N[1] + N[2] * N[2], s = l > 0 ? 1 / Math.sqrt(l) : 0; N[0] *= s; N[1] *= s; N[2] *= s;
     for (let j = 0; j < 3; j++) {
       const k = (j + 1) % 3, there = h[j] * 67108864 + h[k], back = h[k] * 67108864 + h[j], e = edge.get(back);
-      if (e) { if (N[0] * e[2] + N[1] * e[3] + N[2] * e[4] <= least) add(i + j, i + k); edge.set(back, null); }
+      if (e) { if (N[0] * e[2] + N[1] * e[3] + N[2] * e[4] <= least) add(i + j, i + k); else if (soft && N[0] * e[2] + N[1] * e[3] + N[2] * e[4] < 0.9998) { for (const v of [i + j, i + k]) soft.push(pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]); soft.push(N[0], N[1], N[2], e[2], e[3], e[4]); } edge.set(back, null); }
       else if (!edge.has(there)) edge.set(there, [i + j, i + k, N[0], N[1], N[2]]);
     }
   }
   edge.forEach(e => { if (e) add(e[0], e[1]); });
+  return Float32Array.from(out);
+}
+// Of the edges in soft (creases) the ones that are the outline of their shape: one face is turned to the eye, the other
+// away. eye: the place it looks from, or the way to it when all lines of sight are parallel. → line ends.
+export function outlineOf(soft, eye, parallel = false) {
+  const out = []; for (let i = 0; i < soft.length; i += 12) {
+    const x = parallel ? eye[0] : eye[0] - soft[i], y = parallel ? eye[1] : eye[1] - soft[i + 1], z = parallel ? eye[2] : eye[2] - soft[i + 2];
+    if ((soft[i + 6] * x + soft[i + 7] * y + soft[i + 8] * z > 0) !== (soft[i + 9] * x + soft[i + 10] * y + soft[i + 11] * z > 0)) for (let k = 0; k < 6; k++) out.push(soft[i + k]);
+  }
   return Float32Array.from(out);
 }
 // The line where a building meets the ground: its outline (rings) laid on the ground, a little above it.

@@ -29,19 +29,20 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
   ok(SRC.length > 20 && ids.size === SRC.length && SRC.every(s => s.id && s.name && s.licence && s.tools.length && /^https:\/\//.test(s.probe.url)),
     `data source registry: ${SRC.length} sources, unique ids, each with a name, licence, tools and an https probe`);
 }
-// Content-Security-Policy: every page has one, scripts only from the site and jsDelivr (and the visit counter), no
+// Content-Security-Policy: every page has one, scripts only from the site and the exact files or versions it uses on jsDelivr
+// (all of jsDelivr would let injected markup run any package) and the visit counter, each script tag allowed, no
 // inline script or handler but the Site Model's import map, whose hash in the policy must match it (change the map →
 // put the hash this check prints into the policy).
 {
   const crypto = require('crypto'), pages = ['index.html', 'sources.html', ...fs.readdirSync(path.join(root, 'tools')).map(t => `tools/${t}/index.html`)]
     .filter(f => fs.existsSync(path.join(root, f))), bad = [];
-  const okToken = t => ["'self'", 'https://cdn.jsdelivr.net', 'https://gc.zgo.at', 'blob:', "'unsafe-eval'", "'wasm-unsafe-eval'"].includes(t) || /^'sha256-[A-Za-z0-9+/]+=*'$/.test(t);
+  const okToken = t => ["'self'", 'https://gc.zgo.at/count.v4.js', 'blob:', "'unsafe-eval'", "'wasm-unsafe-eval'"].includes(t) || /^https:\/\/cdn\.jsdelivr\.net\/npm\/[a-z0-9.-]+@\d+\.\d+\.\d+\//.test(t) || /^'sha256-[A-Za-z0-9+/]+=*'$/.test(t);
   for (const f of pages) {
     const s = fs.readFileSync(path.join(root, f), 'utf8'), csp = (/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(s) || [])[1] || '';
     const src = ((/script-src ([^;]*)/.exec(csp) || [])[1] || '').trim();
-    if (!src || !src.split(/\s+/).every(okToken) || !/object-src 'none'/.test(csp) || !/base-uri 'self'/.test(csp)) bad.push(f + ': policy');
+    if (!src || !src.split(/\s+/).every(okToken) || !/object-src 'none'/.test(csp) || !/base-uri 'self'/.test(csp) || !/form-action 'self'/.test(csp)) bad.push(f + ': policy');
     for (const m of s.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
-      if (/\ssrc=/.test(m[1])) continue;
+      const from = /\ssrc="([^"]*)"/.exec(m[1]); if (from) { if (/^https?:/.test(from[1]) && !src.split(/\s+/).includes(from[1])) bad.push(f + ': not allowed ' + from[1]); continue; }
       if (!/type="importmap"/.test(m[1])) { bad.push(f + ': inline script'); continue; }
       const h = crypto.createHash('sha256').update(m[2].replace(/\r\n?/g, '\n')).digest('base64');
       if (!src.includes(`'sha256-${h}'`)) bad.push(f + `: import map hash, now 'sha256-${h}'`);
@@ -54,7 +55,7 @@ GIS.zip([{ name: 'a.txt', data: 'hello' }, { name: 'b/c.txt', data: 'world' }]).
     return !at(/property="og:title" content="([^"]+)"/) || !at(/name="description" content="([^"]+)"/) || !pic || !fs.existsSync(path.join(root, pic)) || !icon || !fs.existsSync(path.join(root, path.dirname(f), icon));
   });
   ok(!noCard.length, `shared links: every page has a title, a description, a picture and an icon ${noCard.join(', ')}`);
-  ok(pages.length >= 16 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
+  ok(pages.length >= 16 && !bad.length, `content security policy: ${pages.length} pages, scripts from the site and named files of jsDelivr only, no inline script or handler, import map hash in step ${bad.join('; ')}`);
 }
 
 // OpenStreetMap time budget and stand-in (assets/atools.js overpass) and its use in ATLand.load, against mocked servers.

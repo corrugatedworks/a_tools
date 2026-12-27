@@ -1,6 +1,6 @@
 // Site Model: the sheet "Sun before and after": the hours of sun on the ground around your building, now and with it, what
 // the neighbours and the open spaces lose, and the sun on your own walls on that day and in a whole year. Without a building
-// of yours: the sun around the site as it is. The work is done in sunwork.js, beside the page. The list of parts is in ../app.js.
+// of yours: the sun in the whole chosen area as it is. The work is done in sunwork.js, beside the page. The list of parts is in ../app.js.
 import { $, M } from './site.js';
 import { CUT, extents, inCut, sized } from './area.js';
 import { beside } from './beside.js';
@@ -18,13 +18,19 @@ let SUN = null, GETTING = null, WEATHER = null;
 const sunKey = () => JSON.stringify([+M.built, $('mine').value, $('sunOn').value, M.buildings.reduce((a, b) => a + b.z1, 0), M.buildings.length]);
 export const sunNow = () => (SUN && SUN.key === sunKey() ? SUN : null);
 
-// The area: your building with room around it for its shadow, or 100 m to each side of the site; within the model.
+// The area: your building with room around it for its shadow, within the model; without one the whole
+// chosen area, or the middle of it when it is larger than MOST: beyond that the grid of 400 points a side gets too coarse.
+const MOST = 2000;   // metres
 function around() {
-  const F = footprint(), m = mineOf(), [w, e, s, n] = extents(M.half); let b = [-100, 100, -100, 100];
+  const F = footprint(), m = mineOf(), [w, e, s, n] = extents(M.half); let b = [w, e, s, n];
+  const part = !F.length && (e - w > MOST + 1 || n - s > MOST + 1), mid = (u, v) => (v - u > MOST ? [(u + v - MOST) / 2, (u + v + MOST) / 2] : [u, v]); if (part) b = [...mid(w, e), ...mid(s, n)];
   if (F.length) { const xs = F.flatMap(p => p.outer.map(q => q[0])), ys = F.flatMap(p => p.outer.map(q => q[1])), c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], r = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 + Math.max(40, Math.min(100, 2.5 * m.h)); b = [c[0] - r, c[0] + r, c[1] - r, c[1] + r]; }
-  const a = [Math.max(w, b[0]), Math.min(e, b[1]), Math.max(s, b[2]), Math.min(n, b[3])], cell = Math.max(1, Math.ceil(Math.max(a[1] - a[0], a[3] - a[2]) / 24) / 10);
-  return { area: [a[0], a[0] + Math.round((a[1] - a[0]) / cell) * cell, a[3] - Math.round((a[3] - a[2]) / cell) * cell, a[3]], cell, whole: a.every((v, i) => Math.abs(v - b[i]) < 1) };
+  const a = [Math.max(w, b[0]), Math.min(e, b[1]), Math.max(s, b[2]), Math.min(n, b[3])], side = Math.max(a[1] - a[0], a[3] - a[2]), cell = Math.max(1, F.length ? Math.ceil(side / 24) / 10 : side / 400);
+  return { area: [a[0], a[0] + Math.round((a[1] - a[0]) / cell) * cell, a[3] - Math.round((a[3] - a[2]) / cell) * cell, a[3]], cell, part, whole: a.every((v, i) => (F.length ? Math.abs(v - b[i]) < 1 : Math.abs(v - [w, e, s, n][i]) > 1)) };
 }
+// Why a large area is not drawn whole: for the page and the notes of the sheet.
+const LIMIT = `The sun drawing is limited to ${MOST / 1000} × ${MOST / 1000} km. In a larger area its grid would be too coarse to show the shadows reliably, so it covers the middle of your area, with a point every ${MOST / 400} m.`;
+export const sunLimit = () => (M && around().part ? LIMIT : '');
 // Parks, gardens, playgrounds and sports grounds of the map in the area, and the courtyards of the buildings that stand now.
 function openSpaces([w, e, s, n], own) {
   const hit = r => { const x = r.map(p => p[0]), y = r.map(p => p[1]); return Math.min(...x) < e && Math.max(...x) > w && Math.min(...y) < n && Math.max(...y) > s; }, big = r => Math.abs(ATTerrain.signedArea(r)), built = b => !b.wall && !b.bridge;
@@ -48,9 +54,9 @@ export function sunReady(tell = () => {}) {
   let off = false, job = null; const after = own.length ? list(M.buildings) : null, m = M;
   const run = async () => {
     let W = null, why = ''; if (own.length) { try { W = await weather(Y - 1); } catch (x) { why = 'The weather of last year could not be loaded, so the energy on the walls is not given.'; } } if (off) throw Object.assign(new Error('stopped'), { stopped: true });
-    const o = { T: { n: m.T.n, half: m.T.half, step: m.T.step, z: m.T.z }, area: G.area, cell: G.cell, mask, now: list(now), after, own: own.map(plain), suns, dt: min / 60, opens: openSpaces(G.area, own), least: LEAST, year: own.length ? { suns: yearSuns(Y - 1), ...(W ? { B: W[0], D: W[1], G: W[2] } : {}) } : null };
+    const o = { T: { n: m.T.n, half: m.T.half, step: m.T.step, z: m.T.z }, area: G.area, cell: G.cell, mask, now: list(now), after, own: own.map(plain), suns, dt: min / 60, opens: openSpaces(G.area, own).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer))).slice(0, own.length ? undefined : 40), least: LEAST, year: own.length ? { suns: yearSuns(Y - 1), ...(W ? { B: W[0], D: W[1], G: W[2] } : {}) } : null };
     job = beside('sun', [o], tell, JOBS.sun); const r = await job.done;
-    const out = { key, ...r, whole: G.whole, day: $('sunOn').value, h: own.length ? mineOf().h : 0, n: own.length ? mineOf().n : 0, year: W ? Y - 1 : null, why, blocks: { now: o.now, after }, text: '' }; r.own.forEach((f, i) => { f.name = i < 26 ? String.fromCharCode(65 + i) : 'A' + String.fromCharCode(39 + i); });
+    const out = { key, ...r, whole: G.whole, part: G.part, day: $('sunOn').value, h: own.length ? mineOf().h : 0, n: own.length ? mineOf().n : 0, year: W ? Y - 1 : null, why, blocks: { now: o.now, after }, text: '' }; r.own.forEach((f, i) => { f.name = i < 26 ? String.fromCharCode(65 + i) : 'A' + String.fromCharCode(39 + i); });
     out.sum = figures(out); SUN = out; return out;
   };
   const g = { key, stop() { off = true; if (job) job.stop(); if (GETTING === g) GETTING = null; } }; g.done = run().finally(() => { if (GETTING === g) GETTING = null; }); GETTING = g; return g;
@@ -83,7 +89,7 @@ function raster(r, color) {
   for (let q = 0; q < r.nx * r.ny; q++) { const k = color(q); if (!k) continue; const [a, b, d] = hex(k); im.data.set([a, b, d, 255], 4 * q); } g.putImageData(im, 0, 0); return c.toDataURL('image/png');
 }
 function map(r, color, blocks, over = '') {
-  const [w, e, s, n] = r.area, W = e - w, H = n - s, X = x => (x - w).toFixed(2), Y = y => (n - y).toFixed(2), ring = g => 'M' + g.map(p => X(p[0]) + ' ' + Y(p[1])).join('L') + 'Z', near = b => b.outer.some(p => p[0] > w - 60 && p[0] < e + 60 && p[1] > s - 60 && p[1] < n + 60), path = l => l.filter(near).map(b => [b.outer, ...b.holes].map(ring).join('')).join(''), id = 'sm' + (map.n = (map.n || 0) + 1), bar = [5, 10, 20, 50].filter(v => v < W / 4).pop() || 5, u = W / (r.after ? 100 : 190);
+  const [w, e, s, n] = r.area, W = e - w, H = n - s, X = x => (x - w).toFixed(2), Y = y => (n - y).toFixed(2), ring = g => 'M' + g.map(p => X(p[0]) + ' ' + Y(p[1])).join('L') + 'Z', near = b => b.outer.some(p => p[0] > w - 60 && p[0] < e + 60 && p[1] > s - 60 && p[1] < n + 60), path = l => l.filter(near).map(b => [b.outer, ...b.holes].map(ring).join('')).join(''), id = 'sm' + (map.n = (map.n || 0) + 1), bar = [5, 10, 20, 50, 100, 200, 500, 1000].filter(v => v < W / 4).pop() || 5, u = W / (r.after ? 100 : 190);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}"><clipPath id="${id}"><rect width="${W.toFixed(2)}" height="${H.toFixed(2)}"/></clipPath><g clip-path="url(#${id})"><rect width="${W.toFixed(2)}" height="${H.toFixed(2)}" fill="#ffffff"/><image width="${W.toFixed(2)}" height="${H.toFixed(2)}" preserveAspectRatio="none" style="image-rendering:pixelated" href="${raster(r, color)}"/>`
     + `<path d="${path(blocks.filter(b => !b.mine))}" fill="#ffffff" fill-rule="evenodd" stroke="#4a4945" stroke-width="${(0.25 * u).toFixed(2)}"/><path d="${path(blocks.filter(b => b.mine))}" fill="${MINE_COLOR}" fill-rule="evenodd" stroke="#1b1b19" stroke-width="${(0.4 * u).toFixed(2)}"/>${over ? over({ X, Y, u, ring }) : ''}</g>`
     + `<rect width="${W.toFixed(2)}" height="${H.toFixed(2)}" fill="none" stroke="#1b1b19" stroke-width="${(0.4 * u).toFixed(2)}"/><g transform="translate(${(2.5 * u).toFixed(2)} ${(H - 3 * u).toFixed(2)})"><rect x="${(-u).toFixed(2)}" y="${(-4.6 * u).toFixed(2)}" width="${(bar + 11 * u).toFixed(2)}" height="${(6.4 * u).toFixed(2)}" fill="#ffffff" fill-opacity="0.85"/><rect width="${bar}" height="${(0.7 * u).toFixed(2)}" fill="#1b1b19"/><text y="${(-1.2 * u).toFixed(2)}" font-size="${(2.8 * u).toFixed(2)}">${bar} m</text></g></svg>`;
@@ -133,7 +139,7 @@ export function sunSvg() {
   }
   const O = r.opens.slice().sort((a, b) => (b.now - b.after) * b.area - (a.now - a.after) * a.area || b.area - a.area).slice(0, 6), rule = r.day === '03-21';
   if (O.length) P.push({ title: 'Open spaces', sub: `The part that gets ${LEAST} hours of sun or more`, body: ATSheet.table([['Space', 'Area', 'Today', ...(r.after ? ['After'] : []), ...(rule ? ['Check'] : [])], ...O.map(x => [x.name.length > 26 ? x.name.slice(0, 25) + '…' : x.name, n0(x.area) + ' m²', x.mine ? '–' : pc(x.now), ...(r.after ? [pc(x.after)] : []), ...(rule ? [x.after >= 0.5 ? 'passes' : x.mine || !r.after ? 'below half' : fails(x) ? 'fails' : 'little change'] : [])])]) });
-  const L = legend(r), notes = [...sunSays(r), 'Hours are for a clear sky. Trees are left out, and roofs count as flat at their highest point.', ...(r.whole ? [] : ['The area ends at the edge of the model. Buildings outside the model throw no shadow here.']), ...(rule && O.length ? ['Check: on 21 March half of a garden or open space should get 2 hours of sun, or keep 0.8 times what it had (BRE 209, a British guide). It is a check for one space at a time.'] : [])];
+  const L = legend(r), notes = [...sunSays(r), ...(r.part ? [LIMIT] : []), 'Hours are for a clear sky. Trees are left out, and roofs count as flat at their highest point.', ...(r.whole ? [] : ['The area ends at the edge of the model. Buildings outside the model throw no shadow here.']), ...(rule && O.length ? ['Check: on 21 March half of a garden or open space should get 2 hours of sun, or keep 0.8 times what it had (BRE 209, a British guide). It is a check for one space at a time.'] : [])];
   return ATSheet.page({ w: pw, h: ph, kicker: 'Site Model · sun', title: M.site.name || 'Site', subtitle: r.after ? `Sun before and after your building, ${day}.` : `Hours of sun on the ground, ${day}.`, site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), north: true, legend: L.svg, legendW: 80, legendH: L.h, notes, paper: '#ffffff',
     sources: `Elevation: ${M.T.src}; © OpenStreetMap contributors (ODbL)${M.overture && M.from.overtureBuildings ? '; Overture Maps' : ''}; heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC)${r.year ? '; radiation: Open-Meteo (ERA5)' : ''}. Early design guidance. Made with a_tools.`, draw: A => arrange(P, A, Math.max(0.8, Math.min(1.6, ATSheet.layout(pw, ph).k)), r.after ? 3 : 1) }).replace(/^(?!<\?xml)/, '<?xml version="1.0" encoding="UTF-8"?>\n');
 }

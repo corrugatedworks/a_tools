@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
-import { creases } from './outlines.js';
+import { creases, outlineOf } from './outlines.js';
 import { boundsOf, CUT, cutMesh } from './area.js';
 import { $, M, rad, seg, segVal, site, MS } from './site.js';
 import { contourInterval } from './build.js';
@@ -206,7 +206,7 @@ function hull(o) {
       if (length(away) > 0.001) gl_Position.xy += normalize(away) * px * gl_Position.w;`);
   };
   const m = new THREE.InstancedMesh(g, mat, o.count); m.instanceMatrix.copy(o.instanceMatrix); m.userData.hull = true;
-  m.onBeforeRender = () => { renderer.getDrawingBufferSize(PX.value); PX.value.set(2 / PX.value.x, 2 / PX.value.y).multiplyScalar(0.55 * renderer.getPixelRatio() ** 0.5 + 0.25); };
+  m.onBeforeRender = () => { renderer.getDrawingBufferSize(PX.value); PX.value.set(2 / PX.value.x, 2 / PX.value.y).multiplyScalar(lineScale * (0.55 * (renderer.getPixelRatio() / lineScale) ** 0.5 + 0.25)); };
   return m;
 }
 const PX = { value: new THREE.Vector2(0.002, 0.002) };   // the width of that line, in the units of the screen
@@ -220,8 +220,9 @@ export function edges() {   // the edges of the buildings and of the base: thin 
   if (L.userData.of !== parts.buildings.geometry) {
     disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.45, clippingPlanes: [clip] });
     const line = pos => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); return new THREE.LineSegments(g, m); };
+    const solid = r => { const l = line(r.solid); if (r.soft.length) l.add(roundLines(r.soft)); return l; };
     const args = [parts.buildings.geometry.attributes.position.array, { n: M.T.n, half: M.half, step: M.T.step, z: M.T.z }, M.buildings.filter(b => b.lift == null).flatMap(b => [b.outer, ...b.holes]), VX(), M.zRef];
-    const put = r => L.add(line(r.solid), line(creases(parts.base.geometry.attributes.position.array, 25)), line(r.foot));
+    const put = r => L.add(solid(r), line(creases(parts.base.geometry.attributes.position.array, 25)), line(r.foot));
     if (EDGING) EDGING.stop(); EDGING = null;
     if (!heavy()) put(JOBS.edges(...args));
     else {   // a city: worked out beside the page, and drawn when they are there
@@ -232,7 +233,46 @@ export function edges() {   // the edges of the buildings and of the base: thin 
   }
   if (L.children.length < 3) return;
   L.children[0].visible = L.children[2].visible = parts.buildings.visible; const m = L.children[0].material; m.opacity = ln ? 0.45 : 0.3; m.color.set(ln && isDark() ? 0xe9e7e2 : 0x1b1b19);
+  L.children[0].children.forEach(o => { o.material.opacity = m.opacity; o.material.color.copy(m.color); });
 }
+// The outline of round shapes (towers, minarets, domes, an arena), whose facets are too flat for an edge of their own: every
+// such facet edge is there, and only the ones between a face turned to the eye and one turned away are drawn.
+function roundLines(soft) {
+  const n = soft.length / 12, P = new Float32Array(6 * n), A = new Float32Array(6 * n), B = new Float32Array(6 * n), at = new Float32Array(6 * n);
+  for (let i = 0; i < n; i++) for (let v = 0; v < 2; v++) for (let c = 0; c < 3; c++) { const q = 6 * i + 3 * v + c, s = 12 * i + c; P[q] = soft[s + 3 * v]; at[q] = soft[s]; A[q] = soft[s + 6]; B[q] = soft[s + 9]; }
+  const g = new THREE.BufferGeometry(); [['position', P], ['at', at], ['faceA', A], ['faceB', B]].forEach(([k, a]) => g.setAttribute(k, new THREE.BufferAttribute(a, 3)));
+  const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.45, clippingPlanes: [clip] });
+  m.onBeforeCompile = s => { s.vertexShader = 'attribute vec3 at, faceA, faceB;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec3 eye = isOrthographic ? vec3(0.0, 0.0, 1.0) : -(modelViewMatrix * vec4(at, 1.0)).xyz;
+      if ((dot(mat3(modelViewMatrix) * faceA, eye) > 0.0) == (dot(mat3(modelViewMatrix) * faceB, eye) > 0.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`); };
+  const l = new THREE.LineSegments(g, m); l.userData.soft = soft; return l;
+}
+// A picture has more pixels than the screen, but a line is always one pixel wide. While it is made, every line stands there
+// as a strip k pixels wide, so that the lines weigh as much as on the screen. Returns what takes the strips away again.
+export function widen(k) {
+  const made = [], hid = [], offs = []; camera.updateMatrixWorld(); lineScale = k;
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2()), eye = camera.isPerspectiveCamera ? camera.getWorldPosition(new THREE.Vector3()) : camera.getWorldDirection(new THREE.Vector3()).negate();
+  const swap = []; scene.traverseVisible(o => { if (o.isLine && !o.material.isLineDashedMaterial) swap.push(o); if (o.isMesh && o.material.polygonOffset) offs.push([o.material, o.material.polygonOffsetFactor, o.material.polygonOffsetUnits]); });
+  new Map(offs.map(x => [x[0], x])).forEach(([m, f, u]) => { m.polygonOffsetFactor = f * k; m.polygonOffsetUnits = u * k; });
+  swap.forEach(o => {
+    const p = o.geometry.attributes.position; let a = o.userData.soft ? outlineOf(o.userData.soft, eye.toArray(), !camera.isPerspectiveCamera) : p.array.subarray(0, 3 * p.count);
+    if (!o.isLineSegments) { const b = []; for (let i = 0; i + 1 < p.count; i++) for (const j of [i, i + 1]) b.push(p.getX(j), p.getY(j), p.getZ(j)); a = Float32Array.from(b); }
+    const was = o.material; hid.push([o, was]); o.material = NO_LINE; if (!a.length) return;
+    const g = new THREE.InstancedBufferGeometry(), ends = new THREE.InstancedInterleavedBuffer(a, 6, 1);
+    g.setIndex([0, 1, 2, 2, 1, 3]); g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3)); g.setAttribute('from', new THREE.InterleavedBufferAttribute(ends, 3, 0)); g.setAttribute('to', new THREE.InterleavedBufferAttribute(ends, 3, 3)); g.instanceCount = a.length / 6;
+    const m = new THREE.MeshBasicMaterial({ color: was.color, transparent: was.transparent, opacity: was.opacity, depthTest: was.depthTest, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: was.clippingPlanes });
+    m.onBeforeCompile = s => { s.uniforms.wide = { value: new THREE.Vector2(k / size.x, k / size.y) }; s.uniforms.shape = { value: size };
+      s.vertexShader = 'attribute vec3 from, to; uniform vec2 wide, shape;\n' + s.vertexShader.replace('#include <project_vertex>', `
+      vec4 p0 = modelViewMatrix * vec4(from, 1.0), p1 = modelViewMatrix * vec4(to, 1.0);
+      if (!isOrthographic) { float near = -0.01; if (p0.z > near && p1.z < near) p0 = mix(p0, p1, (p0.z - near) / (p0.z - p1.z)); else if (p1.z > near && p0.z < near) p1 = mix(p1, p0, (p1.z - near) / (p1.z - p0.z)); }
+      vec4 c0 = projectionMatrix * p0, c1 = projectionMatrix * p1, mvPosition = mix(p0, p1, position.x);
+      vec2 way = (c1.xy / c1.w - c0.xy / c0.w) * shape; way = length(way) > 1e-6 ? normalize(way) : vec2(1.0, 0.0);
+      gl_Position = mix(c0, c1, position.x); gl_Position.xy += vec2(-way.y, way.x) * position.y * wide * gl_Position.w;`); };
+    const s = new THREE.Mesh(g, m); s.frustumCulled = false; s.renderOrder = o.renderOrder; s.matrixAutoUpdate = false; s.matrix.copy(o.matrixWorld); scene.add(s); made.push(s);
+  });
+  return () => { lineScale = 1; made.forEach(s => { scene.remove(s); s.geometry.dispose(); s.material.dispose(); }); hid.forEach(([o, m]) => { o.material = m; }); offs.forEach(([m, f, u]) => { m.polygonOffsetFactor = f; m.polygonOffsetUnits = u; }); };
+}
+let lineScale = 1; const NO_LINE = new THREE.LineBasicMaterial({ visible: false });
 // Unit tree shapes: height 1, crown radius 1 (scaled per tree to r, r, h).
 function unitShapes() {
   const crown = new THREE.IcosahedronGeometry(1, 1); crown.scale(1, 1, 0.36); crown.translate(0, 0, 0.62);
@@ -586,5 +626,5 @@ renderer.domElement.addEventListener('wheel', e => {
 window.addEventListener('atools:theme', () => {
   if (!M || !parts.frame) return;
   scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
-  world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame); selOutline(); requestRender();
+  world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame); selOutline(); nameHouses(); requestRender();
 });

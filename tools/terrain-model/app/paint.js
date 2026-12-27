@@ -28,9 +28,7 @@ STYLE.wood = { bg: '#efe9df', ground: '#c79a63', cover: Object.fromEntries(Objec
 // On the model itself: thinner lines for the line drawing. Files keep the drawn colours.
 const LINES = { ...STYLE.ink, bg: '#ffffff', ground: '#ffffff', cover: null, water: '#eef1f3', roadEdge: 'rgba(27,27,25,0.42)', path: 'rgba(27,27,25,0.35)', rail: 'rgba(27,27,25,0.5)', contour: 'rgba(27,27,25,0.25)', index: 'rgba(27,27,25,0.42)', build: '#ffffff', tree: '#ffffff' };
 export const sty = () => STYLE[segVal('style')] || STYLE.clay;
-let asLight = false;   // a picture for a file is drawn in the light colours
-export const setLight = on => { asLight = on; };
-export const isDark = () => !asLight && document.documentElement.getAttribute('data-theme') === 'dark', lineLook = () => segVal('style') === 'ink';
+export const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark', lineLook = () => segVal('style') === 'ink';
 export const viewSty = () => lineLook() ? LINES : sty();
 // The view behind the model: the style's paper in the light theme, the dark view colour in the dark one.
 export const viewBg = () => isDark() ? (lineLook() ? '#1b1c1e' : getComputedStyle(document.documentElement).getPropertyValue('--map-bg').trim() || '#33312d') : viewSty().bg;
@@ -185,7 +183,7 @@ export function lodTris(b, low, base) {
   return b.lod2.tris.map(t => t.map(([x, y, dz]) => [x, y, dz < 0.05 ? low : base + dz * k]));
 }
 
-// ---------- Plan painting (texture for the 3D ground and the plan PNG) ----------
+// ---------- Plan painting (texture for the 3D ground and the .kmz) ----------
 // view: for the model on the screen (the fine lines of the line drawing).
 export function paint(px, { trees = false, buildings = true, view = false } = {}) {
   const kind = $('mapOn').value, style = segVal('style'), under = kind && style !== 'sat' ? +$('under').value / 100 : 0;

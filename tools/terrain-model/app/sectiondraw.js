@@ -106,6 +106,17 @@ export function sectionSvg() {
   s += l.map(o => o.s).join(''); if (L.hs) s += group('Plan with the cut', planStrip(L.F, L.Fs, mm, ox, L.top, L.hs, W));
   return s + '</svg>\n';
 }
+// The crests of the ground as the eye sees them. Z: for each depth, from the front to the back, column → [u, z]; least: how
+// far the ground has to fall behind a crest. → runs of { k: depth, at: [u, z] }.
+export function crests(Z, least) {
+  const cols = new Map(), open = [], done = []; Z.forEach((m, k) => m.forEach((q, j) => (cols.get(j) || cols.set(j, []).get(j)).push({ k, at: q })));
+  [...cols.keys()].sort((a, b) => a - b).forEach(j => {
+    const l = cols.get(j), found = []; let best = null, low = Infinity;
+    l.forEach(o => { if (!best || o.at[1] > best.at[1]) { if (best && best.at[1] - low >= least) found.push(best); best = o; low = Infinity; } else low = Math.min(low, o.at[1]); }); if (best && best.at[1] - low >= least) found.push(best);
+    const left = open.splice(0); found.forEach(o => { const i = left.findIndex(r => r.j === j - 1 && Math.abs(r[r.length - 1].k - o.k) <= 3), r = i < 0 ? [] : left.splice(i, 1)[0]; r.push(o); r.j = j; open.push(r); }); done.push(...left);
+  });
+  return [...done, ...open].filter(r => r.length > 2);
+}
 const group = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
 // One section as layers: its lowest line stands at oy on the sheet. nr: its place among several, which gives it a letter.
 function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
@@ -117,26 +128,46 @@ function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
   const fill = g => path([...g, [g[g.length - 1][0], lo], [g[0][0], lo]]);
   // Everything behind the cut, from the back to the front: slices of the ground (they hide what stands lower behind
   // them), the walls of the buildings that face the eye, buildings with a roof shape as a whole, and trees.
-  const items = [], N = 70, top = new Map();
-  for (let k = 1; k <= N; k++) { const d = F.see * (k - 0.5) / N; ground(d).forEach(g => { items.push([d, `<path d="${fill(g)}" stroke="none"/>`]); g.forEach(([u, z]) => { const j = Math.round((u - F.u0) / st); if (!(top.get(j) >= z)) top.set(j, z); }); }); }
+  const items = [], N = 70, top = new Map(), step = F.see / N, held0 = Array.from({ length: N }, () => new Map()), col = u => Math.round((u - F.u0) / st), soil = d => `fill="${mix(mix(look.ground, '#d8d5cc', 0.32), look.ground, 0.75 * away(d))}"`;
+  // A building with a roof shape is drawn whole at its mean depth d: the ground under it and behind its front, though nearer
+  // than d, must not cover it, and stays as low there as in front of it.
+  const hold = (R, d) => {
+    const P = R.map(p => [F.u(p), F.d(p)]), a = Math.max(0, col(Math.max(F.u0, Math.min(...P.map(p => p[0]))))), e = col(Math.min(F.u1, Math.max(...P.map(p => p[0]))));
+    for (let j = a; j <= e; j++) { const u = F.u0 + j * st; let from = Infinity; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; if ((p[0] <= u) !== (q[0] <= u)) from = Math.min(from, p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0])); }); if (from === Infinity) continue;
+      from = Math.max(0, from); const at = F.at(u, from), z = ATTerrain.at(T, at[0], at[1]) * vx; for (let k = Math.max(0, Math.ceil(from / step - 0.5)); k < N && (k + 0.5) * step < d; k++) if (!(held0[k].get(j) <= z)) held0[k].set(j, z); }
+  };
+  // Where the foot of a wall shows: the highest ground in front of it. peak: that ground for each depth and column.
+  const slices = Array.from({ length: N }, (_, k) => ground(step * (k + 0.5))), peak = []; slices.forEach((l, k) => { const m = peak[k] = new Map(peak[k - 1]); l.forEach(g => g.forEach(q => { const j = col(q[0]); if (!(m.get(j) >= q[1])) m.set(j, q[1]); })); });
+  const footLine = (foot, z1, l, r, dl, dr) => {
+    const us = [l]; for (let j = Math.floor((l - F.u0) / st) + 1; F.u0 + j * st < r - 1e-6; j++) if (F.u0 + j * st > l + 1e-6) us.push(F.u0 + j * st); us.push(r);
+    return us.map(u => { const d = dl + (dr - dl) * (u - l) / (r - l || 1), m = peak[Math.min(N, Math.ceil(d / step - 0.5)) - 1], x = (u - F.u0) / st, i = Math.floor(x + 1e-6), a = m && m.get(i), b = m && m.get(i + 1), p = F.at(u, d); let z = foot;
+      if (within(p)) z = Math.max(z, ATTerrain.at(T, p[0], p[1]) * vx); if (a !== undefined) z = Math.max(z, b === undefined ? a : a + (b - a) * (x - i)); return [u, Math.min(z, z1)]; });
+  };
   const cut = [];
   if ($('sBuild').checked) M.buildings.forEach(b => { try {
     const ds = b.outer.map(F.d), dmin = Math.min(...ds), dmax = Math.max(...ds); if (dmax <= 0 || dmin >= F.see || (F.free && beside(b, F))) return;
     const { foot, top: z1 } = ATModel.levels(b, vx), lift = M.zRef * vx;
     if (dmin < 0) cutParts(b, F, vx).forEach(r => cut.push({ b, r }));
-    if (b.lod2) { const tris = buildingTris(b, vx).map(t => t.map(p => [p[0], p[1], p[2] + lift])), seen = tris.map(t => behind(t, F.d)).filter(Boolean).map(r => r.map(p => [F.u(p), p[2]])), d = Math.max(0.01, ds.reduce((a, v) => a + Math.max(0, v), 0) / ds.length);
+    if (b.lod2) { const tris = buildingTris(b, vx).map(t => t.map(p => [p[0], p[1], p[2] + lift])), seen = tris.map(t => behind(t, F.d)).filter(Boolean).map(r => r.map(p => [F.u(p), p[2]])), d = Math.max(0.01, ds.reduce((a, v) => a + Math.max(0, v), 0) / ds.length); hold(b.outer, d);
       items.push([d, `<path d="${union(seen).map(r => path(r)).join('')}" ${tone(d)} ${ink(d)}/>${creases(tris, m => m[0] * F.q[0] + m[1] * F.q[1] <= -0.02).filter(([p, q]) => F.d(p) > 0 && F.d(q) > 0).map(l => `<path d="${path(l.map(p => [F.u(p), p[2]]), false)}" ${ink(d)}/>`).join('')}`]); return; }
     const R = b.outer, n = R.length;
     const front = R.map((p, i) => { const q = R[(i + 1) % n]; return F.u(q) - F.u(p) > 0.01; });   // the outline runs anticlockwise: these face the eye
     R.forEach((p, i) => { if (!front[i]) return; let a = p, q = R[(i + 1) % n], da = F.d(a), dq = F.d(q); if (da <= 0 && dq <= 0) return;
       const open = [da < 0, dq < 0]; if (open[0]) { a = lerp(a, q, da / (da - dq)); da = 0; } else if (open[1]) { q = lerp(a, q, da / (da - dq)); dq = 0; }
       const turn = (j, k) => { if (!front[j]) return true; const v = m => { const s = R[m], e = R[(m + 1) % n], l = Math.hypot(e[0] - s[0], e[1] - s[1]); return [(e[0] - s[0]) / l, (e[1] - s[1]) / l]; }, x = v(j), y = v(k); return x[0] * y[0] + x[1] * y[1] < 0.94; };
-      const ua = F.u(a), uq = F.u(q), d = (da + dq) / 2, L = open[0] || turn((i + n - 1) % n, i), Q = open[1] || turn((i + 1) % n, i), line = `M${X(ua)},${Y(foot)}${L ? 'L' : 'M'}${X(ua)},${Y(z1)}L${X(uq)},${Y(z1)}${Q ? 'L' : 'M'}${X(uq)},${Y(foot)}L${X(ua)},${Y(foot)}`;
-      items.push([d, `<path d="${path([[ua, foot], [ua, z1], [uq, z1], [uq, foot]])}" ${tone(d, b)} stroke="none"/><path d="${line}" fill="none" ${ink(d)}/>`]); });
+      const ua = F.u(a), uq = F.u(q), d = (da + dq) / 2, L = open[0] || turn((i + n - 1) % n, i), Q = open[1] || turn((i + 1) % n, i);
+      // A wall that runs away from the eye stands in pieces, each at its own depth among what is around it.
+      const n2 = Math.min(40, Math.max(1, Math.ceil(Math.abs(dq - da) / Math.max(4, step)))), on = (v, k) => v + (uq - ua) * k / n2;
+      for (let k = 0; k < n2; k++) { const l = on(ua, k), r = on(ua, k + 1), lap = 0.05 / mm, dm = da + (dq - da) * (k + 0.5) / n2, low = footLine(foot, z1, l, r, da + (dq - da) * k / n2, da + (dq - da) * (k + 1) / n2), wide = low.map(([u, z], i) => [i ? (i === low.length - 1 && k < n2 - 1 ? u + lap : u) : k ? u - lap : u, z]), x0 = wide[0][0], x1 = wide[wide.length - 1][0], end = (q, yes) => (yes ? `M${X(q[0])},${Y(q[1])}V${Y(z1)}` : '');
+        items.push([dm, `<path d="${fill(wide)}" ${soil(dm)} stroke="none"/><path d="${path([...wide, [x1, z1], [x0, z1]])}" ${tone(d, b)} stroke="none"/><path d="M${X(l)},${Y(z1)}H${X(r)}${path(low, false)}${end(low[0], !k && L)}${end(low[low.length - 1], k === n2 - 1 && Q)}" fill="none" ${ink(d)}/>`]); } });
   } catch (e) { console.warn(e); } });
   if ($('sTrees').checked) M.trees.map(t => [F.d([t.x, t.y]), t]).filter(([d, t]) => { const u = F.u([t.x, t.y]); return d > 0 && d < F.see && u > F.u0 - t.r && u < F.u1 + t.r; }).sort((a, b) => a[0] - b[0]).slice(0, 2500).forEach(([d, t]) => {
     const u = F.u([t.x, t.y]), z = ATTerrain.at(T, t.x, t.y) * vx, h = t.h;
     items.push([d, sideTreeAt(t, X(u), Y(z), t.r * mm, h * mm, `fill="${mix(look.tree, '#e3e3df', 0.75 * away(d))}" stroke="none"`)]); });
+  // The ground behind the cut, in a pale tone, so that a slope does not look like a hole in the drawing, with a line along
+  // each crest that hides lower ground behind it.
+  const Z = []; for (let k = 0; k < N; k++) { const d = step * (k + 0.5), at = Z[k] = new Map(); slices[k].forEach(g => { const low = g.map(q => { const j = col(q[0]), h = held0[k].get(j); if (!(top.get(j) >= q[1])) top.set(j, q[1]); at.set(j, q); return h < q[1] ? [q[0], h] : q; }); items.push([d, `<path d="${fill(low)}" ${soil(d)} stroke="none"/>`]); }); }
+  crests(Z, Math.max(0.5 * vx, 0.3 / mm)).forEach(r => r.slice(1).forEach((q, i) => { const d = step * (Math.max(q.k, r[i].k) + 0.5); items.push([d - 1e-6, `<path d="${path([r[i].at, q.at], false)}" fill="none" ${ink(d)}/>`]); }));
   items.sort((a, b) => b[0] - a[0]);
   // The levels: a line for each step of height, at least 6 mm apart, with its height above the sea; metres along the foot.
   const lev = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(v => v * vx * mm >= 6) || 1000, L0 = Math.ceil(lo / vx / lev) * lev, levels = []; for (let z = L0; z * vx <= hi + 1e-6; z += lev) levels.push(z);

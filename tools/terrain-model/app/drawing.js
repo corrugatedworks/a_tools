@@ -2,10 +2,10 @@
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, rad, segVal, MS } from './site.js';
 import { contours, CUT, spans } from './area.js';
-import { busyWhile, dlg, result, syncSoon } from './frame.js';
+import { busyWhile, dlg, msg, result, syncSoon } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { demCredit, GRID_KINDS, gridMap, lcRamp, mapColor, sty, STYLE } from './paint.js';
+import { demCredit, GRID_KINDS, gridMap, isDark, lcRamp, lineLook, mapColor, sty, STYLE } from './paint.js';
 import { buildingTris, heavy, sun, sunTz, VX } from './view.js';
 import { layoutNames, NAME, named, spotOf } from './labels.js';
 import { fmtH } from './inspect.js';
@@ -16,7 +16,7 @@ import { PARCEL, UNDER } from './files.js';
 import { many, planLeftOut, sectionNeeds, sectionSize, sectionSvg, sideRoom } from './sectiondraw.js';
 import { PROG } from './layout.js';
 import { MINE_COLOR, mineIn } from './mine.js';
-import { sunDayText, sunning, sunNow, sunReady, sunSvg } from './sunplan.js';
+import { sunDayText, sunLimit, sunning, sunNow, sunReady, sunSvg } from './sunplan.js';
 
 // ---------- Plan drawing to scale ----------
 // The page: ISO paper and orientation, laid out by ATSheet (frame, title block and the drawing area).
@@ -73,22 +73,35 @@ $('lScale').addEventListener('change', () => { auto.lScale = 0; });
 function planNote() {
   const what = $('pWhat').value; previewSoon();
   if (what === 'view') { if ($('pFile').value === 'svg') return result('planNote', { nums: [['A3 or smaller', 'size']] }); const [w, h] = viewPx(); return result('planNote', { nums: [[`${w} × ${h}`, 'pixels']] }); }
-  if (what === 'sun') return result('planNote', { nums: [[sunDayText(), 'sun'], [$('pPaper').value, 'paper']] });
+  if (what === 'sun') return result('planNote', { nums: [[sunDayText(), 'sun'], [$('pPaper').value, 'paper']], warn: [sunLimit()].filter(Boolean) });
   const s = +$('pScale').value, cm = v => String(+(v / s * 100).toFixed(1)), [w, h] = drawn(s), over = !inPaper(s), n = cutting() ? many() : 1;
   result('planNote', { nums: [[`${cm(w)} × ${cm(h)} cm`, n > 1 ? n + ' sections' : what], ['1:' + s, 'scale'], [$('pPaper').value, 'paper']], warn: over ? [n > 1 ? `The ${n} sections do not fit on this paper. Choose fewer sections, a smaller scale or a larger paper size.` : `The ${what} does not fit on this paper. Choose a smaller scale or a larger paper size.`] : cutting() && planLeftOut() ? ['There is no room for the plan on this paper. Choose a smaller scale or a larger paper size.'] : [] });
 }
 export const sheetSvg = () => (sunning() ? sunSvg() : cutting() ? sectionSvg() : planSvg());
+// The sheet as a picture shows it: like the view, white lines on dark with Linework in the dark theme (without a map, whose
+// colours have a meaning, and not the sun drawing). White becomes the dark of the view, black its light
+// lines, and every grey stays between them, so that no tone falls together with the ground. The .pdf and the .svg stay dark on white, for paper.
+export const pictureSvg = () => { const s = sheetSvg(); return !sunning() && lineLook() && isDark() && !$('mapOn').value ? s.replace(/<\/svg>\s*$/, [['#ffffff', 'difference'], ['#e1e0dd', 'multiply'], ['#1b1c1e', 'screen']].map(([c, m]) => `<rect width="100%" height="100%" fill="${c}" style="mix-blend-mode:${m}"/>`).join('') + '</svg>') : s; };
+// The sheet at 300 dots an inch; a large one at as many as a browser can hold.
+export const sheetPng = () => { const [w, h] = paperWH(); return ATSheet.png(pictureSvg(), null, Math.min(300, Math.sqrt(6e7 / (w * h)) * 25.4)); };
+window.addEventListener('atools:theme', () => previewSoon());
 // The sheet as it will be saved, small, on the page; it follows the paper, the scale and the cut.
 let prevT = 0, prevUrl = '';
 export function previewSoon() { clearTimeout(prevT); prevT = setTimeout(preview, 350); }
 async function preview() {
   const on = () => M && PROG === 'plan' && $('pWhat').value !== 'view'; if (!on()) return;
-  if (sunning() && !sunNow()) return busyWhile('Working out the sun', async b => { const j = sunReady(b.tell); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (sunNow() && on() && sunning()) { show(); syncSoon(); } }, { now: true });
+  $('sheetBox').classList.toggle('old', sunning() && !sunNow());   // the sheet from before stands there, pale, until the new one is ready
+  if (sunning() && !sunNow()) {   // beside the page, so that the building can be changed meanwhile; the page says that it is being worked out
+    try { await sunReady().done; } catch (e) { if (!e.stopped) { console.warn(e); msg('The sun could not be worked out.', '', { warn: 1, id: 'sun' }); } return; }
+    if (sunNow() && on() && sunning()) { $('sheetBox').classList.remove('old'); show(); syncSoon(); } return;
+  }
   if (heavy() && !sunning()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
   show();
 }
-function show() {
-  try { const url = URL.createObjectURL(new Blob([sheetSvg()], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
+let shown = 0;
+async function show() {
+  const my = ++shown;
+  try { const svg = await ATSheet.withFonts($('pFile').value === 'png' ? pictureSvg() : sheetSvg()); if (my !== shown) return; const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
 }
 $('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img class="sheet" src="${$('sheetImg').src}" alt="The sheet"><button type="button" class="btn qt wide" data-close>Close</button>`); });
 $('pWhat').addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); });

@@ -27,6 +27,13 @@ module.exports = async browser => {
     await tap('#size [data-v="500"]'); await p.click('#build'); await built(p); await wait(600);
     await p.evaluate(() => { TM.job('export'); TM.setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); }); await ready(p); await wait(600); const a = await sheet(p), pa = await p.evaluate(() => ({ draw: !document.getElementById('sunNoMine').hidden, scale: document.getElementById('scaleRow').hidden, note: document.getElementById('sunSays').textContent }));
     ok(a.ok && !a.bad && !a.own && /Hours of sun/.test(a.svg) && !/What is lost/.test(a.svg) && pa.draw && pa.scale && /21 March/.test(pa.note), `Site Model, sun: without a building of yours the sheet shows the sun as it is: "${pa.note.slice(0, 90)}…"`);
+    const whole = await p.evaluate(() => { const r = TM.sunNow(); return r.area.map(Math.round); }); ok(whole.every(v => Math.abs(Math.abs(v) - 250) <= 1) && /500 × 500 m|50[01] × 50[01] m/.test(a.svg), `Site Model, sun: without a building of yours the sheet covers the whole chosen area (${whole.join(', ')})`);
+    // Draw it: the page of the drawing stays, and no window covers it while the sun is worked out again.
+    await tap('#sunDraw'); await wait(900); const st = await p.locator('#stage').boundingBox(), at = () => p.evaluate(() => ({ job: TM.job_, page: !document.getElementById('progPage').hidden, busy: !document.getElementById('busy').hidden })), d0 = await at();
+    for (const [x, y] of [[-45, -45], [45, -45], [45, 45], [-45, 45]]) { await p.mouse.click(st.x + st.width / 2 + x, st.y + st.height / 2 + y); await wait(450); }
+    await tap('#msg [data-l]'); let shown = false; for (let i = 0; i < 12; i++) { await wait(100); shown = shown || (await at()).busy; } const d1 = await at(); await ready(p); await wait(500); const drawn = await p.evaluate(() => ({ own: TM.mineIn().length, asks: !document.getElementById('sunNoMine').hidden, old: document.getElementById('sheetBox').classList.contains('old') }));
+    ok(d0.job === 'export' && d0.page && d1.job === 'export' && d1.page && !shown && drawn.own === 1 && !drawn.asks && !drawn.old, `Site Model, sun: “Draw it” stays in Export and the sun is worked out beside it ${JSON.stringify([d0, d1, shown, drawn])}`);
+    await p.evaluate(() => TM.setMine('')); await ready(p);
     await p.evaluate(() => { const L = ATUtm.local(TM.M.site), r = [[-14, -9], [14, -9], [14, 9], [-14, 9]].map(q => { const g = L.ll(q[0], q[1]); return Math.round(g.lat * 1e7) + '.' + Math.round(g.lng * 1e7); }).join('_'); TM.setMine('24~8~d~' + r); }); await ready(p); await wait(700); const b = await sheet(p);
     await tap('[data-for="sunOn"] [data-v="12-21"]'); await ready(p); await wait(700); const c = await sheet(p), link = await p.evaluate(() => TM.linkHash());
     ok(b.ok && !b.bad && b.own === 4 && /What is lost/.test(b.svg) && /Your walls in numbers/.test(b.svg) && b.sum.after < b.sum.now && b.tips >= 1 && /weather of last year/.test(b.why) && c.ok && !c.bad && c.day < b.day - 2 && /21 December/.test(c.says), `Site Model, sun: your building takes the ground from ${b.sum.now.toFixed(1)} to ${b.sum.after.toFixed(1)} hours on 21 March, ${b.lost} walls lose sun; ${c.day.toFixed(1)} hours of day on 21 December; without the weather it says so ${JSON.stringify([b.own, b.tips, b.bad, c.bad, b.why, b.badAt])}`);
@@ -35,6 +42,13 @@ module.exports = async browser => {
     ok(d.own === 4 && d.says === c.says && /-sun\.svg$/.test(f.suggestedFilename()), `Site Model, sun: the link opens the same sheet, the file is ${f.suggestedFilename()}`);
   }
   await p.close();
+  // 17b2. A large area: the middle 2 by 2 km, and the page and the sheet say so.
+  {
+    const q = await open(); await q.evaluate(() => document.querySelector('#size [data-v="5000"]').click()); await q.click('#build'); await built(q);
+    await q.evaluate(() => { TM.job('export'); TM.setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); }); await ready(q); await q.waitForTimeout(600);
+    const r = await q.evaluate(() => { const r = TM.sunNow(); return { area: r.area, cell: r.cell, page: document.getElementById('planNote').textContent, svg: /limited to 2 × 2 km/.test(TM.sunSvg().replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')), edge: /ends at the edge/.test(TM.sunSvg()) }; }); if (process.env.SHOT) { await q.click('#sheetBox'); await q.waitForTimeout(800); await q.screenshot({ path: process.env.SHOT }); await q.keyboard.press('Escape'); await q.setViewportSize({ width: 375, height: 812 }); await q.waitForTimeout(600); await q.screenshot({ path: process.env.SHOT.replace('.png', '-m.png') }); } await q.close();
+    ok(r.area.join() === '-1000,1000,-1000,1000' && r.cell === 5 && /limited to 2 × 2 km/.test(r.page) && r.svg && !r.edge, `Site Model, sun: of 5 km the sheet covers the middle 2 km, a point every ${r.cell} m, and says so ${JSON.stringify(r)}`);
+  }
   // 17c. The old address of Sun Study: the first model opens at the sun drawing.
   {
     const o = await ctx.newPage(); o.on('pageerror', e => errs.push(e.message)); await o.goto('https://atools.test/tools/sun-study/index.html'); await o.waitForURL(/terrain-model/); await o.waitForFunction(() => window.TM); await o.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.getElementById('build').click(); }); await built(o); await ready(o);

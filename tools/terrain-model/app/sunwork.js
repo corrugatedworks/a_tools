@@ -48,7 +48,7 @@ function walls(b, least) {
 // own: your outlines, suns, dt: hours for each, opens: [{ name, outer, holes }], year: { suns, B, D, G } or null, least: hours }
 export function sunWork(o, tell = () => {}) {
   const { T, cell, suns, dt } = o, [w, e, s, n] = o.area, both = !!o.after, S = suns.map(way), H = T.half;
-  const reach = Math.min(200, Math.max(60, ...[...o.now, ...(o.after || [])].map(b => (b.z1 - b.z0) * 5))), box = [Math.max(-H, w - reach), Math.min(H, e + reach), Math.max(-H, s - reach), Math.min(H, n + reach)], step = Math.max(0.5, Math.max(box[1] - box[0], box[3] - box[2]) / 900);
+  const reach = Math.min(200, Math.max(60, ...[...o.now, ...(o.after || [])].map(b => (b.z1 - b.z0) * 5))), box = [Math.max(-H, w - reach), Math.min(H, e + reach), Math.max(-H, s - reach), Math.min(H, n + reach)], step = Math.max(0.5, Math.max(box[1] - box[0], box[3] - box[2]) / (both ? 900 : 1600));
   const A = field(T, box, step, o.now), B = both ? field(T, box, step, o.after) : A, nx = Math.round((e - w) / cell), ny = Math.round((n - s) / cell), N = nx * ny;
   const hoursAt = (F, x, y, z, from) => { let h = 0; for (const u of S) if (free(F, x, y, z, u.tn, u.dx, u.dy, from)) h += dt; return h; };
   // The ground: NaN under a building.
