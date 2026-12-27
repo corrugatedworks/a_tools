@@ -1,14 +1,14 @@
 // Site Model: look controls, the legend and the report. The list of parts is in ../app.js.
 import './inspect.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
-import { $, coords, M, modelText, rad, seg, MS } from './site.js';
+import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
 import { classOf, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
 import { burnNote, changeNote, ensureExtra, hect } from './change.js';
 import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
-import { editedCount, escH } from './inspect.js';
+import { editedCount, escH, section } from './inspect.js';
 import { busyWhile, painted } from './frame.js';
 import { isOwn, OWN, PARCEL } from './files.js';
 import { miniSection } from './sectiondraw.js';
@@ -29,6 +29,8 @@ function draw() {
     dress(); updateSun();
     legend(); notes(); requestRender();
 }
+// The line drawing is dark in the dark theme, so its ground, trees and lines are drawn anew with the theme; so is a cut.
+window.addEventListener('atools:theme', () => { if (!M || !parts.ground) return; if (segVal('view') === 'section') section(); if (lineLook()) repaint(); });
 seg('style', v => { $('satBox').hidden = v !== 'sat'; styleRamps(v); repaint(); });
 $('mapOn').addEventListener('change', () => ensureExtra($('mapOn').value));
 $('season').addEventListener('change', () => { drawRose(); repaint(); });

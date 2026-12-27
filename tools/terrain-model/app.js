@@ -17,7 +17,7 @@
 //   change.js   change between two years and the fires: scenes, fires on record, the slider, the sheet with the figures
 //   view.js     3D scene, sun, views and sections, mouse and trackpad, how the model is fitted
 //   cube.js     the view cube (faces, edges, corners)
-//   labels.js   place names in the view, the plan PNG and the plan SVG
+//   labels.js   place names in the view and on the plan sheet
 //   inspect.js  click: what is there; Measure; building heights by hand
 //   report.js   look controls, legend, report and data quality
 //   export.js   scene for the 3D files (.3dm, .dxf, .glb, .ifc…), the download buttons

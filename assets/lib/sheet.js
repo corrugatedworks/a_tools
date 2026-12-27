@@ -333,8 +333,21 @@ async function share(svgs, base, btn) {
   }
 }
 function saveSvg(svg, name = 'sheet.svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+// A picture of an .svg cannot load fonts, so the ones of the print are put into it: the same letters as in the PDF. Without
+// a network the letters are the ones of the device, as in a print. Only the files whose characters are on the sheet.
+let faces = null; const files = new Map();
+async function withFonts(svg) {
+  try {
+    faces = faces || fetch(FONTS).then(r => (r.ok ? r.text() : Promise.reject(new Error('fonts')))).then(css => [...css.matchAll(/@font-face\s*{([^}]*)}/g)].map(m => m[1]));
+    const chars = new Set([...svg.replace(/<[^>]*>/g, '')].map(c => c.codePointAt(0))), has = f => { const u = /unicode-range:\s*([^;]+)/.exec(f); return !u || u[1].split(',').some(r => { const [a, b] = r.trim().slice(2).split('-'), lo = parseInt(a.replace(/\?/g, '0'), 16), hi = parseInt(b || a.replace(/\?/g, 'F'), 16); for (const c of chars) if (c >= lo && c <= hi) return true; return false; }); };
+    const load = url => files.get(url) || files.set(url, fetch(url).then(r => (r.ok ? r.blob() : Promise.reject(new Error('font')))).then(b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); }))).get(url);
+    const wait = new Promise((res, rej) => setTimeout(() => rej(new Error('late')), 6000)), css = await Promise.race([wait, faces.then(l => Promise.all(l.filter(has).map(async f => { const u = /url\(([^)]+)\)/.exec(f)[1].replace(/['"]/g, ''); return `@font-face{${f.replace(/url\([^)]+\)/, `url(${await load(u)})`)}}`; })))]);
+    return svg.replace(/(<svg[^>]*>)/, (m, a) => `${a}<style>${css.join('')}</style>`);
+  } catch (e) { faces = null; files.clear(); return svg; }
+}
 // A sheet as a PNG at dpi; resolves to the blob (and downloads it when a name is given). Large pages are capped at 12k px.
-function png(svg, name, dpi = 200) {
+async function png(svg, name, dpi = 200) {
+  svg = await withFonts(svg);
   return new Promise((res, rej) => {
     const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg) || [0, 420, 297], touch = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;   // a phone holds 16 million pixels
     const k = Math.min(dpi / 25.4, 12000 / Math.max(+vb[1], +vb[2]), touch ? Math.sqrt(16e6 / (+vb[1] * +vb[2])) : Infinity);
@@ -488,7 +501,7 @@ function crop(svg) {
 // Today's date and a site's coordinates as the sheets write them.
 const coords = (lat, lng) => `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
 
-const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, png, saveSvg, share, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
+const api = { blocks, nice, PAPER, SCALES, size, layout, area, fit, paperFor, smallest, pageFor, atScale, frame, panels, page, body, inline, cards, stats, place, print, printHtml, withFonts, png, saveSvg, share, picker, dialog, fromPage, swatches, table, board, crop, getPaper, setPaper, coords, esc, lines };
 if (typeof window !== 'undefined') window.ATSheet = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();
