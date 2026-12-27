@@ -383,6 +383,7 @@
       d.innerHTML = `<form method="dialog" class="fb-form">
         <h2>Feedback</h2>
         <p class="fb-lead">a_tools is still being tested. Write to me about what worked, what did not and what was missing.</p>
+        <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"><input name="botcheck" type="text" tabindex="-1" autocomplete="off"></div>
         <label>Tool</label><div class="fb-tool"></div>
         <label>How useful was it?</label>
         <div class="fb-rate" role="radiogroup">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="rate" value="${n}"><span>${n}</span></label>`).join('')}</div>
@@ -404,6 +405,9 @@
         const f = ev.target, note = f.querySelector('.fb-note'), btn = ev.submitter;
         const data = { tool: toolName(), rating: (f.rate.value || '–') + ' / 5', role: f.role.value || '–', message: f.msg.value.trim(),
           email: f.mail.value.trim(), page: location.pathname, site: (getSite() || {}).name || '–' };
+        // A trap for robots: people do not see this field, and the keyboard and screen readers pass over it. When it is filled,
+        // nothing is sent. It is emptied, so that a person whose browser filled it can press Send again.
+        if (f.botcheck.value) { f.botcheck.value = ''; note.textContent = 'The message was not sent, because a hidden field that only robots fill was filled in. Press Send again to send it.'; return; }
         if (!data.message) { note.textContent = 'Please write a message first.'; return; }
         if (!CONFIG.feedbackKey) {   // no inbox yet: hand over to a prefilled GitHub issue
           const body = `**Tool:** ${data.tool}\n**Useful:** ${data.rating}\n**Role:** ${data.role}\n\n${data.message}`;

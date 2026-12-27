@@ -70,6 +70,24 @@ module.exports = async browser => {
     await p.context().close();
   }
 
+  // 1d2. The feedback form: the hidden field for robots is out of sight, out of the tab order and out of the accessibility tree. When it
+  // is filled nothing is sent; a person's message goes out once, with the field empty. The server is a stand-in: nothing leaves the test.
+  for (const [file, open] of [['index.html', p => p.click('[data-feedback]')], ['tools/terrain-model/index.html', p => p.evaluate(() => ATools.feedback())]]) {
+    const p = await page(browser, file), posts = [];
+    await p.route('https://api.web3forms.com/**', r => { if (r.request().method() === 'POST') posts.push(JSON.parse(r.request().postData())); return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: '{"success":true}' }); });
+    await open(p); await p.waitForSelector('#atFeedback[open]');
+    const trap = await p.evaluate(() => { const i = document.querySelector('#atFeedback [name=botcheck]'), r = i.getBoundingClientRect(); return i.tabIndex === -1 && !!i.closest('[aria-hidden=true]') && r.right < 0 && i.value === ''; });
+    const reached = []; await p.focus('#fbRole'); for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); reached.push(await p.evaluate(() => document.activeElement.name || '')); }
+    const heard = await p.locator('#atFeedback').ariaSnapshot(), boxes = (heard.match(/textbox/g) || []).length;
+    const send = () => p.click('#atFeedback [value=send]'), note = () => p.evaluate(() => (document.querySelector('#atFeedback .fb-note') || {}).textContent || '');
+    await p.fill('#fbMsg', 'A test'); await p.evaluate(() => { document.querySelector('#atFeedback [name=botcheck]').value = 'http://spam.example'; });
+    await send(); await p.waitForTimeout(300); const robot = [posts.length, await note()];
+    await send(); await p.waitForFunction(() => /Thank you/.test(document.getElementById('atFeedback').textContent), null, { timeout: 5000 }).catch(() => {});
+    ok(trap && !reached.includes('botcheck') && boxes === 2 && robot[0] === 0 && /was not sent/.test(robot[1]) && posts.length === 1 && posts[0].botcheck === '' && posts[0].message === 'A test',
+      `Feedback on ${file}: the hidden field for robots cannot be seen or reached; filled, nothing is sent; empty, the message goes out once ${JSON.stringify([trap, boxes, robot, posts.length])}`);
+    await p.context().close();
+  }
+
   // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and the five other tools; the data sources page; the filters of Precedents.
   {
     const p = await page(browser, 'index.html');
