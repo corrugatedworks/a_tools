@@ -93,8 +93,10 @@ async function preview() {
   if (heavy() && !sunning()) return busyWhile('Drawing the sheet', async b => { const m = M, j = outlinesReady(); b.stop(j.stop); try { await j.done; } catch (e) { if (!e.stopped) throw e; return; } if (M === m && on()) show(); }, { now: true });
   show();
 }
-function show() {
-  try { const url = URL.createObjectURL(new Blob([$('pFile').value === 'png' ? pictureSvg() : sheetSvg()], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
+let shown = 0;
+async function show() {
+  const my = ++shown;
+  try { const svg = await ATSheet.withFonts($('pFile').value === 'png' ? pictureSvg() : sheetSvg()); if (my !== shown) return; const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); $('sheetImg').src = url; if (prevUrl) URL.revokeObjectURL(prevUrl); prevUrl = url; } catch (e) { console.warn(e); }
 }
 $('sheetBox').addEventListener('click', () => { if ($('sheetImg').src) dlg(`<img class="sheet" src="${$('sheetImg').src}" alt="The sheet"><button type="button" class="btn qt wide" data-close>Close</button>`); });
 $('pWhat').addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); });

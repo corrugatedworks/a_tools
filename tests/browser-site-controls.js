@@ -72,6 +72,16 @@ module.exports = async browser => {
     const rd = await p.evaluate(async () => { const { creases, outlineOf } = await import('./app/outlines.js'), ring = n => Array.from({ length: n }, (_, i) => [10 * Math.cos(i / n * 2 * Math.PI), 10 * Math.sin(i / n * 2 * Math.PI)]), of = n => { const soft = [], r = ring(n), hard = creases(Float32Array.from([...ATModel.walls([r], 0, 40), ...ATModel.cap([r], 40, true)].flat(2)), 25, soft); const up = l => { let k = 0; for (let i = 0; i < l.length; i += 6) if (Math.abs(l[i + 5] - l[i + 2]) > 30) k++; return k; }; return [up(hard), up(outlineOf(soft, [500, 37, 60])), up(outlineOf(soft, [0.3, -0.8, 0.5], true))]; };
       return { t24: of(24), t8: of(8) }; });
     ok(rd.t24.join() === '0,2,2' && rd.t8.join() === '8,0,0', `Site Model, Linework: a round tower has its two sides, one with eight sides its edges ${JSON.stringify(rd)}`);
+    // The letters of the PDF stand in the picture too: only the fonts with characters of the sheet; without a network it stays as it is.
+    const ft = await p.evaluate(async () => { const real = window.fetch, asked = [], svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Plan</text></svg>', face = (n, r) => `@font-face{font-family:Inter;src:url(https://fonts.gstatic.com/${n}.woff2) format('woff2');unicode-range:${r}}`;
+      window.fetch = async u => { asked.push(String(u).split('/').pop().slice(0, 12)); return new Response(/css2/.test(u) ? face('latin', 'U+0000-00FF, U+0131') + face('greek', 'U+0370-03FF') : new Blob(['x'])); };
+      try { const a = await ATSheet.withFonts(svg); window.fetch = async () => { throw new Error('offline'); }; const b = await ATSheet.withFonts(svg.replace('Plan', '\u03a9')); return { asked, data: (a.match(/url\(data:/g) || []).length, left: /gstatic/.test(a), same: b === svg.replace('Plan', '\u03a9') }; } finally { window.fetch = real; } });
+    ok(ft.asked.length === 2 && ft.asked[1] === 'latin.woff2' && ft.data === 1 && !ft.left && ft.same, `Site Model, the pictures: the letters of the PDF, only the fonts the sheet needs, and none without a network ${JSON.stringify(ft)}`);
+    // Behind the cut the ground has a tone of its own, also under the walls, and a crest is drawn where the ground falls behind it.
+    const bk = await p.evaluate(async () => { const { crests } = await import('./app/sectiondraw.js'), row = z => new Map(Array.from({ length: 6 }, (_, j) => [j, [j, z]])), hill = crests([row(1), row(5), row(2), row(3)], 0.5), flat = crests([row(1), row(2), row(3)], 0.5);
+      const d = new DOMParser().parseFromString(TM.sectionSvg(), 'image/svg+xml'), g = [...d.querySelectorAll('g')].find(e => /^Behind the cut/.test(e.id)), own = [...g.querySelectorAll('path')].filter(e => e.getAttribute('stroke') === 'none');
+      return { hill: hill.map(r => r.map(q => q.k).join('')), flat: flat.length, n: own.length, white: own.filter(e => !e.getAttribute('fill') || e.getAttribute('fill') === '#ffffff').length, bad: /NaN|undefined|Infinity/.test(g.innerHTML) }; });
+    ok(bk.hill.join() === '111111' && !bk.flat && bk.n > 50 && !bk.white && !bk.bad, `Site Model, the section: the ground behind the cut has a tone, and its crests a line ${JSON.stringify(bk)}`);
   }
   // 10e. The coordinates stand by the name of the place and are copied; Iso is a true isometric view, and is called Parallel once it is turned.
   {
