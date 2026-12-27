@@ -122,7 +122,7 @@ const S = [
     probe: { url: 'https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/master/geojson/gem_active_faults_harmonized.geojson', range: true } },
 
   // ---------- Libraries and page services ----------
-  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model', 'zoning'],
+  { id: 'lib-three', name: 'three.js (jsDelivr)', licence: 'MIT', tools: ['site-model'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', range: true } },
   { id: 'lib-leaflet', name: 'Leaflet (jsDelivr)', licence: 'BSD-2-Clause', tools: ['all'],
     probe: { url: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', range: true, cors: false } },

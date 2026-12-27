@@ -47,7 +47,7 @@ This is `assets/lib/sources.js` as a table; the list in plain words is [sources.
 | Open-Meteo time zone | Site Model, Site Board | CC BY 4.0 | https://api.open-meteo.com |
 | USGS earthquake catalogue | Climate and hazards | public domain | https://earthquake.usgs.gov |
 | GEM Global Active Faults | Climate and hazards | CC BY-SA 4.0 | https://raw.githubusercontent.com |
-| three.js (jsDelivr) | Site Model, Zoning | MIT | https://cdn.jsdelivr.net |
+| three.js (jsDelivr) | Site Model | MIT | https://cdn.jsdelivr.net |
 | Leaflet (jsDelivr) | all six tools | BSD-2-Clause | https://cdn.jsdelivr.net |
 | rhino3dm.js (jsDelivr) | Site Model | MIT | https://cdn.jsdelivr.net |
 | earcut (jsDelivr) | Site Model | ISC | https://cdn.jsdelivr.net |
