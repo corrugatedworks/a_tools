@@ -4,10 +4,10 @@ const { ok } = require('./browser-shared.js');
 module.exports = async ({ p, satlasHits }) => {
   {
     // NURBS: the .3dm holds one ground surface and the buildings as extrusions instead of meshes.
-    const nb = await p.evaluate(async () => { const bytes = await ATExport.write3dm(TM.exportScene({ nurbs: true })), rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(bytes), out = { surf: 0, ext: 0, mesh: 0 };
-      for (let i = 0; i < doc.objects().count; i++) { const g = doc.objects().get(i).geometry(), t = g.constructor.name; if (/NurbsSurface/.test(t)) out.surf++; else if (/Extrusion/.test(t)) out.ext++; else if (/Mesh/.test(t)) out.mesh++; }
-      out.b = TM.M.buildings.length; return out; });
-    ok(nb.surf === 1 && nb.ext === nb.b && nb.b > 10, `Site Model: NURBS .3dm has the ground as one surface and ${nb.ext} buildings as extrusions (${JSON.stringify(nb)})`);
+    const nb = await p.evaluate(async () => { const bytes = await ATExport.write3dm(TM.exportScene({ nurbs: true })), rh = await ATExport.rhino(), doc = rh.File3dm.fromByteArray(bytes), out = { version: doc.archiveVersion, surf: 0, ext: 0, mesh: 0, yards: 0 };
+      for (let i = 0; i < doc.objects().count; i++) { const g = doc.objects().get(i).geometry(), t = g.constructor.name; if (/NurbsSurface/.test(t)) out.surf++; else if (/Extrusion/.test(t)) { out.ext++; out.yards += g.profileCount - 1; } else if (/Mesh/.test(t)) out.mesh++; }
+      out.b = TM.M.buildings.length; out.holes = TM.M.buildings.reduce((s, b) => s + b.holes.length, 0); return out; });
+    ok(nb.version === 70 && nb.surf === 1 && nb.ext === nb.b && nb.b > 10 && nb.yards === nb.holes, `Site Model: NURBS .3dm is of archive version 7 and has the ground as one surface and ${nb.ext} buildings as extrusions with ${nb.yards} courtyards (${JSON.stringify(nb)})`);
     // The new 3D files read back with three.js's own loaders (glTF, COLLADA, 3MF), the IFC as a STEP file with every
     // reference defined; with UTM chosen they stay near 0, 0 and carry the UTM point. The .3dm knows its location.
     const rr = await p.evaluate(async () => {

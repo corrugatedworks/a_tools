@@ -64,13 +64,13 @@ module.exports = async browser => {
   {
     const p = await page(browser, 'index.html', { osm: null, site: { lat: lat0, lng: lng0, name: '<img src=x onerror="window.__xss=1">' } });   // osm: null keeps the fixture's random seed for the later checks
     const hub = await p.evaluate(() => ({ asks: document.querySelectorAll('main input, main select').length, shows: /onerror/.test(document.body.innerText) }));
-    await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
-    const r = await p.evaluate(() => ({ img: !!document.querySelector('#sitePill img'), leaving: /will be removed/.test(document.getElementById('leaving').textContent), text: document.getElementById('sitePill').textContent, xss: !!window.__xss }));
-    ok(!hub.asks && !hub.shows && r.leaving && !r.img && !r.xss && /^<img src=x/.test(r.text), `A site name with markup in it is shown as text in the top bar; the hub asks for no place and shows none ${JSON.stringify([hub, r])}`);
+    await p.goto(ROOT + 'tools/zoning/index.html'); await p.waitForTimeout(300);
+    const r = await p.evaluate(() => ({ img: !!document.querySelector('#sitePill img'), text: document.getElementById('sitePill').textContent, xss: !!window.__xss }));
+    ok(!hub.asks && !hub.shows && !r.img && !r.xss && /^<img src=x/.test(r.text), `A site name with markup in it is shown as text in the top bar; the hub asks for no place and shows none ${JSON.stringify([hub, r])}`);
     await p.context().close();
   }
 
-  // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and the five other tools; a programme template opens the precedent search for that type.
+  // 1e. The hub: the Site Model as one large block, whose buttons change the picture, and the five other tools; the data sources page; the filters of Precedents.
   {
     const p = await page(browser, 'index.html');
     const hub = await p.evaluate(() => ({ cards: [...document.querySelectorAll('a.htool')].map(a => a.getAttribute('href').split('/')[1]), imgs: [...document.querySelectorAll('a.htool img')].map(i => i.getAttribute('src')), headline: document.querySelector('h1').textContent, open: document.querySelector('.h-site a').getAttribute('href') }));
@@ -105,12 +105,11 @@ module.exports = async browser => {
     ok(first.every(Boolean), `Hub: the first screen shows "The other tools" and the upper half of its first tools at 1366 × 650, 1440 × 800 and 1920 × 950, and at 1366 × 650 with wider letters (${first})`);
     const cr = await p.evaluate(() => ({ link: (document.querySelector('.topbar .src-link') || {}).getAttribute && document.querySelector('.topbar .src-link').getAttribute('href'), foot: document.querySelector('footer').textContent }));
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
-    const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
-    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 9 && sp.items >= 23 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups ${JSON.stringify(cr.link)}`);
-    await p.goto(ROOT + 'tools/programme/index.html'); await p.waitForTimeout(300);
-    const href = await p.evaluate(() => { const s = document.getElementById('template'); s.value = 'library'; s.dispatchEvent(new Event('change')); return document.getElementById('precLink').getAttribute('href'); });
-    await p.goto(ROOT + 'tools/precedents/index.html?type=library'); await p.waitForTimeout(500);
-    const ty = await p.evaluate(() => document.getElementById('type').selectedOptions[0].textContent);
+    const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, whole: [...document.querySelectorAll('.item')].every(i => i.querySelector('h3 a') && i.querySelector(':scope > p') && i.querySelectorAll('dd').length === 2), toc: [...document.querySelectorAll('.s-toc a')].every(a => document.querySelector(a.getAttribute('href'))), credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
+    await p.setViewportSize({ width: 375, height: 800 }); sp.side = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.setViewportSize({ width: 1366, height: 900 });
+    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 9 && sp.items >= 23 && sp.whole && sp.toc && sp.side <= 0 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups, each with its text, tools and licence, and fits a phone ${JSON.stringify(cr.link)}`);
+    await p.goto(ROOT + 'tools/precedents/index.html'); await p.waitForTimeout(500);
+    await p.evaluate(() => { choose('where', 'world'); document.getElementById('type').value = 'Q7075 Q856584'; });   // libraries
     const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()), world: world() }; });
     ok(q.world && /P279\* \?ty/.test(q.typed) && /P166/.test(q.typed) && /P1435/.test(q.typed) && /P279\? \?ty/.test(q.all), 'Precedents: a chosen type takes every subclass; award winners and listed heritage filters reach the query');
     // Around the site the same three boxes stand in the panel and are applied to what is shown, without a new search.
@@ -119,21 +118,20 @@ module.exports = async browser => {
       items = [{ id: 'a', name: 'A', kinds: ['arch', 'listed'], architects: 'X', lists: 'Listed', awards: '', comp: '', links: 0 }, { id: 'b', name: 'B', kinds: ['hist'], architects: '', lists: '', awards: '', comp: '', links: 0 }]; render();
       const both = sorted().length; $('needArch').click(); const one = sorted().map(i => i.id).join(); $('award').click(); const none = sorted().length + $('results').textContent; return { seen, both, one, none }; });
     ok(nb.seen && nb.both === 2 && nb.one === 'a' && /^0No building passes/.test(nb.none), `Precedents, around the site: the four boxes are there and filter the list ${JSON.stringify(nb)}`);
-    ok(href === '../precedents/index.html?type=library' && ty === 'Library', `Brief: the library programme links to library precedents (${href} → ${ty})`);
     await p.context().close();
   }
 
-  // 1f. One sheet language: the sheet window in the Brief and design tools draws the a_tools frame around the
+  // 1f. One sheet language: the sheet window draws the a_tools frame around the
   //     tool's drawings, and changing the paper redraws it at that size.
   {
-    const p = await page(browser, 'tools/programme/index.html');
+    const p = await page(browser, 'tools/zoning/index.html'); await p.waitForTimeout(300);
     await p.click('#print'); await p.waitForSelector('dialog.at-sheet .pages svg', { timeout: 10000 });
     const a = await p.evaluate(() => { const sv = document.querySelector('dialog.at-sheet .pages svg'); return { vb: sv.getAttribute('viewBox'), stamp: /a_t</.test(sv.outerHTML), panels: sv.querySelectorAll(':scope > svg').length, meta: document.querySelector('.at-sheet .sh-meta').textContent }; });
     await p.click('dialog.at-sheet [data-p="A1"]'); await p.click('dialog.at-sheet [data-o="portrait"]'); await p.waitForTimeout(400);
     const b = await p.evaluate(() => ({ vb: document.querySelector('dialog.at-sheet .pages svg').getAttribute('viewBox'), meta: document.querySelector('.at-sheet .sh-meta').textContent }));
     const credit = await p.evaluate(() => ({ panel: /© 2026 Utku Coşkuner/.test((document.querySelector('.panel .credit') || {}).textContent || ''), sheet: /© 2026 Utku Coşkuner/.test(document.querySelector('dialog.at-sheet .pages svg').outerHTML) }));
     ok(credit.panel && credit.sheet, `Credit on the tool panel and on the sheet ${JSON.stringify(credit)}`);
-    ok(a.stamp && a.panels === 3 && /A3 landscape/.test(a.meta) && b.vb === '0 0 594 841' && /A1 portrait/.test(b.meta) && !p.errs.length, `Sheets: the programme sheet has the frame and three drawings (bubbles, schedule, matrix), A3 then A1 portrait ${JSON.stringify([a, b])}`);
+    ok(a.stamp && a.panels === 2 && /landscape/.test(a.meta) && b.vb === '0 0 594 841' && /A1 portrait/.test(b.meta) && !p.errs.length, `Sheets: the zoning sheet has the frame and two drawings, landscape and then A1 portrait ${JSON.stringify([a, b])}`);
     await p.goto(ROOT + 'tools/zoning/index.html'); await p.waitForTimeout(300);
     await p.click('#print'); await p.waitForSelector('dialog.at-sheet .pages svg', { timeout: 10000 });
     const z = await p.evaluate(() => { const sv = document.querySelector('dialog.at-sheet .pages svg'); return { panels: sv.querySelectorAll(':scope > svg').length, notes: /FOOTPRINT|Footprint/.test(sv.outerHTML) }; });
@@ -216,7 +214,9 @@ module.exports = async browser => {
     await p.click('.rc-min'); const short = await p.evaluate(() => getComputedStyle(document.querySelector('#rc .rc-body')).display === 'none' ? document.getElementById('rc').getBoundingClientRect().height : 999);
     ok(rcHidden && rc.panes.join() === 'layers' && rc.inside && rc.scrolls && rc.sum === 'contours 2 m' && rc.tick && tab.join('|') === 'report|report' && opened.join() === 'true,1' && short < 110 && !p.errs.length,
       `Results card: hidden before the model, one tab at a time (${rc.panes}, then ${tab[1]}), inside the view and scrolling inside, a shut fold says "${rc.sum}", opened it is remembered (${opened}), folds to its title and tabs (${Math.round(short)} px); step 1 ticked ${p.errs.slice(0, 2).join(' ')}`);
-    await p.goto(ROOT + 'sources.html');
+    // Every page carries data-themes now, so the fixture is opened once more without it.
+    await p.route(/fixtures\/layout\.html/, r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: require('fs').readFileSync(path.join(__dirname, 'fixtures', 'layout.html'), 'utf8').replace(' data-themes', '') }));
+    await p.goto(ROOT + 'tests/fixtures/layout.html');
     ok(await p.evaluate(() => !document.documentElement.dataset.theme && !document.querySelector('.theme-btn')) && await bg() === 'rgb(246, 245, 241)', 'Theme: a page without data-themes stays light and has no switch');
     await ctx.close();
   }
