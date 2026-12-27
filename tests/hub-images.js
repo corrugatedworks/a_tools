@@ -124,7 +124,7 @@ const JOBS = {
   async share(b) {
     const uri = (f, t) => `data:${t};base64,` + fs.readFileSync(path.join(ROOT, 'assets', f)).toString('base64'), p = await b.newPage({ viewport: { width: 1200, height: 630 } });
     await p.setContent(`<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..700&family=Schibsted+Grotesk:wght@500..800&display=swap">
-      <style>* { margin: 0; box-sizing: border-box } body { background: #e8e7df; position: relative; overflow: hidden; height: 630px; color: #1b1b19 } .pic { position: absolute; right: -70px; top: 30px; width: 830px }
+      <style>* { margin: 0; box-sizing: border-box } body { background: #e8e7e0; position: relative; overflow: hidden; height: 630px; color: #1b1b19 } .pic { position: absolute; right: -70px; top: 30px; width: 830px }
       .name { position: absolute; left: 64px; top: 64px; display: flex; align-items: center; gap: 14px; font: 700 34px 'Schibsted Grotesk' } h1 { position: absolute; left: 64px; top: 146px; font: 700 60px/1.06 'Schibsted Grotesk'; letter-spacing: -.02em }
       small { position: absolute; left: 64px; bottom: 36px; font: 400 17px 'Public Sans'; color: #5d5b54 }</style>
       <img class="pic" src="${uri('hub/site-model-sultanahmet.webp', 'image/webp')}"><div class="name"><span class="mark"></span>a_tools</div><h1>Open Data<br>Site Analysis</h1><small>© OpenStreetMap contributors, Copernicus</small>
