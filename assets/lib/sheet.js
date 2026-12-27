@@ -409,7 +409,7 @@ dialog.at-sheet::backdrop{background:rgba(20,20,18,.55);backdrop-filter:blur(2px
   dl.querySelectorAll('.sh-close').forEach(b => b.onclick = () => dl.close());
   const bb = dl.querySelector('.sh-board');
   if (bb) bb.onclick = async () => {
-    const site = (window.ATools && ATools.getSite()) || {}, tool = (document.querySelector('.crumb b') || {}).textContent || document.title;
+    const site = opts.site ? opts.site() : (window.ATools && ATools.getSite()) || {}, tool = (document.querySelector('.crumb b') || {}).textContent || document.title;
     try {
       for (const x of cur) { const c = crop(x); await board.add({ title: opts.title || tool, sub: (/<text[^>]*font-weight="650"[^>]*>([^<]*)</.exec(x) || [])[1] || '', tool, site: site.name || '', svg: c.svg, aspect: c.aspect }); }
       bb.textContent = '✓ On the site board'; bb.disabled = true;
@@ -451,10 +451,12 @@ function swatches(rows) {
   return { svg, w: 70, h: rows.length * 5 };
 }
 // The sheet window for a page of cards: its drawings as panels, its figures and text as notes.
-// o: { title, kicker, name, root (element holding the cards), statsRoot, notes(), panels(), subtitle(), sources, selector }
+// o: { title, kicker, name, root (element holding the cards), statsRoot, notes(), panels(), subtitle(), sources, selector,
+//   site() (the place of the figures, when it can differ from the one chosen now) }
 function fromPage(o) {
-  return dialog({ title: o.title, name: o.name || 'sheet', build: p => {
-    const site = (window.ATools && ATools.getSite()) || {}, c = cards(o.root || document.querySelector('.canvas') || document.body, o);
+  const at = () => (o.site && o.site()) || (window.ATools && ATools.getSite()) || {};
+  return dialog({ title: o.title, name: o.name || 'sheet', site: at, build: p => {
+    const site = at(), c = cards(o.root || document.querySelector('.canvas') || document.body, o);
     const notes = [...(o.notes ? [].concat(o.notes()) : []), ...stats(o.statsRoot), ...c.notes].filter(Boolean);
     return page({ w: p.w, h: p.h, kicker: o.kicker || 'a_tools', title: typeof o.sheetTitle === 'function' ? o.sheetTitle() : o.sheetTitle || o.title, subtitle: o.subtitle ? o.subtitle() : '',
       site: site.name || '', coords: site.lat != null ? coords(site.lat, site.lng) : '', notes, sources: typeof o.sources === 'function' ? o.sources() : o.sources, north: !!o.north,
