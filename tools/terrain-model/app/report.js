@@ -190,13 +190,23 @@ function aboutModel() {
   if (!M) return;
   const f = M.failed || [], n = realB().length, first = x => x.split(/(?<=\.)\s/)[0], waiting = osmWaiting();
   dlg(`<h2>About this model</h2><p class="soft">${escH(M.site.name || 'Chosen on the map')}, ${modelText()}. It has ${fmt(n)} ${n === 1 ? 'building' : 'buildings'} and ${fmt(M.trees.length)} ${M.trees.length === 1 ? 'tree' : 'trees'}.</p>
+    <p class="dq-warn" tabindex="-1" autofocus>This model is built automatically from open data. Buildings, heights and terrain can be missing or wrong. Check it against a survey or official records before relying on it for professional or academic work.</p>
+    <p class="dq-row">${heightCounts()}<button type="button" class="link" data-close data-do="feedback">Found an error? Send feedback</button></p>
     <h3>${f.length ? (f.length === 1 ? 'One source did not answer' : `${f.length} sources did not answer`) : waiting ? 'Still waiting for OpenStreetMap' : 'Every source answered'}</h3>
     ${f.map(k => `<p class="dq-row">${escH(failText(k))} <button type="button" class="quiet" data-close data-retry="${k}">Retry</button></p>`).join('')}${f.length > 1 ? `<button type="button" class="link" data-close data-retry="${f.join()}">Try all again</button>` : ''}
     ${f.length && waiting ? '<p class="dq-row">OpenStreetMap is still being asked.</p>' : ''}${LATE ? '<p class="dq-row">The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-close data-late="use">Use the OpenStreetMap data</button></p>' : ''}
-    <h3>How good is the data?</h3><div class="dq">${qualityRows().map(([t, k, x]) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${escH(first(x))}</span></p>`).join('')}</div>
+    <h3>How good is the data?</h3><div class="dq">${qualityRows().filter(([t]) => t !== 'Building heights').map(([t, k, x]) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${escH(first(x))}</span></p>`).join('')}</div>
     <button type="button" class="btn qt wide" data-close data-do="report">Open the report</button><button type="button" class="btn qt wide" data-close>Close</button>`);
 }
 $('aboutModel').addEventListener('click', aboutModel);
+// How many buildings have a height from where, in numbers. A height from the number of floors on the map counts as map
+// data; one from satellite data or from the kind of building or landmark is an estimate.
+function heightCounts() {
+  const b = realB(), n = b.length; if (!n) return '';
+  const own = b.filter(x => isOwn(x) && x.known && !x.edited).length, ed = b.filter(x => x.edited).length, maps = b.filter(x => (x.known || x.est === '3dbag') && !isOwn(x) && !x.edited).length, wiki = b.filter(x => !x.known && !x.edited && x.est === 'wikidata').length, est = n - own - ed - maps - wiki;
+  const of = (k, from) => k ? `${fmt(k)} ${k === 1 ? 'has a height' : 'have a height'} ${from}. ` : '';
+  return `Building heights, out of ${fmt(n)}: ${fmt(maps)} from the map data${M.lod2 ? ' and 3DBAG' : ''} and ${fmt(est)} estimated. ${of(wiki, 'from Wikidata')}${of(own, 'from your file')}${of(ed, 'that you changed')}<br>`;
+}
 function qualityRows() {
   const rows = [], lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate', say = (...x) => cap(x.filter(Boolean).join(' '));
   const T = M.T, lid = /lidar/.test(T.src);
