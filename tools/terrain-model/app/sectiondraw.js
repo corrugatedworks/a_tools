@@ -2,7 +2,7 @@
 import { creases, fifth, leafAttrs, lightNow, planDefs, planParts, roofAttrs, SHADE, sheetSty, sideDefs, sideTreeAt } from './drawing.js';   // first, so that the parts run in the order of ../app.js
 import { $, M } from './site.js';
 import { contours, CUT, inCut } from './area.js';
-import { cutFrame, onModel, spans, streets } from './cutline.js';
+import { cutFrame, cutLoops, onModel, spans, streets } from './cutline.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { buildingTris, VX } from './view.js';
 import { MINE_COLOR } from './mine.js';
@@ -59,20 +59,23 @@ function union(polys) {
   c.AddPaths(up, C().PolyType.ptSubject, true); c.Execute(C().ClipType.ctUnion, out, C().PolyFillType.pftNonZero, C().PolyFillType.pftNonZero);
   return out.map(r => r.map(p => [p.X / K, p.Y / K]));
 }
-// The loops in which the cut goes through a building, as [u, z].
-function cutLoops(tris, F) {
-  const next = new Map(), key = p => p.map(v => Math.round(v * 200)).join(), pts = new Map(), res = [];
-  tris.forEach(t => { const x = []; t.forEach((p, i) => { const q = t[(i + 1) % 3], a = F.d(p), b = F.d(q); if ((a > 0) !== (b > 0)) { const m = lerp(p, q, a / (a - b)); x.push([a > 0, [F.u(m), m[2]]]); } }); if (x.length !== 2) return;
-    const [from, to] = x[0][0] ? [x[0][1], x[1][1]] : [x[1][1], x[0][1]], k = key(from), j = key(to); if (k === j) return; pts.set(k, from); pts.set(j, to); (next.get(k) || next.set(k, []).get(k)).push(j); });
-  for (const [s, l] of next) while (l.length) { const r = [pts.get(s)]; let k = l.pop(), n = 0; while (k !== s && n++ < 5000) { r.push(pts.get(k)); const m = next.get(k); if (!m || !m.length) break; k = m.pop(); } if (r.length > 1) res.push(r); }
-  return res;
-}
 // The parts of a building that the cut goes through, as loops of [u, z].
 function cutParts(b, F, vx) {
   const ds = b.outer.map(F.d); if (Math.max(...ds) <= 0 || Math.min(...ds) >= 0) return [];
   const { foot: z0, top: z1 } = ATModel.levels(b, vx), lift = M.zRef * vx; let l = b.lod2 ? cutLoops([...buildingTris(b, vx)], F) : [];
   if (!l.length || l.some(r => r.length < 3)) l = spans(b, F).map(([p, q]) => [[p, z0 - lift], [q, z0 - lift], [q, z1 - lift], [p, z1 - lift]]);
   return l.map(r => r.map(([u, z]) => [u, z + lift]));
+}
+function grown(rs, d) {
+  const o = new (C().ClipperOffset)(4, 25), out = new (C().Paths)(); o.AddPaths(rs.map(r => r.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) }))), C().JoinType.jtMiter, C().EndType.etClosedPolygon); o.Execute(out, d * K);
+  return out.map(r => r.map(p => [p.X / K, p.Y / K]));
+}
+// The cut through each building as one outline: its pieces (a hall, its drum, its dome) lie against and in each other, and
+// drawn apart they look like stacked boxes. Gaps of up to 1.2 m between two pieces (a drum mapped from 40 m on a roof that
+// ends at 39 m) are closed, and so are small hollows between them. cut: [{ b, r }] → [{ b, rings }]
+function cutWhole(cut) {
+  const by = new Map(); cut.forEach(({ b, r }) => { const g = b.bridge || b.wall ? b : b.grp || b, o = by.get(g) || by.set(g, { b, rs: [] }).get(g); o.rs.push(r); });
+  return [...by.values()].map(({ b, rs }) => { const u = rs.length > 1 ? grown(grown(union(rs), 0.6), -0.6).filter(r => { const a = ATTerrain.signedArea(r); return a > 0 || a < -30; }) : rs; return { b, rings: u.length ? u : rs }; });
 }
 // The ground along a line at a distance d behind the cut: its pieces inside the area, as [[u, z, place], …].
 const groundAt = (F, d, st, vx) => onModel(F.at(F.u0, d), F.at(F.u1, d)).map(([a, b]) => { const ua = F.u(a), ub = F.u(b), n = Math.max(1, Math.ceil(Math.abs(ub - ua) / st)); return Array.from({ length: n + 1 }, (_, i) => { const p = lerp(a, b, i / n); return [F.u(p), ATTerrain.at(M.T, p[0], p[1]) * vx, p]; }); });
@@ -182,7 +185,7 @@ function oneSection(F, [lo, hi], oy, { mm, vx, W, ox }, nr) {
   if (held) s += `<clipPath id="ends"><rect x="${X(F.u0)}" y="${(+Y(hi) - 20).toFixed(2)}" width="${(W * mm).toFixed(2)}" height="${(+Y(lo) - +Y(hi) + 40).toFixed(2)}"/></clipPath>`;
   s += layer('Levels', levels.map(z => `<path d="M${X(F.u0)},${Y(z * vx)}H${X(F.u1)}" stroke-dasharray="1.2 1.2"/><path d="M${X(F.u0)},${Y(z * vx)}h-2M${X(F.u1)},${Y(z * vx)}h2"/><text x="${(+X(F.u0) - 3).toFixed(2)}" y="${(+Y(z * vx) + 0.75).toFixed(2)}" text-anchor="end" stroke="none">${z} m</text>`).join(''), off + 'stroke="#a8a398" stroke-width="0.1" fill="#4a4945" font-size="2.2"');
   s += layer('Behind the cut', (sky.length > 1 ? `<path d="${fill(sky)}"/><path d="${path(sky, false)}" fill="none" stroke="#b9b7b0" stroke-width="0.1"/>` : '') + items.map(i => i[1]).join(''), held + 'fill="#ffffff" stroke-linejoin="round" stroke-linecap="round"');
-  s += layer('Cut buildings', cut.map(c => `<path d="${path(c.r)}"${c.b.mine ? ` fill="${MINE_COLOR}"` : ''}/>`).join(''), held + `fill="#ffffff" stroke="${ink0}" stroke-width="${mm >= 0.9 ? 0.6 : 0.4}" stroke-linejoin="round"`);
+  s += layer('Cut buildings', cutWhole(cut).map(c => `<path d="${c.rings.map(r => path(r)).join('')}" fill-rule="evenodd"${c.b.mine ? ` fill="${MINE_COLOR}"` : ''}/>`).join(''), held + `fill="#ffffff" stroke="${ink0}" stroke-width="${mm >= 0.9 ? 0.6 : 0.4}" stroke-linejoin="round"`);
   // The water is a pale band under its surface: down to the sea floor where it is known, or fading out. The ground is one
   // heavy line; on lakes and rivers of unknown depth it ends at the shore.
   const deepOf = r => r.some(q => q[1] < -0.3), pale = wat.filter(r => !deepOf(r)), hid = new Set(pale.flatMap(r => r.slice(1, -1))), solid = line.flatMap(g => { const out = []; let run = []; g.forEach(q => { if (hid.has(q)) { if (run.length > 1) out.push(run); run = []; } else run.push(q); }); if (run.length > 1) out.push(run); return out; });
@@ -205,13 +208,14 @@ export function sectionDxf() {
   const poly = (l, r, shut) => { o.push('0', 'POLYLINE', '8', l, '66', '1', '10', '0', '20', '0', '30', '0', '70', shut ? '1' : '0'); r.forEach(([x, y]) => { view.grow(x0 + x, y, 0); o.push('0', 'VERTEX', '8', l, '10', n3(x0 + x), '20', n3(y), '30', '0'); }); o.push('0', 'SEQEND', '8', l); };
   const text = (l, x, y, h, t) => o.push('0', 'TEXT', '8', l, '10', n3(x0 + x), '20', n3(y), '30', '0', '40', n3(h), '1', String(t).replace(/[^\x20-\x7e]/g, '?'));
   Fs.forEach((F, i) => {
-    const W = F.u1 - F.u0, big = Math.max(0.6, W / 150), line = groundAt(F, 0, Math.max(M.T.step, W / 400), vx), low = Math.min(...line.flatMap(g => g.map(q => q[1])), Infinity);
+    const W = F.u1 - F.u0, big = Math.max(0.6, W / 150), cut = [], line = groundAt(F, 0, Math.max(M.T.step, W / 400), vx), low = Math.min(...line.flatMap(g => g.map(q => q[1])), Infinity);
     line.forEach(g => poly('GROUND', g.map(q => [q[0], q[1]])));
     if ($('sBuild').checked) M.buildings.forEach(b => { try {
-      const ds = b.outer.map(F.d), a = Math.min(...ds), e = Math.max(...ds); if (e <= 0 || a >= F.see || beside(b, F)) return; if (a < 0) { cutParts(b, F, vx).forEach(r => poly('CUT', r, true)); return; }
+      const ds = b.outer.map(F.d), a = Math.min(...ds), e = Math.max(...ds); if (e <= 0 || a >= F.see || beside(b, F)) return; if (a < 0) { cutParts(b, F, vx).forEach(r => cut.push({ b, r })); return; }
       const { foot, top } = ATModel.levels(b, vx), us = b.outer.map(F.u), l = Math.min(...us), r = Math.max(...us), lift = M.zRef * vx;
       (b.lod2 ? union(buildingTris(b, vx).map(t => t.map(p => [F.u(p), p[2] + lift]))) : [[[l, foot], [r, foot], [r, top], [l, top]]]).forEach(q => poly('BEHIND', q, true));
     } catch (err) { console.warn(err); } });
+    cutWhole(cut).forEach(c => c.rings.forEach(r => poly('CUT', r, true)));
     streets(F).forEach(s => { const y = low - 2 * big; poly('TEXT', [[s.a, y], [s.b, y]]); text('TEXT', s.a, y - 1.6 * big, big, `${s.w.toFixed(1)} m ${s.name || ''}`.trim()); });
     const lev = [1, 2, 5, 10, 20, 50, 100].find(v => W / v < 60) || 200, hi = heights(F, vx)[1]; for (let z = Math.floor(low / vx / lev) * lev; z * vx <= hi; z += lev) { poly('LEVELS', [[F.u0, z * vx], [F.u1, z * vx]]); text('LEVELS', F.u1 + big, z * vx, big, `${z} m`); }
     text('TEXT', F.u0, low - 6 * big, 1.6 * big, Fs.length > 1 ? 'ABCDEFG'[Fs.length - 1 - i] : `${F.ends[0]} - ${F.ends[1]}`); x0 += 1.25 * W;

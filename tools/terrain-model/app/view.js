@@ -221,7 +221,7 @@ export function edges() {   // the edges of the buildings and of the base: thin 
     disposeGroup(L); L.userData.of = parts.buildings.geometry; const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.45, clippingPlanes: [clip] });
     const line = pos => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); return new THREE.LineSegments(g, m); };
     const solid = r => { const l = line(r.solid); if (r.soft.length) l.add(roundLines(r.soft)); return l; };
-    const args = [parts.buildings.geometry.attributes.position.array, { n: M.T.n, half: M.half, step: M.T.step, z: M.T.z }, M.buildings.filter(b => b.lift == null).flatMap(b => [b.outer, ...b.holes]), VX(), M.zRef];
+    const args = [parts.buildings.geometry.attributes.position.array, { n: M.T.n, half: M.half, step: M.T.step, z: M.T.z }, M.buildings.filter(b => b.lift == null && !b.bridge).flatMap(b => [b.outer, ...b.holes]), VX(), M.zRef];
     const put = r => L.add(solid(r), line(creases(parts.base.geometry.attributes.position.array, 25)), line(r.foot));
     if (EDGING) EDGING.stop(); EDGING = null;
     if (!heavy()) put(JOBS.edges(...args));
@@ -513,12 +513,31 @@ export function unlock() { if (segVal('view') !== 'plan') return; document.query
 
 // ---------- Viewer: orbit around the point clicked, focus on double-click, two fingers pan on a trackpad ----------
 const ray = new THREE.Raycaster();
-export function hitAt(e) {
+export const hitAt = e => { const h = hitOn(e); return h && h.p; };
+// p: the point of the model under the pointer; b: the building (or wall, bridge deck) whose face it is, if it is one. A
+// point on a wall lies on the outline itself, so the plan cannot tell which side of it is meant: the face can.
+export function hitOn(e) {
   if (!M || !parts.ground) return null;
   const r = renderer.domElement.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
   const hit = ray.intersectObjects([parts.ground, parts.buildings, parts.base].filter(o => o && o.visible), false)[0];
-  return hit ? hit.point : null;
+  if (!hit) return null; if (hit.object !== parts.buildings) return { p: hit.point, b: null };
+  const at = parts.buildings.geometry.userData.at, v = hit.faceIndex * 3; let i = 0, j = at.length; while (j - i > 1) { const m = (i + j) >> 1; if (at[m] <= v) i = m; else j = m; }
+  return { p: hit.point, b: M.buildings[i] || null };
+}
+// A tower or a minaret (three times as high as wide) is a few pixels wide: the one that stands next to the pointer, no more than tol pixels away, and not
+// behind what is under it (hit).
+export function slimAt(e, hit, tol) {
+  const r = renderer.domElement.getBoundingClientRect(), W = r.width / 2, H = r.height / 2, x = e.clientX - r.left - W, y = H - (e.clientY - r.top), vx = VX(), v = new THREE.Vector3(), eye = q => -v.copy(q).applyMatrix4(camera.matrixWorldInverse).z;
+  const px = d => (camera.isPerspectiveCamera ? H / Math.tan(camera.fov * rad / 2) / d : H * 2 * camera.zoom / (camera.top - camera.bottom)), far = hit ? eye(hit.p) : Infinity, on = q => { v.copy(q).project(camera); return [v.x * W, v.y * H]; }; let best = null, near = tol;
+  if (parts.buildings && parts.buildings.visible) M.buildings.forEach(b => {
+    if (b.bridge || b.merlon) return; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const [p, q] of b.outer) { if (p < x0) x0 = p; if (p > x1) x1 = p; if (q < y0) y0 = q; if (q > y1) y1 = q; }
+    const w = Math.max(x1 - x0, y1 - y0) / 2, l = levelsOf(b, vx); if (l.top - l.foot < 6 * w) return;
+    const a = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, l.foot), c = a.clone().setZ(l.top), da = eye(a), dc = eye(c); if (Math.min(da, dc) <= 0 && camera.isPerspectiveCamera) return;
+    const p = on(a), q = on(c), s = [q[0] - p[0], q[1] - p[1]], t = Math.max(0, Math.min(1, ((x - p[0]) * s[0] + (y - p[1]) * s[1]) / (s[0] * s[0] + s[1] * s[1] || 1))), d = da + (dc - da) * t, k = px(d), off = Math.hypot(x - p[0] - s[0] * t, y - p[1] - s[1] * t) - w * k;
+    if (off < near && w * k < 8 && d < far + w + 4 * tol / k) { near = off; best = b; }
+  });
+  return best;
 }
 const Z = new THREE.Vector3(0, 0, 1);
 function turnAbout(p, axis, ang) {

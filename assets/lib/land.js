@@ -118,12 +118,13 @@ function assemble(ways) {
   return rings.map(r => key(r[0]) === key(r[r.length - 1]) ? r.slice(0, -1) : r);
 }
 const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
-// Walls of castles and cities: [kind, height m, thickness m].
+// Walls of castles and cities: [kind, height m, thickness m]. Only where a wall is mapped: the outline of a fort or a castle
+// alone is its grounds (Fort de Vaux: earthworks and a ditch, no wall).
 const WALL = { city: [10, 3], castle: [8, 2.5], wall: [4, 1] };
 function wallKind(t) {
   if (t.barrier === 'city_wall' || t.historic === 'citywalls') return 'city';
-  if (t.historic === 'castle_wall' || /^(castle|fort|fortress|citadel)$/.test(t.historic || '') || t.castle_type) return 'castle';
-  return t.barrier === 'wall' && t.historic ? 'wall' : null;
+  if (t.historic === 'castle_wall') return 'castle';
+  return t.barrier === 'wall' && (t.historic || t.castle_type) ? (/^(castle|fort|fortress|citadel)$/.test(t.historic || '') || t.castle_type ? 'castle' : 'wall') : null;
 }
 const area = r => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 // Overpass element → polygons [{ outer, holes }] in local metres.
@@ -159,7 +160,7 @@ function parse(j, o, half) {
   j.elements.forEach(el => {
     const t = el.tags || {};
     if (t.building || t['building:part']) return;   // buildings and their parts go through ATFabric.masses
-    // Castle and city walls (a castle drawn as a closed wall stays a wall), and defensive towers.
+    // Castle and city walls (a castle whose outline is tagged as a wall stays a wall), and defensive towers.
     const wk = el.type === 'way' && el.geometry ? wallKind(t) : null;
     if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: num(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!num(t.height), name: t.name || '', area: t.area === 'yes' }); return; }
     // Minarets and bell towers (nodes, mostly without a height), and monuments.
@@ -492,10 +493,11 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
   return out;
 }
 // Bridge decks: a bridge spans straight from where it leaves the ground to where it lands, never dipping under the
-// banks; cut into pieces of at most 6 m, each a 1.2 m slab at the deck level of its middle.
-function bridgeSolids(roads, ground) {
-  const out = [];
-  roads.filter(r => r.bridge && !r.tunnel).forEach(r => {
+// banks; cut into pieces of at most 6 m, each a 1.2 m slab at the deck level of its middle. A railway has a deck of 4 m of
+// its own, but not where it runs on the deck of a road.
+function bridgeSolids(roads, ground, rails = []) {
+  const out = [], ofRoads = [];
+  [...roads, ...rails.map(r => ({ ...r, width: 4, rail: true }))].filter(r => r.bridge && !r.tunnel).forEach(r => {
     const P = r.pts, cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
     const Lt = cum[cum.length - 1]; if (Lt < 1) return;
     const zA = ground(P[0][0], P[0][1]), zB = ground(P[P.length - 1][0], P[P.length - 1][1]), hw = Math.max(1, r.width / 2);
@@ -507,6 +509,7 @@ function bridgeSolids(roads, ground) {
         const A = p(s0), B = p(s1), m = p((s0 + s1) / 2), deck = Math.max(zA + (zB - zA) * sm / Lt, ground(m[0], m[1]) + 0.4) + 0.3;
         let ring = [[A[0] - nx * hw, A[1] - ny * hw], [B[0] - nx * hw, B[1] - ny * hw], [B[0] + nx * hw, B[1] + ny * hw], [A[0] + nx * hw, A[1] + ny * hw]];
         if (area(ring) < 0) ring = ring.reverse();
+        if (!r.rail) ofRoads.push(ring); else if (ofRoads.some(o => Math.abs(o[0][0] - m[0]) < 50 && Math.abs(o[0][1] - m[1]) < 50 && inside(m, o))) continue;
         out.push({ outer: ring, holes: [], z0: deck - 1.2, z1: deck, height: 1.2, known: true, est: 'bridge', bridge: true, tags: { name: r.name, bridge: 'yes' } });
       }
     }
