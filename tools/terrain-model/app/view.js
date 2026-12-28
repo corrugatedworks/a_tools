@@ -98,7 +98,7 @@ export function buildScene() {
   // Trees.
   parts.trees = treeMeshes(st); parts.trees.visible = $('sTrees').checked; world.add(parts.trees);
   // Frame with distance and height ticks.
-  parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame);
+  parts.frame = frame(); parts.frame.visible = gridSeen(); world.add(parts.frame);
   parts.cut = new THREE.Group(); world.add(parts.cut);
   // Place names, and a pale sea surface over the sea floor.
   parts.labels = placeLabels(); parts.labels.visible = $('sLabels').checked; world.add(parts.labels);
@@ -193,7 +193,14 @@ export function dress() {
   if (ln) [...parts.trees.children].forEach(o => { put(o, 0); parts.trees.add(hull(o)); });
   edges(); shadows();
 }
-export function shadows() { const on = $('sShadow').checked && !lineLook(); $('sShadow').disabled = lineLook(); syncSoon(); if (renderer.shadowMap.enabled === on) return; renderer.shadowMap.enabled = on; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); }
+// Shadows and scale marks are set in Look and Sun. The drawings have switches of their own (#pShadow, #pGrid), which start
+// from those and count only while their page is open (PANEL, layout.js): Out for the files, Seen for the screen, which
+// is the preview of This view.
+export const PANEL = { open: false, view: false };
+export const shadowsOut = () => $(PANEL.open ? 'pShadow' : 'sShadow').checked, gridOut = () => $(PANEL.open ? 'pGrid' : 'sGrid').checked;
+const shadowsSeen = () => (PANEL.view ? shadowsOut() : $('sShadow').checked);
+export const gridSeen = () => (PANEL.view ? gridOut() : $('sGrid').checked);
+export function shadows() { const on = shadowsSeen() && !lineLook(); $('sShadow').disabled = lineLook(); syncSoon(); if (renderer.shadowMap.enabled === on) return; renderer.shadowMap.enabled = on; [parts.ground, parts.buildings, parts.base].forEach(m => m && (m.material.needsUpdate = true)); }
 // The outline of a tree in the line drawing: the shape once more behind itself, wider by the width of a line on the
 // screen, so that only its outer contour is seen, and none of its faces.
 function hull(o) {
@@ -662,5 +669,5 @@ renderer.domElement.addEventListener('wheel', e => {
 window.addEventListener('atools:theme', () => {
   if (!M || !parts.frame) return;
   scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
-  world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = $('sGrid').checked; world.add(parts.frame); selOutline(); nameHouses(); requestRender();
+  world.remove(parts.frame); disposeGroup(parts.frame); parts.frame = frame(); parts.frame.visible = gridSeen(); world.add(parts.frame); selOutline(); nameHouses(); requestRender();
 });
