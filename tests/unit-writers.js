@@ -183,6 +183,9 @@ const writerChecks = (async () => {
     && J.nodes.some(n => n.extras && n.extras.height === 12) && J.meshes.some(m => m.primitives[0].mode === 1),
     `glTF .glb: valid chunks, metres near 0 with Y up (building ${bpos.min.map(v => +v.toFixed(1))} to ${bpos.max.map(v => +v.toFixed(1))}), ${J.materials.length} layer materials, label empty, contour lines, height in extras`);
   // COLLADA: Z up, metres, every geometry used by a node, materials bound.
+  // OBJ: the lines are objects of their own, not a part of the last building.
+  const oText = EX.writeObj(X).split(/^o /m).slice(1), lined = oText.filter(t => /^l /m.test(t));
+  ok(X.lines.length > 0 && lined.length > 0 && lined.every(t => !/^f /m.test(t)), `OBJ: ${lined.length} objects hold the lines, none of them holds a surface`);
   const dae = EX.writeDae(X), gids = [...dae.matchAll(/<geometry id="(g\d+)"/g)].map(m => m[1]);
   ok(/<up_axis>Z_UP<\/up_axis>/.test(dae) && /<unit name="meter" meter="1"\/>/.test(dae) && gids.length === 4 && gids.every(id => dae.includes(`url="#${id}"`)) && /<lines material="m\d+" count="1">/.test(dae) && /449626\.300 E/.test(dae) && /Kadıköy/.test(dae),
     `COLLADA .dae: Z up in metres, ${gids.length} geometries each placed by a node, contours as lines, the UTM origin in the notes`);

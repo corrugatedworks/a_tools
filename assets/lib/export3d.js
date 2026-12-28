@@ -275,9 +275,11 @@ function writeObj(X) {
   X.meshes.forEach(m => put(m.name, m.layer, m.pos, m.idx, X.P));
   // Trees: copies of the block geometry.
   insertMeshes(X).forEach(m => put(m.name, m.layer, m.pos, m.idx, X.P));
+  // Lines: an object of their own for each layer, or they would belong to the last building.
+  let on = null;
   X.lines.forEach(l => {
     if (l.pts.length < 2) return;
-    out.push('g ' + dxfName(l.layer));
+    if (l.layer !== on) { on = l.layer; out.push('o ' + dxfName(on).replace(/\s+/g, '_'), 'g ' + dxfName(on)); }
     l.pts.forEach(p => { const q = X.P(p[0], p[1], p[2]); out.push(`v ${f3(q[0])} ${f3(q[2])} ${f3(-q[1])}`); });
     const ids = l.pts.map((_, i) => n + i); if (l.closed) ids.push(n);
     out.push('l ' + ids.join(' ')); n += l.pts.length;
