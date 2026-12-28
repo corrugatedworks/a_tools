@@ -67,6 +67,7 @@ $('pPaper').addEventListener('change', () => { mine('p'); scaleOptions(); });
 $('pOrient').addEventListener('change', () => { mine('o'); scaleOptions(); });
 ['secN', 'secPlan', 'secLine', 'secDeep', 'secDims'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
 $('pFile').addEventListener('change', () => planNote());
+['sShadow', 'sGrid'].forEach(id => $(id).addEventListener('change', previewSoon));
 // The size of This view is that of the view on the screen.
 new ResizeObserver(() => { if (M && $('pWhat').value === 'view') planNote(); }).observe($('stage'));
 ['sunOn', 'mine'].forEach(id => $(id).addEventListener('change', () => { if (sunning()) planNote(); }));
@@ -242,7 +243,7 @@ export function planSvg() {
   s += '</g>\n';
   // Frame, ticks every grid step with local metres.
   const gs = [50, 100, 200, 250, 500, 1000].find(v => MS() / v <= 10), tk = [];
-  for (let v = 0; v <= MS() + 1e-6; v += gs) {
+  for (let v = 0; $('sGrid').checked && v <= MS() + 1e-6; v += gs) {
     const p = ox + v * mm, q = oy + side - v * mm;
     tk.push(`<path d="M${p.toFixed(2)},${oy + side} v2 M${p.toFixed(2)},${oy} v-2 M${ox},${q.toFixed(2)} h-2 M${ox + side},${q.toFixed(2)} h2"/>`);
     tk.push(`<text x="${p.toFixed(2)}" y="${oy + side + 5}" text-anchor="middle" stroke="none">${v}</text>`);
@@ -272,7 +273,7 @@ function titleBlock(pw, ph, scale, ci, st) {
   const src = sourceText();
   const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Site Model · site plan', title: M.site.name || 'Site', subtitle: `${M.area ? modelText() : (MS() >= 1000 ? MS() / 1000 + ' km' : MS() + ' m') + ' square'}. Contours every ${ci} m, every fifth labelled (m above sea level).`,
     site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, legend: lg, legendW: 80, legendH: lh, paper: '#ffffff',
-    notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, 'Ticks on the frame: local metres from the south-west corner.'],
+    notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, ...($('sGrid').checked ? ['Ticks on the frame: local metres from the south-west corner.'] : [])],
     sources: src + '. Made with a_tools.' });
   return f.svg.replace(/^<svg[^>]*>/, '');
 }
