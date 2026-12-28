@@ -55,7 +55,7 @@ function choose(t) {
 $('size').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { stop(); shapeUi(); } });
 $('shapeBox').addEventListener('click', e => { const b = e.target.closest('[data-shape]'), again = e.target.closest('[data-again]'); if (b) choose(b.dataset.shape); else if (again) start(again.dataset.again); });
 // The size in the boxes; null while a number is not one that can be built.
-const typed = () => { const v = {}; $('shapeBox').querySelectorAll('[data-s]').forEach(i => { v[i.dataset.s] = Math.min(i.dataset.s === 'r' ? MAX : WIDEST, Math.round(+i.value) || 0); }); return v; };
+const typed = () => { const v = {}; $('shapeBox').querySelectorAll('[data-s]').forEach(i => { v[i.dataset.s] = Math.min('rs'.includes(i.dataset.s) ? MAX : WIDEST, Math.round(+i.value) || 0); }); return v; };
 const asShape = v => (v.s ? { t: 'rect', w: v.s, h: v.s } : v.r ? { t: 'circle', r: v.r / 2 } : { t: 'rect', w: v.w, h: v.h });
 $('shapeBox').addEventListener('input', e => { if (!e.target.dataset.s) return; const v = typed(); if (Object.values(v).every(n => n >= MIN)) show(asShape(v), [0, 0]); });
 $('shapeBox').addEventListener('change', e => {

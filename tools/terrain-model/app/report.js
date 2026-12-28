@@ -193,7 +193,7 @@ function aboutModel() {
     <h3>${f.length ? (f.length === 1 ? 'One source did not answer' : `${f.length} sources did not answer`) : waiting ? 'Still waiting for OpenStreetMap' : 'Every source answered'}</h3>
     ${f.map(k => `<p class="dq-row">${escH(failText(k))} <button type="button" class="quiet" data-close data-retry="${k}">Retry</button></p>`).join('')}${f.length > 1 ? `<button type="button" class="link" data-close data-retry="${f.join()}">Try all again</button>` : ''}
     ${f.length && waiting ? '<p class="dq-row">OpenStreetMap is still being asked.</p>' : ''}${LATE ? '<p class="dq-row">The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-close data-late="use">Use the OpenStreetMap data</button></p>' : ''}
-    <h3>How good is the data?</h3><div class="dq">${qualityRows().map(([t, k, x]) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}${k === 'measured' ? '' : `<br><span class="soft">${escH(first(x))}</span>`}</p>`).join('')}</div>
+    <h3>How good is the data?</h3><div class="dq">${qualityRows().map(([t, k, x]) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${escH(first(x))}</span></p>`).join('')}</div>
     <button type="button" class="btn qt wide" data-close data-do="report">Open the report</button><button type="button" class="btn qt wide" data-close>Close</button>`);
 }
 $('aboutModel').addEventListener('click', aboutModel);

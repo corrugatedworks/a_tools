@@ -272,7 +272,16 @@
   // → null (not coordinates, so it is a name), { lat, lng } or { error: a sentence for the person }.
   const BAD_PAIR = 'These coordinates are not on the map. Write the latitude first and then the longitude, for example 37.3131, 40.7350.';
   function parseCoords(q) {
-    const s = String(q).trim().toUpperCase(), L = '([NSEWKGDBO])', num = '(\\d+(?:\\.\\d+|,\\d+(?=\\s*[°º˚]))?)', part2 = '(\\d+(?:[.,]\\d+)?)';
+    let s = String(q).trim().toUpperCase(); const L = '([NSEWKGDBO])';
+    // Decimal commas, when there are two of them apart: "49,95984 15,28988". (One alone, "41,29", is a pair.)
+    const commas = s.match(/\d+,\d+/g);
+    if (commas && commas.length === 2 && !s.includes('.') && /\d+,\d+[^\d]*[\s;][^\d]*\d+,\d+/.test(s)) s = s.replace(/(\d),(\d)/g, '$1.$2');
+    // Degrees, minutes and seconds without their marks, "49 57 35 N 15 17 23 E": only with a letter for both.
+    const g = '(\\d{1,3})\\s+(\\d{1,2}(?:\\.\\d+)?)(?:\\s+(\\d{1,2}(?:\\.\\d+)?))?', marked = (d, m, sec) => `${d}°${m}′${sec ? sec + '″' : ''}`;
+    let bare = s.match(new RegExp(`^${g}\\s*${L}\\s*[,;/]?\\s*${g}\\s*${L}$`));
+    if (bare) s = `${marked(...bare.slice(1, 4))}${bare[4]}, ${marked(...bare.slice(5, 8))}${bare[8]}`;
+    else if ((bare = s.match(new RegExp(`^${L}\\s*${g}\\s*[,;/]?\\s*${L}\\s*${g}$`)))) s = `${bare[1]}${marked(...bare.slice(2, 5))}, ${bare[5]}${marked(...bare.slice(6, 9))}`;
+    const num = '(\\d+(?:\\.\\d+|,\\d+(?=\\s*[°º˚]))?)', part2 = '(\\d+(?:[.,]\\d+)?)';
     const body = `([-+−])?\\s*${num}(?:\\s*[°º˚](?:\\s*${part2}\\s*['′’ʹ](?![''′’]))?(?:\\s*${part2}\\s*(?:["″”“ʺ]|['′’]{2}))?)?`;
     const first = /^[NSEWKGDBO]/.test(s), part = first ? `${L}\\s*${body}` : `${body}(?:\\s*${L}(?![A-Z]))?`;
     const m = s.match(new RegExp(`^${part}(?:\\s*[,;/]\\s*|\\s+|(?<=[°º˚"″”'′’NSEWKGDBO])(?=[-+−\\dNSEWKGDBO]))${part}[.]?$`));

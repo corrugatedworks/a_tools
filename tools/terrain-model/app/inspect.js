@@ -311,7 +311,7 @@ function lineOnGround(F) {
 export let lining = null;
 export function drawCut() {
   if (!M) return; if (measuring) $('measureBtn').click(); select(null); clearPins(); lining = {}; setView('plan'); stage.classList.add('measuring');
-  msg(phone() ? 'Tap where the section starts.' : 'Click where the section starts.', phone() ? '' : 'Then click where it ends. Both may lie beside the model. You will look to the left of this line.', { ic: 'layers', id: 'line' }); requestRender();
+  msg(phone() ? 'Tap where the section starts.' : 'Click where the section starts.', phone() ? 'Then tap where it ends. Both may lie beside the model.' : 'Then click where it ends. Both may lie beside the model. You will look to the left of this line.', { ic: 'layers', id: 'line' }); requestRender();
 }
 function linePoint(p) {
   if (lining.pts) return corner(p);

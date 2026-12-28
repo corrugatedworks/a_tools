@@ -219,7 +219,7 @@ export function renderNote() {
   const card = (icon, title, text, links = '', close = '', cls = '') => rows.push(`<div class="m ${cls}">${icon}<div><b>${title}</b><p>${text}</p>${links}</div>${close ? `<button type="button" class="ib" ${close} aria-label="Close">${ic('x')}</button>` : ''}</div>`);
   if (n.osmT0) { const t = Math.round((Date.now() - n.osmT0) / 1000); card('<i class="spin"></i>', 'Waiting for OpenStreetMap', `Until it answers, the model uses data from other maps. ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); }
   if (LATE && !lateHidden) card(ic('info'), 'The data from OpenStreetMap has arrived.', 'The model still uses the data from other maps.', link('data-late="use"', 'Use the OpenStreetMap data'), 'data-late="hide" title="You can still take the data from the report"');
-  if (n.msg) card(ic('info'), escH(n.msg), '', '', 'data-note="msg"');
+  if (n.msg) card(ic('info'), escH(n.msg), '', n.again && n.again.length ? link(`data-retry="${n.again.join()}"`, 'Retry') : '', 'data-note="msg"');
   if (n.cover) card(ic('info'), n.cover.match(/^[^.]+\./)[0], escH(n.cover.replace(/^[^.]+\. /, '')) + ' If you have the outlines, you can add them from a file under Place, Your own file.',
     M && M.outlineCover && M.outlineCover.gap.length ? link('data-gap="show"', $('sGap').checked ? 'Hide' : 'Show where') : '', 'data-gap="dismiss"', 'w slim');
   const f = n.failed, one = k => `<p>${escH(failText(k))} ${link(`data-retry="${k}"`, 'Retry', 'quiet')}</p>`;
@@ -233,7 +233,9 @@ async function retrySteps(keys) {
   const was = M, before = facts();
   await build({ redo: new Set(keys) });
   if (M === was) return;   // stopped, or it failed
-  noteState.msg = retryText(keys, before, facts()); renderNote(); $('status').textContent = noteState.msg;
+  noteState.msg = retryText(keys, before, facts()); noteState.again = keys.filter(k => noteState.failed.includes(k));
+  if (noteState.failed.every(k => noteState.again.includes(k))) failHidden = noteState.failed.join();   // said once, with its button
+  renderNote(); $('status').textContent = noteState.msg;
 }
 // What the model holds, to say what a Retry changed.
 const facts = () => ({ n: M.buildings.length, heights: new Map(M.buildings.map(b => [String(b.outer[0]), +(b.z1 - b.z0).toFixed(1)])), trees: M.trees.length, measured: M.trees.filter(t => t.measured).length,
@@ -283,7 +285,7 @@ function watchOsm(id, jo, key0) {
     late((j, got) => {
       if (id !== BUILD_ID) return;
       noteState.osmT0 = 0;
-      if (!j) { noteState.msg = 'OpenStreetMap did not answer. The model keeps the data from other maps.'; noteState.failed = [...new Set([...noteState.failed, 'osm'])]; if (M) { M.failed = noteState.failed.slice(); dataQuality(); } renderNote(); return; }
+      if (!j) { noteState.msg = 'OpenStreetMap did not answer. The model keeps the data from other maps.'; noteState.again = null; failHidden = ''; noteState.failed = [...new Set([...noteState.failed, 'osm'])]; if (M) { M.failed = noteState.failed.slice(); dataQuality(); } renderNote(); return; }
       noteState.msg = ''; renderNote(); askRebuild(id, j, key0);
     });
   }
