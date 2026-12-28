@@ -198,6 +198,14 @@ module.exports = async browser => {
       return { chm: !!M.chm, via: M.chm && M.chm.via, note: M.chmNote, west: west.length, westH: west.length ? west.reduce((a, t) => a + t.h, 0) / west.length : 0, east: east.length, legend: document.getElementById('legend').querySelectorAll('i').length, gj: JSON.parse(TM.geoJson()).features.some(f => f.properties.layer === 'tree' && f.properties.height_measured) };
     });
     ok(shown === 'https://chm.test' && ch.chm && chmHits > 0 && !mirrorHits && ch.via === 'proxy' && ch.west > 50 && Math.abs(ch.westH - 15) < 0.01 && ch.east === 0 && ch.legend >= 5 && ch.gj, `Site Model: with a tree height proxy, trees take the measured 15 m canopy and none stand on the bare half (${JSON.stringify(ch)})`);
+    // The report says "hardly any trees" by the measured share alone, not by how many places lost their tree.
+    const few = await p.evaluate(async () => {
+      const { dataQuality } = await import('/tools/terrain-model/app/report.js'), M = TM.M, keep = [M.chm.tall, M.chmNote.removed, M.trees];
+      const row = (tall, removed, trees = keep[2]) => { M.chm.tall = tall; M.chmNote.removed = removed; M.trees = trees; dataQuality(); return ([...document.querySelectorAll('#dq .dq-row')].find(r => /^Trees/.test(r.textContent)) || { textContent: '' }).textContent; };
+      const many = 3 * M.trees.length + 1, out = { share: keep[0], scrub: row(0.16, many), edge: row(0.01, many), bare: row(0.0004, many), kept: row(0.0004, 5), one: row(0.0004, 1), none: row(0, 0, []) };
+      [M.chm.tall, M.chmNote.removed, M.trees] = keep; dataQuality(); return out; });
+    ok(few.share > 0.3 && few.share < 0.7 && /OpenStreetMap/.test(few.scrub) && ![few.scrub, few.edge].some(t => /hardly any/.test(t)) && [few.bare, few.kept].every(t => /hardly any trees of 2 m or more here, so [\d,]+ places that look .* are left/.test(t)) && /so one place that looks .* is left without a tree\. It is/.test(few.one) && /hardly any trees of 2 m or more here\.$/.test(few.none),
+      `Site Model: the report says "hardly any trees" only where under 1 % of the area is measured at 2 m or more, however many places lost their tree ${JSON.stringify(few)}`);
     // Without a proxy the same tiles come from the open copy on Source Cooperative.
     await p.goto('https://atools.test/tools/terrain-model/index.html?chm='); await p.waitForTimeout(300);
     const off = await p.evaluate(() => document.getElementById('chmLabel').offsetParent !== null && !ATools.chmProxy());

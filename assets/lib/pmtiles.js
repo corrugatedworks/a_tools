@@ -4,10 +4,15 @@
 // geom: points [[lng, lat]], lines [[[lng, lat]]], polygons [[outer, ...holes]] (rings closed; outer rings run clockwise on the map).
 (function () {
 const gunzip = async u8 => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-async function range(url, off, len) {
-  const r = await fetch(url, { headers: { Range: `bytes=${off}-${off + len - 1}` } });
-  if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
-  return new Uint8Array(await r.arrayBuffer());
+// One range of a file. A dropped connection or a busy server (429, 5xx) is asked once more after a moment.
+async function range(url, off, len, again = true) {
+  try {
+    const r = await fetch(url, { headers: { Range: `bytes=${off}-${off + len - 1}` } });
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+    return new Uint8Array(await r.arrayBuffer());
+  } catch (e) { if (!again || !(e.name === 'TypeError' || e.status === 429 || e.status >= 500)) throw e; }
+  await new Promise(r => setTimeout(r, 700));
+  return range(url, off, len, false);
 }
 const u64 = (dv, o) => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296;
 
@@ -54,7 +59,7 @@ async function tile(a, z, x, y) {
     const e = find(E, id); if (!e) return null;
     if (e.run > 0) { const b = await range(a.url, a.dataOff + e.off, e.len); return a.tcomp === 2 ? gunzip(b) : b; }
     const key = e.off + ':' + e.len;
-    if (!a.dirs.has(key)) a.dirs.set(key, range(a.url, a.leafOff + e.off, e.len).then(b => decomp(a, b)).then(readDir));
+    if (!a.dirs.has(key)) a.dirs.set(key, range(a.url, a.leafOff + e.off, e.len).then(b => decomp(a, b)).then(readDir).catch(x => { a.dirs.delete(key); throw x; }));
     E = await a.dirs.get(key);
   }
   return null;

@@ -23,15 +23,16 @@ function bin(code) {
   return { code, lo, hi, use: u, label: hi === Infinity ? `over ${lo} m` : lo ? `${lo}–${hi} m` : `up to ${hi} m` };
 }
 const rad = Math.PI / 180;
-// One range of a file; a dropped connection (seen now and then while a build asks many servers at once) is tried again once.
+// One range of a file; a dropped connection (seen now and then while a build asks many servers at once) or a busy server
+// (429, 5xx) is tried again once.
 async function range(a, b, url = URL_, again = true) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
   try {
     const r = await fetch(url, { headers: { Range: `bytes=${a}-${b}` }, signal: ctl.signal });
-    if (r.status !== 206) throw new Error('GHSL: no range support (' + r.status + ')');
+    if (r.status !== 206) throw Object.assign(new Error('GHSL: no range support (' + r.status + ')'), { busy: r.status === 429 || r.status >= 500 });
     return new DataView(await r.arrayBuffer());
   } catch (e) {
-    if (again && e.name === 'TypeError') return range(a, b, url, false);
+    if (again && (e.busy || e.name === 'TypeError')) return (e.busy ? new Promise(r => setTimeout(r, 700)) : Promise.resolve()).then(() => range(a, b, url, false));
     throw e;
   } finally { clearTimeout(t); }
 }
