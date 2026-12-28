@@ -300,7 +300,7 @@ function label(text, ink) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), f = '600 44px "Public Sans", Inter, sans-serif'; g.font = f;
   c.width = Math.ceil(g.measureText(text).width) + 24; c.height = 64; g.font = f; g.fillStyle = ink; g.fillText(text, 12, 47);
   const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true, sizeAttenuation: false })); s.renderOrder = 10; s.userData.aspect = c.width / c.height; return s;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false, transparent: true, sizeAttenuation: false })); s.renderOrder = 10; s.userData.aspect = c.width / c.height; s.userData.text = text; return s;
 }
 function sizeMarks() {
   if (!parts.frame || !parts.frame.visible) return;
@@ -310,6 +310,17 @@ function sizeMarks() {
   const v = camera.position.clone().sub(controls.target).normalize(), [rx, ry] = [-v.y, v.x], flat = v.z > 0.97, ns = flat || v.y < 0.05 ? 'S' : 'N', ew = flat || v.x < 0.05 ? 'W' : 'E', left = ['NW', 'NE', 'SE', 'SW'].reduce((a, b) => { const f = c => (c[1] === 'E' ? rx : -rx) + (c[0] === 'N' ? ry : -ry); return f(b) < f(a) - 1e-3 ? b : a; }), on = new Set([ns, ew, flat ? '' : left]);
   parts.frame.children.forEach(o => { const { at, on: s } = o.userData; o.visible = !hide && on.has(s) && !(at && ((at === left && !flat && phone()) || (at === ns + ew && s === ew))); if (o.isSprite) o.scale.set(k * o.userData.aspect, k, 1); });
   clearMarks();
+}
+// The marks as they show in the view now, for the drawing of the view: lines and texts in model coordinates; end: a text
+// that ends at its point.
+export function shownMarks() {
+  sizeMarks(); const lines = [], texts = [];
+  if (parts.frame && parts.frame.visible) parts.frame.children.forEach(o => {
+    if (!o.visible) return;
+    if (o.isSprite) return texts.push({ text: o.userData.text, p: o.position.toArray(), end: o.center.x > 0.5 });
+    const a = o.geometry.attributes.position.array; for (let i = 0; i < a.length; i += 6) lines.push([[a[i], a[i + 1], a[i + 2]], [a[i + 3], a[i + 4], a[i + 5]]]);
+  });
+  return { lines, texts };
 }
 // Seen at a flat angle, as under Section, the numbers of one side run into each other: of two that would meet on the screen
 // only one stays, and the numbers at the ends of the sides go first.
