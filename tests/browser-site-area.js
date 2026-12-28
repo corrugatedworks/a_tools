@@ -172,6 +172,9 @@ module.exports = async browser => {
       reach.push(button, await bar());
     }
     await p.setViewportSize({ width: 1440, height: 800 }); await p.waitForTimeout(300); await p.click('#roll'); await p.waitForTimeout(600); near.push(await bar());
+    // The scale bar beside the zoom buttons: bottoms level and 10 px apart, whatever length and label it has.
+    const beside = []; for (let i = 0; i < 4; i++) { beside.push(await p.evaluate(() => { const r = s => document.querySelector('#pick .leaflet-control-' + s).getBoundingClientRect(), b = r('scale'), z = r('zoom'); return `${Math.round(z.left - b.right)}/${Math.round(z.bottom - b.bottom)}`; })); await p.click('#pick .leaflet-control-zoom-out', { force: true }); await p.waitForTimeout(400); }
+    ok(beside.every(v => v === '10/0'), `Site Model, the scale bar stands 10 px left of the zoom buttons, bottoms level (${beside.join(', ')})`);
     ok(reach.every(v => v <= 2000) && reach[0] === 2000 && near.every(v => v < 2) && !errs.length, `Site Model, the map goes out until the scale bar reads 2000 km and no further (${reach.join(', ')} km), a searched or rolled place is close (${near.join(', ')} km) ${errs.join(' ')}`);
     await p.close();
   }
