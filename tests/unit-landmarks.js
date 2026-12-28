@@ -1,5 +1,5 @@
 // Unit checks: castles, walls and bridges, landmarks by rule, mosques, churches. The list of parts is in unit.js.
-const { ctx, F, fs, M, near, ok, path, LD } = require('./unit-shared.js');
+const { ctx, F, fs, M, near, ok, path, LD, TR, U } = require('./unit-shared.js');
 const { open, vol } = require('./unit-mesh.js');
 
 // Castles and bridges: a castle drawn as a closed wall stands as wall pieces with merlons and corner towers on
@@ -192,4 +192,31 @@ const { open, vol } = require('./unit-mesh.js');
   ok(near(s(5).z0, top, 0.01) && near(s(6).z0, top, 0.01) && near(s(5).z1, s(6).z1, 0.01), `on a slope the pieces of one building count from one ground: no gap (${(s(5).z0 - top).toFixed(2)} and ${(s(6).z0 - top).toFixed(2)} m)`);
   const L = m => M.levels(m, 3); ok(near(L(s(5)).foot, L(s(1)).top, 0.01) && near(L(s(5)).top - L(s(5)).foot, 6, 0.01), 'with the ground stretched three times a raised piece still stands on its building');
   ok(/relation\["building:part"\]\["type"="multipolygon"\]/.test(LD.query('1,2,3,4')), 'the map query asks for building parts mapped as relations');
+}
+// Ruins without a height: a low ring of walls, or only a line on the ground.
+{
+  const site = { lat: 38, lng: 27 }, k = U.mpd(site.lat), flat = () => 0;
+  const g = pts => [...pts, pts[0]].map(([x, y]) => ({ lat: site.lat + y / k[1], lon: site.lng + x / k[0] })), box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const way = (id, tags, pts) => ({ type: 'way', id, tags: { ref: String(id), ...tags }, geometry: g(pts) }), size = r => Math.abs(TR.signedArea(r));
+  const run = (els, more = {}) => { const lines = []; return { ms: F.masses({ elements: els }, site, 400, { ground: flat, trace: t => lines.push(t), ...more }), lines }; };
+  const solid = (b, lo = b.z0, hi = b.z1) => [...M.walls([b.outer, ...b.holes], lo, hi), ...M.cap([b.outer, ...b.holes], hi, true), ...M.cap([b.outer, ...b.holes], lo, false)];
+  const { ms, lines } = run([way(1, { building: 'ruins' }, box(0, 0, 10, 8)), way(2, { building: 'yes', ruins: 'yes' }, box(30, 0, 10, 8)), way(3, { building: 'yes', historic: 'ruins' }, [[60, 0], [72, 0], [72, 5], [65, 5], [65, 12], [60, 12]]),
+    way(4, { building: 'ruins', 'building:levels': '2' }, box(90, 0, 10, 8)), way(5, { building: 'ruins', height: '7' }, box(120, 0, 10, 8)), way(6, { building: 'ruins', historic: 'fort', military: 'fort', name: 'Fort' }, box(-200, -200, 100, 60)),
+    way(7, { building: 'ruins', historic: 'archaeological_site' }, box(0, 50, 10, 8)), way(8, { building: 'ruins' }, box(30, 50, 10, 1)), way(9, { building: 'yes', ruins: 'no' }, box(60, 50, 10, 8)), way(10, { historic: 'archaeological_site', tourism: 'museum' }, box(90, 50, 20, 20))]);
+  const of = id => ms.find(m => m.tags.ref === String(id)), a = of(1), t = solid(a);
+  ok([1, 2, 3].every(id => { const b = of(id); return b.ruin && b.holes.length === 1 && b.height === 2 && b.z1 - b.z0 === 2 && !b.known && b.est === 'ruin rule'; }), 'a ruin without a height is a ring of walls 2 m high, marked as an estimate');
+  ok(near(size(a.outer) - size(a.holes[0]), 80 - 8.8 * 6.8, 0.05) && t.length === 32 && !open(t) && near(vol(t), 2 * (80 - 8.8 * 6.8), 0.1), `the ring is 0.6 m thick, closed, in 32 triangles (${t.length})`);
+  ok(!open(solid(of(3))), 'the ring of an L-shaped ruin is closed');
+  ok(of(4).height === 6 && of(5).height === 7 && [4, 5, 9].every(id => !of(id).ruin && !of(id).holes.length), 'a ruin with floors or a height in the map, and ruins=no, stay as they were');
+  ok(!of(6) && !of(7) && !of(10) && lines.length === 3 && lines.some(l => l.name === 'Fort'), 'a ruined fort over 2000 m² and an archaeological site are only lines on the ground');
+  ok(of(8).ruin && !of(8).holes.length && !open(solid(of(8))), 'a ruin too narrow to be open inside is a low block');
+  const court = run([{ type: 'relation', id: 11, tags: { type: 'multipolygon', building: 'ruins' }, members: [{ type: 'way', role: 'outer', geometry: g(box(0, 0, 30, 30)) }, { type: 'way', role: 'inner', geometry: g(box(10, 10, 10, 10)) }] }]).ms;
+  ok(court.length === 2 && court.every(b => b.holes.length === 1 && !open(solid(b))) && court[0].split === court[1].split && court[0].gid !== court[1].gid && near(size(court[1].holes[0]), 100, 0.1), 'a ruin with a courtyard has a wall around it and one around the courtyard');
+  F.roofs(ms, { floorH: 3, guess: true }); ok([1, 2, 3, 8].every(id => !of(id).lod2 && of(id).height === 2), 'a ruin gets no roof, not even a guessed one');
+  // The ground shows the remains: walls 1 m high in lidar of 0.5 m, on a slope.
+  const n = 81, step = 1, T = { n, step, half: 40, res: 0.5, z: new Float32Array(n * n) }, slope = (x, y) => 0.2 * x + 0.1 * y, ring = box(-8, -8, 16, 16);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i - 40, y = j - 40, d = Math.max(Math.abs(x), Math.abs(y)); T.z[j * n + i] = slope(x, y) + (d >= 6 && d <= 7 ? 1 : 0); }
+  const bare = { ...T, z: T.z.map((_, q) => slope(q % n - 40, Math.floor(q / n) - 40)) };
+  ok(TR.remains(T, ring) && !TR.remains(bare, ring) && !TR.remains({ ...T, res: 30 }, ring), 'remains show in fine data with walls in it; not on a plain slope, and not in coarse data');
+  const seen = run([way(12, { building: 'ruins' }, ring)], { shown: (r, h) => TR.remains(T, r, h) }); ok(!seen.ms.length && seen.lines.length === 1, 'where the ground shows the remains no walls are drawn over them, only the line');
 }

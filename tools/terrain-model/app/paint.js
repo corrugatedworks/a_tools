@@ -253,6 +253,8 @@ export function paint(px, { trees = false, buildings = true, view = false } = {}
   if ($('sMetro').checked && L.metro) { g.lineCap = 'butt'; g.lineJoin = 'round'; g.strokeStyle = style === 'sat' ? '#ffd27a' : '#b2371a'; g.lineWidth = Math.max(2, 4 * px / 2048); g.setLineDash([12 * px / 2048 + 2, 7 * px / 2048 + 2]); L.metro.forEach(r => { g.beginPath(); path(r.pts); g.stroke(); }); g.setLineDash([]); }
   // Built-up land without a building outline, as the satellite data sees it (10 m cells).
   if ($('sGap').checked && M.outlineCover) { g.fillStyle = 'rgba(214,84,30,0.55)'; const s10 = 10 * k + 0.6; M.outlineCover.gap.forEach(c => g.fillRect(X(c.x - 5), Y(c.y + 5) - 0.3, s10, s10)); }
+  // Ruins that are a thin line on the ground.
+  if ($('sBuild').checked && L.ruins && L.ruins.length) { g.strokeStyle = style === 'sat' ? '#ffffff' : '#6b5f4e'; g.lineJoin = 'round'; g.lineWidth = Math.max(1.5, 2 * px / 2048); L.ruins.forEach(r => { g.beginPath(); path(r.pts); g.stroke(); }); }
   if (buildings && $('sBuild').checked) M.buildings.forEach(b => !b.bridge && poly(b, st.build));
   if (M.parcel) { g.save(); g.strokeStyle = '#c8553d'; g.lineWidth = Math.max(2, 3 * px / 2048); g.setLineDash([10 * px / 2048, 6 * px / 2048]); g.lineJoin = 'round'; M.parcel.rings.forEach(r => { g.beginPath(); path(r); if (r.closed) g.closePath(); g.stroke(); }); g.restore(); }
   if (trees && $('sTrees').checked) { g.fillStyle = style === 'ink' ? 'rgba(27,27,25,0.12)' : 'rgba(80,100,60,0.35)'; M.trees.forEach(t => { g.beginPath(); g.arc(X(t.x), Y(t.y), Math.max(0.8, t.r * k), 0, 7); g.fill(); }); }

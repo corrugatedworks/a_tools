@@ -74,6 +74,7 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   M.lay.sea.forEach(pg => waterMesh(pg, true)); M.lay.water.forEach(pg => waterMesh(pg, false));
   M.lay.waterways.filter(w => !w.tunnel).forEach(w => clipLine(w.pts, half).forEach(pts => X.lines.push({ layer: layer('Water::Streams', [86, 132, 170]), pts: drape(pts, 0.05), name: [w.kind, w.name].filter(Boolean).join(' ') })));
   if ($('sMetro').checked) (M.lay.metro || []).forEach(r => clipLine(r.pts, half).forEach(pts => X.lines.push({ layer: layer('Metro (underground)', [180, 85, 45]), pts: drape(pts, -3), name: r.line || 'metro' })));
+  (M.lay.ruins || []).forEach(r => clipLine(r.pts, half).forEach(pts => X.lines.push({ layer: layer('Ruins', [107, 95, 78]), pts: drape(pts, 0.05), name: r.name || 'ruins' })));
   if ($('sFlow').checked) M.A.streams.forEach(s => X.lines.push({ layer: layer('Water::Flow lines', [130, 170, 200]), pts: drape(s.pts, 0.05), name: Math.round(s.area / 1e4) + ' ha' }));
   // Analysis outlines: flood band, catchments, sea level rise by 2100.
   const AP = analysisPolys(), outline = (L, c, pg, name) => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer(L, c), pts: drape([...r, r[0]], 0.1), closed: true, name }));

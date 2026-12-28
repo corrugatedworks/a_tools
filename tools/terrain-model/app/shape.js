@@ -37,7 +37,9 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   // (it left humps up to 1.8 m in the flat sea at Sinop, 134 nodes of 15 000).
   const flatSea = (G = T) => { if (!seaMask) return; for (let k = 0; k < G.z.length; k++) if (seaMask[k]) G.z[k] = Tn.z[k]; ATTerrain.stats(G); };
   flatSea();
-  const massOpts = () => ({ defH: set.defH, floorH: set.floorH, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
+  // Ruins that are only a line on the ground: judged on the measured ground, before the pads flatten it.
+  let traces = [];
+  const massOpts = () => (traces = [], { shown: (r, holes) => ATTerrain.remains(Tn, r, holes), trace: r => traces.push(r), defH: set.defH, floorH: set.floorH, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
   // Buildings cut to the square, or to the area drawn on the map, so the model has a clean edge.
   const cut = bs => cutPolys(bs.flatMap(b => clipToSquare(b, half))).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > (b.wall ? 0.3 : 2));
@@ -48,6 +50,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
     roofN = ATFabric.roofs(bs, { floorH: set.floorH, guess: set.guess, keep: m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) && wholeIn(m.outer) }); return bs; };
   let buildings = j && want.b ? cut(roofed(ATFabric.masses(j, o, half, massOpts()))) : [];
   if (set.pads && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); flatSea(); buildings = cut(roofed(ATFabric.masses(j, o, half, massOpts()))); shaped.push('building pads'); }
+  lay.ruins = traces.flatMap(t => [t.outer, ...t.holes].map(r => ({ pts: [...r, r[0]], name: t.name })));
   let lod2 = null;
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cutPolys(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
@@ -72,7 +75,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   const landmarks = landmarkList(buildings);
   // How much of the built-up land has an outline (nothing to say without the satellite data or without buildings asked for).
   let outlineCover = null;
-  if (SRF && want.b) { try { const sq = SRF.cells.filter(c => inCut(c.x, c.y)); outlineCover = ATGhsl.coverage({ ...SRF, cells: sq, total: sq.length === SRF.cells.length ? SRF.total : sq.reduce((a, c) => a + c.v, 0) }, buildings, half); outlineCover.from = outlineSources(buildings); } catch (e) { console.warn(e); } }
+  if (SRF && want.b) { try { const sq = SRF.cells.filter(c => inCut(c.x, c.y)); outlineCover = ATGhsl.coverage({ ...SRF, cells: sq, total: sq.length === SRF.cells.length ? SRF.total : sq.reduce((a, c) => a + c.v, 0) }, buildings.map(b => (b.ruin ? { ...b, holes: [] } : b)).concat(traces), half); outlineCover.from = outlineSources(buildings); } catch (e) { console.warn(e); } }
   tell('shape', 'ok', shaped.join(', ') || 'as measured');
   await tick();
 
@@ -104,7 +107,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   // A drawn area: everything that is left on the ground is cut to it.
   if (inside) {
     const lines = l => l.flatMap(r => cutLine(r.pts).filter(q => q.length > 1).map(pts => (pts === r.pts ? r : { ...r, pts }))), mask = lc ? cells(lc.n, half) : null;
-    ['roads', 'rails', 'waterways', 'metro'].forEach(k => { if (lay[k]) lay[k] = lines(lay[k]); }); lay.coast = lay.coast.flatMap(l => cutLine(l)); ['water', 'sea', 'cover'].forEach(k => { lay[k] = cutPolys(lay[k]); });
+    ['roads', 'rails', 'waterways', 'metro', 'ruins'].forEach(k => { if (lay[k]) lay[k] = lines(lay[k]); }); lay.coast = lay.coast.flatMap(l => cutLine(l)); ['water', 'sea', 'cover'].forEach(k => { lay[k] = cutPolys(lay[k]); });
     trees = trees.filter(t => inCut(t.x, t.y)); places = places.filter(p => inCut(p.x, p.y));
     if (lc) { lc.count = lc.count.map(() => 0); for (let q = 0; q < mask.length; q++) if (mask[q]) lc.count[lc.cls[q]]++; lc.total = many(0, mask); }
   }

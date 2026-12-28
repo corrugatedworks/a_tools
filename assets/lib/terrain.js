@@ -234,6 +234,19 @@ function pads(T, buildings, blend = 4) {
   });
   return stats(T);
 }
+// Do the remains inside an outline show in the ground itself? Only in data finer than 1 m, where the heights inside differ
+// by more than thr metres once the slope is taken out (each node against the mean of the ground within r metres of it).
+function remains(T, outer, holes = [], { thr = 0.5, r = 4 } = {}) {
+  if (!(T.res > 0 && T.res < 1)) return false;
+  const n = T.n, s = T.step, R = Math.floor(r / s), xs = outer.map(p => p[0]), ys = outer.map(p => p[1]), I = v => (v + T.half) / s; if (R < 1) return false;
+  let lo = Infinity, hi = -Infinity;
+  for (let j = Math.max(R, Math.ceil(I(Math.min(...ys)))); j <= Math.min(n - 1 - R, I(Math.max(...ys))); j++) for (let i = Math.max(R, Math.ceil(I(Math.min(...xs)))); i <= Math.min(n - 1 - R, I(Math.max(...xs))); i++) {
+    const p = [-T.half + i * s, -T.half + j * s]; if (!inside(p, outer) || holes.some(h => inside(p, h))) continue;
+    let sum = 0, c = 0; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if ((a * a + b * b) * s * s <= r * r) { sum += T.z[(j + b) * n + i + a]; c++; }
+    const d = T.z[j * n + i] - sum / c; lo = Math.min(lo, d); hi = Math.max(hi, d);
+  }
+  return hi - lo > thr;
+}
 // Roads cut and filled to a bench that follows the smoothed centre-line profile.
 function benches(T, roads, { shoulder = 3 } = {}) {
   roads.forEach(rd => {
@@ -586,5 +599,5 @@ function report(T, A, mask = null) {   // mask: only the points of the grid that
   return { min: T.min, max: T.max, mean: sum / N, relief: T.max - T.min, meanSlope: sl / N, classes: cls.map(c => c / N), aspects: asp.map(c => c / N) };
 }
 
-window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, benches, channels, shoreBank, easeJumps, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
+window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, remains, benches, channels, shoreBank, easeJumps, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
 })();

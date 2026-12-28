@@ -214,6 +214,7 @@ export function planSvg() {
     s += layerG('Analysis outlines', pgs.map(pg => `<path d="${dp(pg)}" fill="none" stroke="#2f6690" stroke-width="0.25"/>`).join(''));
   }
   if ($('sMetro').checked && L.metro) s += layerG('Metro (underground)', L.metro.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#b4552d" stroke-width="0.35" stroke-dasharray="3 1.5"/>`).join(''));
+  if (L.ruins && L.ruins.length) s += layerG('Ruins', L.ruins.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#6b5f4e" stroke-width="0.13"/>`).join(''));
   if ($('sFlow').checked) s += layerG('Flow lines', M.A.streams.map(f => `<path d="${d(f.pts)}" fill="none" stroke="#5f8fb5" stroke-width="${Math.max(0.15, Math.log10(f.area / 1e4 + 1) * 0.35).toFixed(2)}" stroke-linecap="round"/>`).join(''));
   const light = lightNow(), dim = $('sShadow').checked;
   if (dim) s += layerG('Shadows', part.shadows(light), SHADE);
