@@ -1,5 +1,5 @@
 // Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
-import { app, clearMsg, ic, msg, narrow, phone } from './frame.js';
+import { app, clearMsg, ic, msg, narrow, phone, say } from './frame.js';
 import { areaText, capped, encode, extentOf, ringOf } from './area.js';
 import { scaleOptions } from './drawing.js';
 import { PLACES } from './places.js';
@@ -39,6 +39,8 @@ export let picking = false;
 // ---------- Site picker ----------
 export const pick = ATools.baseMap('pick', [site.lat, site.lng], 14);
 pick.zoomControl.setPosition('bottomright');
+// The scale bar stands beside the zoom buttons, at their lower left: one row with them, above the credit.
+{ const z = pick.zoomControl.getContainer(), bar = pick.getContainer().querySelector('.leaflet-control-scale'), row = L.DomUtil.create('div', 'mapcorner'); z.before(row); row.append(bar, z); }
 // The map goes out no further than where the scale bar reads 2000 km. The bar holds at most 160 px and takes a round length
 // from below, so those pixels must stay under 3000 km: at the equator, where they are longest, that is zoom 3.07. The next
 // step in is a whole zoom again. A pinch does not go past it either, not even for a moment.
@@ -174,8 +176,8 @@ function showFound(list) {
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return;
   if (phone()) { $('q').blur(); sheet(false); }   // the keyboard goes, the map and the places found are seen
-  const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (m) { showFound([]); if (Math.abs(+m[1]) > 85 || Math.abs(+m[2]) > 180) return msg('These coordinates are not on the map.', 'Write the latitude first and then the longitude, for example 37.3131, 40.7350.', { warn: 1 }); setSite({ lat: +m[1], lng: +m[2] }); fitMap(); return; }
+  const at = ATools.parseCoords(q);
+  if (at) { showFound([]); if (at.error) return say(at.error, { warn: 1 }); setSite(at); fitMap(); return; }
   try { const s = await ATools.geocode(q); if (!s) { showFound([]); return msg('This place was not found.', 'Check the spelling, or click the map.', { warn: 1 }); } setSite(s); showFound(s.all || []); fitMap(); }
   catch { msg('The search did not answer.', 'Try again in a minute, or click the map.', { warn: 1 }); }
 };

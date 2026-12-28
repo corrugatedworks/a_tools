@@ -30,8 +30,9 @@ function placeUi() { $('placeNow').textContent = site.name || ATSheet.coords(sit
 $('change').onclick = () => { searching = true; placeUi(); $('q').focus(); };
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return; $('status').textContent = '';
+  const at = ATools.parseCoords(q); if (at && at.error) { $('status').textContent = at.error; return; }
   try {
-    const s = await ATools.geocode(q); if (!s) { $('status').textContent = 'This place was not found. Try another name, or ' + TAP[1] + ' the map.'; return; }
+    const s = at || await ATools.geocode(q); if (!s) { $('status').textContent = 'This place was not found. Try another name, or ' + TAP[1] + ' the map.'; return; }
     site = named = { lat: s.lat, lng: s.lng, name: s.name }; ATools.setSite(s); keepArea(); searching = false; $('q').value = ''; placeUi(); showArea(true);
   } catch { $('status').textContent = `The search did not work. ${TAP[0]} the map instead.`; }
 };

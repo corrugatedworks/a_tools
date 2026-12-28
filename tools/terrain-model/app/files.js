@@ -254,8 +254,8 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
   try {
     setSite(P.site);
     const press = (id, v) => { const b = v != null && document.querySelector(`#${id} button[data-v="${v}"]`); if (b && !b.classList.contains('on')) b.click(); };
-    const g = decode(P.area), sq = document.querySelector(`#size button[data-v="${P.segs.size}"]`);   // 2 and 3 km squares had their own buttons before
-    if (g) setArea(g); else if (sq) { setArea(null, P.segs.size); press('size', P.segs.size); } else if (+P.segs.size) { const v = Math.max(50, Math.min(5000, +P.segs.size)); setArea({ t: 'rect', w: v, h: v }); }
+    const g = decode(P.area), sq = document.querySelector(`#size button[data-v="${P.segs.size}"]`);   // another side (2 and 3 km had their own buttons before): under More
+    if (g) setArea(g); else if (sq) { setArea(null, P.segs.size); press('size', P.segs.size); } else if (+P.segs.size) { const v = Math.max(50, Math.min(5000, +P.segs.size)); document.querySelectorAll('#size button').forEach(b => b.classList.toggle('on', b.dataset.v === 'more')); setArea(null, v); }
     fitMap(); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
     if (P.settings && P.settings.xVx == null && P.settings.vx != null) P.settings.xVx = P.settings.vx;   // before the print had its own heights it took those of the view
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });

@@ -25,7 +25,8 @@ function shapeUi() {
     el.dataset.k = key; const tap = touch() ? 'Tap' : 'Click', has = g && g.t === cur;
     const nf = (k, t, v, most) => `<label class="nf">${t}<input class="num" type="number" data-s="${k}" min="${MIN}" max="${most}" step="10" value="${Math.round(v)}" aria-label="${t}"> m</label>`;
     el.innerHTML = `<div class="sg wide" data-g="Shape">${[['square', 'Square'], ['circle', 'Circle'], ['poly', 'Polygon'], ['rect', 'Rectangle']].map(([k, t]) => `<button type="button" data-shape="${k}" class="${k === cur ? 'on' : ''}">${t}</button>`).join('')}</div>`
-      + (drawing ? `<p class="soft">${{ circle: 'Drag on the map from the middle to the edge, or type a diameter.', rect: 'Drag on the map from corner to corner, or type a size.', poly: `${tap} the corners on the map. ${tap} the first corner again to finish.` }[drawing]}</p>` : g ? '' : '<p class="soft">Choose a shape. It starts around the point you chose on the map.</p>')
+      + (drawing ? `<p class="soft">${{ circle: 'Drag on the map from the middle to the edge, or type a diameter.', rect: 'Drag on the map from corner to corner, or type a size.', poly: `${tap} the corners on the map. ${tap} the first corner again to finish.` }[drawing]}</p>` : g ? '' : '<p class="soft">Type the side of the square, or choose another shape. It starts around the point you chose on the map.</p>')
+      + (cur === 'square' && !drawing ? `<div class="nfs">${nf('s', 'Side', SIZE, MAX)}</div>` : '')
       + (cur === 'circle' ? `<div class="nfs">${nf('r', 'Exact diameter', has ? 2 * g.r : 500, MAX)}</div>` : cur === 'rect' ? `<div class="nfs">${nf('w', 'Width', has ? g.w : 500, WIDEST)}${nf('h', 'Length', has ? g.h : 500, WIDEST)}</div>` : '')
       + (g && !drawing ? `<div class="rw nb"><small>Drag a point on the map to change ${g.t === 'poly' ? 'the area' : `the ${g.t === 'circle' ? 'circle' : 'rectangle'}`}. ${tap} the map to move it.</small><button type="button" class="link" data-again="${g.t}">Draw again</button></div>` : '');
   }
@@ -39,6 +40,7 @@ function live(g = drawing === 'poly' ? (pts.length > 2 ? { t: 'poly', p: pts } :
   $('areaNow').hidden = !free; $('areaNow').textContent = cross ? 'The sides cross each other.' : g ? sized(a) : 'It shows here from the third corner on.'; $('areaNow').classList.toggle('none', cross || !g);
   $('areaBig').hidden = !big; if (big) $('areaBig').innerHTML = ic('warn') + `<span>This is ${sized(a)}. A model can be at most 25 km², so make the area smaller to build it.</span>`;
   if (g) for (const i of $('shapeBox').querySelectorAll('[data-s]')) if (i !== document.activeElement) i.value = Math.round(i.dataset.s === 'r' ? 2 * g.r : g[i.dataset.s]);
+  const s = $('shapeBox').querySelector('[data-s="s"]'); if (s && cur === 'square' && s !== document.activeElement) s.value = Math.round(SIZE);
   const n = $('drawNow'); if (n) { n.textContent = cross ? 'The sides cross each other.' : !g ? '' : g.t === 'circle' ? `Diameter: ${dist(2 * g.r)}` : `Area: ${sized(a)}${big ? '. That is more than 25 km², so it cannot be built.' : ''}`; n.classList.toggle('warnt', big); }
 }
 // Another shape starts around the chosen point, as wide as the area is now. A polygon has no size of its own: its corners are
@@ -54,12 +56,12 @@ $('size').addEventListener('click', e => { const b = e.target.closest('button');
 $('shapeBox').addEventListener('click', e => { const b = e.target.closest('[data-shape]'), again = e.target.closest('[data-again]'); if (b) choose(b.dataset.shape); else if (again) start(again.dataset.again); });
 // The size in the boxes; null while a number is not one that can be built.
 const typed = () => { const v = {}; $('shapeBox').querySelectorAll('[data-s]').forEach(i => { v[i.dataset.s] = Math.min(i.dataset.s === 'r' ? MAX : WIDEST, Math.round(+i.value) || 0); }); return v; };
-const asShape = v => (v.r ? { t: 'circle', r: v.r / 2 } : { t: 'rect', w: v.w, h: v.h });
+const asShape = v => (v.s ? { t: 'rect', w: v.s, h: v.s } : v.r ? { t: 'circle', r: v.r / 2 } : { t: 'rect', w: v.w, h: v.h });
 $('shapeBox').addEventListener('input', e => { if (!e.target.dataset.s) return; const v = typed(); if (Object.values(v).every(n => n >= MIN)) show(asShape(v), [0, 0]); });
 $('shapeBox').addEventListener('change', e => {
   if (!e.target.dataset.s) return;
   const v = typed(); for (const k in v) v[k] = Math.max(MIN, v[k] || 500);
-  stop(); setArea(asShape(v)); fitMap(); $('shapeBox').querySelectorAll('[data-s]').forEach(i => { i.value = v[i.dataset.s]; });
+  stop(); if (v.s) setArea(null, v.s); else setArea(asShape(v)); fitMap(); $('shapeBox').querySelectorAll('[data-s]').forEach(i => { i.value = v[i.dataset.s]; });
 });
 
 // ---------- On the map ----------

@@ -228,10 +228,36 @@ export function renderNote() {
   if ($('noteWhich')) $('noteWhich').addEventListener('toggle', e => { whichOpen = e.target.open; });
   if (!n.osmT0) clearInterval(noteTimer);
 }
-function retrySteps(keys) {
+async function retrySteps(keys) {
   if (!M || $('build').disabled) return;
-  build({ redo: new Set(keys) });
+  const was = M, before = facts();
+  await build({ redo: new Set(keys) });
+  if (M === was) return;   // stopped, or it failed
+  noteState.msg = retryText(keys, before, facts()); renderNote(); $('status').textContent = noteState.msg;
 }
+// What the model holds, to say what a Retry changed.
+const facts = () => ({ n: M.buildings.length, heights: new Map(M.buildings.map(b => [String(b.outer[0]), +(b.z1 - b.z0).toFixed(1)])), trees: M.trees.length, measured: M.trees.filter(t => t.measured).length,
+  named: (M.heritage || []).length, roofs: M.lod2 ? M.lod2.n : 0, s2: !!M.s2, s2w: !!M.s2w, wind: !!M.wind, hist: !!M.hist, sea: !!M.bathy, cover: !!M.outlineCover, map: M.mapSrc });
+function retryText(keys, a, b) {
+  const many = (n, one, more) => `${Math.abs(n).toLocaleString('en-US')} ${Math.abs(n) === 1 ? one : more}`, list = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
+  const waiting = keys.includes('osm') && !!noteState.osmT0, still = keys.filter(k => (M.failed || []).includes(k) && !(k === 'osm' && waiting)), answered = keys.filter(k => !still.includes(k) && !(k === 'osm' && waiting));
+  const d = [], more = (x, one, many_) => { if (x) d.push(`${many(x, one, many_)} ${x > 0 ? 'more' : 'fewer'}`); };
+  more(b.n - a.n, 'building', 'buildings');
+  const high = [...b.heights].filter(([k, h]) => a.heights.has(k) && a.heights.get(k) !== h).length; if (high) d.push(`${many(high, 'building has', 'buildings have')} a new height`);
+  more(b.trees - a.trees, 'tree', 'trees');
+  if (b.measured > a.measured) d.push(`${many(b.measured - a.measured, 'more tree has', 'more trees have')} a measured height`);
+  if (b.named > a.named) d.push(`${many(b.named - a.named, 'more historic building is', 'more historic buildings are')} known`);
+  if (b.roofs > a.roofs) d.push(`${many(b.roofs - a.roofs, 'more building has', 'more buildings have')} a measured roof`);
+  if (b.map !== a.map) d.push(`the map data now comes from ${b.map}`);
+  for (const [k, t] of [['s2', 'the summer satellite picture is there'], ['s2w', 'the winter satellite picture is there'], ['wind', 'there is a wind rose'], ['hist', 'the water history is there'], ['sea', 'the sea floor is there'], ['cover', 'missing buildings can be checked']]) if (b[k] && !a[k]) d.push(t);
+  const parts = [];
+  if (answered.length) parts.push(`${list(answered.map(k => SHORT[k] || k))} answered this time${d.length ? `: ${list(d)}` : ', but nothing in the model changed'}`);
+  if (still.length) parts.push(`${list(still.map(k => SHORT[k] || k))} still did not answer${!answered.length && !d.length ? ', so the model has not changed' : ''}`);
+  if (waiting) parts.push('OpenStreetMap has not answered yet and is still being asked');
+  if (!answered.length && d.length) parts.push(list(d));
+  return parts.join('; ') + '.';
+}
+export const osmWaiting = () => !!noteState.osmT0;
 function useLate() {
   if (!LATE || $('build').disabled) return;
   if (dataKey() !== LATE.key) { msg('You changed the place or the settings after this model was built.', 'Build the model again to load new data from OpenStreetMap.', { ic: 'info', ms: 9000 }); return; }

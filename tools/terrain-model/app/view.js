@@ -514,6 +514,12 @@ export function unlock() { if (segVal('view') !== 'plan') return; document.query
 // ---------- Viewer: orbit around the point clicked, focus on double-click, two fingers pan on a trackpad ----------
 const ray = new THREE.Raycaster();
 export const hitAt = e => { const h = hitOn(e); return h && h.p; };
+// The point under the pointer at the height z, also beside the model.
+export function levelAt(e, z) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+  return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), new THREE.Vector3());
+}
 // p: the point of the model under the pointer; b: the building (or wall, bridge deck) whose face it is, if it is one. A
 // point on a wall lies on the outline itself, so the plan cannot tell which side of it is meant: the face can.
 export function hitOn(e) {

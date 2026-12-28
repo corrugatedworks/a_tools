@@ -3,13 +3,13 @@ import './inspect.js';   // first, so that the parts run in the order of ../app.
 import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
-import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
+import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, osmWaiting, ownCredit, renderNote, SHORT } from './build.js';
 import { classOf, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
 import { burnNote, changeNote, ensureExtra, hect } from './change.js';
 import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH, section } from './inspect.js';
-import { busyWhile, painted } from './frame.js';
+import { busyWhile, dlg, painted } from './frame.js';
 import { isOwn, OWN, PARCEL } from './files.js';
 import { miniSection } from './sectiondraw.js';
 import { dqPill, notes, setMapNote } from './layout.js';
@@ -180,7 +180,25 @@ export const askPeople = () => { const m = M; ATContext.load(m, m.area ? inCut :
 $('context').addEventListener('click', e => { if (e.target.closest('[data-do="people"]')) { M.people = null; askPeople(); numbers(); } });
 // ---------- How good is the data: how much of each part of the model is measured and how much is estimated ----------
 export function dataQuality() {
-  const rows = [], lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate', say = (...x) => x.filter(Boolean).join(' ');
+  const rows = qualityRows();
+  const row = (t, k, x) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${x}</span></p>`;
+  $('dq').innerHTML = rows.map(([t, k, x]) => row(t, k, escH(x) + (t === 'Map data' && LATE ? ' The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-late="use">Use the OpenStreetMap data</button>' : ''))).join('') +
+    (M.failed || []).map(k => row(escH(SHORT[k] || k), 'none', `${escH(failText(k))} <button type="button" class="quiet" data-retry="${k}">Retry</button>`)).join('');
+}
+// The state of the model in short, from the button over the view: what did not answer, and how good each part is.
+function aboutModel() {
+  if (!M) return;
+  const f = M.failed || [], n = realB().length, first = x => x.split(/(?<=\.)\s/)[0], waiting = osmWaiting();
+  dlg(`<h2>About this model</h2><p class="soft">${escH(M.site.name || 'Chosen on the map')}, ${modelText()}. It has ${fmt(n)} ${n === 1 ? 'building' : 'buildings'} and ${fmt(M.trees.length)} ${M.trees.length === 1 ? 'tree' : 'trees'}.</p>
+    <h3>${f.length ? (f.length === 1 ? 'One source did not answer' : `${f.length} sources did not answer`) : waiting ? 'Still waiting for OpenStreetMap' : 'Every source answered'}</h3>
+    ${f.map(k => `<p class="dq-row">${escH(failText(k))} <button type="button" class="quiet" data-close data-retry="${k}">Retry</button></p>`).join('')}${f.length > 1 ? `<button type="button" class="link" data-close data-retry="${f.join()}">Try all again</button>` : ''}
+    ${f.length && waiting ? '<p class="dq-row">OpenStreetMap is still being asked.</p>' : ''}${LATE ? '<p class="dq-row">The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-close data-late="use">Use the OpenStreetMap data</button></p>' : ''}
+    <h3>How good is the data?</h3><div class="dq">${qualityRows().map(([t, k, x]) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}${k === 'measured' ? '' : `<br><span class="soft">${escH(first(x))}</span>`}</p>`).join('')}</div>
+    <button type="button" class="btn qt wide" data-close data-do="report">Open the report</button><button type="button" class="btn qt wide" data-close>Close</button>`);
+}
+$('aboutModel').addEventListener('click', aboutModel);
+function qualityRows() {
+  const rows = [], lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate', say = (...x) => cap(x.filter(Boolean).join(' '));
   const T = M.T, lid = /lidar/.test(T.src);
   rows.push(['Ground', lid ? 'measured' : T.ground === 'bare' ? 'derived' : 'measured', say(`The heights come from ${T.src}.`, lid ? '' : T.ground === 'bare' ? 'The roofs and the trees were removed by calculation.' : 'In towns and woods, roofs and trees push the ground up a little.',
     M.eased ? `In some places the measured ground jumps suddenly. These jumps are smoothed at ${(100 * M.eased / M.T.z.length).toFixed(1)} % of the points in the model, the 3D files, the 3D print and the laser files. The maps, the drawings and the GIS files are made without this smoothing.` : '',
@@ -204,9 +222,7 @@ export function dataQuality() {
   if (nt) { const me = tr.filter(t => t.measured).length, osm = tr.filter(t => t.src === 'osm').length;
     rows.push(['Trees', osm / nt >= 0.8 ? 'measured' : me / nt >= 0.8 ? 'derived' : (osm + me) / nt >= 0.2 ? 'partial' : 'estimate', say(`${pc(osm, nt)} of the ${fmt(nt)} trees and shrubs are in OpenStreetMap.`, osm < nt ? 'The others are placed from satellite data.' : '', me ? `${pc(me, nt)} have a height from satellite data${me < nt ? ', the others a typical height' : ''}.` : 'They have a typical height.')]); }
   rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Rules sort the Sentinel-2 satellite picture${M.s2 ? ` of ${M.s2.date}` : ''} into nine kinds of ground, so it can be wrong in places.` : 'There is no satellite picture, because it was switched off or all of them were cloudy.']);
-  const row = (t, k, x) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${x}</span></p>`;
-  $('dq').innerHTML = rows.map(([t, k, x]) => row(t, k, escH(x) + (t === 'Map data' && LATE ? ' The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-late="use">Use the OpenStreetMap data</button>' : ''))).join('') +
-    (M.failed || []).map(k => row(escH(SHORT[k] || k), 'none', `${escH(failText(k))} <button type="button" class="quiet" data-retry="${k}">Retry</button>`)).join('');
+  return rows;
 }
 // Cells of the first class (new building or paving) inside the area.
 const inOne = r => { const ins = cells(r.n, M.half); return ins ? r.cls.reduce((a, v, q) => a + (v === 1 && ins[q]), 0) : r.count[1]; };

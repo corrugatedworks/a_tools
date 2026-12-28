@@ -103,6 +103,7 @@ export function notes() {
   if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
   if (on && +$('vx').value !== 1) chip(`${phone() ? 'Ground' : 'Ground raised'} × ${+$('vx').value}`, 'exoff', 'Back to the true heights');
   $('chips').innerHTML = c.join('');
+  $('aboutModel').hidden = !M || JOB === 'place';
 }
 $('legBox').addEventListener('click', e => { if (phone() && !e.target.closest('.cx')) { legOpen = !legOpen; notes(); } });
 
@@ -143,7 +144,7 @@ function fileUi() {
   $('sunSet').hidden = !sun; $('scaleRow').hidden = sun; $('drawStyle').closest('.fld').hidden = sun; if (sun) sunPage();
   // The view is a picture (.png) or a drawing in lines (.svg); the cut model has its drawing under Section.
   const see = what === 'view', cutView = see && segVal('view') === 'section', off = { pdf: see, svg: cutView, dxf: !cut }; all('[data-v]', f).forEach(b => { b.hidden = !!off[b.dataset.v]; });
-  if (off[$('pFile').value]) { $('pFile').value = see ? 'png' : 'pdf'; syncSoon(); } $('isoRow').hidden = !see || segVal('view') === 'iso'; $('viewSvgNote').hidden = !see || $('pFile').value !== 'svg';
+  if (off[$('pFile').value]) { $('pFile').value = see ? 'png' : 'pdf'; $('pFile').dispatchEvent(new Event('change')); syncSoon(); } $('isoRow').hidden = !see || segVal('view') === 'iso'; $('viewSvgNote').hidden = !see || $('pFile').value !== 'svg';
 }
 // The page of the sun drawing: what it says, and what the walls of your building ask for.
 function sunPage() {
@@ -314,7 +315,7 @@ const ABOUT = `<h2>About the data</h2><p class="soft">The ground comes from open
 const ACT = {
   share: () => dlg(`<h2>Share this model</h2><p class="soft">The link opens the same place, size and view. Your own files are not in it.</p><button type="button" class="btn pri" data-close data-do="link">Copy the link</button>${navigator.share ? `<button type="button" class="btn sec" data-close data-do="sendlink">${ic('share')}Send with another app</button>` : ''}<button type="button" class="btn qt" data-close>Close</button>`),
   link: copyLink, sendlink: () => navigator.share({ title: 'Site Model, ' + (site.name || ''), url: location.href.split('#')[0] + '#' + linkHash() }).catch(() => {}),
-  feedback: () => ATools.feedback(), theme: () => ATools.setTheme(ATools.theme() === 'dark' ? 'light' : 'dark'), about: () => dlg(ABOUT), progs: () => setProg(null), stop: stopBuild,
+  feedback: () => ATools.feedback(), theme: () => ATools.setTheme(ATools.theme() === 'dark' ? 'light' : 'dark'), about: () => dlg(ABOUT), report: () => job('report'), progs: () => setProg(null), stop: stopBuild,
   menu: () => menu([['about', 'info', 'About the data'], ['feedback', 'talk', 'Feedback'], ['theme', 'moon', 'Dark or light']].map(([a, i, t]) => `<button type="button" data-do="${a}">${ic(i)}${t}</button>`)),
   section: () => press('view', 'section'), measure: () => $('measureBtn').click(),
   sunoff: () => { $('sunTime').value = DEFAULT_VIEW.ids.sunTime; setDay(DEFAULT_VIEW.segs.sunDay); useSun(false); updateSun(); sync(); queueHash(); },
@@ -357,8 +358,8 @@ addEventListener('resize', () => { if (!M) fitMap(); });
 if (location.hash.length > 1 && !old) openLink(location.hash);
 else {   // the area the other tools keep is used too
   const c = ATools.getArea(), g = decode(c), v = /^s\d+$/.test(c) && Math.max(50, Math.min(5000, +c.slice(1)));
-  const own = v && document.querySelector(`#size button[data-v="${v}"]`);   // a square of another size is a rectangle here
-  if (g) setArea(g); else if (own && v !== SIZE) { document.querySelectorAll('#size button').forEach(b => b.classList.toggle('on', b === own)); setArea(null, v); } else if (v && !own) setArea({ t: 'rect', w: v, h: v });
+  const own = v && (document.querySelector(`#size button[data-v="${v}"]`) || document.querySelector('#size button[data-v="more"]'));   // another side: under More
+  if (g) setArea(g); else if (own && v !== SIZE) { document.querySelectorAll('#size button').forEach(b => b.classList.toggle('on', b === own)); setArea(null, v); }
   if (g || v) fitMap();
 }
 
