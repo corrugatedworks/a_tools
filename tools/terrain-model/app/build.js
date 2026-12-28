@@ -102,7 +102,7 @@ export async function build(opts = {}) {
   // Measured tree heights: the open copy with CORS by default, or the owner's proxy when one is set.
   const proxy = ATools.chmProxy(), wantChm = want.t && $('dChm').checked;
   if (wantChm) step('chm', 'run'); else step('chm', 'skip', 'off');
-  const chm = wantChm ? run('chm', () => ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}${r.tall < 0.01 ? ' · hardly any trees of 2 m or more' : ''}`); return r; }, e => { if (e.none) step('chm', 'skip', 'no data for this place'); else step('chm', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
+  const chm = wantChm ? run('chm', () => ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}${fewTrees(r) ? ' · hardly any trees of 2 m or more' : ''}`); return r; }, e => { if (e.none) step('chm', 'skip', 'no data for this place'); else step('chm', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   if (want.sea) step('bathy', 'run', 'after the map data'); else step('bathy', 'skip', 'off');
   // The sea floor is read only where the square has sea (known once the map data is in); inland it is skipped.
   const coast = e => e.tags && (e.tags.natural === 'coastline' || e.tags.water === 'sea');
@@ -194,6 +194,8 @@ export const coverSentence = () => coverShare() < 0.02 ? 'Hardly any of the buil
 const coverNote = () => !coverLow() ? '' : coverShare() < 0.02 ? `Many buildings are missing here. Hardly any of the built-up area has building outlines in ${M.outlineCover.from}.` : `Some buildings are missing here. Only about ${Math.round(100 * coverShare())} % of the built-up area has building outlines in ${M.outlineCover.from}.`;
 // The credit for outlines from your file, empty when the model has none.
 export const ownCredit = () => M && M.from && M.from.ownBuildings ? `Building outlines from your file${OWN ? ' (' + OWN.name + ')' : ''}` : '';
+// Under 1 % of the area has trees of 2 m or more, by the measured heights.
+export const fewTrees = c => !!c && c.tall < 0.01;
 // One clause for the notes of exports and sheets, so a printed or exported model does not pass for complete.
 export const coverClause = () => !coverLow() ? '' : coverShare() < 0.02 ? 'Building outlines are missing here: hardly any of the built-up area has one' : `Building outlines are incomplete here: about ${Math.round(100 * coverShare())} % of the built-up area has one`;
 // The switch for the layer that shows where the outlines are missing.

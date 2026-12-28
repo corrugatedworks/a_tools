@@ -3,7 +3,7 @@ import './inspect.js';   // first, so that the parts run in the order of ../app.
 import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
-import { COVER_LOW, coverSentence, coverShare, failText, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
+import { COVER_LOW, coverSentence, coverShare, failText, fewTrees, gapSwitch, LATE, ownCredit, renderNote, SHORT } from './build.js';
 import { classOf, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
 import { burnNote, changeNote, ensureExtra, hect } from './change.js';
@@ -203,8 +203,10 @@ export function dataQuality() {
   const tr = M.trees, nt = tr.length;
   if (nt) { const me = tr.filter(t => t.measured).length, osm = tr.filter(t => t.src === 'osm').length;
     rows.push(['Trees', osm / nt >= 0.8 ? 'measured' : me / nt >= 0.8 ? 'derived' : (osm + me) / nt >= 0.2 ? 'partial' : 'estimate', say(`${pc(osm, nt)} of the ${fmt(nt)} trees and shrubs are in OpenStreetMap.`, osm < nt ? 'The others are placed from satellite data.' : '', me ? `${pc(me, nt)} have a height from satellite data${me < nt ? ', the others a typical height' : ''}.` : 'They have a typical height.')]); }
-  const gone = M.chmNote ? M.chmNote.removed : 0;   // measured, and nearly nothing stands there: said first
-  if (M.chm && gone > nt) { const t = `The tree height data shows hardly any trees of 2 m or more here, so ${fmt(gone)} places that look like trees in the satellite picture are left without a tree. They are probably low bushes.`; if (nt) { const r = rows[rows.length - 1]; r[2] = t + ' ' + r[2]; } else rows.push(['Trees', 'measured', t]); }
+  // Said first where the measured heights show nearly nothing. How many places lost their tree says nothing about
+  // that: on scrubland the satellite picture gives many candidates while real trees stand next to them.
+  if (M.chmNote && fewTrees(M.chm)) { const gone = M.chmNote.removed, t = 'The tree height data shows hardly any trees of 2 m or more here' + (gone ? `, so ${gone === 1 ? 'one place that looks' : fmt(gone) + ' places that look'} like trees in the satellite picture ${gone === 1 ? 'is' : 'are'} left without a tree. ${gone === 1 ? 'It is probably a low bush' : 'They are probably low bushes'}.` : '.');
+    if (nt) { const r = rows[rows.length - 1]; r[2] = t + ' ' + r[2]; } else rows.push(['Trees', 'measured', t]); }
   rows.push(['Land cover', M.lc ? 'estimate' : 'none', M.lc ? `Rules sort the Sentinel-2 satellite picture${M.s2 ? ` of ${M.s2.date}` : ''} into nine kinds of ground, so it can be wrong in places.` : 'There is no satellite picture, because it was switched off or all of them were cloudy.']);
   const row = (t, k, x) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${x}</span></p>`;
   $('dq').innerHTML = rows.map(([t, k, x]) => row(t, k, escH(x) + (t === 'Map data' && LATE ? ' The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-late="use">Use the OpenStreetMap data</button>' : ''))).join('') +
