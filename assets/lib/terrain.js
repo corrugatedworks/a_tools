@@ -247,6 +247,94 @@ function remains(T, outer, holes = [], { thr = 0.5, r = 4 } = {}) {
   }
   return hi - lo > thr;
 }
+// Earthworks of forts and old sites that the heights do not show, from their lines on the map (ATLand.parse, `earth`). What is
+// shaped is worked out once, on the measured ground, and then put on any grid of the same size: { scarps, ditches, theatres:
+// the keys of those shaped, apply(T) }. The ground stays as measured where it shows them already.
+// - A bank rises 1.5 m on its left and falls 1.5 m on its right, fading out 14 m from the line and at its two ends. A dry
+//   ditch goes down 4 m, a moat 2 m. Only inside the grounds of a fort, a castle or an old site (or within 30 m), so no road
+//   bank and no pond. When half of the lines of the place show a step of over a metre, none of them is touched.
+//   On data finer than 10 m only the grounds of forts and castles count: the low banks of an old site are in the data as they are.
+// - An antique theatre on a slope becomes a half bowl, from the orchestra up to its rim. Only on data of 10 m and coarser,
+//   and only when the way the ground falls and the straight side of the outline agree within 30°.
+function earthworks(T, { scarps = [], ditches = [], sites = [], theatres = [] } = {}) {
+  const n = T.n, s = T.step, h = T.half, add = new Map(), set = new Map(), res = { scarps: 0, ditches: 0, theatres: [] };
+  const sm = t => (t <= 0 ? 0 : t >= 1 ? 1 : smooth01(t)), mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const nodes = (r, m, fn) => {   // the grid points of the box around some points, m metres wider
+    const xs = r.map(p => p[0]), ys = r.map(p => p[1]), lo = v => Math.max(0, Math.ceil((v - m + h) / s)), hi = v => Math.min(n - 1, Math.floor((v + m + h) / s));
+    const i0 = lo(Math.min(...xs)), i1 = hi(Math.max(...xs)), j1 = hi(Math.max(...ys));
+    for (let j = lo(Math.min(...ys)); j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * n + i, [-h + i * s, -h + j * s]);
+  };
+  const known = T.res < 10 ? sites.filter(a => !a.old) : sites, on = pts => { const d = densify(pts, 10); return d.filter(p => known.some(a => inside(p, a.outer) || distRing(p, a.outer) < 30)).length > d.length / 2; };
+  const W = 14, lines = s > W / 2 ? [] : scarps.filter(on), areas = ditches.filter(a => on([...a.outer, a.outer[0]]));
+  let shown = 0;
+  lines.forEach(pts => {
+    const d = densify(pts, 3), v = [];
+    for (let i = 1; i < d.length; i++) { const [a, b] = [d[i - 1], d[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.2) continue; const u = [8 * (b[1] - a[1]) / l, -8 * (b[0] - a[0]) / l]; v.push(at(T, a[0] - u[0], a[1] - u[1]) - at(T, a[0] + u[0], a[1] + u[1])); }
+    v.sort((a, b) => a - b); if (Math.abs(v[v.length >> 1] || 0) > 1) shown++;
+  });
+  const dug = areas.map(a => {
+    // Row by row between the edges, and the distance only near an edge: a moat around a town has very many points.
+    const E = [a.outer, ...a.holes].flatMap(r => r.map((p, i) => [p, r[(i + 1) % r.length]])), ys = a.outer.map(p => p[1]), pts = new Map();
+    for (let j = Math.max(0, Math.ceil((Math.min(...ys) + h) / s)), j1 = Math.min(n - 1, Math.floor((Math.max(...ys) + h) / s)); j <= j1; j++) {
+      const y = -h + j * s, x = E.filter(([p, q]) => (p[1] > y) !== (q[1] > y)).map(([p, q]) => p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0])).sort((p, q) => p - q);
+      for (let c = 0; c + 1 < x.length; c += 2) for (let i = Math.max(0, Math.ceil((x[c] + h) / s)), i1 = Math.min(n - 1, Math.ceil((x[c + 1] + h) / s) - 1); i <= i1; i++) pts.set(j * n + i, 2.5);
+    }
+    if (pts.size && mean(densify([...a.outer, a.outer[0]], 3).map(p => at(T, p[0], p[1]))) - mean([...pts.keys()].map(k => T.z[k])) > 1) shown++;
+    return { E, pts, depth: a.depth };
+  });
+  if (lines.length + areas.length && shown < (lines.length + areas.length) / 2) {
+    dug.forEach(a => {
+      a.E.forEach(([p, q]) => { const dx = q[0] - p[0], dy = q[1] - p[1], l = dx * dx + dy * dy || 1e-9; nodes([p, q], 2.5, (k, [x, y]) => { const o = a.pts.get(k); if (o === undefined) return; const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / l)); a.pts.set(k, Math.min(o, Math.hypot(x - p[0] - t * dx, y - p[1] - t * dy))); }); });
+      a.pts.forEach((d, k) => add.set(k, Math.min(add.get(k) || 0, -a.depth * sm(d / 2.5)))); if (a.pts.size) res.ditches++;
+    });
+    const sum = new Map();   // where banks run close to each other, the nearer one counts more
+    lines.forEach(pts => {
+      const P = pts.filter((p, i) => !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.05), m = P.length - 1, closed = m > 2 && Math.hypot(P[0][0] - P[m][0], P[0][1] - P[m][1]) < 0.1; if (m < 1) return;
+      const nor = i => { const [a, b] = [P[i], P[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }, N = P.slice(1).map((_, i) => nor(i));   // to the left
+      const both = (i, j) => [N[i][0] + N[j][0], N[i][1] + N[j][1]], cum = [0]; for (let i = 0; i < m; i++) cum.push(cum[i] + Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]));
+      const best = new Map(), end = Math.min(10, cum[m] / 3);
+      for (let q = 0; q < m; q++) {
+        const a = P[q], b = P[q + 1], dx = b[0] - a[0], dy = b[1] - a[1];
+        nodes([a, b], W, (k, p) => {
+          const x = p[0] - a[0], y = p[1] - a[1], t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy))), ex = x - t * dx, ey = y - t * dy, d = Math.hypot(ex, ey), o = best.get(k); if (d > W || (o && o.d <= d)) return;
+          // At a corner the side is told by both of its lines.
+          const u = t === 0 && (q || closed) ? both(q, (q || m) - 1) : t === 1 && (q < m - 1 || closed) ? both(q, (q + 1) % m) : N[q], along = cum[q] + t * (cum[q + 1] - cum[q]);
+          best.set(k, { d, f: Math.sign(ex * u[0] + ey * u[1]) * (closed ? 1 : sm(Math.min(along, cum[m] - along) / end)) });
+        });
+      }
+      best.forEach(({ d, f }, k) => { const w = 1 / (d * d + 0.5), c = sum.get(k) || [0, 0]; c[0] += 1.5 * f * sm(d / 2.5) * (1 - sm((d - 6) / (W - 6))) * w; c[1] += w; sum.set(k, c); });
+      res.scarps++;
+    });
+    sum.forEach(([f, w], k) => add.set(k, (add.get(k) || 0) + f / w));
+  }
+  if (T.res >= 10) theatres.filter(t => t.sure || sites.some(a => a.old && inside(t.outer[0], a.outer))).forEach(t => { const b = bowl(T, t.outer, nodes, sm); if (b) { b.forEach((v, k) => set.set(k, v)); res.theatres.push(t.key); } });
+  res.apply = G => { add.forEach((v, k) => { G.z[k] += v; }); set.forEach(([z, w], k) => { G.z[k] += (z - G.z[k]) * w; }); return stats(G); };
+  return res;
+}
+// The half bowl of a theatre: Map(grid point → [height, share]), or null when the outline or the slope does not say which way
+// it is open.
+function bowl(T, ring, nodes, sm) {
+  const n = T.n, s = T.step, r = signedArea(ring) < 0 ? ring.slice().reverse() : ring, len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (r.some(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) > T.half)) return null;
+  let gx = 0, gy = 0, c = 0; nodes(r, 0, (k, p) => { const i = k % n; if (!i || i === n - 1 || k < n || k >= n * (n - 1) || !inside(p, r)) return; gx -= (T.z[k + 1] - T.z[k - 1]) / (2 * s); gy -= (T.z[k + n] - T.z[k - n]) / (2 * s); c++; });
+  const fall = Math.hypot(gx, gy); if (c < 20 || fall / c < 0.05) return null;
+  // The open side is the longest side of the convex hull; a round outline has none.
+  const p0 = r.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const chain = ps => { const l = []; ps.forEach(q => { while (l.length > 1 && turn(l[l.length - 2], l[l.length - 1], q) <= 0) l.pop(); l.push(q); }); return l.slice(0, -1); }, hull = [...chain(p0), ...chain(p0.reverse())];
+  let A = null, B = null, L = 0, wide = 0; hull.forEach((a, i) => { const b = hull[(i + 1) % hull.length]; if (len(a, b) > L) { L = len(a, b); A = a; B = b; } hull.forEach(q => { wide = Math.max(wide, len(a, q)); }); });
+  const out = [(B[1] - A[1]) / L, -(B[0] - A[0]) / L];
+  if (L < 0.25 * wide || (gx * out[0] + gy * out[1]) / fall < Math.cos(30 * rad)) return null;
+  // The middle of the open side is that of the whole outline, seen along it: the stage building can stand to one side.
+  const side = r.map(p => -(p[0] - A[0]) * out[1] + (p[1] - A[1]) * out[0]), m = (Math.min(...side) + Math.max(...side)) / 2, mid = [A[0] - out[1] * m, A[1] + out[0] * m], reach = Math.max(...r.map(p => (mid[0] - p[0]) * out[0] + (mid[1] - p[1]) * out[1])), o = [mid[0] - out[0] * reach * 0.28, mid[1] - out[1] * reach * 0.28], r0 = reach * 0.2;
+  const zs = densify([...r, r[0]], 3).map(p => at(T, p[0], p[1])).sort((a, b) => a - b), lo = zs[Math.floor(zs.length * 0.05)], hi = zs[Math.floor(zs.length * 0.9)]; if (hi - lo < 5) return null;
+  const edge = Math.max(3, 2.5 * s), flank = Math.max(6, 4 * s);
+  const rim = u => { let m = 0; r.forEach((a, i) => { const b = r[(i + 1) % r.length], ex = b[0] - a[0], ey = b[1] - a[1], den = u[0] * ey - u[1] * ex; if (Math.abs(den) < 1e-9) return; const t = ((a[0] - o[0]) * ey - (a[1] - o[1]) * ex) / den, v = ((a[0] - o[0]) * u[1] - (a[1] - o[1]) * u[0]) / den; if (t > m && v >= 0 && v <= 1) m = t; }); return m; };
+  const z = p => { const f = (p[0] - o[0]) * out[0] + (p[1] - o[1]) * out[1], d = len(o, p); if (d <= r0 || f >= flank) return lo; const R = rim([(p[0] - o[0]) / d, (p[1] - o[1]) / d]); return lo + (hi - lo) * Math.max(0, Math.min(1, (d - r0) / Math.max(1, R - r0))) * (1 - sm(f / flank)); };
+  const foot = p => { let best = r[0], bd = Infinity; r.forEach((a, i) => { const b = r[(i + 1) % r.length], dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1e-9))), q = [a[0] + u * dx, a[1] + u * dy], d = len(p, q); if (d < bd) { bd = d; best = q; } }); return best; };
+  // Outside the rim the bowl runs out into the ground over a few metres.
+  const res = new Map(); nodes(r, edge, (k, p) => { if (inside(p, r)) res.set(k, [z(p), 1]); else { const q = foot(p), d = len(p, q); if (d < edge) res.set(k, [z(q), 1 - sm(d / edge)]); } });
+  return res;
+}
 // Roads cut and filled to a bench that follows the smoothed centre-line profile.
 function benches(T, roads, { shoulder = 3 } = {}) {
   roads.forEach(rd => {
@@ -599,5 +687,5 @@ function report(T, A, mask = null) {   // mask: only the points of the grid that
   return { min: T.min, max: T.max, mean: sum / N, relief: T.max - T.min, meanSlope: sl / N, classes: cls.map(c => c / N), aspects: asp.map(c => c / N) };
 }
 
-window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, remains, benches, channels, shoreBank, easeJumps, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
+window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, remains, earthworks, benches, channels, shoreBank, easeJumps, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
 })();

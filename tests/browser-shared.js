@@ -66,7 +66,7 @@ async function place(browser, view = { width: 1366, height: 900 }) {
   });
   const open = async (hash = '') => { const p = await ctx.newPage(); p.asked = 0; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { p.asked++; d.accept(); }); await p.goto('https://atools.test/tools/terrain-model/index.html' + hash); await p.waitForTimeout(400); return p; };
   const built = p => p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled && document.getElementById('progress').hidden, null, { timeout: 120000 }).catch(e => errs.push('build: ' + e.message));
-  return { ctx, errs, open, built, DEM };
+  return { ctx, errs, open, built, DEM, osm };
 }
 module.exports = { place, chromium, box, EARCUT, F, fs, json, kx0, ky0, lat0, LEAF, LL, lng0, mLat, mLng, ok, page, path,
   ROOT, runBtn, failed: () => fails };

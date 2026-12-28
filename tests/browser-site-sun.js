@@ -1,9 +1,13 @@
 // Browser checks: Site Model, the sheet "Sun before and after": the hours worked out against a sun ray and a box by hand,
 // the sheet with and without your building, the day, the link, the old address of Sun Study. The list is in browser.js.
-const { ok, place } = require('./browser-shared.js');
+const { kx0, ky0, lat0, lng0, ok, place } = require('./browser-shared.js');
 
 module.exports = async browser => {
-  const { ctx, errs, open, built } = await place(browser), p = await open(), wait = ms => p.waitForTimeout(ms), tap = q => p.evaluate(q => document.querySelector(q).click(), q);
+  const { ctx, errs, open, built, osm } = await place(browser);
+  // The made-up city is random. Your building (17b) stands on empty ground here: in the place of larger buildings it could
+  // rightly give sun back, and the check that it takes sun would depend on the random numbers drawn before.
+  osm.elements = osm.elements.filter(e => !(e.tags && e.tags.building && (e.geometry || []).some(g => Math.hypot((g.lon - lng0) * kx0, (g.lat - lat0) * ky0) < 45)));
+  const p = await open(), wait = ms => p.waitForTimeout(ms), tap = q => p.evaluate(q => document.querySelector(q).click(), q);
   const ready = q => q.waitForFunction(() => window.TM && TM.M && TM.sunNow(), null, { timeout: 60000 }), sheet = q => q.evaluate(() => { const r = TM.sunNow(), s = TM.sunSvg(), t = s.replace(/data:[^"]*/g, ''); return { svg: s, says: TM.sunSays().join(' '), tips: TM.wallAdvice().length, own: r.own.length, day: r.dayH, sum: r.sum, lost: r.lost.length, why: r.why, badAt: (t.match(/.{0,200}(NaN|undefined|Infinity).{0,60}/) || [""])[0], bad: /NaN|undefined|Infinity/.test(t), ok: !new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') }; });
 
   // 17a. A box of 20 by 10 m, 18 m high, on flat ground, and a neighbour of 6 m to the north of it: the hours on the ground

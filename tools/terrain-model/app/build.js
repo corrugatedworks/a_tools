@@ -145,7 +145,7 @@ export async function build(opts = {}) {
   const { T, Tx, Tn, A, rep, lay, buildings, trees } = R, j = R.mapped; setCut(area, half);
   if (!sameSite(ED.site, o)) { ED.h.clear(); forgetLine(); }
   ED.site = { lat: o.lat, lng: o.lng };
-  setM({ site: o, half, area: CUT ? area : null, T, Tx, eased: R.eased, T0: Tn, sea: R.seaMask, A, rep, cache: {}, lay, buildings, trees, cover: ATLand.coverOf(R.cover), outlineCover: R.outlineCover, s2: S2, s2w: W, lc: R.lc, extra: {}, landmarks: R.landmarks, chm: CH, chmNote: R.chmNote, lod2: R.lod2, roofs: R.roofN, hist: H, ghsl: G, bathy: R.bathy, places: R.places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: R.osmTime, from: R.from, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo), groups: R.groups });
+  setM({ site: o, half, area: CUT ? area : null, T, Tx, eased: R.eased, works: R.works, T0: Tn, sea: R.seaMask, A, rep, cache: {}, lay, buildings, trees, cover: ATLand.coverOf(R.cover), outlineCover: R.outlineCover, s2: S2, s2w: W, lc: R.lc, extra: {}, landmarks: R.landmarks, chm: CH, chmNote: R.chmNote, lod2: R.lod2, roofs: R.roofN, hist: H, ghsl: G, bathy: R.bathy, places: R.places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: R.osmTime, from: R.from, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo), groups: R.groups });
   M.interval = autoInterval(rep.relief);
   placeMine(); applyEdits();
   buildScene();

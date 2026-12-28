@@ -230,7 +230,7 @@ function uncovered(pg, parts) {
 // Ruins. A ruin with no height or floors in the map is not a block: its walls stand as a ring 0.6 m thick and 2 m high, open
 // inside. An outline over 2000 m², or one of an archaeological site, is the edge of the grounds and only a line on them.
 const RUIN = { w: 0.6, h: 2, max: 2000 };
-const isRuin = t => t.building === 'ruins' || t.ruins === 'yes' || t.historic === 'ruins' || (!t.building && t.historic === 'archaeological_site');
+const isRuin = t => t.building === 'ruins' || (t.ruins && t.ruins !== 'no') || t.historic === 'ruins' || (!t.building && t.historic === 'archaeological_site');
 const lowRuin = t => isRuin(t) && !osmHeight(t).known;
 // The walls along an outline and its courtyards: [{ outer, holes }]. Where the outline is too narrow to be open inside, and
 // without the clipping library, it stays a low block.
@@ -264,7 +264,8 @@ function forecourt(pg, parts) {
 // ATData.context(site, R) gives { ghsl, heritage } for one call.
 // Ruins without a height become low walls (est 'ruin rule', ruin: true); those that are only a line on the ground go to
 // trace({ outer, holes, name }) instead, also where shown(outer, holes) says that the ground itself shows the remains.
-function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = null, heritage = null, shown = null, trace = null } = {}) {
+// flat: the elements (type and id) that the shaped ground shows already (an antique theatre); only their line is given.
+function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = null, heritage = null, shown = null, trace = null, flat = null } = {}) {
   const P = g => xy(g.lat, g.lon, site), polys = [];
   const inBox = r => r.some(([x, y]) => Math.abs(x) <= R && Math.abs(y) <= R);
   j.elements.forEach(el => {
@@ -287,7 +288,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (outer.length < 3 || !inBox(outer) || Math.abs(signedArea(outer)) < 2) return;
       const a = Math.abs(signedArea(outer));
       if (lmKind && a > (t.historic && !/^(mosque|church|chapel|synagogue)$/.test(t.historic) ? 20000 : 2500)) return;
-      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a, gid: outlineId(p.g), part: !lmKind && (!t.building || t.building === 'no'), lm: lmKind });
+      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a, gid: outlineId(p.g), part: !lmKind && (!t.building || t.building === 'no'), lm: lmKind, flat: !!(flat && flat.has(el.type + el.id)) });
     });
   });
   // A landmark area that has real buildings on it (a museum outline around its halls, a mosque outline drawn twice) adds
@@ -386,7 +387,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   // several shapes with the item's tag (one outline in pieces, a cathedral and its free-standing pillars) the largest takes
   // it; the item of an outline that is drawn by its parts alone is spent: its height is in the parts.
   const claim = new Map(), base = pg => (pg.court && pg.hall ? pg.hall : pg);
-  const free = pg => !pg.part && !pg.court && !lowRuin(pg.t) && !osmHeight(pg.t, defH, floorH).known && !claim.has(pg);
+  const free = pg => !pg.flat && !pg.part && !pg.court && !lowRuin(pg.t) && !osmHeight(pg.t, defH, floorH).known && !claim.has(pg);
   (heritage || []).forEach(w => {
     const [wx, wy] = w.lat != null ? xy(w.lat, w.lng, site) : [w.x, w.y];
     const pick = list => list.find(pg => !pg.part && !pg.court) || list.find(pg => !pg.part) || list[0];
@@ -400,6 +401,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     if (best && free(best) && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
   });
   const stands = polys.flatMap(pg => {
+    if (pg.flat) { if (trace) trace({ outer: pg.outer, holes: pg.holes, name: pg.t.name || '' }); return []; }
     if (pg.part || !lowRuin(pg.t)) return [pg];
     if (pg.a > RUIN.max || pg.t.historic === 'archaeological_site' || (shown && shown(pg.outer, pg.holes))) { if (trace) trace({ outer: pg.outer, holes: pg.holes, name: pg.t.name || '' }); return []; }
     return wallRing(pg).map((s, i, all) => ({ ...pg, ...s, ruin: true, gid: pg.gid + (i ? 'r' + i : ''), ...(all.length > 1 ? { split: pg.gid } : {}) }));
