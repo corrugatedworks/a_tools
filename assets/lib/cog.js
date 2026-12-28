@@ -5,14 +5,19 @@
 // ATCog.open(url | ArrayBuffer) → image (with .levels: full resolution first, then overviews, and .epsg from the
 //   GeoKeys); ATCog.read(image, x0, y0, x1, y1) → { data, w, h, spp } (x1, y1 exclusive).
 (function () {
-async function range(url, a, b, ms = 30000) {
+// One range of a file. A dropped connection or a busy server (429, 5xx) is asked once more after a moment.
+async function range(url, a, b, ms = 30000, again = true) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
   try {
     const r = await fetch(url, { headers: { Range: `bytes=${a}-${b}` }, signal: ctl.signal });
-    if (r.status !== 206 && r.status !== 200) throw Object.assign(new Error('COG ' + r.status), { why: `The image server answered with an error (${r.status}).` });
+    if (r.status !== 206 && r.status !== 200) throw Object.assign(new Error('COG ' + r.status), { why: `The image server answered with an error (${r.status}).`, busy: r.status === 429 || r.status >= 500 });
     const buf = await r.arrayBuffer();
     return r.status === 200 ? buf.slice(a, b + 1) : buf;
+  } catch (e) {
+    if (!again || !(e.busy || e.name === 'TypeError')) throw e;
   } finally { clearTimeout(t); }
+  await new Promise(r => setTimeout(r, 700));
+  return range(url, a, b, ms, false);
 }
 const SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 16: 8, 17: 8, 18: 8 };
 

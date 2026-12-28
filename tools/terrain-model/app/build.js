@@ -25,7 +25,8 @@ async function waterHistory(o, half, size = 512) {
   const tiles = new Map();
   await Promise.all([...Array((X1 - X0 + 1) * (Y1 - Y0 + 1))].map(async (_, k) => {
     const x = X0 + k % (X1 - X0 + 1), y = Y0 + Math.floor(k / (X1 - X0 + 1));
-    const r = await fetch(`https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/${z}/${x}/${y}.png`);
+    const get = () => fetch(`https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/${z}/${x}/${y}.png`).then(r => { if (r.status === 429 || r.status >= 500) throw new Error('tile ' + r.status); return r; });
+    const r = await get().catch(() => new Promise(t => setTimeout(t, 700)).then(get));   // busy or cut off: asked once more, never taken for dry land
     if (!r.ok) return;   // no water at all in that tile
     const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     const c = new OffscreenCanvas(256, 256), g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
@@ -101,7 +102,7 @@ export async function build(opts = {}) {
   // Measured tree heights: the open copy with CORS by default, or the owner's proxy when one is set.
   const proxy = ATools.chmProxy(), wantChm = want.t && $('dChm').checked;
   if (wantChm) step('chm', 'run'); else step('chm', 'skip', 'off');
-  const chm = wantChm ? run('chm', () => ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}`); return r; }, e => { step('chm', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
+  const chm = wantChm ? run('chm', () => ATCanopy.load(o, half, proxy || ATCanopy.MIRROR, { onStep: s => step('chm', 'run', s) }).then(r => { step('chm', 'ok', `${r.res.toFixed(1)} m grid · ${r.tiles} tile${r.tiles > 1 ? 's' : ''}${r.via === 'proxy' ? ' · proxy' : ''}${r.tall < 0.01 ? ' · hardly any trees of 2 m or more' : ''}`); return r; }, e => { if (e.none) step('chm', 'skip', 'no data for this place'); else step('chm', 'fail', e.why || 'not reached'); return null; })) : Promise.resolve(null);
   if (want.sea) step('bathy', 'run', 'after the map data'); else step('bathy', 'skip', 'off');
   // The sea floor is read only where the square has sea (known once the map data is in); inland it is skipped.
   const coast = e => e.tags && (e.tags.natural === 'coastline' || e.tags.water === 'sea');
@@ -175,7 +176,7 @@ const FAIL_WHY = { dem: 'The elevation data could not be loaded, so there is no 
   s2w: 'The winter satellite picture could not be loaded, so evergreen and deciduous trees cannot be told apart.', hist: 'The water history could not be loaded, so the map of past water is missing.',
   bathy: 'The sea floor data could not be loaded, so the sea stays flat.', chm: 'The tree heights could not be loaded, so trees get a usual height.', lod2: 'The 3D roof data could not be loaded, so the buildings have flat roofs.',
   wind: 'The wind data could not be loaded, so there is no wind rose.', wd: 'The list of historic buildings could not be loaded, so the landmarks have no heights from Wikidata.' };
-export const failText = k => FAIL_WHY[k] || `${SHORT[k] || k} could not be loaded.`;
+export const failText = k => k === 'wd' && M && M.heritage && M.heritage.partial ? 'A part of the list of historic buildings could not be loaded, so some landmarks may have no height from Wikidata.' : FAIL_WHY[k] || `${SHORT[k] || k} could not be loaded.`;
 // Where the roads, water, land cover and buildings of the model came from.
 function mapSource(jo, OV) {
   if (jo && jo.fallback) return jo.fallback === 'overture' ? 'Overture stand-in' : 'OpenFreeMap stand-in';

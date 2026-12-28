@@ -99,12 +99,12 @@ async function sun(S, lat, lng, days, { tz = 0, stepMin = 20, onStep = null } = 
 }
 
 // A year of hourly wind at 10 m (ERA5 via Open-Meteo, CC BY 4.0): only speed and direction, to stay light on the
-// free API; one retry when it is busy. → [{ month, ws, wd }]
+// free API; one retry when it is busy or cannot be reached. → [{ month, ws, wd }]
 async function fetchWind(site, year) {
   const url = 'https://archive-api.open-meteo.com/v1/archive?' + new URLSearchParams({ latitude: site.lat.toFixed(3), longitude: site.lng.toFixed(3),
     start_date: `${year}-01-01`, end_date: `${year}-12-31`, hourly: 'wind_speed_10m,wind_direction_10m', wind_speed_unit: 'ms', timezone: 'GMT' });
   let j;
-  try { j = await ATools.fetchJson(url, {}, 40000); } catch (e) { if (!/busy|429/.test(e.why || e.message)) throw e; await new Promise(r => setTimeout(r, 4000)); j = await ATools.fetchJson(url, {}, 40000); }
+  try { j = await ATools.fetchJson(url, {}, 40000); } catch (e) { if (e.name === 'AbortError' || /^4(?!29)\d\d$/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 4000)); j = await ATools.fetchJson(url, {}, 40000); }
   const h = j.hourly; if (!h || !h.time || !h.time.length) throw Object.assign(new Error('empty'), { why: 'No wind data came back for this place.' });
   return h.time.map((t, i) => ({ month: +t.slice(5, 7) - 1, ws: h.wind_speed_10m[i], wd: h.wind_direction_10m[i] })).filter(x => x.ws != null);
 }
