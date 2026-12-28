@@ -7,6 +7,7 @@ import { repaint, report } from './report.js';
 import { clipSquare } from './shape.js';
 import { msg } from './frame.js';
 import { UNDER } from './files.js';
+import { notes } from './layout.js';
 
 // ---------- Styles ----------
 export const STYLE = {
@@ -267,7 +268,8 @@ function grain(g, W) {
   for (let i = 0; i < 260; i++) { const y = (i * 61.7 % 260) / 260 * W; g.strokeStyle = i % 3 ? 'rgba(138,90,37,0.08)' : 'rgba(255,242,214,0.11)'; g.lineWidth = (1 + i % 4) * W / 2048; g.beginPath(); for (let x = 0; x <= W; x += W / 24) g.lineTo(x, y + Math.sin(x / W * 5 + i) * W / 260); g.stroke(); }
 }
 const noPic = (name, e) => msg(`${name} could not be loaded.`, (e.why ? e.why + ' ' : '') + 'The picture of 10 m is shown instead, where there is one.', { warn: 1, id: 'nopic' });
-// Satellite image for the Satellite style: the Sentinel-2 scene, or the EOX cloudless 2016 mosaic (read on first use).
+// Satellite image for the Satellite style: the Sentinel-2 scene, or a picture read on first use (the quarterly cloudless
+// mosaic, with the EOX cloudless 2016 mosaic behind it, Satlas, OpenAerialMap).
 function satImage(src = $('satSrc').value) {
   if (src === 'oam') {
     if (M.oam && M.oam.rgb) return M.oam;
@@ -279,12 +281,23 @@ function satImage(src = $('satSrc').value) {
     if (!M.satlas) { const m0 = M; m0.satlas = { loading: true }; $('status').textContent = 'Loading the Satlas 2.5 m image…';
       ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Small details can be wrong, so check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; noPic('The satellite picture of 2.5 m', e); }).then(() => { if (M === m0) { repaint(); report(); } }); }
   }
-  if (src === 'eox') {
-    if (M.eox && M.eox.rgb) return M.eox;
-    if (!M.eox) { const m0 = M; m0.eox = { loading: true }; ATSentinel.cloudless(m0.site, m0.half, { n: Math.min(1024, Math.max(256, Math.round(MS() / 4))) }).then(r => { m0.eox = r; }, e => { m0.eox = { error: e.why }; $('status').textContent = e.why || 'The EOX image could not be loaded.'; noPic('The satellite picture of 2016', e); }).then(() => { if (M === m0) repaint(); }); }
+  if (src === 'mosaic') {
+    if (M.cloudless && M.cloudless.rgb) return M.cloudless;
+    if (!M.cloudless) { const m0 = M; m0.cloudless = { loading: true }; $('status').textContent = 'Loading the satellite picture without clouds…'; loadCloudless(m0).then(() => { if (M === m0) { repaint(); report(); notes(); } }); }
   }
   return M.s2 && M.s2.rgb ? M.s2 : null;
 }
+
+// The newest quarterly mosaic; the EOX mosaic of 2016 when it cannot be read or leaves a part of the square empty.
+async function loadCloudless(m) {
+  let pic = null, err = null;
+  try { pic = await ATSentinel.mosaic(m.site, m.half); } catch (e) { err = e; }
+  if (!pic || pic.cover < 0.98) { try { pic = { ...await ATSentinel.cloudless(m.site, m.half, { n: Math.min(1024, Math.max(256, Math.round(2 * m.half / 4))) }), old: true }; } catch (e) { err = err || e; } }
+  m.cloudless = pic || { error: err.why || 'The picture could not be loaded.' };
+  if (!pic) noPic('The satellite picture without clouds', err);
+  if (M === m) $('status').textContent = !pic ? m.cloudless.error + ' Showing Sentinel-2 instead.' : pic.old ? 'The newest satellite picture without clouds is not available here, so you see the one of 2016.' : `This satellite picture is joined from the clear days of ${pic.months}.`;
+}
+export const cloudlessCredit = p => p.old ? ATSentinel.eoxCredit : ATSentinel.mosaicCredit(p);
 
 // Credit of the bare-ground models the ground came from ('' for the surface tiles, credited as before).
 export function demCredit() {
@@ -295,5 +308,5 @@ export function demCredit() {
 export function imgCredit() {
   const under = $('mapOn').value && +$('under').value > 0; if (!M || (segVal('style') !== 'sat' && !under)) return '';
   const s = segVal('style') === 'sat' ? satImage() : satImage('satlas');
-  return !s ? '' : s === M.satlas ? ATSentinel.satlasCredit : s === M.eox ? ATSentinel.eoxCredit : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2 && M.s2.date ? ', ' + M.s2.date : '');
+  return !s ? '' : s === M.satlas ? ATSentinel.satlasCredit : s === M.cloudless ? cloudlessCredit(s) : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2 && M.s2.date ? ', ' + M.s2.date : '');
 }

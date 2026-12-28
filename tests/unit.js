@@ -4,6 +4,7 @@
 //                      failures
 //   unit-mesh.js       roof stripping, closed 3D meshes, roof shapes, the first writers (.obj, .dxf, .stl)
 //   unit-terrain.js    UTM, contours, plates, the ground mesh, shaping, flow, land cover, sea floor, sun and wind
+//   unit-mosaic.js     the quarterly cloudless satellite mosaic: quarter, tile names, joining, filling
 //   unit-laser.js      how a DXF opens, laser files, sheets and boundary files
 //   unit-heights.js    shared building heights, GHSL, coverage of the outlines, bare ground, national adapters
 //   unit-sources.js    shapefile and ZIP, the source registry, the Content-Security-Policy of every page,
@@ -14,6 +15,7 @@
 //   unit-landmarks.js  castles, walls and bridges, landmarks by rule, mosques, churches
 require('./unit-mesh.js');
 require('./unit-terrain.js');
+require('./unit-mosaic.js');
 require('./unit-laser.js');
 require('./unit-heights.js');
 require('./unit-sources.js');

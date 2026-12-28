@@ -7,6 +7,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `unit-shared.js` | loads the libraries, counts the failures |
 | `unit-mesh.js` | roof stripping, meshes, roof shapes, OBJ / DXF / STL |
 | `unit-terrain.js` | UTM, contours, plates, shaping, flow, land cover, sea floor, sun and wind |
+| `unit-mosaic.js` | the quarterly cloudless satellite mosaic: quarter, tile names, joining, filling |
 | `unit-laser.js` | laser files, sheets, boundary files and your building outlines |
 | `unit-heights.js` | building heights, GHSL, coverage of the outlines, bare ground, national adapters |
 | `unit-sources.js` | shapefiles, source registry, security policy, OpenStreetMap, Wikidata; prints the result |

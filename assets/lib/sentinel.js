@@ -202,7 +202,139 @@ async function satlas(o, half, { n = 1024 } = {}) {
   return { ...r, year: 2023 };
 }
 
-window.ATSentinel = { load, at, indices, cloudless, satlas, xyzGrid, SATLAS, months, seasonWindow, credit: 'Contains modified Copernicus Sentinel data (Sentinel-2 L2A via Element 84 Earth Search)',
+// Sentinel-2 quarterly cloudless mosaic (Copernicus Sentinel-2 Global Mosaics, 10 m, every pixel the clear 25th percentile
+// of three months), from the open copy on Source Cooperative: no key, CORS open, one COG per band and tile.
+// mosaic(site, half) → { n, step, half, rgb, cover, year, quarters: ['2026 Q2', …], from, to } on a grid like load()'s.
+// Rules:
+//  - Quarter: the newest one with leaves on the trees (April–September in the north, October–March in the south, any in
+//    the tropics). The list of quarters is read from the server, so a new one is used as soon as it is there.
+//  - Tile: a 100 km square is stored once, under the latitude band of its middle, not of the site (checked on all 58 406
+//    tiles of 2025 Q3 and 2026 Q2); along some coasts and zone edges it is a second part of the square to its west
+//    (_1_0) or north (_0_1), or only the neighbouring zone has it. So names are asked for until every pixel has a tile.
+//  - A square over several tiles is joined pixel by pixel. What is still empty comes from the quarter before,
+//    brought to the brightness of the newer one.
+const MOSAIC = 'https://data.source.coop/tge-labs/sentinel-2-quarterly-cloudless-mosaics/';
+const MOSAIC_LIST = 'https://data.source.coop/tge-labs?list-type=2&prefix=sentinel-2-quarterly-cloudless-mosaics/manifest/manifest_20';
+const EMPTY = -32768, SKIP = ['2026 Q1'];   // 2026 Q1: the copy calls it unfinished, not to be used
+// Used when the list cannot be read: 2017 Q1 to 2026 Q2.
+const KNOWN = [...Array(38)].map((_, k) => `${2017 + (k >> 2)} Q${k % 4 + 1}`);
+let listed = null;
+function quarters() {
+  if (!listed) listed = (async () => {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 3000);
+    try {
+      const r = await fetch(MOSAIC_LIST, { signal: ctl.signal }), x = r.ok ? await r.text() : '';
+      const q = [...x.matchAll(/manifest_(\d{4})_Q([1-4])\.parquet<\/Key>/g)].map(m => `${m[1]} Q${m[2]}`);
+      if (q.length) return q;
+    } catch (e) { /* the known ones */ } finally { clearTimeout(t); }
+    listed = null; return KNOWN;
+  })();
+  return listed;
+}
+// Newest first, only the leafy half of the year outside the tropics.
+function leafyQuarters(all, lat) {
+  const ok = Math.abs(lat) < 23.5 ? '1234' : lat > 0 ? '23' : '41';
+  return [...new Set(all)].filter(q => !SKIP.includes(q) && ok.includes(q[6])).sort().reverse();
+}
+// Names a 100 km square (its south-west corner e, nn) can have, likeliest first: its own, then as the second part of the
+// square to the west or to the north.
+function tileNames(zone, south, e, nn) {
+  const name = (E, N, part) => E < 1e5 || E >= 9e5 ? [] : [String(zone).padStart(2, '0') + ATUtm.bandOf(ATUtm.fromUtm(E + 5e4, N + 5e4, zone, south).lat) + ATUtm.square(zone, E + 5e4, N + 5e4) + part];
+  return [name(e, nn, '_0_0'), [...name(e - 1e5, nn, '_1_0'), ...name(e, nn + 1e5, '_0_1')]];
+}
+// One band of a tile, or null when the server has no such file.
+const opened = new Map();
+function openBand(q, tile, b) {
+  const url = `${MOSAIC}${q.replace(' ', '/')}/${tile}/${b}.tif`;
+  if (!opened.has(url)) {
+    opened.set(url, ATCog.open(url).catch(e => { if (/^COG 40[34]$/.test(e.message)) return null; opened.delete(url); throw e; }));
+    if (opened.size > 200) opened.delete(opened.keys().next().value);
+  }
+  return opened.get(url);
+}
+async function findTile(q, zone, south, e, nn) {
+  for (const names of tileNames(zone, south, e, nn)) {
+    if (names.length === 1) for (const b of ['B03', 'B02']) openBand(q, names[0], b).catch(() => {});   // almost always this one: ask for its three bands at once
+    const got = await Promise.all(names.map(async t => { const red = await openBand(q, t, 'B04'); return red && red.epsg === (south ? 32700 : 32600) + zone ? t : null; }));
+    const t = got.find(Boolean); if (t) return t;
+  }
+  return null;
+}
+// UTM positions of an n × n grid. The projection is worked out every 1/16 of the side and drawn straight between.
+function utmGrid(o, half, n, zone, south) {
+  const L = ATUtm.local(o), K = 16, node = [], out = new Float64Array(n * n * 2), step = 2 * half / n;
+  for (let j = 0; j <= K; j++) for (let i = 0; i <= K; i++) { const ll = L.ll(-half + 2 * half * i / K, half - 2 * half * j / K), u = ATUtm.toUtm(ll.lat, ll.lng, zone, south); node.push([u.e, u.n]); }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) * step / (2 * half) * K, v = (j + 0.5) * step / (2 * half) * K, a = Math.floor(u), b = Math.floor(v), fu = u - a, fv = v - b, k = b * (K + 1) + a;
+    for (let c = 0; c < 2; c++) out[2 * (j * n + i) + c] = (node[k][c] * (1 - fu) + node[k + 1][c] * fu) * (1 - fv) + (node[k + K + 1][c] * (1 - fu) + node[k + K + 2][c] * fu) * fv;
+  }
+  return out;
+}
+// Fill the pixels still empty in out (three bands of n × n reflectances × 10 000) from one quarter.
+async function readQuarter(q, o, half, n, out) {
+  const N = n * n, z = ATUtm.gridZone(o.lat, o.lng), south = o.lat < 0, L = ATUtm.local(o), frames = [[z, south]];
+  if (Math.abs(o.lat) * L.ky < half) frames.push([z, !south]);   // the equator crosses the square
+  const west = o.lng < (z - 1) * 6 - 180 + 3; for (const d of west ? [-1, 1] : [1, -1]) frames.push([(z - 1 + d + 60) % 60 + 1, south]);
+  for (const [zone, s] of frames) {
+    const pts = utmGrid(o, half, n, zone, s), cells = new Map();
+    for (let k = 0; k < N; k++) {
+      if (out[0][k] !== EMPTY) continue;
+      const e = pts[2 * k], nn = pts[2 * k + 1]; if (e < 100000 || e >= 900000 || nn < 0 || nn >= 1e7) continue;
+      const key = Math.floor(e / 1e5) + ',' + Math.floor(nn / 1e5); if (!cells.has(key)) cells.set(key, []); cells.get(key).push(k);
+    }
+    if (!cells.size) { if (!out[0].includes(EMPTY)) return; continue; }
+    await Promise.all([...cells].map(async ([key, ks]) => {
+      const [E, NN] = key.split(',').map(v => v * 1e5), t = await findTile(q, zone, s, E, NN); if (!t) return;
+      const bands = await Promise.all(['B04', 'B03', 'B02'].map(b => openBand(q, t, b))); if (bands.some(b => !b)) return;
+      const im = bands[0]; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const k of ks) { const [x, y] = ATCog.pixel(im, pts[2 * k], pts[2 * k + 1]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      if (x1 < 0 || y1 < 0 || x0 >= im.W || y0 >= im.H) return;
+      const w = await Promise.all(bands.map(b => ATCog.read(b, x0 - 1, y0 - 1, x1 + 2, y1 + 2, { maxTiles: 36 })));
+      const { w: W, h: H, x0: X, y0: Y } = w[0], val = (d, x, y) => d[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
+      for (const k of ks) {
+        const [px, py] = ATCog.pixel(im, pts[2 * k], pts[2 * k + 1]), nx = Math.floor(px), ny = Math.floor(py);
+        if (nx < 0 || ny < 0 || nx >= im.W || ny >= im.H || w.some(b => val(b.data, nx - X, ny - Y) === EMPTY)) continue;
+        const u = px - 0.5, v = py - 0.5, ax = Math.floor(u), ay = Math.floor(v), fx = u - ax, fy = v - ay;
+        w.forEach(({ data }, b) => {   // between the four pixels around, or the nearest one beside an empty pixel
+          const c = [val(data, ax - X, ay - Y), val(data, ax + 1 - X, ay - Y), val(data, ax - X, ay + 1 - Y), val(data, ax + 1 - X, ay + 1 - Y)];
+          out[b][k] = c.includes(EMPTY) ? val(data, nx - X, ny - Y) : (c[0] * (1 - fx) + c[1] * fx) * (1 - fy) + (c[2] * (1 - fx) + c[3] * fx) * fy;
+        });
+      }
+    }));
+    if (!out[0].includes(EMPTY)) return;
+  }
+}
+const blank = N => [0, 1, 2].map(() => new Float32Array(N).fill(EMPTY));
+async function mosaic(o, half, { n = Math.min(1024, Math.max(64, Math.ceil(2 * half / 5))), back = 3 } = {}) {
+  const N = n * n, why = 'The cloudless satellite picture could not be loaded.', out = blank(N), used = [];
+  // The newest quarter known here is read while the list is on its way; it is thrown away only if there is a newer one.
+  const guess = leafyQuarters(KNOWN, o.lat)[0], early = blank(N), reading = readQuarter(guess, o, half, n, early).then(() => null, e => e);
+  const list = leafyQuarters(await quarters(), o.lat).slice(0, back + 1);
+  let left = N;
+  for (const q of list) {
+    // A later quarter is read whole where it is needed at all: the pixels both have give its brightness.
+    const got = left < N ? blank(N) : q === guess ? early : out;
+    try { if (got === early) { const e = await reading; if (e) throw e; early.forEach((a, b) => out[b].set(a)); } else await readQuarter(q, o, half, n, got); } catch (e) { if (left === N) throw Object.assign(e, { why: e.why || why }); break; }
+    if (left < N) for (let b = 0; b < 3; b++) {
+      let sn = 0, so = 0; for (let k = 0; k < N; k++) if (out[b][k] > 0 && got[b][k] > 0) { sn += out[b][k]; so += got[b][k]; }
+      const g = so ? Math.max(0.5, Math.min(2, sn / so)) : 1;
+      for (let k = 0; k < N; k++) if (out[b][k] === EMPTY && got[b][k] !== EMPTY) out[b][k] = got[b][k] * g;
+    }
+    let now = 0; for (let k = 0; k < N; k++) if (out[0][k] === EMPTY) now++;
+    if (now < left) used.push(q); left = now;
+    if (!left) break;
+  }
+  if (left === N) throw Object.assign(new Error('mosaic'), { why: 'There is no cloudless satellite picture of this place.' });
+  // The same light everywhere: 0 to 0.35 of the sunlight sent back, the dark half lifted a little.
+  const rgb = new Uint8ClampedArray(N * 4);
+  for (let k = 0; k < N; k++) { if (out[0][k] === EMPTY) continue; for (let b = 0; b < 3; b++) rgb[4 * k + b] = 255 * Math.pow(Math.max(0, out[b][k]) / 3500, 0.7); rgb[4 * k + 3] = 255; }
+  return { n, step: 2 * half / n, half, rgb, cover: 1 - left / N, quarters: used, year: +used[0].slice(0, 4), months: monthsOf(used[0]) };
+}
+const monthsOf = q => ['January to March', 'April to June', 'July to September', 'October to December'][q[6] - 1] + ' ' + q.slice(0, 4);
+// The credit the Copernicus legal notice asks for changed data, with every year the picture is made of.
+const mosaicCredit = m => `Contains modified Copernicus Sentinel data ${[...new Set(m.quarters.map(q => q.slice(0, 4)))].sort().join(', ')} (Sentinel-2 Global Mosaics, ${m.quarters.join(' and ')}; copy on Source Cooperative by Taylor Geospatial Engine)`;
+
+window.ATSentinel = { load, at, indices, mosaic, mosaicCredit, leafyQuarters, tileNames, cloudless, satlas, xyzGrid, SATLAS, months, seasonWindow, credit: 'Contains modified Copernicus Sentinel data (Sentinel-2 L2A via Element 84 Earth Search)',
   eoxCredit: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0',
   satlasCredit: 'Satlas super-resolution 2023, Allen Institute for AI (ODC-By), AI-sharpened from Copernicus Sentinel-2' };
 })();

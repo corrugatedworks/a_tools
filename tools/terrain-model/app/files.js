@@ -258,6 +258,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     if (g) setArea(g); else if (sq) { setArea(null, P.segs.size); press('size', P.segs.size); } else if (+P.segs.size) { const v = Math.max(50, Math.min(5000, +P.segs.size)); document.querySelectorAll('#size button').forEach(b => b.classList.toggle('on', b.dataset.v === 'more')); setArea(null, v); }
     fitMap(); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
     if (P.settings && P.settings.xVx == null && P.settings.vx != null) P.settings.xVx = P.settings.vx;   // before the print had its own heights it took those of the view
+    if (P.settings && P.settings.satSrc === 'eox') P.settings.satSrc = 'mosaic';   // the cloudless picture was the one of 2016 before
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
     $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
     if (files) {

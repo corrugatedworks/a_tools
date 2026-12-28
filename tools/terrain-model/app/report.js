@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, fewTrees, gapSwitch, LATE, osmWaiting, ownCredit, renderNote, SHORT } from './build.js';
-import { classOf, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
+import { classOf, cloudlessCredit, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
 import { burnNote, changeNote, ensureExtra, hect } from './change.js';
 import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
@@ -237,6 +237,6 @@ export function report() {
   $('slopeBars').innerHTML = c.map((v, i) => `<div><span>${names[i]}</span><i style="width:${Math.max(1, 100 * v / top)}%"></i><span>${Math.round(v * 100)} %</span></div>`).join('');
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers), list = [`Elevation: ${M.T.src}${demCredit() ? ` from ${demCredit()}` : ''}.`, M.s2 ? `Satellite picture: Sentinel-2, ${M.s2.date}.` : '', `Maps: OpenStreetMap${M.osmTime ? ' as of ' + M.osmTime.slice(0, 10) : ''}.`,
     ov ? `Overture Maps ${M.overture.slice(0, 10)}: ${fmt(M.from.overtureBuildings)} buildings traced from satellite pictures or from other sources${M.from.overtureLayers ? ', roads, water and land cover' : ''}.` : '', `Building heights that the maps do not have: GHSL (${ATGhsl.names(M.ghsl) || 'none reached'}).`, ownCredit() ? ownCredit() + '.' : '', M.outlineCover ? `Built-up land, to check the outlines: ${ATGhsl.srfCredit}.` : '',
-    M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `Place names: ${M.places.length} from Wikidata (${M.heritage.length} listed or historic) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial picture: ${M.oam.credit}.` : '', M.eox && M.eox.rgb ? ATSentinel.eoxCredit + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; the model can invent small details).' : '', M.lod2 ? `Roof shapes of ${fmt(M.lod2.n)} buildings: ${M.lod2.credit}.` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit + '.' : ''];
+    M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `Place names: ${M.places.length} from Wikidata (${M.heritage.length} listed or historic) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial picture: ${M.oam.credit}.` : '', M.cloudless && M.cloudless.rgb ? cloudlessCredit(M.cloudless) + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; the model can invent small details).' : '', M.lod2 ? `Roof shapes of ${fmt(M.lod2.n)} buildings: ${M.lod2.credit}.` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit + '.' : ''];
   $('sources').textContent = list.filter(Boolean).join(' ');
 }
