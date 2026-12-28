@@ -206,9 +206,15 @@ export function laserUi() {
   $('lBaseBox').hidden = !$('lBase').checked;
   // The sea: shown whenever the model has sea; the sea floor only where it was loaded. The hatch: with a flat
   // sea surface, lakes or rivers.
-  $('lNoSea').hidden = !M || hasSea() || hasLakes(); $('lSeaBox').hidden = !hasSea(); $('lSeaMore').hidden = !$('lSeaOn').checked; $('lRimBox').hidden = !$('lHollow').checked;
+  $('lSeaBox').hidden = !hasSea(); $('lSeaMore').hidden = !$('lSeaOn').checked; $('lRimBox').hidden = !$('lHollow').checked;
   const fl = $('lSea').querySelector('[value="floor"]'); fl.disabled = !(M && M.bathy); if (fl.disabled && $('lSea').value === 'floor') $('lSea').value = 'surface';
   $('lHatchBox').hidden = !(seaMode() === 'surface' || hasLakes());
+  // Water is a part that opens only with the sea. With lakes or rivers alone it is their one switch, without any a line
+  // that says so.
+  const sea = hasSea(), inPart = $('lHatchBox').parentNode !== $('lWaterBox');
+  if (sea !== inPart) { if (sea) $('lSeaBox').before($('lHatchBox')); else $('gLW').before($('lHatchBox')); }
+  $('lHatchBox').classList.toggle('part', !sea); $('gLW').hidden = !sea; $('lNoSea').hidden = !M || sea || hasLakes();
+  $('lNumMore').hidden = !$('lNum').checked;
   $('lBThickBox').hidden = mk === 'wood' || mk === 'print' || mk === 'off';
   $('lBSheetBox').hidden = mk === 'print' || mk === 'off';
   $('lPickBox').hidden = mk !== 'mixed'; if (mk !== 'mixed' && picking) pickMode(false, true);
