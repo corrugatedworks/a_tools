@@ -303,8 +303,8 @@ module.exports = async browser => {
     osm.elements.push({ type: 'way', id: 9901, tags: { historic: 'fort' }, geometry: g([[-200, -200], [200, -200], [200, 200], [-200, 200], [-200, -200]]) }, { type: 'way', id: 9902, tags: { man_made: 'embankment' }, geometry: g([[-150, 20], [150, 20]]) });
     await ctx.route(/overpass|interpreter/, r => json(r, osm)); const p = await open();
     await p.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.querySelector('#detail [data-v="201"]').click(); TM.build(); }); await p.waitForTimeout(200); await built(p);
-    const r = await p.evaluate(() => { const M = TM.M, most = G => { let d = 0; for (let i = 0; i < G.z.length; i++) d = Math.max(d, Math.abs(G.z[i] - M.T0.z[i])); return d; }, row = [...document.querySelectorAll('#dq .dq-row')].find(e => /Shaped ground/.test(e.textContent)); return { works: M.works, model: most(M.T) > 1, drawn: most(M.Tx) > 1, row: row ? row.textContent : '', note: TM.exportScene().note }; });
-    ok(r.works.scarps === 1 && r.model && r.drawn && /Estimate/.test(r.row) && /keep the measured ground/.test(r.row) && /shaped from the map/.test(r.note) && !errs.length, `Site Model, an old fort: its bank is shaped into the ground, the report says it is estimated ("${r.row}") ${errs.slice(0, 2).join(' ')}`);
+    const r = await p.evaluate(() => { const M = TM.M, most = G => { let d = 0; for (let i = 0; i < G.z.length; i++) d = Math.max(d, Math.abs(G.z[i] - M.T0.z[i])); return d; }, row = [...document.querySelectorAll('#dq .dq-row')].find(e => /Shaped ground/.test(e.textContent)); return { works: M.works, model: most(M.T) > 1, drawn: most(M.Tx) > 1, row: row ? row.textContent : '', all: document.getElementById('dq').textContent, note: TM.exportScene().note }; });
+    ok(r.works.scarps === 1 && r.model && r.drawn && /Estimate/.test(r.row) && /keep the measured ground/.test(r.row) && !/drawings[^.]*keep the measured/.test(r.all) && /shaped from the map/.test(r.note) && !errs.length, `Site Model, an old fort: its bank is shaped into the ground, the report says it is estimated ("${r.row}") ${errs.slice(0, 2).join(' ')}`);
     await ctx.close();
   }
 };

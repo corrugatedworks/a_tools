@@ -30,8 +30,8 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   // slopes and the sea keep their heights; the analysis keeps the natural ground (Tn).
   const ease = easeGround(Tn, seaMask, lay.sea), T = ATTerrain.stats({ ...Tn, z: ease.z });
   const shaped = ease.n ? [`${ease.n.toLocaleString('en-US')} nodes of sudden jumps eased`] : [];
-  // Walls that only face the ramparts of a star fort are in the ground, not on it; the ground shows its banks too.
-  const faced = !!(lay.walls && ATLand.revetted(lay.walls, earth.edges, T0.res)); if (faced) { lay.walls = []; earth.scarps = []; earth.ditches = []; }
+  // Town walls that only face the ramparts of a star fort are in the ground, not on it; the ground shows its banks too.
+  const faced = !!(lay.walls && ATLand.revetted(lay.walls, earth.edges, T0.res)); if (faced) { lay.walls = lay.walls.filter(w => w.kind !== 'city'); earth.scarps = []; earth.ditches = []; }
   // The banks and ditches of forts and old sites, and the antique theatres on a slope, where the measured ground does not
   // show them; on both shaped grids (T and Tx), after the easing, which would wear them down.
   const works = ATTerrain.earthworks(Tn, earth), flat = new Set(works.theatres); works.apply(T);

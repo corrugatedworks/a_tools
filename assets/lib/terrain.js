@@ -253,6 +253,7 @@ function remains(T, outer, holes = [], { thr = 0.5, r = 4 } = {}) {
 // - A bank rises 1.5 m on its left and falls 1.5 m on its right, fading out 14 m from the line and at its two ends. A dry
 //   ditch goes down 4 m, a moat 2 m. Only inside the grounds of a fort, a castle or an old site (or within 30 m), so no road
 //   bank and no pond. When half of the lines of the place show a step of over a metre, none of them is touched.
+//   On data finer than 10 m only the grounds of forts and castles count: the low banks of an old site are in the data as they are.
 // - An antique theatre on a slope becomes a half bowl, from the orchestra up to its rim. Only on data of 10 m and coarser,
 //   and only when the way the ground falls and the straight side of the outline agree within 30°.
 function earthworks(T, { scarps = [], ditches = [], sites = [], theatres = [] } = {}) {
@@ -263,7 +264,7 @@ function earthworks(T, { scarps = [], ditches = [], sites = [], theatres = [] } 
     const i0 = lo(Math.min(...xs)), i1 = hi(Math.max(...xs)), j1 = hi(Math.max(...ys));
     for (let j = lo(Math.min(...ys)); j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * n + i, [-h + i * s, -h + j * s]);
   };
-  const on = pts => { const d = densify(pts, 10); return d.filter(p => sites.some(a => inside(p, a.outer) || distRing(p, a.outer) < 30)).length > d.length / 2; };
+  const known = T.res < 10 ? sites.filter(a => !a.old) : sites, on = pts => { const d = densify(pts, 10); return d.filter(p => known.some(a => inside(p, a.outer) || distRing(p, a.outer) < 30)).length > d.length / 2; };
   const W = 14, lines = s > W / 2 ? [] : scarps.filter(on), areas = ditches.filter(a => on([...a.outer, a.outer[0]]));
   let shown = 0;
   lines.forEach(pts => {

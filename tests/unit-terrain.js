@@ -105,6 +105,8 @@ ok(bed.every((z, i) => !i || z <= bed[i - 1] + 0.05), 'stream bed never rises do
   const W = TR.earthworks(T, { scarps: [line, road], ditches: [ditch, pond], sites }), G = { ...T, z: Float32Array.from(T.z) }; W.apply(G); const d = (x, y) => TR.at(G, x, y) - TR.at(T, x, y);
   ok(W.scarps === 1 && W.ditches === 1 && near(d(0, 4), 1.5, 0.01) && near(d(0, -4), -1.5, 0.01) && near(d(0, 16), 0, 1e-4) && Math.abs(d(-60, 4)) < 0.2 && near(d(0, 50), -4, 0.01) && !d(0, 120) && !d(-10, -140),
     'earthworks: a bank rises on its left and falls on its right, fading out at its ends; a ditch goes down 4 m; a road bank and a pond outside the site stay');
+  const old = res => TR.earthworks({ ...T, res }, { scarps: [line], ditches: [ditch], sites: [{ ...sites[0], old: true }] });
+  ok(old(1).scarps + old(1).ditches === 0 && old(30).scarps === 1 && old(30).ditches === 1, 'on fine data the low banks of an archaeological site stay as measured; on coarse data they are shaped');
   const S = cone(201, 2, (x, y) => (y > 0 ? 103 : 100)), V = TR.earthworks(S, { scarps: [line, [[-60, 30], [60, 30]]], sites }), H = { ...S, z: Float32Array.from(S.z) }; V.apply(H);
   ok(V.scarps === 0 && H.z.every((z, k) => z === S.z[k]), 'where half of the banks show in the ground, none is shaped');
   // A theatre open downhill on 30 m data becomes a half bowl; open uphill, round, or on fine data it stays.

@@ -175,12 +175,14 @@ function earthOf(el, t, P, near, out) {
     const g = el.geometry, closed = el.type !== 'way' || (g && g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon);
     if (dug && closed) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.ditches.push({ ...pg, depth: wet ? 2 : 4 }); });
   }
-  if (/^(fort|fortress|castle|citadel|archaeological_site)$/.test(t.historic || '') || t.military === 'fort') polygons(el, P).forEach(pg => out.sites.push({ outer: pg.outer, old: t.historic === 'archaeological_site' }));
+  if (/^(fort|fortress|castle|citadel|archaeological_site)$/.test(t.historic || '') || t.military === 'fort') polygons(el, P).forEach(pg => out.sites.push({ outer: pg.outer, old: t.historic === 'archaeological_site' && t.military !== 'fort' }));
   const th = ANTIQUE(t); if (th) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.theatres.push({ outer: pg.outer, key: el.type + el.id, sure: th === 1 }); });
 }
 // Are the city walls of a place the facing of earth ramparts (a star fort), so that no wall with merlons and towers stands on
 // them? So when most of their lines run along banks, ditches or moats, and the ground (finer than 10 m) shows the ramparts.
-function revetted(walls, edges, res) {
+// Only the walls of a town are asked: the walls of a castle or a ruin stand free, also beside a bank.
+function revetted(all, edges, res) {
+  const walls = all.filter(w => w.kind === 'city');
   if (!walls.length || !edges.length || !(res < 10)) return false;
   const R = 30, segs = edges.flatMap(l => l.slice(1).map((b, i) => [l[i], b]));
   const by = p => segs.some(([a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1e-9))); return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy) < R; });
