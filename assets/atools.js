@@ -267,6 +267,36 @@
   // One-line message for a failed load, e.g. errorText(e, 'buildings').
   const errorText = (e, what) => `${what[0].toUpperCase() + what.slice(1)} could not be loaded. ${e && e.why ? e.why + ' ' : ''}Please try again in a minute${/too (big|large)/.test((e && e.why) || '') ? ' or pick a smaller area' : ''}.`;
 
+  // Coordinates as people write them, in every search box: "41.01, 28.97", "49°57′35.43″K, 15°17′23.56″D", "N 49.96 E 15.29".
+  // Letters: N, S, E, W and the Turkish K, G, D, B. O is east in German and west in French, so it is not guessed.
+  // → null (not coordinates, so it is a name), { lat, lng } or { error: a sentence for the person }.
+  const BAD_PAIR = 'These coordinates are not on the map. Write the latitude first and then the longitude, for example 37.3131, 40.7350.';
+  function parseCoords(q) {
+    let s = String(q).trim().toUpperCase(); const L = '([NSEWKGDBO])';
+    // Decimal commas, when there are two of them apart: "49,95984 15,28988". (One alone, "41,29", is a pair.)
+    const commas = s.match(/\d+,\d+/g);
+    if (commas && commas.length === 2 && !s.includes('.') && /\d+,\d+[^\d]*[\s;][^\d]*\d+,\d+/.test(s)) s = s.replace(/(\d),(\d)/g, '$1.$2');
+    // Degrees, minutes and seconds without their marks, "49 57 35 N 15 17 23 E": only with a letter for both.
+    const g = '(\\d{1,3})\\s+(\\d{1,2}(?:\\.\\d+)?)(?:\\s+(\\d{1,2}(?:\\.\\d+)?))?', marked = (d, m, sec) => `${d}°${m}′${sec ? sec + '″' : ''}`;
+    let bare = s.match(new RegExp(`^${g}\\s*${L}\\s*[,;/]?\\s*${g}\\s*${L}$`));
+    if (bare) s = `${marked(...bare.slice(1, 4))}${bare[4]}, ${marked(...bare.slice(5, 8))}${bare[8]}`;
+    else if ((bare = s.match(new RegExp(`^${L}\\s*${g}\\s*[,;/]?\\s*${L}\\s*${g}$`)))) s = `${bare[1]}${marked(...bare.slice(2, 5))}, ${bare[5]}${marked(...bare.slice(6, 9))}`;
+    const num = '(\\d+(?:\\.\\d+|,\\d+(?=\\s*[°º˚]))?)', part2 = '(\\d+(?:[.,]\\d+)?)';
+    const body = `([-+−])?\\s*${num}(?:\\s*[°º˚](?:\\s*${part2}\\s*['′’ʹ](?![''′’]))?(?:\\s*${part2}\\s*(?:["″”“ʺ]|['′’]{2}))?)?`;
+    const first = /^[NSEWKGDBO]/.test(s), part = first ? `${L}\\s*${body}` : `${body}(?:\\s*${L}(?![A-Z]))?`;
+    const m = s.match(new RegExp(`^${part}(?:\\s*[,;/]\\s*|\\s+|(?<=[°º˚"″”'′’NSEWKGDBO])(?=[-+−\\dNSEWKGDBO]))${part}[.]?$`));
+    if (!m) return null;
+    const read = i => { const g = m.slice(i, i + 5), letter = first ? g[0] : g[4], [sign, deg, min, sec] = first ? g.slice(1) : g, n = x => +String(x || 0).replace(',', '.');
+      return { letter, sign, bad: n(min) >= 60 || n(sec) >= 60 || (!!sign && !!letter), v: (n(deg) + n(min) / 60 + n(sec) / 3600) * (sign === '-' || sign === '−' ? -1 : 1) }; };
+    const a = read(1), b = read(6);
+    if (a.letter === 'O' || b.letter === 'O') return { error: 'The letter O means east in German and west in French, Spanish and Italian. Please write E for east or W for west.' };
+    const axis = p => (!p.letter ? null : 'NSKG'.includes(p.letter) ? 'lat' : 'lng'), x = axis(a), y = axis(b);
+    if (a.bad || b.bad || (x && x === y)) return { error: BAD_PAIR };
+    const turned = x === 'lng' || y === 'lat', val = p => (p.letter && 'SGWB'.includes(p.letter) ? -p.v : p.v);
+    const lat = +val(turned ? b : a).toFixed(7), lng = +val(turned ? a : b).toFixed(7);
+    return Math.abs(lat) > 85 || Math.abs(lng) > 180 ? { error: BAD_PAIR } : { lat, lng };
+  }
+
   // Place search: Nominatim, with Photon (komoot, the same OpenStreetMap data) as a stand-in when Nominatim fails,
   // finds nothing, or has not answered within GEO_SLOW; then whichever finds the place first. → { lat, lng, name, by }
   // or null when neither finds it. A toast says when Photon answered. (Tests set window.ATOOLS_GEO_SLOW.)
@@ -590,7 +620,7 @@
     return el._rc;
   }
 
-  window.ATools = { CREDIT, getSite, setSite, getArea, setArea, link, inLink, getParcel, setParcel, showSite, geocode, download, downloadSvg, copyLink, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
+  window.ATools = { CREDIT, getSite, setSite, getArea, setArea, link, inLink, getParcel, setParcel, showSite, geocode, parseCoords, download, downloadSvg, copyLink, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
     theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
   // A window over the whole page while long work runs, as in the Site Model: nothing else can be pressed until it ends. It comes
   // after a moment, or at once (now) for work that holds the page up. The work gets { tell(share done), stop(fn) }: with stop

@@ -67,6 +67,8 @@ $('pPaper').addEventListener('change', () => { mine('p'); scaleOptions(); });
 $('pOrient').addEventListener('change', () => { mine('o'); scaleOptions(); });
 ['secN', 'secPlan', 'secLine', 'secDeep', 'secDims'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
 $('pFile').addEventListener('change', () => planNote());
+// The size of This view is that of the view on the screen.
+new ResizeObserver(() => { if (M && $('pWhat').value === 'view') planNote(); }).observe($('stage'));
 ['sunOn', 'mine'].forEach(id => $(id).addEventListener('change', () => { if (sunning()) planNote(); }));
 $('pScale').addEventListener('change', () => { auto.pScale = 0; fitPaper(); planNote(); });
 $('lScale').addEventListener('change', () => { auto.lScale = 0; });

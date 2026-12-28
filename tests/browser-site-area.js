@@ -93,8 +93,8 @@ module.exports = async browser => {
     const again = await p.evaluate(async j => { document.querySelector('#size [data-v="250"]').click(); await TM.openProject(j); return { a: TM.area, m: TM.M.area, on: document.querySelector('#size .on').dataset.v }; }, r.json);
     const q = await open('#' + r.link); await built(q); const link = await q.evaluate(() => ({ a: TM.M.area, n: TM.M.buildings.length, unsaved: TM.unsaved }));
     ok(again.a.r === 150 && again.m.r === 150 && again.on === 'more' && link.a.r === 150 && link.n === r.b && !link.unsaved, `Site Model: a project and a link open the same circle (${link.n} buildings)`); await q.close();
-    // A square of an older link that no longer has a button of its own (2 km) opens as a rectangle of that size.
-    const o = await open(`#at=${lat0},${lng0}&size=2000&detail=201`), old = await o.evaluate(() => ({ a: TM.area, t: document.getElementById('placeSize').textContent, btn: document.getElementById('build').disabled })); ok(old.a && old.a.w === 2000 && old.a.h === 2000 && old.t === '2000 × 2000 m', `Site Model: a link to a 2 km square from before still opens (${old.t})`); await o.close();
+    // A square of an older link that no longer has a button of its own (2 km) opens as a square under More, its side in the box.
+    const o = await open(`#at=${lat0},${lng0}&size=2000&detail=201`), old = await o.evaluate(() => ({ a: TM.area, side: (document.querySelector('#shapeBox [data-s="s"]') || {}).value, t: document.getElementById('placeSize').textContent, btn: document.getElementById('build').disabled })); ok(!old.a && old.side === '2000' && /2 km/.test(old.t), `Site Model: a link to a 2 km square from before still opens (${old.t})`); await o.close();
 
     // 8c. Your own file: one button; the site asks what an outline file holds; each file can be taken off, and all of them.
     const Lm = (x, y) => [lng0 + x / 84000, lat0 + y / 111000], gj = JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { height: 12 }, geometry: { type: 'Polygon', coordinates: [[Lm(-20, -20), Lm(20, -20), Lm(20, 20), Lm(-20, 20), Lm(-20, -20)]] } }] }), up = { name: 'mine.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(gj) };
@@ -172,6 +172,9 @@ module.exports = async browser => {
       reach.push(button, await bar());
     }
     await p.setViewportSize({ width: 1440, height: 800 }); await p.waitForTimeout(300); await p.click('#roll'); await p.waitForTimeout(600); near.push(await bar());
+    // The scale bar beside the zoom buttons: bottoms level and 10 px apart, whatever length and label it has.
+    const beside = []; for (let i = 0; i < 4; i++) { beside.push(await p.evaluate(() => { const r = s => document.querySelector('#pick .leaflet-control-' + s).getBoundingClientRect(), b = r('scale'), z = r('zoom'); return `${Math.round(z.left - b.right)}/${Math.round(z.bottom - b.bottom)}`; })); await p.click('#pick .leaflet-control-zoom-out', { force: true }); await p.waitForTimeout(400); }
+    ok(beside.every(v => v === '10/0'), `Site Model, the scale bar stands 10 px left of the zoom buttons, bottoms level (${beside.join(', ')})`);
     ok(reach.every(v => v <= 2000) && reach[0] === 2000 && near.every(v => v < 2) && !errs.length, `Site Model, the map goes out until the scale bar reads 2000 km and no further (${reach.join(', ')} km), a searched or rolled place is close (${near.join(', ')} km) ${errs.join(' ')}`);
     await p.close();
   }

@@ -5,7 +5,7 @@ import { cutFrame, cutLoops, lineOf, onModel, SHORTEST, spans } from './cutline.
 import { $, M, picking, rad, segVal } from './site.js';
 import { app, clearMsg, did, ic, msg, phone, step, syncSoon, undo } from './frame.js';
 import { GRID_KINDS, gridMap, isDark, lineLook, sty } from './paint.js';
-import { againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, hitOn, mineLook, nameHouses, parts, renderer, requestRender,
+import { againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, hitOn, levelAt, mineLook, nameHouses, parts, renderer, requestRender,
   levelsOf, scene, setView, slimAt, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
@@ -113,7 +113,7 @@ stage.addEventListener('pointerup', e => {
   const n = !picking && !measuring && !lining && nameAt(e); clearTimeout(clickT);
   if (n && houseOf(n.p)) { const b = houseOf(n.p), [x, y] = spotOf(n.p); clickT = setTimeout(() => { const at = new THREE.Vector3(x, y, 0); open(b, at, e); }, 260); return; }
   const hit = hitOn(e), at = lining || measuring ? null : buildingAt(e, hit), p = hit ? hit.p : at && roofPoint(at);
-  if (lining) { if (p) linePoint(p); requestRender(); return; }
+  if (lining) { const q = p || (!lining.pts && levelAt(e, lining.a ? lining.a.z : 0)); if (q) linePoint(q); requestRender(); return; }   // the cut may start and end beside the model
   if (picking) { if (p) togglePrint(at); return; }
   if (!p) { if (!measuring) select(null); return; }
   if (measuring) {
@@ -311,13 +311,15 @@ function lineOnGround(F) {
 export let lining = null;
 export function drawCut() {
   if (!M) return; if (measuring) $('measureBtn').click(); select(null); clearPins(); lining = {}; setView('plan'); stage.classList.add('measuring');
-  msg(phone() ? 'Tap where the section starts.' : 'Click where the section starts.', phone() ? '' : 'Then click where it ends. You will look to the left of this line.', { ic: 'layers', id: 'line' }); requestRender();
+  msg(phone() ? 'Tap where the section starts.' : 'Click where the section starts.', phone() ? 'Then tap where it ends. Both may lie beside the model.' : 'Then click where it ends. Both may lie beside the model. You will look to the left of this line.', { ic: 'layers', id: 'line' }); requestRender();
 }
 function linePoint(p) {
   if (lining.pts) return corner(p);
   if (!lining.a) { lining.a = p.clone(); pin(p); clearMsg('line'); note(p, phone() ? 'Now tap where the section ends.' : 'Now click where the section ends.'); return; }
-  const a = lining.a, h = M.half, at = v => Math.max(-h, Math.min(h, v)).toFixed(1); if (Math.hypot(p.x - a.x, p.y - a.y) < SHORTEST) { note(p, `The line has to be at least ${SHORTEST} m long.`); return; }
-  $('secPos').value = 0; $('secFlip').value = ''; $('secLine').value = [a.x, a.y, p.x, p.y].map(at).join(); endLine(); setView('section'); $('secLine').dispatchEvent(new Event('change', { bubbles: true })); syncSoon();
+  // Only the part over the model is kept: the line may start and end beside it.
+  const a = lining.a, on = onModel([a.x, a.y], [p.x, p.y]); if (!on.length) { note(p, 'The line has to cross the model.'); return; }
+  const s = on[0][0], t = on[on.length - 1].at(-1); if (Math.hypot(t[0] - s[0], t[1] - s[1]) < SHORTEST) { note(p, `The line has to cross at least ${SHORTEST} m of the model.`); return; }
+  $('secPos').value = 0; $('secFlip').value = ''; $('secLine').value = [...s, ...t].map(v => v.toFixed(1)).join(); endLine(); setView('section'); $('secLine').dispatchEvent(new Event('change', { bubbles: true })); syncSoon();
 }
 const endLine = () => { lining = null; clearPins(); clearMsg('line'); $('vInfo').hidden = true; stage.classList.remove('measuring'); };
 // Another button or Esc: back to the line there was, or to the cut from west to east. to: the view that comes is another one.

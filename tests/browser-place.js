@@ -54,6 +54,14 @@ module.exports = async browser => {
     await p.context().close();
   }
 
+  // Coordinates as people write them, one reader for every search box.
+  {
+    const p = await page(browser, 'tools/climate/index.html', { osm: { elements: [] } });   // no new random scene: the parts after keep theirs
+    const r = await p.evaluate(() => ['41.01, 28.97', '49°57′35.43″K, 15°17′23.56″D', 'S 33.865 W 151.2', '15°17′E 49°57′N', '49°57′N, 15°17′O', '100, 20', 'Kadıköy', '49,95984 15,28988', '49 57 35 N 15 17 23 E', 'N 49 57 35 E 15 17 23', '41,29'].map(q => { const c = ATools.parseCoords(q); return !c ? 'name' : c.error ? (/letter O/.test(c.error) ? 'O' : 'off') : c.lat.toFixed(4) + ' ' + c.lng.toFixed(4); }));
+    ok(r.join() === '41.0100 28.9700,49.9598 15.2899,-33.8650 -151.2000,49.9500 15.2833,O,off,name,49.9598 15.2899,49.9597 15.2897,49.9597 15.2897,41.0000 29.0000', `Search: coordinates in degrees, minutes and seconds, with letters; O is not guessed (${r.join()})`);
+    await p.context().close();
+  }
+
   // 5. On a phone nothing is wider than the screen, what is touched is at least 40 px high, and the map is on the first screen.
   for (const t of ['climate', 'site-sheet', 'urban-map', 'zoning', 'precedents']) {
     const p = await page(browser, `tools/${t}/index.html`); await p.setViewportSize({ width: 393, height: 760 }); await p.reload(); await p.waitForTimeout(300);

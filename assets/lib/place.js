@@ -10,11 +10,6 @@
 const FAR = 1500;   // a point nearer than this to a named place keeps its name
 const metres = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180));
 const say = s => `${(+s.lat).toFixed(5)}, ${(+s.lng).toFixed(5)}`;
-// "41.01, 28.97": the latitude first. Null when it is not a pair of numbers, false when it is not on the map.
-function pair(q) {
-  const m = String(q).match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/); if (!m) return null;
-  return Math.abs(+m[1]) > 85 || Math.abs(+m[2]) > 180 ? false : { lat: +m[1], lng: +m[2] };
-}
 function mount({ map, zoom = 15, free = () => true, onChange = () => {} }) {
   const $ = id => document.getElementById(id), q = $('q'), go = $('go'), row = q.closest('.row'), touch = matchMedia('(hover: none)').matches;
   const make = (tag, cls, before) => { const e = document.createElement(tag); e.className = cls; row.parentNode.insertBefore(e, before); return e; };
@@ -36,8 +31,8 @@ function mount({ map, zoom = 15, free = () => true, onChange = () => {} }) {
       b.onclick = () => { list.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); take({ lat: f.lat, lng: f.lng, name: f.full }, true); }; list.append(b); });
   };
   go.onclick = async () => {
-    const t = q.value.trim(); if (!t) return; tell(''); found([]); const p = pair(t);
-    if (p === false) return tell('These coordinates are not on the map. Write the latitude first and then the longitude, for example 37.3131, 40.7350.');
+    const t = q.value.trim(); if (!t) return; tell(''); found([]); const p = ATools.parseCoords(t);
+    if (p && p.error) return tell(p.error);
     if (p) return take(p, true);
     go.disabled = true;
     try { const s = await ATools.geocode(t); if (!s) tell(`This place was not found. Check the spelling, or ${touch ? 'tap' : 'click'} the map.`); else { take(s, true); found(s.all || []); } }
@@ -54,5 +49,5 @@ function mount({ map, zoom = 15, free = () => true, onChange = () => {} }) {
   });
   show(site); return { show, take };
 }
-window.ATPlace = { mount, pair };
+window.ATPlace = { mount };
 })();
