@@ -2,7 +2,7 @@
 // quadkeys, 8-bit metres, cloud-optimised GeoTIFFs). Meta's own bucket sends no CORS header; an open copy with CORS and
 // range requests on Source Cooperative (ATCanopy.MIRROR, same file names) is read by default, or the owner's proxy
 // (netlify/) when one is set.
-// ATCanopy.load(site, half, base, { res }) → { n, step, half, h: Float32Array (m, row 0 north), res, tiles, via }
+// ATCanopy.load(site, half, base, { res }) → { n, step, half, h: Float32Array (m, row 0 north), tall: share of the cells of 2 m and more, res, tiles, via }
 // ATCanopy.applyTo(trees, chm, { cover, max }) → { trees, changed, removed, added } (trees with measured heights)
 (function () {
 const rad = Math.PI / 180, R = 6378137, Z = 10;
@@ -20,12 +20,14 @@ async function load(o, half, base = MIRROR, { res = null, onStep = () => {} } = 
   const keys = [];
   for (let x = tx(sw.lng, Z); x <= tx(ne.lng, Z); x++) for (let y = ty(ne.lat, Z); y <= ty(sw.lat, Z); y++) keys.push(quadkey(x, y, Z));
   if (keys.length > 6) throw Object.assign(new Error('too big'), { why: 'The square is too big for the tree height tiles.' });
-  let done = 0, got = 0;
+  let done = 0, got = 0, over2 = 0; const cos = Math.cos(o.lat * rad);
   for (const key of keys) {
     let img;
     try { img = await ATCog.open(`${base}/chm/${key}.tif`); } catch (e) { if (/404|403/.test(e.message)) continue; throw Object.assign(e, { why: `${who} did not answer.` }); }
     onStep(`tree heights ${++done}/${keys.length}`);
-    let lv = img.levels[0]; for (const l of img.levels) if (Math.abs(l.sx) <= res * 1.01) lv = l;
+    // The coarsest overview that is still as fine as the grid. Its pixels are web-mercator metres, which are shorter on
+    // the ground away from the equator (0.41 m at 65° N): without cos, squares from 2 km up were too many pixels there.
+    let lv = img.levels[0]; for (const l of img.levels) if (Math.abs(l.sx) * cos <= res * 1.01) lv = l;
     // Cells of the grid inside this tile, in web-mercator metres.
     const pts = [], idx = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -37,15 +39,15 @@ async function load(o, half, base = MIRROR, { res = null, onStep = () => {} } = 
     if (!idx.length) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let k = 0; k < pts.length; k += 2) { x0 = Math.min(x0, pts[k]); x1 = Math.max(x1, pts[k]); y0 = Math.min(y0, pts[k + 1]); y1 = Math.max(y1, pts[k + 1]); }
-    const win = await ATCog.read(lv, x0, y0, x1 + 1, y1 + 1, { maxTiles: 64 });
+    let win; try { win = await ATCog.read(lv, x0, y0, x1 + 1, y1 + 1, { maxTiles: 64 }); } catch (e) { throw Object.assign(e, { why: e.why || `${who} did not answer.` }); }
     idx.forEach((q, k) => {
       const u = Math.floor(pts[2 * k]) - win.x0, v = Math.floor(pts[2 * k + 1]) - win.y0;
       if (u < 0 || v < 0 || u >= win.w || v >= win.h) return;
-      const val = win.data[v * win.w + u]; h[q] = val === 255 ? NaN : val; got++;
+      const val = win.data[v * win.w + u]; h[q] = val === 255 ? NaN : val; got++; if (val >= 2 && val < 255) over2++;
     });
   }
-  if (!got) throw Object.assign(new Error('no tiles'), { why: 'There are no tree height tiles for this square.' });
-  return { n, step, half, h, res: step, tiles: keys.length, via, credit: 'Meta and World Resources Institute, Global Canopy Height v2 (2025), CC BY 4.0' + (via === 'mirror' ? ', copy on Source Cooperative' : '') };
+  if (!got) throw Object.assign(new Error('no tiles'), { none: true, why: 'There are no tree height tiles for this square.' });
+  return { n, step, half, h, tall: over2 / got, res: step, tiles: keys.length, via, credit: 'Meta and World Resources Institute, Global Canopy Height v2 (2025), CC BY 4.0' + (via === 'mirror' ? ', copy on Source Cooperative' : '') };
 }
 // Highest canopy within r metres of x, y (NaN outside).
 function maxNear(c, x, y, r) {

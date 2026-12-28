@@ -180,23 +180,56 @@ function wikidataIds(elements) {
   });
   return { ids: [...ids], at };
 }
-// wbgetentities in chunks of 50 ids; { Q…: entity }.
+// One question to Wikidata. When it is busy it says so in a normal answer (200 with { error }: the geosearch does this for
+// minutes at a time, "cirrussearch-too-busy-error"), with 429 or by dropping the connection. All of these are asked
+// again after a short wait; a server that let us wait to the end is asked only once more, a wrong question never.
+const WD_WAIT = [1500, 4000];
+const pause = ms => new Promise(r => setTimeout(r, window.ATOOLS_WD_RETRY != null ? window.ATOOLS_WD_RETRY : ms));
+async function askWd(url, { ms = WD_TIMEOUT, tries = 3, headers = null, onFail = () => {}, over = () => false } = {}) {
+  for (let k = 0, slow = 0; ; k++) {
+    try {
+      const j = await ATools.fetchJson(url, headers ? { headers } : {}, ms);
+      if (j && j.error) throw Object.assign(new Error(j.error.code || 'error'), { why: 'Wikidata is busy.', wrong: !/busy|limit|lag|internal|readonly|timeout|timedout|backend/i.test(j.error.code || '') });
+      return j;
+    } catch (e) {
+      onFail(e); if (e.name === 'AbortError') slow++;
+      if (k + 1 >= tries || slow > 1 || e.wrong || /^4(?!08|29)\d\d$/.test(e.message) || over()) throw e;
+      await pause(WD_WAIT[k] || 4000); if (over()) throw e;
+    }
+  }
+}
+// At most three questions to the entity API at a time.
+let wdOpen = 0; const wdQueue = [];
+async function inTurn(fn) {
+  if (wdOpen >= 3) await new Promise(r => wdQueue.push(r)); else wdOpen++;
+  try { return await fn(); } finally { const next = wdQueue.shift(); if (next) next(); else wdOpen--; }
+}
+// wbgetentities in chunks of 50 ids; { got: { Q…: entity }, lost: true when a chunk did not answer }. An item is asked for
+// once, also when the map data and the box search both name it; only the claims used here are kept.
+const wbKept = new Map(), CLAIMS = ['P31', 'P625', 'P1435', 'P2048', 'P1101'];
+const slim = e => (e && e.claims ? { ...e, claims: Object.fromEntries(CLAIMS.filter(p => e.claims[p]).map(p => [p, e.claims[p]])) } : e);
 async function wbGet(ids, props, langs) {
-  const chunks = []; for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
-  const out = {};
-  await Promise.all(chunks.map(async c => {
-    const j = await ATools.fetchJson(`${WDAPI}${langs}&props=${props}&ids=${c.join('|')}`, {}, 15000);
-    if (!j || !j.entities) throw Object.assign(new Error('no entities'), { why: 'Wikidata answered without data.' });
-    Object.assign(out, j.entities);
-  }));
-  return out;
+  const key = id => props + langs + id, fresh = ids.filter(id => !wbKept.has(key(id)));
+  for (let i = 0; i < fresh.length; i += 50) {
+    const c = fresh.slice(i, i + 50);
+    const p = inTurn(() => askWd(`${WDAPI}${langs}&props=${props}&ids=${c.join('|')}`, { ms: 15000 })).then(j => {
+      if (!j || !j.entities) throw Object.assign(new Error('no entities'), { why: 'Wikidata answered without data.' });
+      return j.entities;
+    });
+    c.forEach(id => { const one = p.then(es => slim(es[id])); wbKept.set(key(id), one); one.catch(() => wbKept.delete(key(id))); });
+  }
+  const all = await Promise.allSettled(ids.map(id => wbKept.get(key(id)))), bad = all.filter(r => r.status === 'rejected');
+  if (ids.length && bad.length === ids.length) throw bad[0].reason;
+  const got = {}; all.forEach((r, i) => { if (r.status === 'fulfilled' && r.value) got[ids[i]] = r.value; });
+  return { got, lost: bad.length > 0 };
 }
 const claimVals = (e, p) => ((e.claims || {})[p] || []).filter(c => c.rank !== 'deprecated' && c.mainsnak && c.mainsnak.datavalue).map(c => c.mainsnak.datavalue.value);
 async function fromEntities(ids, o, R, at = {}) {
-  const ents = await wbGet(ids, 'claims|labels', 'tr|en'), M = ATUtm.mpd(o.lat), inst = new Set();
+  const { got: ents, lost } = await wbGet(ids, 'claims|labels', 'tr|en'), M = ATUtm.mpd(o.lat), inst = new Set();
   Object.values(ents).forEach(e => claimVals(e, 'P31').forEach(v => v && v.id && inst.add(v.id)));
-  let labs = {}; if (inst.size) { try { labs = await wbGet([...inst], 'labels', 'en'); } catch (e) { labs = {}; } }
-  const out = [];
+  // Without the names of the kinds, a castle or a mosque that is not listed cannot be told from a shop: the list is then not whole.
+  let labs = {}, noKinds = false; if (inst.size) { try { const r = await wbGet([...inst], 'labels', 'en'); labs = r.got; noKinds = r.lost; } catch (e) { noKinds = true; } }
+  const out = []; out.partial = lost || noKinds;
   Object.values(ents).forEach(e => {
     if (!e || !e.id || e.missing !== undefined) return;
     const c = claimVals(e, 'P625')[0], pt = c && c.latitude != null ? { lat: +c.latitude, lng: +c.longitude } : at[e.id]; if (!pt) return;
@@ -222,32 +255,31 @@ async function heritageBox(o, R) {
   // service take 8 to 40 s or time out (measured at Sinop, 1 km: 1 to 40 s with the joins, 0.3 to 4 s without). Everything
   // else about those items comes from the entity API, which answers in about half a second.
   const q = `SELECT ?item ?coord WHERE { SERVICE wikibase:box { ?item wdt:P625 ?coord. bd:serviceParam wikibase:cornerSouthWest "Point(${B.w} ${B.s})"^^geo:wktLiteral. bd:serviceParam wikibase:cornerNorthEast "Point(${B.e} ${B.n})"^^geo:wktLiteral. } } LIMIT 3000`;
-  const ask = () => ATools.fetchJson(WD + encodeURIComponent(q), { headers: { Accept: 'application/sparql-results+json' } }, WD_TIMEOUT);
   const p = (async () => {
     // The items in the box: the Wikidata geosearch first (0.4 to 3.5 s in nine of ten tries at Sinop; one try hung). When it has not
-    // answered after 4 s or fails, the SPARQL box query (one retry) is asked as well and the first answer is used. A full
-    // geosearch (500 items) is topped up from the SPARQL query when that answers.
+    // answered after 4 s or its first try fails, the SPARQL box query (one retry) is asked as well, while the geosearch is
+    // tried again, and the first answer is used. A full geosearch (500 items) is topped up from the SPARQL query when that answers.
     const at = {}, ids = [], add = x => { if (/^Q\d+$/.test(x.id) && !at[x.id] && isFinite(x.lat) && isFinite(x.lng)) { at[x.id] = { lat: +x.lat, lng: +x.lng }; ids.push(x.id); } };
+    let listed = false, geoFailed; const failedOnce = new Promise(r => { geoFailed = () => r(null); }), over = () => listed;
     const geoSearch = async () => {
-      const g = await ATools.fetchJson(`${WDGEO}${encodeURIComponent(o.lat + '|' + o.lng)}&gsradius=${Math.min(10000, Math.ceil(R * Math.SQRT2) + 10)}`, {}, WD_TIMEOUT);
+      const g = await askWd(`${WDGEO}${encodeURIComponent(o.lat + '|' + o.lng)}&gsradius=${Math.min(10000, Math.ceil(R * Math.SQRT2) + 10)}`, { onFail: geoFailed, over });
       if (!g || !g.query || !Array.isArray(g.query.geosearch)) throw new Error('geosearch');
       return g.query.geosearch.map(x => ({ id: x.title, lat: x.lat, lng: x.lon }));
     };
     const sparqlList = async () => {
-      let j; try { j = await ask(); } catch (e) { await new Promise(r => setTimeout(r, window.ATOOLS_WD_RETRY != null ? window.ATOOLS_WD_RETRY : 1500)); j = await ask(); }   // one retry
+      const j = await askWd(WD + encodeURIComponent(q), { tries: 2, headers: { Accept: 'application/sparql-results+json' }, over });
       return (j.results && j.results.bindings || []).map(b => { const m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.coord.value); return m ? { id: b.item.value.split('/').pop(), lat: +m[2], lng: +m[1] } : null; }).filter(Boolean);
     };
     let sp = null; const startSparql = () => sp || (sp = sparqlList(), sp.catch(() => {}), sp);
     const anyOf = ps => new Promise((res, rej) => { let n = 0; ps.forEach(x => x.then(res, e => { if (++n === ps.length) rej(e); })); });
     const geoP = geoSearch(); geoP.catch(() => {});
-    const first = await Promise.race([geoP.then(r => r, () => null), new Promise(r => setTimeout(() => r('slow'), window.ATOOLS_WD_HEDGE != null ? window.ATOOLS_WD_HEDGE : 4000))]);
-    let list;
-    if (first === 'slow') list = await anyOf([geoP, startSparql()]);
-    else if (first) list = first;
-    else list = await startSparql();
+    const first = await Promise.race([geoP.then(r => r, () => null), failedOnce, new Promise(r => setTimeout(() => r('slow'), window.ATOOLS_WD_HEDGE != null ? window.ATOOLS_WD_HEDGE : 4000))]);
+    const list = Array.isArray(first) ? first : await anyOf([geoP, startSparql()]);
     list.forEach(add);
     if (list.length >= 500) { try { (await startSparql()).forEach(add); } catch (e) {} }
+    listed = true;   // whoever is still trying stops
     const v = ids.length ? await fromEntities(ids.slice(0, WD_MAX_IDS), o, R, at) : [];
+    if (v.partial) { wdCache.delete(ck); return v; }   // a list with gaps is not kept: Retry asks for it again
     try { if (ls) ls.setItem(lk, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
     return v;
   })();
@@ -267,7 +299,8 @@ async function heritage(o, R, opts = {}) {
   (rb.status === 'fulfilled' ? rb.value : []).forEach(it => byId.set(it.id, it));
   (ra.status === 'fulfilled' ? ra.value : []).forEach(it => { const old = byId.get(it.id); byId.set(it.id, old ? { ...old, ...it, height: it.height || old.height, floors: it.floors || old.floors, kinds: it.kinds || old.kinds, listed: it.listed || old.listed } : it); });
   const out = [...byId.values()];
-  out.partial = ra.status === 'rejected' ? 'entities' : rb.status === 'rejected' ? 'box' : null;
+  const gaps = r => r.status === 'rejected' || r.value.partial;
+  out.partial = gaps(ra) ? 'entities' : gaps(rb) ? 'box' : null;
   return out;
 }
 // What ATFabric.masses needs for heights beyond OSM: GHSL (90 m built height and the 10 m height and use classes, from

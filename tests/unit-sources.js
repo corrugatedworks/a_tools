@@ -171,7 +171,7 @@ const wikidataChecks = (async () => {
   // The entity API fails: both parts need it, so the whole step fails.
   sparql = 0; sparqlFail = 0; const site2 = { lat: 41.0, lng: 28.9 };
   const savedFetch = ctx.ATools.fetchJson; ctx.ATools.fetchJson = async (url, o) => { if (/wbgetentities/.test(url)) throw Object.assign(new Error('x'), { why: 'down' }); return savedFetch(url, o); };
-  let down = false; await D.heritage(site2, 500, { ids: ['Q184534'], at: {} }).catch(() => { down = true; });
+  let down = false; await D.heritage(site2, 500, { ids: ['Q900'], at: {} }).catch(() => { down = true; });
   ok(down, 'the entity API down: the items of the box query cannot be named either, so it is an error (the step shows "not reached" and Retry), not an empty list');
   ctx.ATools.fetchJson = savedFetch;
   // The box query alone (no ids in the map data): one retry after a failure, then it is cached for the next call and in localStorage.
@@ -192,6 +192,41 @@ const wikidataChecks = (async () => {
   // Nothing answers: an error, so that the step shows "not reached" and Retry.
   sparql = 0; sparqlFail = 99; let threw = false; await D.heritage({ lat: 40.5, lng: 27.5 }, 500, {}).catch(() => { threw = true; });
   ok(threw, 'no ids and the box query failing: an error, not an empty list');
+  // The geosearch says "too busy" in a normal answer (200 with { error }, as the real one does): it is asked again, the box
+  // query is asked meanwhile, and the step succeeds without a Retry whichever of the two recovers.
+  const busy = { error: { code: 'cirrussearch-too-busy-error', info: 'Search is currently too busy. Please try again later.' } }, real = ctx.ATools.fetchJson;
+  let asks = 0; geoFail = false; sparqlFail = 99; sparql = 0;
+  ctx.ATools.fetchJson = async (url, o) => (/list=geosearch/.test(url) && ++asks < 3 ? busy : real(url, o));
+  r = await D.heritage({ lat: 41.4, lng: 29.4 }, 500, {});
+  ok(asks === 3 && r.length === 1 && !r.partial, `a busy geosearch (200 with an error) is asked again until it answers, also when the box query fails (${asks} tries)`);
+  asks = -99; sparqlFail = 0; sparql = 0;
+  r = await D.heritage({ lat: 41.5, lng: 29.5 }, 500, {});
+  ok(sparql === 1 && r.length === 1 && !r.partial, 'a geosearch that stays busy: the box query answers, no error');
+  // A chunk of the entity API that fails once is asked again; one that never answers leaves a gap that is named and not kept.
+  let once = 0; ctx.ATools.fetchJson = async (url, o) => { if (/props=claims/.test(url) && !once++) throw Object.assign(new Error('Failed to fetch'), { name: 'TypeError' }); return real(url, o); };
+  entities.Q901 = entities.Q184534; r = await D.heritage(site, 500, { ids: ['Q901'], at: {}, box: false });
+  ok(once === 2 && r.length === 1 && !r.partial, 'a dropped connection to the entity API is asked again by itself');
+  const many = [...Array(60)].map((_, i) => 'Q' + (5000 + i)); entities.Q5000 = { ...entities.Q184534, id: 'Q5000' };
+  ctx.ATools.fetchJson = async (url, o) => { if (/Q5055/.test(url)) throw new Error('503'); return real(url, o); };
+  r = await D.heritage(site, 500, { ids: many, at: {}, box: false });
+  ok(r.length === 1 && r.partial === 'entities', 'one chunk of the entity API that does not answer costs only its own items, and the gap is named');
+  // The names of the kinds missing: an unlisted hammam cannot be recognised, so the list is not whole and is not stored.
+  const kept = Object.keys(store).length; entities.Q77.claims.P31[0].mainsnak.datavalue.value = { id: 'Q91' }; labels.Q91 = 'hammam'; entities.Q78 = { ...entities.Q77, id: 'Q78' };
+  const geo78 = down => async (url, o) => { if (down && /props=labels/.test(url)) throw new Error('503'); const j = await real(url, o); return j.query ? { query: { geosearch: j.query.geosearch.map(g => ({ ...g, title: g.title === 'Q77' ? 'Q78' : g.title })) } } : j; };
+  ctx.ATools.fetchJson = geo78(true); r = await D.heritage({ lat: 41.6, lng: 29.6 }, 500, {});
+  const kept2 = Object.keys(store).length; ctx.ATools.fetchJson = geo78(false); const r2 = await D.heritage({ lat: 41.6, lng: 29.6 }, 500, {});
+  ok(r.partial === 'box' && kept2 === kept && r2.length === 1 && !r2.partial, 'a list without the names of the kinds is named as partial and not stored, and the next try gets it whole');
+  ctx.ATools.fetchJson = real;
+  // Tree heights far north: web-mercator pixels are short on the ground there, so a coarser overview does (2 km at 65.6° N was
+  // "window too large" before). The image is made up of the levels of the real file; the window it asks for is measured.
+  { const A = { window: { }, ATUtm: U, Math, Float32Array, isNaN, Object, Error }; let asked = null;
+    A.ATCog = { open: async () => { const lv = [32768, 16384, 8192, 4096, 2048].map((W, k) => ({ W, H: W, TW: 512, sx: 1.194 * 2 ** k })); const X = 40075016.686; const kx = 447, ky = 262; lv.forEach(l => { l.x0 = kx / 1024 * X - X / 2; l.y0 = X / 2 - ky / 1024 * X; }); return { levels: lv }; },
+      pixel: (l, x, y) => [(x - l.x0) / l.sx, (l.y0 - y) / l.sx],
+      read: async (l, x0, y0, x1, y1) => { x0 = Math.floor(x0); y0 = Math.floor(y0); const w = Math.ceil(x1) - x0, h = Math.ceil(y1) - y0; asked = { sx: l.sx, tiles: (Math.floor(x1 / 512) - Math.floor(x0 / 512) + 1) * (Math.floor(y1 / 512) - Math.floor(y0 / 512) + 1) }; if (asked.tiles > 64) throw new Error('COG: window too large'); return { data: new Uint8Array(w * h), w, h, x0, y0 }; } };
+    require('vm').runInNewContext(require('fs').readFileSync(require('path').join(__dirname, '..', 'assets', 'lib', 'canopy.js'), 'utf8'), A);
+    const got = []; for (const half of [500, 1000, 1500, 2500]) { try { const c = await A.window.ATCanopy.load({ lat: 65.6009, lng: -22.75354 }, half); got.push(c.tall === 0 && asked.sx * Math.cos(65.6009 * Math.PI / 180) <= c.res * 1.01 ? asked.tiles : 'coarse'); } catch (e) { got.push(e.message); } }
+    ok(got.every(t => t <= 64), `tree heights at 65.6° N: 1, 2, 3 and 5 km squares are read within 64 tiles, as fine as the grid (${got.join(', ')} tiles)`); }
+  geoFail = true; sparqlFail = 99;
   // More than 50 ids go in chunks of 50.
   urls = []; await D.heritage(site, 500, { ids: [...Array(120)].map((_, i) => 'Q' + (1000 + i)), box: false });
   ok(urls.filter(u => /props=claims/.test(u)).length === 3, '120 Wikidata ids are read in three requests of at most 50');
