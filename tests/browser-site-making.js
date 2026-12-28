@@ -40,6 +40,23 @@ module.exports = async browser => {
     ok(p1 && p2 && p1 !== p2 && !/does not fit on this paper/.test(n1) && /1:300/.test(n2) && /does not fit on this paper/.test(n2) && !s.a.bad && Math.abs(s.a.box[2] - s.mm) < 0.1 && s.a.cut >= s.hit && s.hit > 0 && s.a.behind > 50 && s.a.roofs > 0 && s.a.strip && s.a.bare && /A3/.test(n1) && s.a.ground !== s.b.ground && /towards the north/.test(s.a.text) && /towards the east/.test(s.c.text) && s.view === 'section' && !s.png && /section/.test(n3) && /\.pdf/.test(go) && /\.svg/.test(goS) && /pixels/.test(n4) && /\.png/.test(goV),
       `Site Model Drawings: preview of the sheet; the smallest paper that holds the plan; the section with its ground as one line, no text in the drawing (${s.a.roofs / 2} building heights and the levels on layers that are off) and the plan with the cut over it; "${n1}"; "${n2}"; section ${s.a.box[2]} mm wide at 1:${s.scale}, ${s.a.cut} parts cut for ${s.hit} buildings on the line, ${s.a.behind} pieces behind, moves and turns with the cut; "${n3}"; "${n4}"`);
   }
+  // 11c. Drawings: the switches for shadows and scale marks start from Look and Sun, count for the drawing only, and the
+  // screen goes back to them however the page is left.
+  {
+    await page('plan'); await tap('[data-for="pWhat"] [data-v="view"]');
+    const r = await p.evaluate(async () => {
+      const $ = id => document.getElementById(id), W = () => new Promise(q => setTimeout(q, 300)), tap = async q => { document.querySelector(q).click(); await W(); };
+      const seen = () => `${+TM.renderer.shadowMap.enabled}${+TM.parts.frame.visible}`, set = () => `${+$('sShadow').checked}${+$('sGrid').checked}`, own = () => `${+$('pShadow').checked}${+$('pGrid').checked}`;
+      const off = async () => { await tap('#pShadow'); await tap('#pGrid'); }, what = v => tap(`[data-for="pWhat"] [data-v="${v}"]`), out = { start: own() + seen(), exits: {} };
+      await off(); out.view = own() + seen() + set();
+      const raw = await TM.projectJson(), P = typeof raw === 'string' ? JSON.parse(raw) : raw; out.saved = P.settings.sShadow === true && P.settings.sGrid === true;
+      await what('plan'); const svg = TM.planSvg(); out.plan = own() + seen() + [/id="Shadows"/.test(svg), /Ticks on the frame/.test(svg)].map(Number).join('');
+      const leave = { section: [() => what('section'), () => what('view')], sun: [() => what('sun'), () => what('view')], programs: [() => tap('[data-do="progs"]'), async () => { TM.setProg('plan'); await W(); }], job: [async () => { TM.job('explore'); await W(); }, async () => { TM.job('export'); TM.setProg('plan'); await W(); }], closed: [() => tap('#shut'), () => tap('#shut')] };
+      for (const [name, [go, back]] of Object.entries(leave)) { await what('view'); await off(); await go(); const gone = seen(); await back(); await what('view'); out.exits[name] = gone + own() + seen(); }
+      await what('plan'); await tap('#style [data-v="clay"]'); return out;
+    });
+    ok(r.start === '1111' && r.view === '000011' && r.saved && r.plan === '001100' && Object.values(r.exits).every(v => v === '111111'), `Site Model Drawings: the switches for shadows and scale marks count for the drawing only, and leaving puts the screen back (${JSON.stringify(r)})`);
+  }
   // 11c. Drawings: the style is chosen here too, and the names can be left off the sheet.
   {
     await page('plan'); await tap('[data-for="pWhat"] [data-v="plan"]');

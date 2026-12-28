@@ -5,7 +5,7 @@ import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, 
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
 import { lineLook, MAPS, paint } from './paint.js';
-import { buildScene, camera, controls, DIR0, dirty, dayText, dress, faceOn, fit, go, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
+import { PANEL, buildScene, camera, controls, DIR0, dirty, dayText, dress, faceOn, fit, go, gridOut, gridSeen, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, shadows, shadowsOut, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
@@ -168,14 +168,23 @@ onSync(() => {
   if (see) { if (planNames == null) planNames = n.checked; n.checked = $('sLabels').checked; } else if (planNames != null) { n.checked = planNames; planNames = null; }
   n.disabled = no; $('pNamesRow').classList.toggle('off', no);
 });
-// Shadows and scale marks are the switches of Look, for the plan and This view; a section and the sun drawing have neither.
-// A row is left out where it changes nothing: Linework has no shadows in the view (the plan draws them), and a section seen
-// straight on has no marks.
-onSync(() => {
-  const what = $('pWhat').value, see = what === 'view', none = what === 'section' || what === 'sun', row = $('pShadowRow'), sw = row.querySelector('input');
-  row.hidden = none || (see && lineLook()); $('pGridRow').hidden = none || (see && !!M && segVal('view') === 'section' && faceOn());
-  sw.disabled = false; row.classList.remove('off');   // in Linework the switch of Look is off, but the plan obeys it
-});
+// The switches for shadows and scale marks on the drawings: the plan and This view have them, a section and the sun drawing
+// do not. While they are not on show (another page, another drawing, the panel closed) they follow Look and Sun, so they
+// start from there each time, and the screen goes back to it. A row is left out where it changes nothing: Linework has no
+// shadows in the view (the plan draws them), and a section seen straight on has no marks.
+let looked = '';
+function drawLook() {
+  const what = $('pWhat').value, see = what === 'view', none = what === 'section' || what === 'sun';
+  PANEL.open = !!M && JOB === 'export' && PROG === 'plan' && !none && !app.classList.contains('shut'); PANEL.view = PANEL.open && see;
+  if (!PANEL.open) { $('pShadow').checked = $('sShadow').checked; $('pGrid').checked = $('sGrid').checked; }
+  $('pShadowRow').hidden = none || (see && lineLook()); $('pGridRow').hidden = none || (see && !!M && segVal('view') === 'section' && faceOn());
+  const now = [PANEL.view, shadowsOut(), gridOut(), $('sShadow').checked, $('sGrid').checked].join();
+  if (now === looked || !M) return; looked = now; shadows(); if (parts.frame) parts.frame.visible = gridSeen(); requestRender();
+}
+onSync(drawLook);
+new MutationObserver(syncSoon).observe(app, { attributes: true, attributeFilter: ['class'] });
+['pShadow', 'pGrid'].forEach(id => $(id).addEventListener('change', drawLook));
+[['sShadow', 'pShadow'], ['sGrid', 'pGrid']].forEach(([s, p]) => $(s).addEventListener('change', () => { $(p).checked = $(s).checked; drawLook(); }));
 $('pNames').addEventListener('change', () => { if ($('pWhat').value !== 'view') return previewSoon(); $('sLabels').checked = $('pNames').checked; $('sLabels').dispatchEvent(new Event('change', { bubbles: true })); });
 $('isoTurn').addEventListener('click', () => { press('view', 'iso'); syncSoon(); });
 $('dlInfo').addEventListener('click', info); $('dlSum').addEventListener('click', e => { if (e.target.closest('[data-do=info]')) info(); });

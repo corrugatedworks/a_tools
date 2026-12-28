@@ -5,7 +5,7 @@ import { $, M, segVal } from './site.js';
 import { contours, CUT, cutPolys } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { castBy, leafAttrs, planDefs, planTree, sheetSty, sideDefs, sideTreeAt } from './drawing.js';
-import { buildingTris, camera, controls, DIR8, levelsOf, shownMarks, sun, VX } from './view.js';
+import { buildingTris, camera, controls, DIR8, gridOut, levelsOf, shadowsOut, shownMarks, sun, VX } from './view.js';
 import { layoutNames, NAME, NAME_COLOR, named, spotOf } from './labels.js';
 import { thinTrees } from './print3d.js';
 import { MINE_COLOR } from './mine.js';
@@ -71,7 +71,7 @@ export function viewSvg() {
   if ($('sFlow').checked) put('Flow lines', 'fill="none" stroke="#5f8fb5" stroke-linecap="round"', M.A.streams.map(s => ({ open: lines(s.pts), attrs: `stroke-width="${Math.max(0.15, Math.log10(s.area / 1e4 + 1) * 0.3).toFixed(2)}"` })).filter(x => x.open.length));
   const bs = $('sBuild').checked ? M.buildings : [], trees = $('sTrees').checked ? thinTrees(M.trees, 4000) : [];
   // Shadows on the ground: the outline of a building moved along the light by its height, and what lies between.
-  if ($('sShadow').checked && segVal('style') !== 'ink' && light[2] > 0.08) {
+  if (shadowsOut() && segVal('style') !== 'ink' && light[2] > 0.08) {
     const rr = bs.flatMap(b => castBy(b.outer, b.z1 - b.z0, light));
     const sh = rr.length ? seen(inside(ATLaser.asRegions(ATLaser.outlines(rr)))) : []; if (sh.length) put('Shadows', '', [{ rings: one(sh).flat(), attrs: 'fill="#3a3933" fill-opacity="0.2" fill-rule="evenodd"' }]);
   }
@@ -109,7 +109,7 @@ export function viewSvg() {
   const order = behindFirst(items);
   const stand = (id, w) => put(id, '', order.filter(o => w.includes(o.name)).flatMap(o => o.faces)); stand(trees.length && bs.length ? 'Buildings and trees' : trees.length ? 'Trees' : 'Buildings', 'bt');
   // Scale marks, as in the view; their points count for the size of the sheet.
-  const marks = $('sGrid').checked ? shownMarks() : { lines: [], texts: [] }, ticks = marks.lines.map(l => l.map(p => Q(...p))), nums = marks.texts.map(t => ({ ...t, q: Q(...t.p) }));
+  const marks = gridOut() ? shownMarks() : { lines: [], texts: [] }, ticks = marks.lines.map(l => l.map(p => Q(...p))), nums = marks.texts.map(t => ({ ...t, q: Q(...t.p) }));
   // ---------- The sheet: a round scale at which the drawing fits on an A3, north, the names and what is drawn ----------
   const B = box(all), W = B[2] - B[0], round = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 20000, 25000, 50000], ax = E.iso ? Math.sqrt(1.5) : 1, scale = round.find(s => W * 1000 * ax / s <= 390 && (B[3] - B[1]) * 1000 * ax / s <= 250) || 50000; k = 1000 * ax / scale;
   const pad = 12, x0 = B[0] * k - pad, y0 = -B[3] * k - pad, w = W * k + 2 * pad, h = (B[3] - B[1]) * k + 2 * pad + 16, esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), layer = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
