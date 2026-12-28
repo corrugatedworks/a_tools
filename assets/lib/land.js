@@ -26,10 +26,18 @@ const num = v => { const n = parseFloat(String(v || '').replace(',', '.')); retu
 
 // Two Overpass queries run side by side: buildings, and everything else. Smaller queries get through busy servers
 // more often, and one failing still leaves the other.
+// Antique theatres are tagged in many ways.
+const THEATRE = ['["historic"~"^(theatre|amphitheatre)$"]', '["archaeological_site"~"^(theatre|amphitheatre)$"]', '["ruins"~"^(theatre|odeon)$"]', '["theatre:type"="amphi"]'];
 // Walls, towers and bridges: also asked on their own when the main answer came from a stand-in without them.
+// With them the earthworks: banks, ditches and moats, the grounds of forts and old sites, and antique theatres.
 const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];
      node["man_made"="tower"]["tower:type"="defensive"];node["historic"="tower"];
-     node["tower:type"~"^(minaret|bell_tower|campanile)$"];node["historic"~"^(monument|memorial)$"];)->.f; .f out geom;`;
+     node["tower:type"~"^(minaret|bell_tower|campanile)$"];node["historic"~"^(monument|memorial)$"];
+     way["man_made"="embankment"];way["barrier"="ditch"];relation["barrier"="ditch"]["type"="multipolygon"];
+     way["water"="moat"];relation["water"="moat"]["type"="multipolygon"];
+     way["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"];relation["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"]["type"="multipolygon"];
+     way["military"="fort"];relation["military"="fort"]["type"="multipolygon"];
+     ${THEATRE.map(f => `way${f};relation${f}["type"="multipolygon"];`).join('')})->.f; .f out geom;`;
 const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} way["highway"]["bridge"~"^(yes|viaduct|aqueduct)$"]; out geom;`;
 function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
@@ -55,6 +63,8 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
   if (part === 'rest') return head + rest;
   return head + (buildings ? B : '') + rest;
 }
+// An element that more than one query asks for (a museum in a castle, a moat that is a lake) is taken once.
+const once = els => { const seen = new Set(); return els.filter(e => !e.id || (!seen.has(e.type + e.id) && seen.add(e.type + e.id))); };
 // → { elements, osm3s, failed: ['buildings' | 'rest'] }; throws only when every part failed.
 // opts.standInAfter (ms): use a stand-in for a part when OpenStreetMap has not answered by then and keep asking; the
 // answer then has `late(cb)`: cb({ elements, osm3s, failed, fallback, from }, answered) is called once when OpenStreetMap
@@ -72,7 +82,7 @@ async function load(o, half, opts = {}) {
     const got = pending.filter(p => answers[p]);
     if (!got.length) return cb(null, []);
     const els = parts.flatMap(p => answers[p] ? answers[p].elements || [] : standEls[p] || []).concat(got.includes('rest') ? [] : fortEls);
-    cb({ elements: els, osm3s: (answers[got[0]] || {}).osm3s, failed: [], fallback: got.length < pending.length ? out.fallback : undefined }, got);
+    cb({ elements: once(els), osm3s: (answers[got[0]] || {}).osm3s, failed: [], fallback: got.length < pending.length ? out.fallback : undefined }, got);
   };
   const res = await Promise.allSettled(parts.map(part => ATools.overpass(query(bb, { part }), 60000, early ? { standInAfter: opts.standInAfter, onOsm: j => settle(part, j), onGiveUp: () => settle(part, false) } : {})));
   const ok = res.filter(r => r.status === 'fulfilled').map(r => r.value);
@@ -85,6 +95,7 @@ async function load(o, half, opts = {}) {
     try { const f = await ATools.overpass(FORTS_Q(bb), 30000, { direct: true }); const seen = new Set(out.elements.map(e => e.type + e.id)); (f.elements || []).forEach(e => { if (!seen.has(e.type + e.id)) { out.elements.push(e); fortEls.push(e); } }); out.forts = 'osm'; }
     catch (e) { out.forts = 'missing'; }
   }
+  out.elements = once(out.elements);
   if (early) {
     parts.forEach((p, i) => { if (res[i].status === 'fulfilled') standEls[p] = res[i].value.elements || []; });
     pending = parts.filter((p, i) => res[i].status === 'fulfilled' && res[i].value.fallback);
@@ -153,12 +164,36 @@ function coverClass(t) {
   return null;
 }
 
+// The earthworks of forts and old sites, for ATTerrain.earthworks: banks (lines whose right side is the low one), ditches
+// and moats (areas), the grounds they lie in, antique theatres, and the edges of all banks and ditches (see revetted).
+const ANTIQUE = t => (/^(theatre|amphitheatre)$/.test(t.historic || '') || /^(theatre|amphitheatre)$/.test(t.archaeological_site || '') || /^(theatre|odeon)$/.test(t.ruins || '') ? 1 : t['theatre:type'] === 'amphi' ? (t.historic || (t.ruins && t.ruins !== 'no') || t['historic:civilization'] ? 1 : 2) : 0);
+function earthOf(el, t, P, near, out) {
+  const bank = t.man_made === 'embankment', wet = t.water === 'moat', dug = wet || t.barrier === 'ditch';
+  if (bank || dug) {
+    const lines = (el.type === 'way' ? [el] : el.members || []).filter(m => m.geometry).map(m => m.geometry.map(P)).filter(near);
+    out.edges.push(...lines); if (bank && el.type === 'way') out.scarps.push(...lines);
+    const g = el.geometry, closed = el.type !== 'way' || (g && g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon);
+    if (dug && closed) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.ditches.push({ ...pg, depth: wet ? 2 : 4 }); });
+  }
+  if (/^(fort|fortress|castle|citadel|archaeological_site)$/.test(t.historic || '') || t.military === 'fort') polygons(el, P).forEach(pg => out.sites.push({ outer: pg.outer, old: t.historic === 'archaeological_site' }));
+  const th = ANTIQUE(t); if (th) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.theatres.push({ outer: pg.outer, key: el.type + el.id, sure: th === 1 }); });
+}
+// Are the city walls of a place the facing of earth ramparts (a star fort), so that no wall with merlons and towers stands on
+// them? So when most of their lines run along banks, ditches or moats, and the ground (finer than 10 m) shows the ramparts.
+function revetted(walls, edges, res) {
+  if (!walls.length || !edges.length || !(res < 10)) return false;
+  const R = 30, segs = edges.flatMap(l => l.slice(1).map((b, i) => [l[i], b]));
+  const by = p => segs.some(([a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1e-9))); return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy) < R; });
+  return walls.filter(w => { const d = ATTerrain.densify(w.pts, 6); return d.filter(by).length > d.length / 2; }).length > walls.length / 2;
+}
+
 // Overpass JSON → layers. half: half-size of the square (to keep only what touches it).
 function parse(j, o, half) {
-  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], towers: [], spires: [], monuments: [], metro: [] };
+  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], towers: [], spires: [], monuments: [], metro: [], earth: { scarps: [], ditches: [], sites: [], theatres: [], edges: [] } };
   const near = pts => pts.some(([x, y]) => Math.abs(x) <= half + 50 && Math.abs(y) <= half + 50);
   j.elements.forEach(el => {
     const t = el.tags || {};
+    if (el.type !== 'node') earthOf(el, t, P, near, out.earth);
     if (t.building || t['building:part']) return;   // buildings and their parts go through ATFabric.masses
     // Castle and city walls (a castle whose outline is tagged as a wall stays a wall), and defensive towers.
     const wk = el.type === 'way' && el.geometry ? wallKind(t) : null;
@@ -517,5 +552,5 @@ function bridgeSolids(roads, ground, rails = []) {
   return out;
 }
 
-window.ATLand = { coverOf, wallSolids, spireSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { revetted, coverOf, wallSolids, spireSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

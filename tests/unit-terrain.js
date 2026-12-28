@@ -98,6 +98,21 @@ ok(bed.every((z, i) => !i || z <= bed[i - 1] + 0.05), 'stream bed never rises do
   ok(wall === 0 && seaOk && far && step < 1.5 && slope < 1e-4 && E9.eased > 0,
     `sudden jumps: the coast wall becomes a bank (${wall} nodes left at the top next to the sea), the sea at 0 m, ground 15 m inland unchanged; a 3 m step eased to at most ${step.toFixed(2)} m between neighbours, the plain slope unchanged`);
 }
+// Earthworks of forts and old sites: a bank and a ditch the ground does not show, only inside the grounds of the site.
+{
+  const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], sites = [{ outer: box(-90, -90, 180, 180), old: false }];
+  const T = cone(201, 2, (x, y) => 100 + 0.01 * x), line = [[-60, 0], [60, 0]], road = [[-150, 120], [150, 120]], ditch = { outer: box(-40, 40, 80, 20), holes: [], depth: 4 }, pond = { outer: box(-40, -160, 60, 40), holes: [], depth: 2 };
+  const W = TR.earthworks(T, { scarps: [line, road], ditches: [ditch, pond], sites }), G = { ...T, z: Float32Array.from(T.z) }; W.apply(G); const d = (x, y) => TR.at(G, x, y) - TR.at(T, x, y);
+  ok(W.scarps === 1 && W.ditches === 1 && near(d(0, 4), 1.5, 0.01) && near(d(0, -4), -1.5, 0.01) && near(d(0, 16), 0, 1e-4) && Math.abs(d(-60, 4)) < 0.2 && near(d(0, 50), -4, 0.01) && !d(0, 120) && !d(-10, -140),
+    'earthworks: a bank rises on its left and falls on its right, fading out at its ends; a ditch goes down 4 m; a road bank and a pond outside the site stay');
+  const S = cone(201, 2, (x, y) => (y > 0 ? 103 : 100)), V = TR.earthworks(S, { scarps: [line, [[-60, 30], [60, 30]]], sites }), H = { ...S, z: Float32Array.from(S.z) }; V.apply(H);
+  ok(V.scarps === 0 && H.z.every((z, k) => z === S.z[k]), 'where half of the banks show in the ground, none is shaped');
+  // A theatre open downhill on 30 m data becomes a half bowl; open uphill, round, or on fine data it stays.
+  const half = (r, up) => [...Array(19)].map((_, i) => [r * Math.cos(i * Math.PI / 18), (up ? 1 : -1) * r * Math.sin(i * Math.PI / 18)]), ring = [...Array(24)].map((_, i) => [50 * Math.cos(i * Math.PI / 12), 50 * Math.sin(i * Math.PI / 12)]);
+  const hill = { ...cone(201, 2, (x, y) => 100 + 0.3 * y), res: 30 }, th = (outer, G = hill, sure = true) => TR.earthworks(G, { theatres: [{ outer, key: 'way1', sure }] }), B = th(half(50, true)), K = { ...hill, z: Float32Array.from(hill.z) }; B.apply(K);
+  ok(B.theatres[0] === 'way1' && near(TR.at(K, 0, 12), TR.at(K, 0, 18), 0.01) && TR.at(K, 0, 45) - TR.at(K, 0, 15) > 8 && near(TR.at(K, 35, 30), TR.at(K, -35, 30), 0.3) && TR.at(K, 0, 70) === TR.at(hill, 0, 70), 'an antique theatre on a slope becomes a half bowl around a flat orchestra, the ground outside it stays');
+  ok([th(half(50, false)), th(ring), th(half(50, true), { ...hill, res: 1 }), th(half(50, true), hill, false)].every(r => !r.theatres.length), 'not one that is open uphill, round, in fine data, or a modern stage without a historic tag');
+}
 // Capped easing on a coarse grid: a 100 m cliff above the sea on a 6.25 m grid moves no node more than half a step.
 {
   const n = 41, st = 6.25, T = cone(n, st, x => x > 0 ? 100 : 0), sea = new Uint8Array(n * n);

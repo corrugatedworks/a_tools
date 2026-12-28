@@ -1,9 +1,9 @@
-// Browser checks: Site Model, own builds: heights by hand, tree heights, the Netherlands, trees off sports grounds. The list of parts is in browser.js.
-const { EARCUT, F, fs, json, kx0, lat0, LEAF, lng0, ok, page, path } = require('./browser-shared.js');
+// Browser checks: Site Model, own builds: heights by hand, tree heights, the Netherlands, trees off sports grounds,
+// banks of an old fort. The list of parts is in browser.js.
+const { EARCUT, F, fs, json, kx0, lat0, LEAF, LL, lng0, ok, page, path, place } = require('./browser-shared.js');
 
 module.exports = async browser => {
   // 6b. Site Model: building heights by hand. A click selects a building; 30 m typed, another dragged by its arrow;
-  //     (the mock answers every Overpass part with all of it, so each outline comes twice: the same id, both edited)
   //     the heights reach the GeoJSON, an OBJ, the plan SVG, the report, a saved project opened again and a shared link
   //     opened fresh; undo and reset all; a new site clears the edits.
   {
@@ -294,5 +294,17 @@ module.exports = async browser => {
     ok(r.classes === 'wood,sport,sport,sport,park' && r.at === [sport, sport, sport, park, wood, wood].join() && r.onSport === 0 && r.wood > 2000 && r.park > 0 && r.track > 0,
       `Trees: none on a stadium, its pitch and a golf green inside a forest; the forest and a park in it keep theirs; an open track line is not an area (${JSON.stringify(r)})`);
     await p.context().close();
+  }
+
+  // Banks of an old fort that the elevation data does not show: they are in the model and the section, the slope map keeps
+  // the measured ground, and the report says that the shape is estimated.
+  {
+    const { ctx, errs, open, built } = await place(browser), osm = F.osm(), g = pts => pts.map(LL);
+    osm.elements.push({ type: 'way', id: 9901, tags: { historic: 'fort' }, geometry: g([[-200, -200], [200, -200], [200, 200], [-200, 200], [-200, -200]]) }, { type: 'way', id: 9902, tags: { man_made: 'embankment' }, geometry: g([[-150, 20], [150, 20]]) });
+    await ctx.route(/overpass|interpreter/, r => json(r, osm)); const p = await open();
+    await p.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.querySelector('#detail [data-v="201"]').click(); TM.build(); }); await p.waitForTimeout(200); await built(p);
+    const r = await p.evaluate(() => { const M = TM.M, most = G => { let d = 0; for (let i = 0; i < G.z.length; i++) d = Math.max(d, Math.abs(G.z[i] - M.T0.z[i])); return d; }, row = [...document.querySelectorAll('#dq .dq-row')].find(e => /Shaped ground/.test(e.textContent)); return { works: M.works, model: most(M.T) > 1, drawn: most(M.Tx) > 1, row: row ? row.textContent : '', note: TM.exportScene().note }; });
+    ok(r.works.scarps === 1 && r.model && r.drawn && /Estimate/.test(r.row) && /keep the measured ground/.test(r.row) && /shaped from the map/.test(r.note) && !errs.length, `Site Model, an old fort: its bank is shaped into the ground, the report says it is estimated ("${r.row}") ${errs.slice(0, 2).join(' ')}`);
+    await ctx.close();
   }
 };

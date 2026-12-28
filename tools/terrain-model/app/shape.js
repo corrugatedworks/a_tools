@@ -13,7 +13,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
 
   // Layers from OSM.
   tell('shape', 'run'); setCut(area, half); await tick();
-  const lay = j ? ATLand.parse(j, o, half) : { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], sea: [], metro: [] };
+  const lay = j ? ATLand.parse(j, o, half) : { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], sea: [], metro: [] }, earth = lay.earth || {}; delete lay.earth;
   if (j && !lay.sea.length && j.sea.length) { const Lc = ATUtm.local(o), P = r => r.map(([lng, lat]) => Lc.xy(lat, lng)); lay.sea = j.sea.map(pg => ({ outer: P(pg.outer), holes: pg.holes.map(P) })); }
   if (!want.r) { lay.roads = []; lay.rails = []; }
   if (!want.w) { lay.water = []; lay.waterways = []; lay.sea = []; }
@@ -30,6 +30,12 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   // slopes and the sea keep their heights; the analysis keeps the natural ground (Tn).
   const ease = easeGround(Tn, seaMask, lay.sea), T = ATTerrain.stats({ ...Tn, z: ease.z });
   const shaped = ease.n ? [`${ease.n.toLocaleString('en-US')} nodes of sudden jumps eased`] : [];
+  // Walls that only face the ramparts of a star fort are in the ground, not on it; the ground shows its banks too.
+  const faced = !!(lay.walls && ATLand.revetted(lay.walls, earth.edges, T0.res)); if (faced) { lay.walls = []; earth.scarps = []; earth.ditches = []; }
+  // The banks and ditches of forts and old sites, and the antique theatres on a slope, where the measured ground does not
+  // show them; on both shaped grids (T and Tx), after the easing, which would wear them down.
+  const works = ATTerrain.earthworks(Tn, earth), flat = new Set(works.theatres); works.apply(T);
+  if (works.scarps + works.ditches) shaped.push(`${works.scarps} banks and ${works.ditches} ditches`); if (flat.size) shaped.push(`${flat.size} antique theatre${flat.size > 1 ? 's' : ''}`);
   const benchRoads = lay.roads.filter(r => r.car && !r.bridge && !r.tunnel && !r.area).map(r => ({ pts: r.pts, width: r.width })), beds = lay.waterways.filter(w => !w.tunnel);
   if (set.bench && lay.roads.length) { ATTerrain.benches(T, benchRoads); shaped.push('road benches'); }
   if (set.beds && lay.waterways.length) { ATTerrain.channels(T, beds); shaped.push('stream beds'); }
@@ -39,7 +45,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   flatSea();
   // Ruins that are only a line on the ground: judged on the measured ground, before the pads flatten it.
   let traces = [];
-  const massOpts = () => (traces = [], { shown: (r, holes) => ATTerrain.remains(Tn, r, holes), trace: r => traces.push(r), defH: set.defH, floorH: set.floorH, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
+  const massOpts = () => (traces = [], { flat, shown: (r, holes) => ATTerrain.remains(Tn, r, holes), trace: r => traces.push(r), defH: set.defH, floorH: set.floorH, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
   // Buildings cut to the square, or to the area drawn on the map, so the model has a clean edge.
   const cut = bs => cutPolys(bs.flatMap(b => clipToSquare(b, half))).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
     .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > (b.wall ? 0.3 : 2));
@@ -66,6 +72,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   let Tx = T;
   if (ease.n) {
     Tx = ATTerrain.stats({ ...Tn, z: Float32Array.from(Tn.z) });
+    works.apply(Tx);
     if (set.bench && lay.roads.length) ATTerrain.benches(Tx, benchRoads);
     if (set.beds && lay.waterways.length) ATTerrain.channels(Tx, beds);
     flatSea(Tx);
@@ -112,7 +119,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
     if (lc) { lc.count = lc.count.map(() => 0); for (let q = 0; q < mask.length; q++) if (mask[q]) lc.count[lc.cls[q]]++; lc.total = many(0, mask); }
   }
   const groups = groupBuildings(buildings);   // the pieces of one building as one object, from here on
-  return { T, Tx, Tn, seaMask, eased: ease.n, A, rep, lay, buildings, groups, trees, cover: { size: cover.size, half: cover.half, cls: cover.cls }, outlineCover, lc, landmarks, chmNote, lod2, roofN,
+  return { T, Tx, Tn, seaMask, eased: ease.n, works: { scarps: works.scarps, ditches: works.ditches, theatres: works.theatres.length, faced }, A, rep, lay, buildings, groups, trees, cover: { size: cover.size, half: cover.half, cls: cover.cls }, outlineCover, lc, landmarks, chmNote, lod2, roofN,
     bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places, osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, mapped: !!j };
 }
 

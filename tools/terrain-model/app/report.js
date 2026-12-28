@@ -183,7 +183,11 @@ export function dataQuality() {
   const rows = [], lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate', say = (...x) => x.filter(Boolean).join(' ');
   const T = M.T, lid = /lidar/.test(T.src);
   rows.push(['Ground', lid ? 'measured' : T.ground === 'bare' ? 'derived' : 'measured', say(`The heights come from ${T.src}.`, lid ? '' : T.ground === 'bare' ? 'The roofs and the trees were removed by calculation.' : 'In towns and woods, roofs and trees push the ground up a little.',
-    M.eased ? `In some places the measured ground jumps suddenly. These jumps are smoothed at ${(100 * M.eased / M.T.z.length).toFixed(1)} % of the points in the model, the 3D files, the 3D print and the laser files. The maps, the drawings and the GIS files keep the measured heights.` : '')]);
+    M.eased ? `In some places the measured ground jumps suddenly. These jumps are smoothed at ${(100 * M.eased / M.T.z.length).toFixed(1)} % of the points in the model, the 3D files, the 3D print and the laser files. The maps, the drawings and the GIS files keep the measured heights.` : '',
+    M.works && M.works.faced ? 'The city walls here hold up banks of earth, which the ground already shows, so no walls are drawn on them.' : '')]);
+  const W = M.works || {}, dug = W.scarps + W.ditches > 0;
+  if (dug || W.theatres) rows.push(['Shaped ground', 'estimate', say(dug ? 'The measured ground does not show the banks and ditches of the old site here. They are shaped from their lines on the map, with a usual height and depth.' : '',
+    W.theatres ? `${W.theatres === 1 ? 'An antique theatre on a slope is' : fmt(W.theatres) + ' antique theatres on a slope are'} shaped into the ground from the outline on the map.` : '', 'The model, its files and the drawings have this estimated shape. The slope, water and flood maps keep the measured ground.')]);
   rows.push(['Map data', M.mapSrc === 'OpenStreetMap' ? 'measured' : M.mapSrc === 'none' ? 'none' : 'partial', M.mapSrc === 'none' ? 'No map answered, so there are no roads, water, green areas or buildings.' : `Roads, water, green areas and buildings come from ${M.mapSrc || 'OpenStreetMap'}.`]);
   const b = realB(), n = b.length;
   if (n) {
