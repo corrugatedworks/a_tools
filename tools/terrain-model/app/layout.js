@@ -4,8 +4,8 @@ import { areaText, CUT, decode, encode, spans, tooBig } from './area.js';
 import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
-import { MAPS, paint } from './paint.js';
-import { buildScene, camera, controls, DIR0, dirty, dayText, dress, fit, go, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
+import { lineLook, MAPS, paint } from './paint.js';
+import { PANEL, buildScene, camera, controls, DIR0, dirty, dayText, dress, faceOn, fit, go, gridOut, gridSeen, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, shadows, shadowsOut, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
@@ -98,6 +98,7 @@ export function notes() {
   const ai = on && (sat ? src === 'satlas' : under && M.satlas && M.satlas.rgb);
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
   $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = (k === 'change' || k === 'burn' ? MAPS[k].title : GL_ROWS[k || (sat ? 'img:' + src : '')].name) + (k === 'slope' ? ', per cent' : '');
+  if (img && src === 'mosaic' && M.cloudless && M.cloudless.rgb) $('legTitle').textContent = M.cloudless.old ? 'Satellite 2016' : `Satellite, ${M.cloudless.months}`;
   $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
   const c = [], chip = (t, a, n) => c.push(`<div class="chip"><span>${t}</span><button type="button" class="cx" data-do="${a}" data-name="${n}" aria-label="${n}">${ic('x')}</button></div>`);
   if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
@@ -167,6 +168,23 @@ onSync(() => {
   if (see) { if (planNames == null) planNames = n.checked; n.checked = $('sLabels').checked; } else if (planNames != null) { n.checked = planNames; planNames = null; }
   n.disabled = no; $('pNamesRow').classList.toggle('off', no);
 });
+// The switches for shadows and scale marks on the drawings: the plan and This view have them, a section and the sun drawing
+// do not. While they are not on show (another page, another drawing, the panel closed) they follow Look and Sun, so they
+// start from there each time, and the screen goes back to it. A row is left out where it changes nothing: Linework has no
+// shadows in the view (the plan draws them), and a section seen straight on has no marks.
+let looked = '';
+function drawLook() {
+  const what = $('pWhat').value, see = what === 'view', none = what === 'section' || what === 'sun';
+  PANEL.open = !!M && JOB === 'export' && PROG === 'plan' && !none && !app.classList.contains('shut'); PANEL.view = PANEL.open && see;
+  if (!PANEL.open) { $('pShadow').checked = $('sShadow').checked; $('pGrid').checked = $('sGrid').checked; }
+  $('pShadowRow').hidden = none || (see && lineLook()); $('pGridRow').hidden = none || (see && !!M && segVal('view') === 'section' && faceOn());
+  const now = [PANEL.view, shadowsOut(), gridOut(), $('sShadow').checked, $('sGrid').checked].join();
+  if (now === looked || !M) return; looked = now; shadows(); if (parts.frame) parts.frame.visible = gridSeen(); requestRender();
+}
+onSync(drawLook);
+new MutationObserver(syncSoon).observe(app, { attributes: true, attributeFilter: ['class'] });
+['pShadow', 'pGrid'].forEach(id => $(id).addEventListener('change', drawLook));
+[['sShadow', 'pShadow'], ['sGrid', 'pGrid']].forEach(([s, p]) => $(s).addEventListener('change', () => { $(p).checked = $(s).checked; drawLook(); }));
 $('pNames').addEventListener('change', () => { if ($('pWhat').value !== 'view') return previewSoon(); $('sLabels').checked = $('pNames').checked; $('sLabels').dispatchEvent(new Event('change', { bubbles: true })); });
 $('isoTurn').addEventListener('click', () => { press('view', 'iso'); syncSoon(); });
 $('dlInfo').addEventListener('click', info); $('dlSum').addEventListener('click', e => { if (e.target.closest('[data-do=info]')) info(); });
@@ -181,12 +199,12 @@ const GL = [
   ['veg', 'Vegetation', [['ndvi', 'Vegetation', 'How green the ground is, from satellite.'], ['lc', 'Land cover', 'Nine kinds of ground, such as trees and fields.'], ['leaf', 'Evergreen and deciduous', 'Which trees stay green in winter.'], ['chm', 'Tree height', 'Height of the tree crowns, from satellite.'], ['ndmi', 'Moisture', 'Water in leaves and soil.'], ['ndwi', 'Water index', 'Open water and wet ground.'], ['ndbi', 'Built-up', 'Roofs, paving and bare rock.'], ['wc', 'ESA WorldCover', 'Land cover of 2021, to compare.']]],
   ['change', 'Change', [['change', 'Change between two years', 'New buildings, cleared or demolished ground, works, and plants that were lost or gained.'], ['burn', 'Fires', 'The fires on record since 2016, and how badly each one burnt.']]],
   ['sun', 'Sun & wind', [['sunh', 'Sun hours', 'Hours of direct sun on the ground.'], ['irr', 'Irradiation', 'Energy of the sun with a clear sky.'], ['wind', 'Wind exposure', 'Sheltered and open ground.']]],
-  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'Picture of 2023, sharpened by AI. Small details are guesses.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:eox', 'Satellite 2016', 'A picture without clouds, from 2016.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
+  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'Picture of 2023, sharpened by AI. Small details are guesses.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:mosaic', 'Satellite without clouds', 'A picture of 10 m, joined from the clear days of three months.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
 ];
 export const GL_ROWS = Object.fromEntries(GL.flatMap(([cat, , rows]) => rows.map(([k, name, desc]) => [k, { cat, name, desc }])));
 // What kind of data each map is: measured (read from a survey or an image), derived (computed from measured data),
 // estimate (a rule, a model or a projection), or none for this site. The pill sits at the right of the row.
-const GL_KIND = { elev: 'measured', 'img:s2': 'measured', 'img:eox': 'measured', 'img:oam': 'measured', ndvi: 'measured', ndmi: 'measured', ndwi: 'measured', ndbi: 'measured', hist: 'measured',
+const GL_KIND = { elev: 'measured', 'img:s2': 'measured', 'img:mosaic': 'measured', 'img:oam': 'measured', ndvi: 'measured', ndmi: 'measured', ndwi: 'measured', ndbi: 'measured', hist: 'measured',
   slope: 'derived', aspect: 'derived', tri: 'derived', tpi: 'derived', curv: 'derived', wet: 'derived', flood: 'derived', basins: 'derived', sunh: 'derived', irr: 'derived', chm: 'derived', wc: 'derived',
   'img:satlas': 'estimate', lc: 'estimate', leaf: 'estimate', change: 'estimate', burn: 'estimate', wind: 'estimate', slr: 'estimate' };
 const DQ_NAME = { measured: 'Measured', derived: 'Derived', estimate: 'Estimate', partial: 'Partial', none: 'No data' };
@@ -247,9 +265,9 @@ export function foldSums() {
 // On the closed parts of the export pages: what is set in them.
 onSync(() => {
   const on = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.options ? e.selectedOptions[0].textContent : e.value; }, put = (id, t) => { $(id + 'S').textContent = t; };
-  put('gWT', [$('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', ')); put('gLet', on('xFrame') ? 'on' : 'none');
-  put('gLT', `1:${on('lScale')}, ${on('lThick')} mm`);   put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLS', on('lRoad').toLowerCase()); put('gLW', on('lHatch') ? 'fine lines' : 'plain');
-  put('gLN', on('lNum') ? 'on' : 'none'); put('gLM', [on('lHollow') && 'hollow', on('lBase') && 'bottom plate'].filter(Boolean).join(', '));
+  put('gWT', [$('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', '));
+  put('gLT', `1:${on('lScale')}, ${on('lThick')} mm`);   put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLS', on('lRoad').toLowerCase()); put('gLW', $('lHatchBox').hidden ? '' : on('lHatch') ? 'fine lines' : 'plain');
+  put('gLM', [on('lHollow') && 'hollow', on('lBase') && 'bottom plate'].filter(Boolean).join(', '));
 });
 onSync(foldSums); glDraw(); foldSums();
 // Roofs: three choices for two switches.

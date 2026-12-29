@@ -6,7 +6,7 @@ import { busyWhile, dlg, msg, result, syncSoon } from './frame.js';
 import { viewPx } from './export.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { demCredit, GRID_KINDS, gridMap, isDark, lcRamp, lineLook, mapColor, sty, STYLE } from './paint.js';
-import { buildingTris, heavy, sun, sunTz, VX } from './view.js';
+import { buildingTris, gridOut, heavy, shadowsOut, sun, sunTz, VX } from './view.js';
 import { layoutNames, NAME, named, spotOf } from './labels.js';
 import { fmtH } from './inspect.js';
 import { seasonText } from './report.js';
@@ -67,6 +67,7 @@ $('pPaper').addEventListener('change', () => { mine('p'); scaleOptions(); });
 $('pOrient').addEventListener('change', () => { mine('o'); scaleOptions(); });
 ['secN', 'secPlan', 'secLine', 'secDeep', 'secDims'].forEach(id => $(id).addEventListener('change', () => { auto.pScale = +$('pScale').value; scaleOptions(); }));
 $('pFile').addEventListener('change', () => planNote());
+['sShadow', 'sGrid', 'pShadow', 'pGrid'].forEach(id => $(id).addEventListener('change', previewSoon));
 // The size of This view is that of the view on the screen.
 new ResizeObserver(() => { if (M && $('pWhat').value === 'view') planNote(); }).observe($('stage'));
 ['sunOn', 'mine'].forEach(id => $(id).addEventListener('change', () => { if (sunning()) planNote(); }));
@@ -218,7 +219,7 @@ export function planSvg() {
   if ($('sMetro').checked && L.metro) s += layerG('Metro (underground)', L.metro.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#b4552d" stroke-width="0.35" stroke-dasharray="3 1.5"/>`).join(''));
   if (L.ruins && L.ruins.length) s += layerG('Ruins', L.ruins.map(r => `<path d="${d(r.pts)}" fill="none" stroke="#6b5f4e" stroke-width="0.13"/>`).join(''));
   if ($('sFlow').checked) s += layerG('Flow lines', M.A.streams.map(f => `<path d="${d(f.pts)}" fill="none" stroke="#5f8fb5" stroke-width="${Math.max(0.15, Math.log10(f.area / 1e4 + 1) * 0.35).toFixed(2)}" stroke-linecap="round"/>`).join(''));
-  const light = lightNow(), dim = $('sShadow').checked;
+  const light = lightNow(), dim = shadowsOut();
   if (dim) s += layerG('Shadows', part.shadows(light), SHADE);
   s += layerG('Trees', part.trees(), leafAttrs(st));
   s += layerG('Buildings', part.buildings(), roofAttrs(st, mm));
@@ -242,7 +243,7 @@ export function planSvg() {
   s += '</g>\n';
   // Frame, ticks every grid step with local metres.
   const gs = [50, 100, 200, 250, 500, 1000].find(v => MS() / v <= 10), tk = [];
-  for (let v = 0; v <= MS() + 1e-6; v += gs) {
+  for (let v = 0; gridOut() && v <= MS() + 1e-6; v += gs) {
     const p = ox + v * mm, q = oy + side - v * mm;
     tk.push(`<path d="M${p.toFixed(2)},${oy + side} v2 M${p.toFixed(2)},${oy} v-2 M${ox},${q.toFixed(2)} h-2 M${ox + side},${q.toFixed(2)} h2"/>`);
     tk.push(`<text x="${p.toFixed(2)}" y="${oy + side + 5}" text-anchor="middle" stroke="none">${v}</text>`);
@@ -272,7 +273,7 @@ function titleBlock(pw, ph, scale, ci, st) {
   const src = sourceText();
   const f = ATSheet.frame({ w: pw, h: ph, kicker: 'Site Model · site plan', title: M.site.name || 'Site', subtitle: `${M.area ? modelText() : (MS() >= 1000 ? MS() / 1000 + ' km' : MS() + ' m') + ' square'}. Contours every ${ci} m, every fifth labelled (m above sea level).`,
     site: M.site.name || 'Site', coords: ATSheet.coords(M.site.lat, M.site.lng), scale, scaleBar: { scale }, legend: lg, legendW: 80, legendH: lh, paper: '#ffffff',
-    notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, 'Ticks on the frame: local metres from the south-west corner.'],
+    notes: [`UTM ${z.zone}${z.south ? 'S' : 'N'} ${Math.round(z.e)} E ${Math.round(z.n)} N at the centre.`, `Extent ${sw.lat.toFixed(5)}–${ne.lat.toFixed(5)} N, ${sw.lng.toFixed(5)}–${ne.lng.toFixed(5)} E.`, ...(gridOut() ? ['Ticks on the frame: local metres from the south-west corner.'] : [])],
     sources: src + '. Made with a_tools.' });
   return f.svg.replace(/^<svg[^>]*>/, '');
 }

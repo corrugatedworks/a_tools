@@ -50,7 +50,7 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 .site-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
 
 /* ---------- Tool layout: panel + canvas ---------- */
-.tool { display: grid; grid-template-columns: var(--panel-w, 360px) 1fr; height: calc(100vh - 52px); position: relative; }
+.tool { display: grid; grid-template-columns: var(--panel-w, 360px) 1fr; height: calc(100vh - 52px - var(--at-note-h, 0px)); position: relative; }
 /* Drag the right edge of the panel to widen it (300 px up to half the window). */
 .panel-grip { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; cursor: col-resize; z-index: 900; touch-action: none; }
 .panel-grip::after { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background .15s; }
@@ -169,7 +169,7 @@ ul.notes li::before { content: attr(data-i); display: grid; place-items: center;
 }
 
 /* ---------- Site picker at full size ---------- */
-.map-full { position: fixed !important; top: 52px; left: var(--panel-w, 360px); right: 0; bottom: 0; height: auto !important; z-index: 950; border-radius: 0 !important; margin: 0 !important; }
+.map-full { position: fixed !important; top: 52px; left: var(--panel-w, 360px); right: 0; bottom: var(--at-note-h, 0px); height: auto !important; z-index: 950; border-radius: 0 !important; margin: 0 !important; }
 .map-full-bar { position: fixed; z-index: 960; top: 66px; left: calc(var(--panel-w, 360px) + 50%); transform: translateX(calc(-50% - var(--panel-w, 360px) / 2)); display: flex; gap: 12px; align-items: center;
   background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 6px 6px 16px; box-shadow: 0 8px 24px rgba(0,0,0,.15); font-size: 13px; white-space: nowrap; }
 .map-full-bar[hidden] { display: none; }
@@ -212,7 +212,7 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 @media (max-width: 520px) { .site-pill { max-width: 34vw; } .fb-open { padding: 0 10px; } }
 
 /* Toast: a short message at the bottom of the window */
-.at-toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); max-width: min(560px, calc(100% - 32px)); background: var(--ink); color: var(--on-ink);
+.at-toast { position: fixed; left: 50%; bottom: calc(22px + var(--at-note-h, 0px)); transform: translate(-50%, 20px); max-width: min(560px, calc(100% - 32px)); background: var(--ink); color: var(--on-ink);
   font-size: 13px; line-height: 1.45; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 2000; }   /* above the panel of a phone (1001), below the waiting window */
 .at-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
@@ -345,7 +345,7 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 @media (max-width: 820px) { .panel-fold { display: none; } }
 @media (max-width: 820px) {
   .panel.staged, .panel.staged > .panel-body { overflow: visible; }
-  .action-bar { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -6px 18px rgba(0,0,0,.06); }
+  .action-bar { position: sticky; bottom: var(--at-note-h, 0px); z-index: 5; box-shadow: 0 -6px 18px rgba(0,0,0,.06); }
   .panel .leaflet-container { isolation: isolate; }   /* the layers of the map (400 to 1000) stay under the action bar */
 }
 @media print { .action-bar { display: none; } .panel.staged > .panel-body { overflow: visible; } }
@@ -439,3 +439,16 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
   .tool .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
 }
 @media (max-width: 520px) { .topbar { gap: 6px; padding: 0 12px; } .topbar .crumb { white-space: normal; line-height: 1.2; min-width: 0; } .link-btn { padding: 0 6px; } .topbar .fb-open { padding: 0 6px; } }
+
+/* "Automatically built from open data": the line on the screen, and the note of the first visit (assets/atools.js). */
+body { padding-bottom: var(--at-note-h, 0px); }
+p.at-auto { margin: 8px 0 0; text-align: center; font-size: 11px; line-height: 1.35; color: var(--muted); }
+.panel .action-bar p.at-auto { margin: -4px 0 0; }
+.at-note { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2500; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)) 16px;
+  background: var(--surface); border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; }
+.at-note p { margin: 0; }
+.at-note button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.at-note .at-note-fb { padding: 0; font-weight: 600; text-decoration: underline; }
+.at-note .at-note-x { flex: none; width: 36px; height: 36px; font-size: 20px; line-height: 1; border-radius: 8px; }
+.at-note .at-note-x:hover { background: var(--surface-2); }
+@media print { .at-note, .at-auto { display: none !important; } body { padding-bottom: 0; } }

@@ -31,10 +31,16 @@
 //                            Precedents
 //   browser-site-clicks.js   after them for the same reason: Site Model, what a click means, slim towers, the ground
 //                            under bridges, the cut of a dome
+//   browser-note.js          last: the line and the first-visit note about automatically built data
 const { chromium, failed } = require('./browser-shared.js');
 
 (async () => {
   const browser = await chromium.launch();
+  // The note of the first visit is closed in every check, so that it does not change the room the pages have; its own
+  // check (browser-note.js) starts as at a first visit.
+  const fresh = browser.newContext.bind(browser);
+  browser.firstVisit = fresh;
+  browser.newContext = async o => { const c = await fresh(o); await c.addInitScript(() => { try { localStorage.setItem('atools.autoNote', '1'); } catch {} }); return c; };
   await require('./browser-tools.js')(browser);
   await require('./browser-place.js')(browser);
   await require('./browser-drawings.js')(browser);
@@ -55,6 +61,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-laser.js')(browser);
   await require('./browser-late.js')(browser);
   await require('./browser-site-clicks.js')(browser);
+  await require('./browser-note.js')(browser);
 
   await browser.close();
   console.log(failed() ? `\n${failed()} failed` : '\nall browser checks passed'); process.exit(failed() ? 1 : 0);

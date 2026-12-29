@@ -1,5 +1,6 @@
 // Unit checks: shapefile and ZIP, the source registry, the Content-Security-Policy of every page, OpenStreetMap and Wikidata against mocked servers. The list of parts is in unit.js.
 const { failed, ctx, fs, GIS, ok, path, root, U, vm } = require('./unit-shared.js');
+const { mosaicChecks } = require('./unit-mosaic.js');
 const { sunChecks } = require('./unit-terrain.js');
 const { laserChecks } = require('./unit-laser.js');
 const { bareChecks, coverChecks, ghslChecks, nationalChecks } = require('./unit-heights.js');
@@ -232,5 +233,5 @@ const wikidataChecks = (async () => {
   ok(urls.filter(u => /props=claims/.test(u)).length === 3, '120 Wikidata ids are read in three requests of at most 50');
 })();
   const { packChecks, rhinoChecks, writerChecks } = require('./unit-writers.js');   // here and not at the top: that part runs after this one
-  Promise.all([sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks, packChecks, rhinoChecks]).then(() => { console.log(failed() ? `\n${failed()} failed` : '\nall unit checks passed'); process.exit(failed() ? 1 : 0); });
+  Promise.all([mosaicChecks, sunChecks, laserChecks, ghslChecks, coverChecks, bareChecks, nationalChecks, writerChecks, osmChecks, wikidataChecks, packChecks, rhinoChecks]).then(() => { console.log(failed() ? `\n${failed()} failed` : '\nall unit checks passed'); process.exit(failed() ? 1 : 0); });
 });

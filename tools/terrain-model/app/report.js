@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, fewTrees, gapSwitch, LATE, osmWaiting, ownCredit, renderNote, SHORT } from './build.js';
-import { classOf, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
+import { classOf, cloudlessCredit, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
   styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
 import { burnNote, changeNote, ensureExtra, hect } from './change.js';
-import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
+import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, gridSeen, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH, section } from './inspect.js';
 import { busyWhile, dlg, painted } from './frame.js';
 import { isOwn, OWN, PARCEL } from './files.js';
@@ -41,7 +41,7 @@ $('sGap').addEventListener('change', renderNote);
 $('sBuild').addEventListener('change', () => { if (parts.buildings) { parts.buildings.visible = $('sBuild').checked; repaint(); } });
 $('sTrees').addEventListener('change', () => { if (parts.trees) { parts.trees.visible = $('sTrees').checked; requestRender(); } });
 $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels.visible = $('sLabels').checked; nameHouses(); requestRender(); } });
-$('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = $('sGrid').checked; requestRender(); } });
+$('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = gridSeen(); requestRender(); } });
 $('sShadow').addEventListener('change', () => { shadows(); requestRender(); });
 let vxT = null;
 $('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (!M) return; const go = () => { buildScene(); refit(); }; if (heavy()) busyWhile('Changing the heights', async () => { go(); await edged(); await painted(); }, { now: true }); else go(); }, heavy() ? 400 : 150); });
@@ -190,13 +190,23 @@ function aboutModel() {
   if (!M) return;
   const f = M.failed || [], n = realB().length, first = x => x.split(/(?<=\.)\s/)[0], waiting = osmWaiting();
   dlg(`<h2>About this model</h2><p class="soft">${escH(M.site.name || 'Chosen on the map')}, ${modelText()}. It has ${fmt(n)} ${n === 1 ? 'building' : 'buildings'} and ${fmt(M.trees.length)} ${M.trees.length === 1 ? 'tree' : 'trees'}.</p>
+    <p class="dq-warn" tabindex="-1" autofocus>This model is built automatically from open data. Buildings, heights and terrain can be missing or wrong. Check it against a survey or official records before relying on it for professional or academic work.</p>
+    <p class="dq-row">${heightCounts()}<button type="button" class="link" data-close data-do="feedback">Found an error? Send feedback</button></p>
     <h3>${f.length ? (f.length === 1 ? 'One source did not answer' : `${f.length} sources did not answer`) : waiting ? 'Still waiting for OpenStreetMap' : 'Every source answered'}</h3>
     ${f.map(k => `<p class="dq-row">${escH(failText(k))} <button type="button" class="quiet" data-close data-retry="${k}">Retry</button></p>`).join('')}${f.length > 1 ? `<button type="button" class="link" data-close data-retry="${f.join()}">Try all again</button>` : ''}
     ${f.length && waiting ? '<p class="dq-row">OpenStreetMap is still being asked.</p>' : ''}${LATE ? '<p class="dq-row">The data from OpenStreetMap has arrived since. <button type="button" class="quiet" data-close data-late="use">Use the OpenStreetMap data</button></p>' : ''}
-    <h3>How good is the data?</h3><div class="dq">${qualityRows().map(([t, k, x]) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${escH(first(x))}</span></p>`).join('')}</div>
+    <h3>How good is the data?</h3><div class="dq">${qualityRows().filter(([t]) => t !== 'Building heights').map(([t, k, x]) => `<p class="dq-row"><b>${t}</b>${dqPill(k)}<br><span class="soft">${escH(first(x))}</span></p>`).join('')}</div>
     <button type="button" class="btn qt wide" data-close data-do="report">Open the report</button><button type="button" class="btn qt wide" data-close>Close</button>`);
 }
 $('aboutModel').addEventListener('click', aboutModel);
+// How many buildings have a height from where, in numbers. A height from the number of floors on the map counts as map
+// data; one from satellite data or from the kind of building or landmark is an estimate.
+function heightCounts() {
+  const b = realB(), n = b.length; if (!n) return '';
+  const own = b.filter(x => isOwn(x) && x.known && !x.edited).length, ed = b.filter(x => x.edited).length, maps = b.filter(x => (x.known || x.est === '3dbag') && !isOwn(x) && !x.edited).length, wiki = b.filter(x => !x.known && !x.edited && x.est === 'wikidata').length, est = n - own - ed - maps - wiki;
+  const of = (k, from) => k ? `${fmt(k)} ${k === 1 ? 'has a height' : 'have a height'} ${from}. ` : '';
+  return `Building heights, out of ${fmt(n)}: ${fmt(maps)} from the map data${M.lod2 ? ' and 3DBAG' : ''} and ${fmt(est)} estimated. ${of(wiki, 'from Wikidata')}${of(own, 'from your file')}${of(ed, 'that you changed')}<br>`;
+}
 function qualityRows() {
   const rows = [], lvl = (good, n) => !n ? 'none' : good / n >= 0.8 ? 'measured' : good / n >= 0.2 ? 'partial' : 'estimate', say = (...x) => cap(x.filter(Boolean).join(' '));
   const T = M.T, lid = /lidar/.test(T.src);
@@ -237,6 +247,6 @@ export function report() {
   $('slopeBars').innerHTML = c.map((v, i) => `<div><span>${names[i]}</span><i style="width:${Math.max(1, 100 * v / top)}%"></i><span>${Math.round(v * 100)} %</span></div>`).join('');
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers), list = [`Elevation: ${M.T.src}${demCredit() ? ` from ${demCredit()}` : ''}.`, M.s2 ? `Satellite picture: Sentinel-2, ${M.s2.date}.` : '', `Maps: OpenStreetMap${M.osmTime ? ' as of ' + M.osmTime.slice(0, 10) : ''}.`,
     ov ? `Overture Maps ${M.overture.slice(0, 10)}: ${fmt(M.from.overtureBuildings)} buildings traced from satellite pictures or from other sources${M.from.overtureLayers ? ', roads, water and land cover' : ''}.` : '', `Building heights that the maps do not have: GHSL (${ATGhsl.names(M.ghsl) || 'none reached'}).`, ownCredit() ? ownCredit() + '.' : '', M.outlineCover ? `Built-up land, to check the outlines: ${ATGhsl.srfCredit}.` : '',
-    M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `Place names: ${M.places.length} from Wikidata (${M.heritage.length} listed or historic) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial picture: ${M.oam.credit}.` : '', M.eox && M.eox.rgb ? ATSentinel.eoxCredit + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; the model can invent small details).' : '', M.lod2 ? `Roof shapes of ${fmt(M.lod2.n)} buildings: ${M.lod2.credit}.` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit + '.' : ''];
+    M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `Place names: ${M.places.length} from Wikidata (${M.heritage.length} listed or historic) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial picture: ${M.oam.credit}.` : '', M.cloudless && M.cloudless.rgb ? cloudlessCredit(M.cloudless) + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; the model can invent small details).' : '', M.lod2 ? `Roof shapes of ${fmt(M.lod2.n)} buildings: ${M.lod2.credit}.` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit + '.' : ''];
   $('sources').textContent = list.filter(Boolean).join(' ');
 }

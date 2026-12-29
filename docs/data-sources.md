@@ -35,7 +35,8 @@ This is `assets/lib/sources.js` as a table; the list in plain words is [sources.
 | Earth Search STAC (Sentinel-2) | Site Model | Copernicus, free and open | https://earth-search.aws.element84.com |
 | Sentinel-2 COG bucket | Site Model | Copernicus, free and open | https://sentinel-cogs.s3.us-west-2.amazonaws.com |
 | Satlas super-resolution 2023 (Allen Institute for AI) | Site Model | ODC-By 1.0 | https://se-tile-api.allen.ai |
-| Sentinel-2 cloudless 2016 (EOX) | Site Model | CC BY 4.0 | https://tiles.maps.eox.at |
+| Sentinel-2 Global Mosaics, quarterly and cloudless (open copy on Source Cooperative) | Site Model | Copernicus, free and open | https://data.source.coop |
+| Sentinel-2 cloudless 2016 (EOX), when the quarterly mosaic is not available | Site Model | CC BY 4.0 | https://tiles.maps.eox.at |
 | Sentinel-2 cloudless 2025 (EOX), only behind the map where the place is chosen | Site Model | CC BY-NC-SA 4.0 | https://tiles.maps.eox.at |
 | Meta / WRI Global Canopy Height v2 (open copy on Source Cooperative) | Site Model | CC BY 4.0 | https://data.source.coop |
 | JRC Global Surface Water | Site Model | © EC JRC / Google, free use with credit | https://storage.googleapis.com |

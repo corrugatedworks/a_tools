@@ -59,7 +59,7 @@ async function readIfd(src, ifd, le, big) {
   for (let i = 0; i < cnt; i++) {
     const e = head + i * es, id = d.getUint16(e, le), type = d.getUint16(e + 2, le);
     const n = big ? u64(e + 4) : d.getUint32(e + 4, le), sz = SIZE[type] || 1, bytes = n * sz, inl = bytes <= (big ? 8 : 4);
-    if (inl) { const o = e + (big ? 12 : 8); tag[id] = Array.from({ length: n }, (_, k) => val(d, type, o + k * sz)); }
+    if (inl) { const o = e + (big ? 12 : 8); tag[id] = type === 2 ? new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + o, n)) : Array.from({ length: n }, (_, k) => val(d, type, o + k * sz)); }
     else later.push({ id, type, n, off: big ? u64(e + 12) : d.getUint32(e + 8, le), bytes });
   }
   const next = big ? u64(head + cnt * es) : d.getUint32(head + cnt * es, le);
@@ -137,6 +137,7 @@ async function read(img, x0, y0, x1, y1, { maxTiles = 16 } = {}) {
   const w = Math.max(0, x1 - x0), h = Math.max(0, y1 - y0), spp = img.spp;
   const out = new (img.comp === 7 || img.bps === 8 ? Uint8Array : img.bps === 32 ? (img.fmt === 3 ? Float32Array : img.fmt === 2 ? Int32Array : Uint32Array) : img.bps === 64 ? Float64Array : (img.fmt === 2 ? Int16Array : Uint16Array))(w * h * spp);
   const TA = Math.ceil(img.W / img.TW), jobs = [];
+  if (img.nodata != null) out.fill(img.nodata);   // tiles left out of the file (sparse) are empty, not zero
   for (let ty = Math.floor(y0 / img.TH); ty <= Math.floor((y1 - 1) / img.TH); ty++)
     for (let tx = Math.floor(x0 / img.TW); tx <= Math.floor((x1 - 1) / img.TW); tx++) jobs.push([tx, ty]);
   if (jobs.length > maxTiles) throw new Error('COG: window too large');

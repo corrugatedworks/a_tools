@@ -5,7 +5,7 @@ import { $, M, segVal } from './site.js';
 import { contours, CUT, cutPolys } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { castBy, leafAttrs, planDefs, planTree, sheetSty, sideDefs, sideTreeAt } from './drawing.js';
-import { buildingTris, camera, controls, DIR8, levelsOf, sun, VX } from './view.js';
+import { buildingTris, camera, controls, DIR8, gridOut, levelsOf, shadowsOut, shownMarks, sun, VX } from './view.js';
 import { layoutNames, NAME, NAME_COLOR, named, spotOf } from './labels.js';
 import { thinTrees } from './print3d.js';
 import { MINE_COLOR } from './mine.js';
@@ -71,7 +71,7 @@ export function viewSvg() {
   if ($('sFlow').checked) put('Flow lines', 'fill="none" stroke="#5f8fb5" stroke-linecap="round"', M.A.streams.map(s => ({ open: lines(s.pts), attrs: `stroke-width="${Math.max(0.15, Math.log10(s.area / 1e4 + 1) * 0.3).toFixed(2)}"` })).filter(x => x.open.length));
   const bs = $('sBuild').checked ? M.buildings : [], trees = $('sTrees').checked ? thinTrees(M.trees, 4000) : [];
   // Shadows on the ground: the outline of a building moved along the light by its height, and what lies between.
-  if ($('sShadow').checked && segVal('style') !== 'ink' && light[2] > 0.08) {
+  if (shadowsOut() && segVal('style') !== 'ink' && light[2] > 0.08) {
     const rr = bs.flatMap(b => castBy(b.outer, b.z1 - b.z0, light));
     const sh = rr.length ? seen(inside(ATLaser.asRegions(ATLaser.outlines(rr)))) : []; if (sh.length) put('Shadows', '', [{ rings: one(sh).flat(), attrs: 'fill="#3a3933" fill-opacity="0.2" fill-rule="evenodd"' }]);
   }
@@ -108,6 +108,8 @@ export function viewSvg() {
   });
   const order = behindFirst(items);
   const stand = (id, w) => put(id, '', order.filter(o => w.includes(o.name)).flatMap(o => o.faces)); stand(trees.length && bs.length ? 'Buildings and trees' : trees.length ? 'Trees' : 'Buildings', 'bt');
+  // Scale marks, as in the view; their points count for the size of the sheet.
+  const marks = gridOut() ? shownMarks() : { lines: [], texts: [] }, ticks = marks.lines.map(l => l.map(p => Q(...p))), nums = marks.texts.map(t => ({ ...t, q: Q(...t.p) }));
   // ---------- The sheet: a round scale at which the drawing fits on an A3, north, the names and what is drawn ----------
   const B = box(all), W = B[2] - B[0], round = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 20000, 25000, 50000], ax = E.iso ? Math.sqrt(1.5) : 1, scale = round.find(s => W * 1000 * ax / s <= 390 && (B[3] - B[1]) * 1000 * ax / s <= 250) || 50000; k = 1000 * ax / scale;
   const pad = 12, x0 = B[0] * k - pad, y0 = -B[3] * k - pad, w = W * k + 2 * pad, h = (B[3] - B[1]) * k + 2 * pad + 16, esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), layer = (id, body, attrs = '') => `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${id}" ${attrs}>${body}</g>\n`;
@@ -117,6 +119,7 @@ export function viewSvg() {
   shapes.forEach(([id, attrs, list]) => { if (list.length) o += layer(id, list.map(draw).join(''), attrs); });
   if ($('pNames').checked && $('sLabels').checked && (M.places || []).length) { const s = 0.22, n2 = v => v.toFixed(2), its = named().map(p => { const [x, y, z, up] = spotOf(p), q = E.proj(x, y, (z - M.zRef) * vx + up); return { p: { ...p, _side: null }, sx: q[0] * k, sy: -q[1] * k }; });
     o += layer('Names', layoutNames(its, { W: w, H: h, x0, y0, s, most: 40 }).map(n => n.rows.map((t, i) => `<text x="${n2(n.x)}" y="${n2(n.y + ((i + 0.5) * NAME.lh + 0.35) * NAME.fs * s)}" text-anchor="middle" font-size="${n2(NAME.fs * s)}" font-weight="${NAME.w}" fill="${NAME_COLOR.light[0]}" stroke="#ffffff" stroke-width="${n2(3.4 * s)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text>`).join('')).join('')); }
+  if (ticks.length) o += layer('Scale marks', `<path d="${ticks.map(r => path(r, false)).join('')}" fill="none" stroke="#55524c" stroke-width="0.15"/>` + nums.map(t => `<text x="${f(t.q[0])}" y="${(-t.q[1] * k + 0.8).toFixed(2)}" text-anchor="${t.end ? 'end' : 'middle'}">${esc(t.text)}</text>`).join(''), 'font-size="2.6" font-weight="600" fill="#55524c"');
   // North: the way it runs on the drawing.
   const c = E.proj(0, 0, 0), nn = E.proj(0, half * 0.2, 0), an = Math.atan2(nn[0] - c[0], nn[1] - c[1]) * 180 / Math.PI, bx = x0 + pad, by = y0 + h;
   o += layer('North', `<g transform="translate(${(bx + 3).toFixed(2)} ${(by - 15).toFixed(2)}) rotate(${an.toFixed(1)})"><path d="M0,-5L2,3L0,1.6L-2,3Z" fill="${line}"/><text y="-6" text-anchor="middle" font-size="3" font-weight="700" fill="${line}">N</text></g>`);

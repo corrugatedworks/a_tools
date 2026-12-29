@@ -48,15 +48,21 @@ const local = o => {
   return { kx, ky, xy: (lat, lng) => [(lng - o.lng) * kx, (lat - o.lat) * ky], ll: (x, y) => ({ lat: o.lat + y / ky, lng: o.lng + x / kx }) };
 };
 
+// Letters of the 100 km square that holds a UTM position, and of the latitude band.
+const BANDS = 'CDEFGHJKLMNPQRSTUVWX', bandOf = lat => BANDS[Math.max(0, Math.min(19, Math.floor((lat + 80) / 8)))];
+const square = (zone, e, nn) => ['STUVWXYZ', 'ABCDEFGH', 'JKLMNPQR'][zone % 3][Math.floor(e / 100000) - 1] + 'ABCDEFGHJKLMNPQRSTUV'[(Math.floor(nn / 100000) + (zone % 2 ? 0 : 5)) % 20];
+// The zone the MGRS grid uses for a point: as zoneOf, but wider zones for south-west Norway and Svalbard.
+function gridZone(lat, lng) {
+  if (lat >= 56 && lat < 64 && lng >= 3 && lng < 12) return 32;
+  if (lat >= 72 && lng >= 0 && lng < 42) return lng < 9 ? 31 : lng < 21 ? 33 : lng < 33 ? 35 : 37;
+  return zoneOf(lat, lng);
+}
 // Sentinel-2 tile (MGRS 100 km square), e.g. "35TMK", for the square whose tile covers the point.
 // Tiles are 109.8 km wide from the square's west and north edges, so pass the area's north-west corner.
 function mgrs(lat, lng) {
-  const u = toUtm(lat, lng), bands = 'CDEFGHJKLMNPQRSTUVWX';
-  const band = bands[Math.max(0, Math.min(19, Math.floor((lat + 80) / 8)))];
-  const cols = ['STUVWXYZ', 'ABCDEFGH', 'JKLMNPQR'][u.zone % 3], rows = 'ABCDEFGHJKLMNPQRSTUV';
-  const col = cols[Math.floor(u.e / 100000) - 1], row = rows[(Math.floor(u.n / 100000) + (u.zone % 2 ? 0 : 5)) % 20];
-  return { zone: u.zone, band, sq: col + row, id: u.zone + band + col + row };
+  const u = toUtm(lat, lng), band = bandOf(lat), sq = square(u.zone, u.e, u.n);
+  return { zone: u.zone, band, sq, id: u.zone + band + sq };
 }
 
-window.ATUtm = { toUtm, fromUtm, zoneOf, epsg, mpd, local, mgrs };
+window.ATUtm = { toUtm, fromUtm, zoneOf, epsg, mpd, local, mgrs, gridZone, bandOf, square };
 })();

@@ -130,7 +130,7 @@ module.exports = async ({ p, satlasHits }) => {
       out.chips = [...document.querySelectorAll('#glCats [data-cat]')].map(c => c.textContent).join('|');
       document.querySelector('#glCats [data-cat="water"]').click(); document.querySelector('#glList [data-k="flood"]').click(); await wait(150);
       out.flood = [document.getElementById('mapOn').value, document.querySelector('#legTitle').textContent, !document.getElementById('legBox').hidden && document.querySelectorAll('#legend i').length > 1, (await fetch(document.querySelector('#glList .gl-row.on img').src)).ok];
-      document.querySelector('#glCats [data-cat="img"]').click(); document.querySelector('#glList [data-k="img:eox"]').click(); await wait(100);
+      document.querySelector('#glCats [data-cat="img"]').click(); document.querySelector('#glList [data-k="img:mosaic"]').click(); await wait(100);
       out.img = [document.querySelector('#style button.on').dataset.v, document.getElementById('satSrc').value, document.querySelector('#legTitle').textContent];
       document.querySelector('#glCats [data-cat="terrain"]').click(); document.querySelector('#glList [data-k=""]').click(); await wait(100);
       out.plain = [document.getElementById('mapOn').value, document.querySelector('#style button.on').dataset.v];
@@ -149,7 +149,7 @@ module.exports = async ({ p, satlasHits }) => {
       return out;
     });
     ok(ui.card && ui.tools && /Terrain7.*Vegetation8.*Imagery4/.test(ui.chips), `Site Model layout: the site, the four steps, the view bar and the layer groups (${ui.chips})`);
-    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,eox,Satellite 2016' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend over the view, its picture in the list), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
+    ok(ui.flood.join() === 'flood,Flood,true,true' && ui.img.join() === 'sat,mosaic,Satellite without clouds' && ui.plain.join() === ',clay' && ui.toggle === '' && ui.over.join() === 'basins,sat' && ui.after.join() === 'clay,true,true,false', `Site Model: the ground layer picker sets the map (its legend over the view, its picture in the list), the imagery instead of the map, back to plain; pressed again a layer turns off, maps over the imagery on request, no stray text ${JSON.stringify(ui)}`);
     // Satlas 2.5 m imagery: the first imagery row, read from its tiles (mocked), credited in the exports that use it.
     const sl = await p.evaluate(async () => {
       const wait = ms => new Promise(r => setTimeout(r, ms)), row = k => document.querySelector(`#glList [data-k="${k}"]`);
@@ -162,6 +162,19 @@ module.exports = async ({ p, satlasHits }) => {
     });
     ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits() > 0 && /Satellite 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
       `Site Model: Satlas 2.5 m is the first imagery row (above Sentinel-2, said to be sharpened by AI), read from its tiles (${satlasHits()}), credited in the GeoJSON; pressed again it goes back ${JSON.stringify(sl)}`);
+    // The cloudless picture: the quarterly mosaic with its months and credit; the mosaic of 2016 when that fails or has holes.
+    const cl = await p.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), row = k => document.querySelector(`#glList [data-k="${k}"]`), S = ATSentinel, keep = [S.mosaic, S.cloudless], out = {};
+      const pic = (cover, more) => ({ n: 2, step: 500, half: 500, rgb: new Uint8ClampedArray(16).fill(200), cover, ...more }), q = { quarters: ['2026 Q2', '2025 Q3'], months: 'April to June 2026', year: 2026 };
+      S.cloudless = async () => pic(1, { year: 2016 });
+      for (const [name, f] of [['new', async () => pic(1, q)], ['holes', async () => pic(0.5, q)], ['down', async () => { throw Object.assign(new Error('x'), { why: 'No.' }); }]]) {
+        delete TM.M.cloudless; S.mosaic = f; row('img:mosaic').click(); for (let i = 0; i < 50 && !(TM.M.cloudless && !TM.M.cloudless.loading); i++) await wait(50); await wait(50);
+        out[name] = [document.querySelector('#legTitle').textContent, JSON.parse(TM.geoJson()).attribution, document.getElementById('status').textContent]; row('img:mosaic').click(); await wait(50);
+      }
+      [S.mosaic, S.cloudless] = keep; delete TM.M.cloudless; return out;
+    });
+    ok(cl.new[0] === 'Satellite, April to June 2026' && /Contains modified Copernicus Sentinel data 2025, 2026 \(/.test(cl.new[1]) && !/EOX/.test(cl.new[1]) && ['holes', 'down'].every(k => cl[k][0] === 'Satellite 2016' && /cloudless 2016 by EOX/.test(cl[k][1]) && /the one of 2016/.test(cl[k][2])) && !p.errs.length,
+      `Site Model: the satellite picture without clouds names its months and years; without it the one of 2016, credited to EOX ${JSON.stringify(Object.values(cl).map(v => v[0]))}`);
     ok(ui.shadowMap === 4096 && ui.mouse[0] === null && ui.mouse[1] === true && ui.dark === 'rgb(36, 35, 31)' && ui.light !== ui.dark, `Site Model viewer: shadows on a ${ui.shadowMap} px map (it stayed at 512 and lost the shadows of buildings), no right button, zoom to cursor, the view goes dark with the theme (${ui.dark}, then ${ui.light})`);
   }
   {
