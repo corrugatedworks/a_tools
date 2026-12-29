@@ -205,7 +205,7 @@ function parse(j, o, half) {
     // Minarets and bell towers (nodes, mostly without a height), and monuments.
     if (el.type === 'node' && /^(minaret|bell_tower|campanile)$/.test(t['tower:type'] || '')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.spires.push({ p, kind: t['tower:type'] === 'minaret' ? 'minaret' : 'bell tower', h: num(t.height), name: t.name || '' }); return; }
     if (el.type === 'node' && /^(monument|memorial)$/.test(t.historic || '') && !t.building) {
-      const p = L.xy(el.lat, el.lon), big = /^(obelisk|statue|monument|column|war_memorial|stele|sculpture)$/.test(t.memorial || t.monument || '') || t.historic === 'monument' || !!num(t.height);
+      const p = L.xy(el.lat, el.lon), big = /^(obelisk|statue|monument|column|war_memorial|stele|sculpture)$/.test(t.memorial || t.monument || '') || /^(obelisk|column)$/.test(t.man_made || '') || t.historic === 'monument' || !!num(t.height);
       if (big && Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.monuments.push({ p, h: num(t.height), kind: t.memorial || t.monument || t.historic, form: window.ATForms ? ATForms.monumentKind(t) : null, name: t.name || '' });
       return;
     }
@@ -518,6 +518,8 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
       const wh = host && (host.b.towerH || (host.b.est === 'wikidata' && host.b.height));
       if (wh > h) { h = wh; est = 'wikidata'; }
     }
+    // A bell tower on a church ends above its roof.
+    const on = !minaret && est !== 'osm' && host && bs.filter(b => inside(sp.p, b.outer) && !['dome', 'tower', 'lantern'].includes(b.role)).reduce((m, b) => Math.max(m, b.z1 - b.zm), 0); if (on && h < on + 4) h = on + 4;
     if (est !== 'osm' && sp.kind === 'bell tower') est = est === 'wikidata' ? est : 'tower rule';
     const cone = minaret ? Math.max(4, h * 0.17) : h * 0.22;
     add(sp.p, h, minaret ? 1.6 : 2.6, cone, minaret ? 12 : 4, est, sp.name, sp.kind);

@@ -63,3 +63,28 @@ const roles = l => l.map(p => p.role).join(), closed = l => l.every(p => F.close
   const s = LD.wallSolids(w.filter(q => q.kind === 'plain').slice(0, 1), [], () => 10, []);
   ok(w.map(q => q.kind).join() === 'plain,plain,city' && w[0].h === 2.5 && w[1].h === 4 && s.length > 0 && s.every(b => !b.merlon && near(b.z1 - b.z0, 2.5, 0.01)) && w[0].w === 1, `castle walls: 2.5 m or the mapped height, no towers and no merlons (${s.length} pieces)`);
 }
+
+// Domes, lanterns and towers that the map draws on a church without a height (Sant'Andrea della Valle, Sant'Agnese in Agone).
+{
+  const at = ([x, y]) => ({ lat: 41.9 + y / 111195, lon: 12.47 + x / (111320 * Math.cos(41.9 * Math.PI / 180)) }), way = (id, r, tags) => ({ type: 'way', id, tags, geometry: [...r, r[0]].map(at) }), site = { lat: 41.9, lng: 12.47 };
+  const nave = box(-40, -15, 40, 15), dome = way(2, round(10, 0, 11, 0, 2 * Math.PI * 23 / 24, 24), { 'building:part': 'dome' }), lamp = way(3, round(10, 0, 2, 0, 2 * Math.PI * 11 / 12, 12), { 'building:part': 'lantern' }), tower = way(4, box(-39, -14, -33, -8), { 'building:part': 'tower' });
+  const ms = F.masses({ elements: [way(1, nave, { building: 'church', name: 'San Test' }), dome, lamp, tower] }, site, 200), by = r => ms.find(m => m.role === r), H = m => m.z1 - m.zm, body = ms.find(m => m.tops);
+  ok(ms.length === 4 && near(area(body.outer), 2400, 5) && H(by('dome')) > H(body) + 15 && H(by('lantern')) > H(by('dome')) + 3 && near(H(by('tower')), 1.55 * H(body), 0.1), `a dome without a height rises above its church (${H(body).toFixed(0)} m, dome ${H(by('dome')).toFixed(0)}, lantern ${H(by('lantern')).toFixed(0)}, tower ${H(by('tower')).toFixed(0)}); the outline stays whole`);
+  const r = FO.apply(ms), l = r.list; ok(r.n.church === 1 && ['nave', 'dome', 'lantern', 'tower'].every(k => l.filter(m => m.role === k).length === 1) && closed(l) && l.every(m => m.form === l[0].form && isFinite(m.z1)), `forms: the church takes them into its form, on the ridge of its nave (${roles(l)})`);
+  const plain = FO.build(body, 'church', 'x'); ok(roles(plain.slice(1)).split(',').sort().join() === 'dome,lantern,tower' && !plain[0].lod2, 'forms: as a plain block the church keeps the domes and towers of the map');
+  const o = FO.offers(l[0]); ok(!o.tower && !o.dome, 'forms: no second dome or tower is offered where the map has one');
+  const known = F.masses({ elements: [way(1, nave, { building: 'church' }), way(2, box(0, -10, 20, 10), { 'building:part': 'yes', height: '50' }), dome] }, site, 200); ok(near(Math.max(...known.filter(m => m.role !== 'dome').map(H)), 50, 0.1) && known.some(m => m.role === 'dome'), 'a church with a mapped height on a part keeps that part');
+  // At a scale that would leave parts under 3 mm the body is one block, then the whole church is.
+  const cross = [[-20, -5], [4, -5], [4, -12], [14, -12], [14, -5], [20, -5], [20, 5], [14, 5], [14, 12], [4, 12], [4, 5], [-20, 5]], c = FO.church(cross), n = [0, 1, 2].map(k => FO.apart(cross, c.parts, 1.6, k)), v = q => q.reduce((s, x) => s + area(x.ring) * x.h, 0); ok(n[2].length === 1 && near(area(n[2][0].ring), area(cross), 1) && near(v(n[1]), v(n[2]), 0.03 * v(n[2])), `laser: a church can be one block of the same volume (${n.map(q => q.length).join(', ')} parts)`);
+}
+// A dome with a round opening (the Pantheon), and the names of things inside.
+{
+  const ring = (r, n = 24) => round(0, 0, r, 0, 2 * Math.PI * (n - 1) / n, n), m = { outer: ring(27), holes: [ring(4.5, 12).reverse()], zm: 0, z0: 0, z1: 44, tags: { 'building:part': 'yes', 'roof:shape': 'dome', height: '44', 'roof:height': '40' } };
+  const r = F.roofs([m]), z = m.lod2 && m.lod2.tris.flat().map(p => p[2]); ok(r.n === 1 && F.closedSolid(m.lod2.tris) && Math.max(...z) > 42 && m.lod2.tris.every(t => t.every(p => Math.hypot(p[0], p[1]) > 4)) && vol(m.lod2.tris) > 0.5 * Math.PI * 27 * 27 * 40 && vol(m.lod2.tris) < 0.8 * Math.PI * 27 * 27 * 44, 'a dome drawn with a hole in its middle is a dome with a round opening, not a drum');
+  const at = ([x, y]) => ({ lat: 41.9 + y / 111195, lon: 12.47 + x / 82858 }), way = (id, r, tags) => ({ type: 'way', id, tags, geometry: [...r, r[0]].map(at) });
+  const claim = w => F.masses({ elements: [way(1, box(-20, -8, 20, 8), { building: 'church', name: 'San Test', wikidata: 'Q1' })] }, { lat: 41.9, lng: 12.47 }, 100, { heritage: [w] })[0].landmark;
+  ok(claim({ id: 'Q1', name: 'Test Church', kind: 'church', kinds: 'church', x: 0, y: 0, lat: 41.9, lng: 12.47 }) === 'Test Church' && claim({ id: 'Q2', name: 'Memorial', kind: 'memorial', x: 0, y: 0, lat: 41.9, lng: 12.47 }) !== 'Memorial', 'a memorial inside a church does not give the church its name');
+  const parts = F.masses({ elements: [way(1, box(-20, -8, 20, 8), { building: 'temple', name: 'Panteon', wikidata: 'Q9' }), way(2, box(-20, -8, 20, 8), { 'building:part': 'yes', height: '20' })] }, { lat: 41.9, lng: 12.47 }, 100, { heritage: [{ id: 'Q9', name: 'Pantheon', kind: 'temple', lat: 41.9, lng: 12.47 }] });
+  ok(parts.length === 1 && parts[0].whole.name === 'Pantheon', 'a building that is drawn by its parts alone keeps its name');
+  const o = FO.apply([mass(box(0, 0, 2, 2), { building: 'yes', man_made: 'obelisk', name: 'Obelisk' })]).list[0]; ok(o.figure === 'obelisk' && near(o.z1 - o.zm, 18, 0.1), 'an obelisk drawn as a small building is an obelisk, as high as its width says');
+}
