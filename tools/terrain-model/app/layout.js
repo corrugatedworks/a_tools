@@ -18,7 +18,7 @@ import { geoJson, geoTiff } from './geodata.js';
 import { pictureSvg, planSvg, previewSoon, scaleOptions } from './drawing.js';
 import { sectionDxf, sectionSvg } from './sectiondraw.js';
 import { cutFrame, streets } from './cutline.js';
-import { blockCsv, blockSheets, blockStl, explode, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
+import { blockCsv, blockSheets, blockStl, explode, hasWater, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
 import { AFTER, afterState, applying, clearOwn, copyLink, copyText, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
   REF, removeFile, setAfter, takeFile, unsaved, setApplying, UNDER } from './files.js';
 
@@ -93,12 +93,13 @@ export function barUi() {
 }
 $('stage').addEventListener('pointerdown', e => { if (e.target.matches('canvas.gl') && ++moved > 2) $('hint').hidden = true; }, true);
 let legOpen = false;
+const AI_NOTE = 'This picture is sharpened by AI. Details that you see may not be real, so check them on site.';
 export function notes() {
   const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), pic = on && (sat || under) ? groundPicture() : null;
   const ai = !!pic && pic.kind === 'satlas';
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
   $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = (k === 'change' || k === 'burn' ? MAPS[k].title : k ? GL_ROWS[k].name : pic ? pic.name : GL_ROWS[''].name) + (k === 'slope' ? ', per cent' : '');
-  $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
+  $('legSat').hidden = !ai; $('legSat').innerHTML = `${ic('info')}<span>${AI_NOTE}</span>`;
   const c = [], chip = (t, a, n) => c.push(`<div class="chip"><span>${t}</span><button type="button" class="cx" data-do="${a}" data-name="${n}" aria-label="${n}">${ic('x')}</button></div>`);
   if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
   if (on && +$('vx').value !== 1) chip(`${phone() ? 'Ground' : 'Ground raised'} × ${+$('vx').value}`, 'exoff', 'Back to the true heights');
@@ -198,7 +199,7 @@ const GL = [
   ['veg', 'Vegetation', [['ndvi', 'Vegetation', 'How green the ground is, from satellite.'], ['lc', 'Land cover', 'Nine kinds of ground, such as trees and fields.'], ['leaf', 'Evergreen and deciduous', 'Which trees stay green in winter.'], ['chm', 'Tree height', 'Height of the tree crowns, from satellite.'], ['ndmi', 'Moisture', 'Water in leaves and soil.'], ['ndwi', 'Water index', 'Open water and wet ground.'], ['ndbi', 'Built-up', 'Roofs, paving and bare rock.'], ['wc', 'ESA WorldCover', 'Land cover of 2021, to compare.']]],
   ['change', 'Change', [['change', 'Change between two years', 'New buildings, cleared or demolished ground, works, and plants that were lost or gained.'], ['burn', 'Fires', 'The fires on record since 2016, and how badly each one burnt.']]],
   ['sun', 'Sun & wind', [['sunh', 'Sun hours', 'Hours of direct sun on the ground.'], ['irr', 'Irradiation', 'Energy of the sun with a clear sky.'], ['wind', 'Wind exposure', 'Sheltered and open ground.']]],
-  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'Picture of 2023, sharpened by AI. Small details are guesses.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:mosaic', 'Satellite without clouds', 'A picture of 10 m, joined from the clear days of three months.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
+  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'The satellite picture of 10 m, made sharper by AI.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:mosaic', 'Satellite without clouds', 'A picture of 10 m, joined from the clear days of three months.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
 ];
 export const GL_ROWS = Object.fromEntries(GL.flatMap(([cat, , rows]) => rows.map(([k, name, desc]) => [k, { cat, name, desc }])));
 // What kind of data each map is: measured (read from a survey or an image), derived (computed from measured data),
@@ -232,13 +233,17 @@ let glCat = 'terrain', lastStyle = 'clay';
 const thumb = ([k, name]) => `<button type="button" class="th gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' no off'}" data-k="${k}" aria-pressed="${glOn(k)}"><img src="img/${k ? k.replace('img:', 'img_') : 'plain'}.jpg" alt="" loading="lazy">${name}</button>`;
 // What to say under a chosen picture when another one stands on the ground.
 const pictureNote = p => !p ? '' : p.kind === 'eox' ? 'The newest picture is not available here, so you see the one of 2016.' : !p.state ? '' : (p.state === 'loading' ? 'This picture is still loading.' : 'This picture could not be loaded.') + (p.kind ? ' You see the satellite picture of 10 m instead.' : '');
+// The picture on the ground: where it comes from, its date, how fine it is and its credit. While another one stands in for
+// the chosen one, that is the one described.
+const plain = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const pictureFacts = p => !p || !p.kind ? '' : `<dl class="picf" id="glFacts">${p.state ? `<dt>You see</dt><dd>${plain(p.name)}</dd>` : ''}${p.facts.filter(f => f[1]).map(([t, v]) => `<dt>${t}</dt><dd>${plain(v)}</dd>`).join('')}</dl>`;
 export function glDraw() {
   const cur = $('mapOn').value, sat = segVal('style') === 'sat', img = sat ? 'img:' + $('satSrc').value : '';
   $('glCats').innerHTML = GL.map(([cat, name, rows]) => `<button type="button" class="chip-cat${cat === glCat ? ' on' : ''}" data-cat="${cat}">${name}<b>${rows.length}</b></button>`).join('');
   $('glList').innerHTML = GL.find(g => g[0] === glCat)[2].map(thumb).join(''); $('sunMaps').innerHTML = GL.find(g => g[0] === 'sun')[2].map(thumb).join('');
   // What the chosen map shows and how sure it is, under the pictures of its own group.
   const k = cur && GL_ROWS[cur].cat === glCat ? cur : img && glCat === 'img' ? img : '', about = $('glAbout'); about.hidden = !k;
-  about.innerHTML = k ? `<b>${GL_ROWS[k].name}</b>${dqPill(glKind(k) || 'derived')}<p class="soft">${GL_ROWS[k].desc}</p><p class="soft" id="glMore"></p>` : '';
+  about.innerHTML = k ? `<b>${GL_ROWS[k].name}</b>${dqPill(glKind(k) || 'derived')}<p class="soft">${GL_ROWS[k].desc}</p><p class="soft" id="glMore"></p>${k === 'img:satlas' ? `<p class="warnt">${ic('info')}<span>${AI_NOTE}</span></p>` : ''}${k && k === img && M ? pictureFacts(groundPicture()) : ''}` : '';
   $('slrBox').hidden = !(k === 'slr'); $('underBox').hidden = !(k && k === cur) || sat; $('underV').textContent = $('under').value + ' %';
   if (k && k === cur) $('glMore').textContent = mapNote;
   else if (k && M) $('glMore').textContent = pictureNote(groundPicture());
@@ -268,8 +273,9 @@ export function foldSums() {
 // On the closed parts of the export pages: what is set in them.
 onSync(() => {
   const on = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.options ? e.selectedOptions[0].textContent : e.value; }, put = (id, t) => { $(id + 'S').textContent = t; };
-  put('gWT', [$('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', '));
-  put('gLT', `1:${on('lScale')}, ${on('lThick')} mm`);   put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLS', on('lRoad').toLowerCase()); put('gLW', $('lHatchBox').hidden ? '' : on('lHatch') ? 'fine lines' : 'plain');
+  const dry = !!M && !hasWater(); $('xWaterInRow').hidden = $('xHatchRow').hidden = dry;
+  put('gWT', [dry ? 'no water' : $('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', '));
+  put('gLT', `1:${on('lScale')}, ${on('lThick')} mm`);   put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLW', $('lHatchBox').hidden ? '' : on('lHatch') ? 'fine lines' : 'plain');
   put('gLM', [on('lHollow') && 'hollow', on('lBase') && 'bottom plate'].filter(Boolean).join(', '));
 });
 onSync(foldSums); glDraw(); foldSums();
@@ -366,7 +372,7 @@ addEventListener('keydown', e => {
 const themeUi = () => all('[data-do="theme"]').forEach(b => { b.setAttribute('aria-pressed', ATools.theme() === 'dark'); }); window.addEventListener('atools:theme', themeUi); themeUi();
 
 const doBuild = async () => {
-  const P = AFTER; setAfter(null); await build(); if (M && old) { const o = old; old = ''; if (o === '#section') press('view', 'section'); else { job('export'); setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); } }
+  const P = AFTER; setAfter(null); await build(); queueHash(); if (M && old) { const o = old; old = ''; if (o === '#section') press('view', 'section'); else { job('export'); setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); } }
   if (P && M) { setApplying(true); try { afterState(P, false); } finally { setApplying(false); queueHash(); } }   // a large shared model: its layer and view
 };
 let old = ['#section', '#sun'].includes(location.hash) ? location.hash : '';   // the old addresses of Site Section and Sun Study: the first model opens cut, or at the sun drawing

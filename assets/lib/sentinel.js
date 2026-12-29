@@ -325,16 +325,24 @@ async function mosaic(o, half, { n = Math.min(1024, Math.max(64, Math.ceil(2 * h
     if (!left) break;
   }
   if (left === N) throw Object.assign(new Error('mosaic'), { why: 'There is no cloudless satellite picture of this place.' });
-  // The same light everywhere: 0 to 0.35 of the sunlight sent back, the dark half lifted a little.
   const rgb = new Uint8ClampedArray(N * 4);
-  for (let k = 0; k < N; k++) { if (out[0][k] === EMPTY) continue; for (let b = 0; b < 3; b++) rgb[4 * k + b] = 255 * Math.pow(Math.max(0, out[b][k]) / 3500, 0.7); rgb[4 * k + 3] = 255; }
+  for (let k = 0; k < N; k++) { if (out[0][k] === EMPTY) continue; const c = daylight(out[0][k], out[1][k], out[2][k]); for (let b = 0; b < 3; b++) rgb[4 * k + b] = c[b]; rgb[4 * k + 3] = 255; }
   return { n, step: 2 * half / n, half, rgb, cover: 1 - left / N, quarters: used, year: +used[0].slice(0, 4), months: monthsOf(used[0]) };
+}
+// Colour on the screen (0 to 255) of three reflectances × 10 000. The same light everywhere: 0 to 0.35 of the sunlight sent
+// back, the dark half lifted a little. Only the brightness is lifted and the three bands keep their proportions, as in the
+// scene of 10 m: a curve on each band by itself would make every colour greyer. A colour too bright for the screen goes
+// towards white and keeps its brightness.
+function daylight(r, g, b) {
+  const c = [r, g, b].map(v => Math.max(0, v)), L = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; if (!L) return [0, 0, 0];
+  const T = 255 * Math.pow(L / 3500, 0.7), v = c.map(x => x * T / L), top = Math.max(...v);
+  return T >= 255 ? [255, 255, 255] : top <= 255 ? v : v.map(x => T + (x - T) * (255 - T) / (top - T));
 }
 const monthsOf = q => ['January to March', 'April to June', 'July to September', 'October to December'][q[6] - 1] + ' ' + q.slice(0, 4);
 // The credit the Copernicus legal notice asks for changed data, with every year the picture is made of.
 const mosaicCredit = m => `Contains modified Copernicus Sentinel data ${[...new Set(m.quarters.map(q => q.slice(0, 4)))].sort().join(', ')} (Sentinel-2 Global Mosaics, ${m.quarters.join(' and ')}; copy on Source Cooperative by Taylor Geospatial Engine)`;
 
-window.ATSentinel = { load, at, indices, mosaic, mosaicCredit, leafyQuarters, tileNames, cloudless, satlas, xyzGrid, SATLAS, months, seasonWindow, credit: 'Contains modified Copernicus Sentinel data (Sentinel-2 L2A via Element 84 Earth Search)',
+window.ATSentinel = { load, at, indices, mosaic, daylight, mosaicCredit, leafyQuarters, tileNames, cloudless, satlas, xyzGrid, SATLAS, months, seasonWindow, credit: 'Contains modified Copernicus Sentinel data (Sentinel-2 L2A via Element 84 Earth Search)',
   eoxCredit: 'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0',
   satlasCredit: 'Satlas super-resolution 2023, Allen Institute for AI (ODC-By), AI-sharpened from Copernicus Sentinel-2' };
 })();

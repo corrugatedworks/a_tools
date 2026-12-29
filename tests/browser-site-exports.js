@@ -156,11 +156,11 @@ module.exports = async ({ p, satlasHits }) => {
       document.querySelector('#glCats [data-cat="img"]').click(); const rows = [...document.querySelectorAll('#glList .gl-row')].map(b => b.dataset.k).join();
       row('img:satlas').click(); for (let i = 0; i < 100 && !(TM.M.satlas && (TM.M.satlas.rgb || TM.M.satlas.error)); i++) await wait(100);
       const s = TM.M.satlas || {}, out = { rows, src: document.getElementById('satSrc').value, rgb: !!s.rgb, err: s.error || '', cover: s.cover, year: s.year, sum: document.querySelector('#legTitle').textContent,
-        attr: JSON.parse(TM.geoJson()).attribution, desc: document.getElementById('legBox').innerText };
+        attr: JSON.parse(TM.geoJson()).attribution, desc: document.getElementById('legBox').innerText, warn: document.querySelector('#glAbout .warnt').innerText, facts: document.getElementById('glFacts').innerText.replace(/\s+/g, ' ') };
       row('img:satlas').click(); await wait(100); out.after = document.getElementById('satSrc').value + ',' + document.querySelector('#style button.on').dataset.v;
       return out;
     });
-    ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits() > 0 && /Satellite 2\.5 m/.test(sl.sum) && /sharpened by AI/.test(sl.desc) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
+    ok(sl.rows.startsWith('img:satlas,img:s2,') && sl.src === 'satlas' && sl.rgb && sl.cover > 0.99 && sl.year === 2023 && satlasHits() > 0 && /Satellite 2\.5 m/.test(sl.sum) && [sl.desc, sl.warn].every(t => /sharpened by AI\. Details that you see may not be real/.test(t)) && /^Source .*Satlas.* Date 2023 Resolution About 2\.5 m, .* Credit Satlas super-resolution 2023/.test(sl.facts) && /imagery Satlas super-resolution 2023, Allen Institute for AI \(ODC-By\)/.test(sl.attr) && /clay/.test(sl.after) && !p.errs.length,
       `Site Model: Satlas 2.5 m is the first imagery row (above Sentinel-2, said to be sharpened by AI), read from its tiles (${satlasHits()}), credited in the GeoJSON; pressed again it goes back ${JSON.stringify(sl)}`);
     // The cloudless picture: the quarterly mosaic with its months and credit; the mosaic of 2016 when that fails or has holes.
     const cl = await p.evaluate(async () => {
@@ -169,11 +169,11 @@ module.exports = async ({ p, satlasHits }) => {
       S.cloudless = async () => pic(1, { year: 2016 });
       for (const [name, f] of [['new', async () => pic(1, q)], ['holes', async () => pic(0.5, q)], ['down', async () => { throw Object.assign(new Error('x'), { why: 'No.' }); }]]) {
         delete TM.M.cloudless; S.mosaic = f; row('img:mosaic').click(); for (let i = 0; i < 50 && !(TM.M.cloudless && !TM.M.cloudless.loading); i++) await wait(50); await wait(50);
-        out[name] = [document.querySelector('#legTitle').textContent, JSON.parse(TM.geoJson()).attribution, document.getElementById('status').textContent]; row('img:mosaic').click(); await wait(50);
+        out[name] = [document.querySelector('#legTitle').textContent, JSON.parse(TM.geoJson()).attribution, document.getElementById('status').textContent, document.getElementById('glFacts').innerText.replace(/\s+/g, ' ')]; row('img:mosaic').click(); await wait(50);
       }
       [S.mosaic, S.cloudless] = keep; delete TM.M.cloudless; return out;
     });
-    ok(cl.new[0] === 'Satellite, April to June 2026' && /Contains modified Copernicus Sentinel data 2025, 2026 \(/.test(cl.new[1]) && !/EOX/.test(cl.new[1]) && ['holes', 'down'].every(k => cl[k][0] === 'Satellite 2016' && /cloudless 2016 by EOX/.test(cl[k][1]) && /the one of 2016/.test(cl[k][2])) && !p.errs.length,
+    ok(cl.new[0] === 'Satellite, April to June 2026' && /Contains modified Copernicus Sentinel data 2025, 2026 \(/.test(cl.new[1]) && !/EOX/.test(cl.new[1]) && ['holes', 'down'].every(k => cl[k][0] === 'Satellite 2016' && /cloudless 2016 by EOX/.test(cl[k][1]) && /the one of 2016/.test(cl[k][2]) && /Date 2016 Resolution 10 m Credit .*EOX/.test(cl[k][3])) && /Date April to June 2026 Resolution 10 m Credit .*Global Mosaics/.test(cl.new[3]) && !p.errs.length,
       `Site Model: the satellite picture without clouds names its months and years; without it the one of 2016, credited to EOX ${JSON.stringify(Object.values(cl).map(v => v[0]))}`);
     // Screen and file always agree on the picture, its name and its credit: while it loads, when it fails, when it comes.
     // Each picture has one colour of its own; the ground is read back from the painted plan inside the .kmz.

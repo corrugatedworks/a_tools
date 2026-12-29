@@ -272,7 +272,7 @@ function grain(g, W) {
 //   cloudless: the newest quarterly mosaic, or the EOX mosaic of 2016 when it cannot be read or leaves a part of the square empty.
 const PICS = {
   oam: { key: 'oam', name: 'An aerial picture', loading: 'Looking for an open drone or aerial image on OpenAerialMap…', read: m => ATOpen.aerial(m.site, m.half, { px: 2 * m.half <= 1000 ? 2048 : 1536 }), says: r => `Aerial image: ${r.credit}.` },
-  satlas: { key: 'satlas', name: 'The satellite picture of 2.5 m', loading: 'Loading the Satlas 2.5 m image…', read: m => ATSentinel.satlas(m.site, m.half, { n: Math.min(2048, Math.max(512, Math.round(m.half))) }), says: () => 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Small details can be wrong, so check on site.' },
+  satlas: { key: 'satlas', name: 'The satellite picture of 2.5 m', loading: 'Loading the Satlas 2.5 m image…', read: m => ATSentinel.satlas(m.site, m.half, { n: Math.min(2048, Math.max(512, Math.round(m.half))) }), says: () => 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Details that you see may not be real, so check them on site.' },
   mosaic: { key: 'cloudless', name: 'The satellite picture without clouds', loading: 'Loading the satellite picture without clouds…', read: readCloudless, says: r => r.old ? 'The newest satellite picture without clouds is not available here, so you see the one of 2016.' : `This satellite picture is joined from the clear days of ${r.months}.` },
 };
 async function readCloudless(m) {
@@ -305,7 +305,17 @@ export function groundPicture() {
   const src = M ? wanted() : ''; if (!src) return null;
   const s = satImage(src), p = PICS[src], own = p && M[p.key], state = !own || own.rgb ? '' : own.loading ? 'loading' : 'failed';
   const [kind, name] = !s ? ['', state === 'loading' ? 'Satellite picture is loading' : 'No satellite picture'] : s === M.satlas ? ['satlas', 'Satellite 2.5 m'] : s === M.oam ? ['oam', 'Aerial picture'] : s === M.cloudless ? (s.old ? ['eox', 'Satellite 2016'] : ['mosaic', `Satellite, ${s.months}`]) : ['s2', 'Satellite 10 m'];
-  return { kind, name, state };
+  return { kind, name, state, facts: s ? factsOf(kind, s) : [] };
+}
+// What is known of a picture, as [label, text].
+const metres = v => (v < 1 ? `${Math.max(1, Math.round(v * 100))} cm` : `${+v.toFixed(1)} m`), dayOf = d => (/^\d{4}-\d\d-\d\d/.test(d) ? new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
+const PLATFORM = { uav: 'Drone', satellite: 'Satellite', aircraft: 'Aircraft', balloon: 'Balloon', kite: 'Kite' };
+function factsOf(kind, s) {
+  const [source, date, res] = kind === 'satlas' ? ['Sentinel-2 satellites, sharpened by AI (Satlas)', `${s.year}`, 'About 2.5 m, made by AI from 10\u00a0m']
+    : kind === 'oam' ? [[PLATFORM[s.platform], s.provider].filter(Boolean).join(', ') || 'OpenAerialMap', dayOf(s.date), metres(s.gsd) + (s.step > 1.5 * s.gsd ? `, shown here at ${metres(s.step)}` : '')]
+    : kind === 'eox' ? ['Sentinel-2 satellites, many days joined', `${s.year}`, '10 m']
+    : kind === 'mosaic' ? ['Sentinel-2 satellites, clear days joined', s.months, '10 m'] : [`Sentinel-${(/^S(2[A-D])/.exec(s.id) || [0, '2'])[1]} satellite, one day`, dayOf(s.date || ''), '10 m'];
+  return [['Source', source], ['Date', date], ['Resolution', res], ['Credit', creditOf(s)]];
 }
 // For the files that hold the ground: { done, stop }, done once the wanted picture has come or failed. A server that
 // says nothing for a minute counts as failed for this file: it gets the picture on the screen, under its own name.
@@ -324,5 +334,8 @@ export function demCredit() {
 // Credit line of the image under the ground layer, when one is shown ('' otherwise).
 export function imgCredit() {
   const src = M ? wanted() : '', s = src && satImage(src);
-  return !s ? '' : s === M.satlas ? ATSentinel.satlasCredit : s === M.cloudless ? cloudlessCredit(s) : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2.date ? ', ' + M.s2.date : '');
+  return s ? creditOf(s) : '';
+}
+function creditOf(s) {
+  return s === M.satlas ? ATSentinel.satlasCredit : s === M.cloudless ? cloudlessCredit(s) : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2.date ? ', ' + M.s2.date : '');
 }

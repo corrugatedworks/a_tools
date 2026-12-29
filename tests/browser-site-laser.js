@@ -22,6 +22,19 @@ module.exports = async browser => {
     const t = await p.evaluate(() => { const d = document.getElementById('gLT'), names = [...document.querySelectorAll('.dl[data-tab="laser"] summary')].map(s => s.firstChild.textContent), was = d.open, others = [...document.querySelectorAll('.dl[data-tab="laser"] details')].filter(x => x !== d && x.open).length; d.querySelector('summary').click(); return { was, others, names, shut: !d.open, said: document.getElementById('gLTS').textContent, in: !!d.querySelector('#lThick') && !!d.querySelector('#lScale') }; }); await p.evaluate(() => document.querySelector('#gLT summary').click());
     ok(t.was && !t.others && t.shut && t.in && t.names[0] === 'Topography' && /^1:\d+, 2 mm$/.test(t.said), `Site Model laser: Topography is the first part of the page, open at first ${JSON.stringify(t)}`);
   }
+  // 13c. Streets is one row. Not made hides what belongs to the buildings, and no opening is cut for a block that is not
+  // there. Without water the print page says so and has no switches for it.
+  {
+    const q = await p.evaluate(async () => {
+      const $ = id => document.getElementById(id), wait = ms => new Promise(r => setTimeout(r, ms)), set = async (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('change', { bubbles: true })); await wait(300); }, gone = () => ['lBldBox', 'lBTurnRow', 'lBThickBox', 'lBSheetBox', 'lPickBox'].map(id => +$(id).hidden).join('');
+      const out = { row: $('gLS').matches('.rw.part') && $('gLS').contains($('lRoad')) && $('gLS').innerText.startsWith('Streets'), made: gone() };
+      await set('lBld', 'hole'); const n = () => { const L = TM.laser(); return TM.M.plates.open.flat().length; }; out.holes = n(); await set('lMake', 'off'); out.off = gone(); out.none = n(); await set('lMake', 'layers'); await set('lBld', 'score');
+      const M = TM.M, keep = [M.lay.water, M.lay.waterways, M.hasSea], see = async () => { TM.setProg('print'); await wait(300); return [$('gWTS').textContent, $('xWaterInRow').hidden, $('xHatchRow').hidden].join(); };
+      out.wet = await see(); TM.setProg('laser'); M.lay.water = []; M.lay.waterways = []; M.hasSea = false; out.dry = await see(); [M.lay.water, M.lay.waterways, M.hasSea] = keep; TM.setProg('laser'); await wait(300); return out;
+    });
+    await until(() => TM.parts.plates);
+    ok(q.row && q.made === '00001' && q.off === '11111' && q.holes > 0 && q.none === 0 && q.wet === 'water lower, trees,false,false' && q.dry === 'no water, trees,true,true', `Site Model laser and print: Streets is a row, buildings that are not made have no options, no water has no switches ${JSON.stringify(q)}`);
+  }
   const cutting = () => p.workers().filter(w => /plates-worker/.test(w.url())).length;   // other long work has workers of its own
   // 13d. The plates are worked out beside the page: the same ones as at once. A window shows how far it is; after some
   // seconds it offers Cancel, which stops the work and goes back to the settings of the plates in the view.

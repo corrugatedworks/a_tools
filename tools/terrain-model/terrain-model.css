@@ -251,3 +251,7 @@ dialog:has(.swp){width:min(80rem,calc(100vw - 2.8rem),calc(100vh - 28rem))}@medi
 .at-note button{border:0;background:none;color:inherit;font:inherit;cursor:pointer}.at-note .at-note-fb{padding:0;font-weight:600;text-decoration:underline}
 .at-note .at-note-x{flex:none;width:4rem;height:4rem;font-size:2rem;line-height:1;border-radius:0.8rem}.at-note .at-note-x:hover{background:var(--s2)}
 @media print{.at-note{display:none}}
+/* What is known of the picture on the ground; the warning on the AI picture; Streets as one row */
+.picf{display:grid;grid-template-columns:auto 1fr;gap:0.4rem 1.4rem;margin-top:1rem;line-height:1.4}.picf dt{color:var(--i2)}.picf dd{margin:0;overflow-wrap:anywhere}
+#legBox #legSat{display:flex;gap:0.6rem;align-items:flex-start;color:#9a5b00}:root[data-theme="dark"] #legBox #legSat{color:#e6b25c}#legBox #legSat[hidden]{display:none}#legSat svg{width:1.6rem;height:1.6rem;flex:none;margin-top:1px}
+#gLS .sl{font:400 1.5rem var(--b);letter-spacing:0}

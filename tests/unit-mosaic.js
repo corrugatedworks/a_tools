@@ -69,5 +69,25 @@ const mosaicChecks = (async () => {
     const d = await server({}, flat, all).S.mosaic(o, 500).then(() => null, e => e.why);
     ok(a.quarters.join() === '2025 Q3' && b.quarters.join() === '2027 Q2' && b.months === 'April to June 2027' && c.quarters.join() === '2026 Q2' && /no cloudless/.test(d), 'cloudless mosaic: an unfinished quarter falls back tile by tile, a new quarter is used at once, no list does no harm, no tile is said plainly');
   }
+  {
+    // The colours keep the proportions of the bands (as in the scene of 10 m) while the dark half is lifted; what is too bright goes to white.
+    const { S } = server({}, flat, all), sat = c => (Math.max(...c) - Math.min(...c)) / Math.max(...c), L = c => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    const roof = [1400, 800, 600], c = S.daylight(...roof), hot = S.daylight(4200, 2600, 1500), white = S.daylight(9000, 9000, 9000), dark = S.daylight(-20, 0, 0);
+    ok(Math.abs(sat(c) - sat(roof)) < 1e-6 && Math.abs(L(c) - 255 * (L(roof) / 3500) ** 0.7) < 1e-6 && Math.max(...hot) <= 255.001 && hot[0] > hot[1] && hot[1] > hot[2] && Math.abs(L(hot) - 255 * (L([4200, 2600, 1500]) / 3500) ** 0.7) < 1e-6 && white.every(v => v === 255) && dark.every(v => v === 0),
+      `cloudless mosaic: the colours are as strong as in the light the satellite measured (saturation ${sat(c).toFixed(2)}), only brighter`);
+  }
+  {
+    // OpenAerialMap: the catalogue any website may read; closed licences and no licence are left out; a file that cannot be read gives way to the next.
+    const f = (id, more, bbox = [32, 39, 33, 40]) => ({ bbox, assets: { visual: { href: 'https://x/' + id + '.tif' } }, properties: { gsd: 0.1, title: id, license: 'CC-BY-4.0', end_datetime: '2024-05-06T10:00:00Z', 'oam:producer_name': 'Ada', 'oam:platform_type': 'uav', ...more } });
+    const asked = [], opened = [], c = { window: {}, console: { warn() {} }, setTimeout, clearTimeout, AbortController, Math, ATTerrain: {} };
+    let list = [f('nc', { license: 'CC-BY-NC-4.0' }), f('none', { license: undefined }), f('far', {}, [32.8369, 39.925, 32.8370, 39.9251]), f('broken', { end_datetime: '2025-01-01T00:00:00Z' }), f('good', {})];
+    c.ATools = { fetchJson: async u => { asked.push(u); return { features: list }; } };
+    c.ATCog = { open: async u => { opened.push(u); if (/broken/.test(u)) throw new Error('COG: unsupported compression 5'); const im = { epsg: 4326, sx: 1e-4, sy: 1e-4 }; im.levels = [im]; return im; }, pixel: (im, X, Y) => [(X - 32) / 1e-4, (40 - Y) / 1e-4],
+      read: async (im, a, b, d, e) => { const w = Math.ceil(d) - Math.floor(a), h = Math.ceil(e) - Math.floor(b); return { data: new Uint8Array(w * h * 3).fill(90), w, h, spp: 3, x0: Math.floor(a), y0: Math.floor(b) }; } };
+    vm.createContext(c); for (const n of ['utm', 'opendata']) { vm.runInContext(fs.readFileSync(path.join(root, `assets/lib/${n}.js`), 'utf8'), c); c.ATUtm = c.window.ATUtm; }
+    const o = { lat: 39.925, lng: 32.8369 }, a = await c.window.ATOpen.aerial(o, 500, { px: 64 }), none = (list = list.slice(0, 3), await c.window.ATOpen.aerial(o, 500, { px: 64 }).then(() => '', e => e.why));
+    ok(/^https:\/\/api\.imagery\.hotosm\.org\/stac\/search\?collections=openaerialmap&bbox=32\.8/.test(asked[0]) && opened.map(u => u.slice(10)).join() === 'broken.tif,good.tif' && a.title === 'good' && a.cover === 1 && a.date === '2024-05-06' && a.platform === 'uav' && a.credit === 'good by Ada, 2024-05-06, CC-BY-4.0, via OpenAerialMap' && /no openly licensed/.test(none),
+      `OpenAerialMap: read from the open catalogue, only with an open licence, the next image when one cannot be read (${a.credit})`);
+  }
 })();
 module.exports = { mosaicChecks };
