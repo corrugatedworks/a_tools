@@ -53,7 +53,7 @@ module.exports = async browser => {
       // Wikidata: the geosearch lists three items near the site, the entity API names them (a listed mosque of 42 m, a clock tower, a hotel).
       if (u.includes('wikidata.org/w/api.php') && /list=geosearch/.test(u)) return json(r, { query: { geosearch: [{ title: 'Q1', lat: lat0 + 40 * mLat, lon: lng0 + 60 * mLng }, { title: 'Q2', lat: lat0 - 90 * mLat, lon: lng0 - 120 * mLng }, { title: 'Q3', lat: lat0, lon: lng0 }] } });
       if (u.includes('wikidata.org/w/api.php') && /wbgetentities/.test(u)) {
-        const q = new URL(u).searchParams, ids = (q.get('ids') || '').split('|'), claimsOn = /claims/.test(q.get('props') || ''), cl = (p, v) => ({ [p]: [{ rank: 'normal', mainsnak: { datavalue: { value: v } } }] }), lab = t => ({ tr: { value: t } });
+        const q = new URL(u).searchParams, ids = (q.get('ids') || '').split('|'), claimsOn = /claims/.test(q.get('props') || ''), cl = (p, v) => ({ [p]: [{ rank: 'normal', mainsnak: { datavalue: { value: v } } }] }), lab = t => ({ en: { value: t } });
         const E = { Q1: { labels: lab('Test Camii'), claims: { ...cl('P31', { id: 'Q10' }), ...cl('P1435', { id: 'Q99' }), ...cl('P2048', { amount: '+42', unit: 'http://www.wikidata.org/entity/Q11573' }) } },
           Q2: { labels: lab('Test Kulesi'), claims: cl('P31', { id: 'Q11' }) }, Q3: { labels: lab('Test Oteli'), claims: cl('P31', { id: 'Q12' }) } }, kinds = { Q10: 'mosque', Q11: 'clock tower', Q12: 'hotel' }, out = {};
         ids.forEach(id => { if (claimsOn && E[id]) out[id] = { id, ...E[id] }; else if (!claimsOn && kinds[id]) out[id] = { id, labels: { en: { value: kinds[id] } } }; else out[id] = { id, missing: '' }; });

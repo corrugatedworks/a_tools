@@ -475,12 +475,14 @@ function rawBlocks(p) {
 }
 // The pieces of an estimated form, such as the nave and the aisles of a church, side by side for the cutter. Kept on the
 // model, as the plates know a block by its object.
+// Where a part would be thinner than the laser can cut, the body becomes one block; when that is not enough, the whole
+// building, as long as it is wide enough itself.
 function besides(list, p, toPrint) {
   const c = M.formCuts || (M.formCuts = new WeakMap()), seen = new Set();
   return list.flatMap(b => {
     if (!ofForm(b) || toPrint(b)) return [b]; if (seen.has(b.form)) return []; seen.add(b.form);
     const pcs = list.filter(q => q.form === b.form), key = [p.mm, ...pcs.map(q => q.z1)].join(); let v = c.get(b.form); if (v && v.key === key) return v.list;
-    const parts = ATForms.apart(b.form.raw.outer, pcs.map(q => ({ outer: q.outer, role: q.role, h: plainHeight(q) })), 0.8 / p.mm), main = b.grp && b.grp.main;
+    const from = pcs.map(q => ({ outer: q.outer, role: q.role, h: plainHeight(q) })), tries = [0, 1, 2].map(k => () => ATForms.apart(b.form.raw.outer, from, 0.8 / p.mm, k)); let parts = null; for (const t of tries) { parts = t(); if (!parts.some(q => ATLaser.slim(q.ring, GAP_MM / p.mm))) break; } const main = b.grp && b.grp.main;
     const l = parts.map(q => ({ ...b, outer: q.ring, holes: [], z1: b.z0 + q.h, height: q.h, lod2: null, form: null, split: null, grp: b.grp })); if (main && main.form === b.form && l.length) l.reduce((a, q) => (ATTerrain.signedArea(q.outer) > ATTerrain.signedArea(a.outer) ? q : a)).lead = true;
     c.set(b.form, { key, list: l }); return l;
   });
@@ -492,7 +494,7 @@ const groupsIn = l => new Set(l.map(x => x.b.grp || x.b)).size;
 const KIND = { CASTLE_WALLS: 'Castle walls', CASTLES: 'Castle', MOSQUES: 'Mosque', CHURCHES: 'Church', TEMPLES: 'Temple', TOWERS: 'Tower', MONUMENTS: 'Monument' };
 export function landmarkKind(b) {
   const g = b.grp && b.grp.main || b; if (g._kind !== undefined) return g._kind;
-  const t = g.tags || {}, B = t.building || '', H = t.historic || '', R = t.religion || '', is = (re, ...v) => v.some(x => re.test(x || '')), pcs = b.grp ? b.grp.pieces : [b];
+  const t = { ...g.whole, ...g.tags }, B = t.building || '', H = t.historic || '', R = t.religion || '', is = (re, ...v) => v.some(x => re.test(x || '')), pcs = b.grp ? b.grp.pieces : [b];
   const kind = g.spire === 'minaret' || is(/^mosque$/, B) || R === 'muslim' ? 'MOSQUES' : g.spire === 'bell tower' || is(/^(church|cathedral|chapel|monastery|basilica|abbey)$/, B, H) || R === 'christian' ? 'CHURCHES'
     : is(/^(temple|synagogue|shrine|pagoda|religious)$/, B, H) || t.amenity === 'place_of_worship' ? 'TEMPLES' : g.spire ? 'MONUMENTS' : g.wall ? (pcs.every(q => (q.tags || {}).historic === 'tower') ? 'TOWERS' : 'CASTLE_WALLS')
     : is(/^(castle|fort|fortress|palace|citadel)$/, B, H) ? 'CASTLES' : is(/^(tower|lighthouse|bell_tower|clock|campanile)$/, B, H, t.man_made) || (t['tower:type'] && t.man_made) || is(/^tower$/, t['building:part']) ? 'TOWERS'
