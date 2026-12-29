@@ -134,3 +134,10 @@ const laserChecks = (async () => {
 })();
 
 module.exports = { dxfOpening, laserChecks };
+
+// Courtyards of the buildings: cut where the wings stay wide enough, trimmed or left out where they do not.
+{
+  const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], cw = r => r.slice().reverse(), A = r => { let s = 0; r.forEach((p, i) => { const q = r[(i + 1) % r.length]; s += p[0] * q[1] - q[0] * p[1]; }); return s / 2; }, out = sq(0, 0, 40, 30), y = (h, gap = 3, min = 2) => LZ.courtyards(out, h.map(cw), gap, min), X = r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0]))];
+  const a = y([sq(10, 10, 30, 20)]), b = y([sq(1, 10, 21, 20)]), c = y([sq(10, 10, 30, 20)], 12), d = y([sq(10, 10, 11, 20)]), e = y([sq(5, 8, 19, 22), sq(20, 8, 34, 22)]);
+  ok(a.length === 1 && near(A(a[0]), -200, 0.5) && b.length === 1 && near(X(b[0])[0], 3, 0.05) && !c.length && !d.length && e.length === 2 && near(Math.max(X(e[0])[0], X(e[1])[0]) - Math.min(X(e[0])[1], X(e[1])[1]), 3, 0.05), `laser: a courtyard is cut whole, gives way to a wing of 3 mm (starts at ${X(b[0])[0].toFixed(1)}) and to another courtyard, and is left solid when too little stays`);
+}
