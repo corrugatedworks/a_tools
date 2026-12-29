@@ -4,7 +4,7 @@ import { areaText, CUT, decode, encode, spans, tooBig } from './area.js';
 import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
-import { lineLook, MAPS, paint } from './paint.js';
+import { groundPicture, lineLook, MAPS, paint } from './paint.js';
 import { PANEL, buildScene, camera, controls, DIR0, dirty, dayText, dress, faceOn, fit, go, gridOut, gridSeen, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, shadows, shadowsOut, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
@@ -94,11 +94,10 @@ export function barUi() {
 $('stage').addEventListener('pointerdown', e => { if (e.target.matches('canvas.gl') && ++moved > 2) $('hint').hidden = true; }, true);
 let legOpen = false;
 export function notes() {
-  const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
-  const ai = on && (sat ? src === 'satlas' : under && M.satlas && M.satlas.rgb);
+  const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), pic = on && (sat || under) ? groundPicture() : null;
+  const ai = !!pic && pic.kind === 'satlas';
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
-  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = (k === 'change' || k === 'burn' ? MAPS[k].title : GL_ROWS[k || (sat ? 'img:' + src : '')].name) + (k === 'slope' ? ', per cent' : '');
-  if (img && src === 'mosaic' && M.cloudless && M.cloudless.rgb) $('legTitle').textContent = M.cloudless.old ? 'Satellite 2016' : `Satellite, ${M.cloudless.months}`;
+  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = (k === 'change' || k === 'burn' ? MAPS[k].title : k ? GL_ROWS[k].name : pic ? pic.name : GL_ROWS[''].name) + (k === 'slope' ? ', per cent' : '');
   $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
   const c = [], chip = (t, a, n) => c.push(`<div class="chip"><span>${t}</span><button type="button" class="cx" data-do="${a}" data-name="${n}" aria-label="${n}">${ic('x')}</button></div>`);
   if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
@@ -231,6 +230,8 @@ function glHas(k) {
 const glOn = k => k.startsWith('img:') ? segVal('style') === 'sat' && $('satSrc').value === k.slice(4) : k ? $('mapOn').value === k : !$('mapOn').value && segVal('style') !== 'sat';
 let glCat = 'terrain', lastStyle = 'clay';
 const thumb = ([k, name]) => `<button type="button" class="th gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' no off'}" data-k="${k}" aria-pressed="${glOn(k)}"><img src="img/${k ? k.replace('img:', 'img_') : 'plain'}.jpg" alt="" loading="lazy">${name}</button>`;
+// What to say under a chosen picture when another one stands on the ground.
+const pictureNote = p => !p ? '' : p.kind === 'eox' ? 'The newest picture is not available here, so you see the one of 2016.' : !p.state ? '' : (p.state === 'loading' ? 'This picture is still loading.' : 'This picture could not be loaded.') + (p.kind ? ' You see the satellite picture of 10 m instead.' : '');
 export function glDraw() {
   const cur = $('mapOn').value, sat = segVal('style') === 'sat', img = sat ? 'img:' + $('satSrc').value : '';
   $('glCats').innerHTML = GL.map(([cat, name, rows]) => `<button type="button" class="chip-cat${cat === glCat ? ' on' : ''}" data-cat="${cat}">${name}<b>${rows.length}</b></button>`).join('');
@@ -239,7 +240,9 @@ export function glDraw() {
   const k = cur && GL_ROWS[cur].cat === glCat ? cur : img && glCat === 'img' ? img : '', about = $('glAbout'); about.hidden = !k;
   about.innerHTML = k ? `<b>${GL_ROWS[k].name}</b>${dqPill(glKind(k) || 'derived')}<p class="soft">${GL_ROWS[k].desc}</p><p class="soft" id="glMore"></p>` : '';
   $('slrBox').hidden = !(k === 'slr'); $('underBox').hidden = !(k && k === cur) || sat; $('underV').textContent = $('under').value + ' %';
-  if (k && k === cur) $('glMore').textContent = mapNote; notes();
+  if (k && k === cur) $('glMore').textContent = mapNote;
+  else if (k && M) $('glMore').textContent = pictureNote(groundPicture());
+  notes();
 }
 let mapNote = '';
 export function setMapNote(t) { mapNote = t || ''; const e = $('glMore'); if (e && $('mapOn').value) e.textContent = mapNote; }

@@ -7,7 +7,7 @@ import { repaint, report } from './report.js';
 import { clipSquare } from './shape.js';
 import { msg } from './frame.js';
 import { UNDER } from './files.js';
-import { notes } from './layout.js';
+import { glDraw } from './layout.js';
 
 // ---------- Styles ----------
 export const STYLE = {
@@ -267,37 +267,54 @@ export function paint(px, { trees = false, buildings = true, view = false } = {}
 function grain(g, W) {
   for (let i = 0; i < 260; i++) { const y = (i * 61.7 % 260) / 260 * W; g.strokeStyle = i % 3 ? 'rgba(138,90,37,0.08)' : 'rgba(255,242,214,0.11)'; g.lineWidth = (1 + i % 4) * W / 2048; g.beginPath(); for (let x = 0; x <= W; x += W / 24) g.lineTo(x, y + Math.sin(x / W * 5 + i) * W / 260); g.stroke(); }
 }
-const noPic = (name, e) => msg(`${name} could not be loaded.`, (e.why ? e.why + ' ' : '') + 'The picture of 10 m is shown instead, where there is one.', { warn: 1, id: 'nopic' });
-// Satellite image for the Satellite style: the Sentinel-2 scene, or a picture read on first use (the quarterly cloudless
-// mosaic, with the EOX cloudless 2016 mosaic behind it, Satlas, OpenAerialMap).
-function satImage(src = $('satSrc').value) {
-  if (src === 'oam') {
-    if (M.oam && M.oam.rgb) return M.oam;
-    if (!M.oam) { const m0 = M; m0.oam = { loading: true }; $('status').textContent = 'Looking for an open drone or aerial image on OpenAerialMap…';
-      ATOpen.aerial(m0.site, m0.half, { px: MS() <= 1000 ? 2048 : 1536 }).then(r => { m0.oam = r; $('status').textContent = `Aerial image: ${r.credit}.`; }, e => { m0.oam = { error: e.why }; $('status').textContent = (e.why || 'OpenAerialMap could not be reached from this browser.') + ' Showing Sentinel-2 instead.'; noPic('An aerial picture', e); }).then(() => { if (M === m0) { repaint(); report(); } }); }
-  }
-  if (src === 'satlas') {
-    if (M.satlas && M.satlas.rgb) return M.satlas;
-    if (!M.satlas) { const m0 = M; m0.satlas = { loading: true }; $('status').textContent = 'Loading the Satlas 2.5 m image…';
-      ATSentinel.satlas(m0.site, m0.half, { n: Math.min(2048, Math.max(512, Math.round(MS() / 2))) }).then(r => { m0.satlas = r; $('status').textContent = 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Small details can be wrong, so check on site.'; }, e => { m0.satlas = { error: e.why }; $('status').textContent = (e.why || 'The Satlas image could not be loaded.') + ' Showing Sentinel-2 instead.'; noPic('The satellite picture of 2.5 m', e); }).then(() => { if (M === m0) { repaint(); report(); } }); }
-  }
-  if (src === 'mosaic') {
-    if (M.cloudless && M.cloudless.rgb) return M.cloudless;
-    if (!M.cloudless) { const m0 = M; m0.cloudless = { loading: true }; $('status').textContent = 'Loading the satellite picture without clouds…'; loadCloudless(m0).then(() => { if (M === m0) { repaint(); report(); notes(); } }); }
-  }
-  return M.s2 && M.s2.rgb ? M.s2 : null;
-}
-
-// The newest quarterly mosaic; the EOX mosaic of 2016 when it cannot be read or leaves a part of the square empty.
-async function loadCloudless(m) {
+// Pictures laid on the ground: the Sentinel-2 scene that comes with the model, or one read on first use and kept in the
+// model under its name: { loading, done } while it is on its way, then the picture, or { error }.
+//   cloudless: the newest quarterly mosaic, or the EOX mosaic of 2016 when it cannot be read or leaves a part of the square empty.
+const PICS = {
+  oam: { key: 'oam', name: 'An aerial picture', loading: 'Looking for an open drone or aerial image on OpenAerialMap…', read: m => ATOpen.aerial(m.site, m.half, { px: 2 * m.half <= 1000 ? 2048 : 1536 }), says: r => `Aerial image: ${r.credit}.` },
+  satlas: { key: 'satlas', name: 'The satellite picture of 2.5 m', loading: 'Loading the Satlas 2.5 m image…', read: m => ATSentinel.satlas(m.site, m.half, { n: Math.min(2048, Math.max(512, Math.round(m.half))) }), says: () => 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Small details can be wrong, so check on site.' },
+  mosaic: { key: 'cloudless', name: 'The satellite picture without clouds', loading: 'Loading the satellite picture without clouds…', read: readCloudless, says: r => r.old ? 'The newest satellite picture without clouds is not available here, so you see the one of 2016.' : `This satellite picture is joined from the clear days of ${r.months}.` },
+};
+async function readCloudless(m) {
   let pic = null, err = null;
   try { pic = await ATSentinel.mosaic(m.site, m.half); } catch (e) { err = e; }
-  if (!pic || pic.cover < 0.98) { try { pic = { ...await ATSentinel.cloudless(m.site, m.half, { n: Math.min(1024, Math.max(256, Math.round(2 * m.half / 4))) }), old: true }; } catch (e) { err = err || e; } }
-  m.cloudless = pic || { error: err.why || 'The picture could not be loaded.' };
-  if (!pic) noPic('The satellite picture without clouds', err);
-  if (M === m) $('status').textContent = !pic ? m.cloudless.error + ' Showing Sentinel-2 instead.' : pic.old ? 'The newest satellite picture without clouds is not available here, so you see the one of 2016.' : `This satellite picture is joined from the clear days of ${pic.months}.`;
+  if (!pic || pic.cover < 0.98) { try { pic = { ...await ATSentinel.cloudless(m.site, m.half, { n: Math.min(1024, Math.max(256, Math.round(m.half / 2))) }), old: true }; } catch (e) { err = err || e; } }
+  if (!pic) throw err;
+  return pic;
+}
+function loadPic(p) {
+  const m = M, say = t => { if (M === m) $('status').textContent = t; }; say(p.loading);
+  const done = p.read(m).then(r => { m[p.key] = r; say(p.says(r)); }, e => {
+    const instead = m.s2 && m.s2.rgb ? 'You see the satellite picture of 10 m instead.' : 'There is no other satellite picture here.', why = (e && e.why) || 'The picture could not be loaded.';
+    m[p.key] = { error: why }; say(`${why} ${instead}`); if (M === m) msg(`${p.name} could not be loaded.`, `${e && e.why ? e.why + ' ' : ''}${instead}`, { warn: 1, id: 'nopic' });
+  }).then(() => { if (M === m) { repaint(); report(); glDraw(); } });
+  m[p.key] = { loading: true, done };
+}
+// The picture that stands on the ground now (null: none): the chosen one, or the scene of 10 m until it is there and when
+// it cannot be had. What is painted, its name and its credit all come from here, so they always agree.
+function satImage(src = $('satSrc').value) {
+  const p = PICS[src]; if (p && !M[p.key]) loadPic(p);
+  return p && M[p.key].rgb ? M[p.key] : M.s2 && M.s2.rgb ? M.s2 : null;
 }
 export const cloudlessCredit = p => p.old ? ATSentinel.eoxCredit : ATSentinel.mosaicCredit(p);
+// Which picture the ground needs ('' for none): the chosen one, or the one of 2.5 m under a map.
+const wanted = () => (segVal('style') === 'sat' ? $('satSrc').value : $('mapOn').value && +$('under').value > 0 ? 'satlas' : '');
+// { kind, name, state } of the picture on the ground, or null when none is wanted. kind is '' while there is no picture at
+// all; state is 'loading' or 'failed' when it is not the chosen one.
+export function groundPicture() {
+  const src = M ? wanted() : ''; if (!src) return null;
+  const s = satImage(src), p = PICS[src], own = p && M[p.key], state = !own || own.rgb ? '' : own.loading ? 'loading' : 'failed';
+  const [kind, name] = !s ? ['', state === 'loading' ? 'Satellite picture is loading' : 'No satellite picture'] : s === M.satlas ? ['satlas', 'Satellite 2.5 m'] : s === M.oam ? ['oam', 'Aerial picture'] : s === M.cloudless ? (s.old ? ['eox', 'Satellite 2016'] : ['mosaic', `Satellite, ${s.months}`]) : ['s2', 'Satellite 10 m'];
+  return { kind, name, state };
+}
+// For the files that hold the ground: { done, stop }, done once the wanted picture has come or failed. A server that
+// says nothing for a minute counts as failed for this file: it gets the picture on the screen, under its own name.
+export function pictureReady() {
+  const src = M ? wanted() : '', p = PICS[src]; if (p) satImage(src);
+  const at = p && M[p.key]; if (!at || !at.loading) return null;
+  let stop, t; const cut = new Promise((ok, no) => { stop = () => no(Object.assign(new Error('stopped'), { stopped: true })); t = setTimeout(() => { msg(`${p.name} takes too long.`, 'The file is made with the picture that you see now.', { warn: 1, id: 'nopic' }); ok(); }, 60000); });
+  return { stop, done: Promise.race([at.done, cut]).finally(() => clearTimeout(t)) };
+}
 
 // Credit of the bare-ground models the ground came from ('' for the surface tiles, credited as before).
 export function demCredit() {
@@ -306,7 +323,6 @@ export function demCredit() {
 }
 // Credit line of the image under the ground layer, when one is shown ('' otherwise).
 export function imgCredit() {
-  const under = $('mapOn').value && +$('under').value > 0; if (!M || (segVal('style') !== 'sat' && !under)) return '';
-  const s = segVal('style') === 'sat' ? satImage() : satImage('satlas');
-  return !s ? '' : s === M.satlas ? ATSentinel.satlasCredit : s === M.cloudless ? cloudlessCredit(s) : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2 && M.s2.date ? ', ' + M.s2.date : '');
+  const src = M ? wanted() : '', s = src && satImage(src);
+  return !s ? '' : s === M.satlas ? ATSentinel.satlasCredit : s === M.cloudless ? cloudlessCredit(s) : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2.date ? ', ' + M.s2.date : '');
 }
