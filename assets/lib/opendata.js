@@ -94,23 +94,27 @@ async function heritage(o, half, opts) {
 }
 
 // ---------- OpenAerialMap ----------
-const OAM = 'https://api.openaerialmap.org/meta';
-const openLicence = l => /CC.?BY|CC0|public domain|ODbL/i.test(l || '') && !/NC|ND/.test(l || '');
+// The catalogue that the Humanitarian OpenStreetMap Team keeps of OpenAerialMap (STAC): no key, any website may read it, and
+// so are the images. The older api.openaerialmap.org answers its own website only.
+const OAM = 'https://api.imagery.hotosm.org/stac/search?collections=openaerialmap';
+const openLicence = l => /CC.?BY|CC0|public.domain|ODbL/i.test(l || '') && !/NC|ND/.test(l || '');
 async function aerial(o, half, { px = 2048, minCover = 0.3 } = {}) {
-  const B = box(o, half), j = await ATools.fetchJson(`${OAM}?bbox=${B.w},${B.s},${B.e},${B.n}&limit=100&order_by=acquisition_end&sort=desc`, {}, 15000);
-  const area = (B.e - B.w) * (B.n - B.s);
-  const cands = (j.results || []).filter(r => openLicence(r.properties && r.properties.license) && r.uuid && r.bbox).map(r => {
-    const [w, s, e, n] = r.bbox, ix = Math.max(0, Math.min(e, B.e) - Math.max(w, B.w)) * Math.max(0, Math.min(n, B.n) - Math.max(s, B.s));
-    return { r, cover: ix / area, gsd: r.gsd || 1 };
-  }).filter(c => c.cover >= minCover && c.gsd <= 2).sort((a, b) => (b.cover > 0.9) - (a.cover > 0.9) || b.cover - a.cover || new Date(b.r.acquisition_end) - new Date(a.r.acquisition_end));
+  const B = box(o, half), j = await ATools.fetchJson(`${OAM}&bbox=${B.w},${B.s},${B.e},${B.n}&limit=200`, {}, 15000), area = (B.e - B.w) * (B.n - B.s);
+  const cands = (j.features || []).map(f => {
+    const p = f.properties || {}, a = f.assets && f.assets.visual, [w, s, e, n] = f.bbox || [0, 0, 0, 0], ix = Math.max(0, Math.min(e, B.e) - Math.max(w, B.w)) * Math.max(0, Math.min(n, B.n) - Math.max(s, B.s));
+    return { url: a && a.href, cover: ix / area, gsd: p.gsd || 1, license: p.license || '', title: p.title || '', provider: p['oam:producer_name'] || (p.providers && p.providers[0] && p.providers[0].name) || '', date: (p.end_datetime || p.datetime || '').slice(0, 10), platform: p['oam:platform_type'] || '' };
+  }).filter(c => c.url && openLicence(c.license) && c.cover >= minCover && c.gsd <= 2).sort((a, b) => (b.cover > 0.9) - (a.cover > 0.9) || b.cover - a.cover || new Date(b.date) - new Date(a.date));
   if (!cands.length) throw Object.assign(new Error('none'), { why: 'OpenAerialMap has no openly licensed image over this square.' });
-  const c = cands[0], url = c.r.uuid;
-  let img;
-  try { img = await ATCog.open(url); } catch (e) { img = await ATCog.open(url.replace(/^https:\/\/oin-hotosm\.s3\.amazonaws\.com\//, 'https://oin-hotosm-temp.s3.us-east-1.amazonaws.com/')); }
+  // The best one that can be read: some files are packed in a way the browser cannot open, or are empty here.
+  for (const c of cands.slice(0, 4)) { try { return await aerialImage(c, B, half, px); } catch (e) { console.warn('OpenAerialMap', c.url, e); } }
+  throw Object.assign(new Error('unread'), { why: 'OpenAerialMap has an image here, but it could not be read.' });
+}
+async function aerialImage(c, B, half, px) {
+  const img = await ATCog.open(c.url);
   const epsg = img.epsg || 4326;
   const toImg = epsg === 4326 ? (lat, lng) => [lng, lat] : epsg === 3857 ? (lat, lng) => [lng * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * rad / 2)) * 6378137]
     : (epsg >= 32601 && epsg <= 32760) ? (lat, lng) => { const u = ATUtm.toUtm(lat, lng, epsg % 100, epsg > 32700); return [u.e, u.n]; } : null;
-  if (!toImg) throw Object.assign(new Error('crs'), { why: `The OpenAerialMap image is in EPSG:${epsg}, which this tool does not read.` });
+  if (!toImg) throw new Error('EPSG:' + epsg);
   // The overview whose pixels are about one output pixel.
   const n = px, step = 2 * half / n, a = toImg(B.s, B.w), b2 = toImg(B.n, B.e), spanX = Math.abs(b2[0] - a[0]);
   let lv = img.levels[0]; for (const l of img.levels) if (Math.abs(l.sx) * 1.0001 <= spanX / n * 1.6) lv = l; else break;
@@ -126,10 +130,9 @@ async function aerial(o, half, { px = 2048, minCover = 0.3 } = {}) {
     if (r === 0 && g === 0 && bl === 0) continue;   // the image's empty border
     const q = 4 * (j2 * n + i); rgb[q] = r; rgb[q + 1] = g; rgb[q + 2] = bl; rgb[q + 3] = 255; got++;
   }
-  if (got < n * n * 0.05) throw Object.assign(new Error('empty'), { why: 'The OpenAerialMap image did not cover the square.' });
-  const p = c.r;
-  return { n, step, half, rgb, cover: got / (n * n), title: p.title || '', provider: p.provider || '', date: (p.acquisition_end || '').slice(0, 10), license: p.properties.license, gsd: p.gsd, url: p.uuid,
-    credit: `${p.title || 'Aerial image'} by ${p.provider || 'unknown'}, ${(p.acquisition_end || '').slice(0, 10)}, ${p.properties.license}, via OpenAerialMap` };
+  if (got < n * n * 0.05) throw new Error('empty');   // its frame covers the square, its pixels do not
+  return { n, step, half, rgb, cover: got / (n * n), title: c.title, provider: c.provider, date: c.date, license: c.license, gsd: c.gsd, platform: c.platform, url: c.url,
+    credit: `${c.title || 'Aerial image'} by ${c.provider || 'unknown'}, ${[c.date, c.license].filter(Boolean).join(', ')}, via OpenAerialMap` };
 }
 
 // ---------- National data: one small adapter per country ----------

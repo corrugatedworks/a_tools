@@ -36,7 +36,11 @@ function laserParams() {
 // The ground the plates follow: where the model has a sea floor, the plates take the flat sea surface (0 m) unless the
 // sea floor is asked for (and the sea is kept). Cached on the model.
 function hasSea() { return !!M && (M.hasSea ?? (M.hasSea = !!(M.sea && M.sea.some(v => v)))); }
+// Under the buildings: with Not made the choice is not on show, and an opening for a block that is not there would be a
+// hole, so the outline is scored instead.
+function underMode() { return $('lMake').value === 'off' && $('lBld').value === 'hole' ? 'score' : $('lBld').value; }
 function seaMode() { return !hasSea() ? 'none' : !$('lSeaOn').checked ? 'off' : M.bathy && $('lSea').value === 'floor' ? 'floor' : 'surface'; }
+export const hasWater = () => hasSea() || hasLakes();
 function hasLakes() { return !!M && (M.lay.water.length > 0 || M.lay.waterways.some(w => !w.tunnel)); }
 function laserT() {
   if (!M.bathy || seaMode() === 'floor') return M.T;
@@ -217,7 +221,7 @@ export function laserUi() {
   $('lHatchBox').classList.toggle('part', !sea); $('gLW').hidden = !sea; $('lNoSea').hidden = !M || sea || hasLakes();
   $('lNumMore').hidden = !$('lNum').checked;
   $('lBThickBox').hidden = mk === 'wood' || mk === 'print' || mk === 'off';
-  $('lBSheetBox').hidden = mk === 'print' || mk === 'off';
+  $('lBSheetBox').hidden = $('lBTurnRow').hidden = mk === 'print' || mk === 'off'; $('lBldBox').hidden = mk === 'off';
   $('lPickBox').hidden = mk !== 'mixed'; if (mk !== 'mixed' && picking) pickMode(false, true);
   pickCount();
 }
@@ -241,7 +245,7 @@ const hollowShape = p => { const h = HOLLOW[$('lRim').value] || HOLLOW.standard,
 // (ATLaser.seatPlates), streets cut one plate down, hollows under the next plate.
 // stacked: before the hollows (for the preview); seat: the plate each building stands on; open: the openings cut for the
 // buildings on each plate.
-const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, $('lBld').value, laserT() === M.T, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, ...wallsToPrint(p)].join();
+const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, underMode(), laserT() === M.T, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, ...wallsToPrint(p)].join();
 const platesThere = p => (M.plates && M.plates.key === platesKey(p) ? M.plates : null);
 function platesGeo(p) {
   const there = platesThere(p); if (there) return there;
@@ -250,7 +254,7 @@ function platesGeo(p) {
 const platesKeep = (key, { list, data }, r) => ({ ...r, key, base: data.base, nPl: data.nPl, seat: new Map(list.map((x, i) => [x.b, r.seat[i]])), open: r.open.map(l => l.map(g => ({ ...g, of: g.of.map(i => list[i].b) }))) });
 // What ATLaser.plates needs, as plain data, and the buildings its numbers stand for (list).
 function platesInput(p) {
-  const T = laserT(), half = M.half, base = plateBase(p), nPl = plateCount(p), bMode = $('lBld').value, sm = seaMode();
+  const T = laserT(), half = M.half, base = plateBase(p), nPl = plateCount(p), bMode = underMode(), sm = seaMode();
   // The plates are worked out with 3 % more than the 3 mm, so nothing falls short of it in the files.
   // Streets: roads holds every bed at least 0.6 mm wide; those at least 3 mm wide are cut down a plate.
   const gap = GAP_MM * 1.03 / p.mm;
@@ -271,7 +275,7 @@ function waterParts(G, p) {   // → the arguments of ATLaser.waterTops, or null
   try {
     W.push(...ATLaser.asRegions(ATLaser.strips(ways)));
     const floor = seaMode() === 'floor' ? ATTerrain.plateRegions(M.T, 0.5, Float32Array.from(M.sea, v => (v ? 1 : 0))).map(g => g.outer) : [];
-    return [G.regions, G.stacked, W, ATLaser.outlines([...floor, ...($('lBld').value !== 'off' ? laserBlocks().map(x => x.ring) : [])], G.roads)];
+    return [G.regions, G.stacked, W, ATLaser.outlines([...floor, ...(underMode() !== 'off' ? laserBlocks().map(x => x.ring) : [])], G.roads)];
   } catch (e) { console.warn(e); return null; }
 }
 const plateOf = (z, base, step, n) => Math.max(0, Math.min(n - 1, Math.floor((z - base) / step + 1e-9)));
@@ -290,7 +294,7 @@ function* laserSteps() {
   const p = laserParams(), half = M.half, G = platesGeo(p), { base, nPl } = G, LT = laserT();
   const toMm = r => simplify(r.map(q => mmPt(q)), 0.01), mmPt = onPlate(p), [SW, SH] = sizeMm(p);
   const pieces = [], byPlate = [], letters = 'abcdefghijklmnopqrstuvwxyz';
-  const blocks = laserBlocks(), bMode = $('lBld').value;
+  const blocks = laserBlocks(), bMode = underMode();
   for (const [k, rg] of G.regions.entries()) {
     byPlate[k] = []; yield 0.1 * k / nPl;
     const keep = rg.filter(pg => Math.abs(ATTerrain.signedArea(pg.outer)) * p.mm * p.mm > 6);
