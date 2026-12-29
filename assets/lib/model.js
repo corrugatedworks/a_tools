@@ -8,16 +8,40 @@ const normal = t => cross(sub(t[1], t[0]), sub(t[2], t[0]));
 // Flip a triangle so it faces away from point c (for convex pieces: domes, cylinders, cones).
 const away = (t, c) => { const n = normal(t), m = sub(t[0], c); return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0 ? [t[0], t[2], t[1]] : t; };
 
+// Earcut leaves out a point that lies on a straight line with its neighbours, also where holes in one row are joined to each
+// other: the walls below have that point and the cap has not, so the solid is open there. Triangles with an edge over such a
+// point are split at it. idx: triangles that all turn the same way (three numbers of points each) → the same with every point.
+function whole(idx, pts, rings) {
+  const ids = new Map(), id = pts.map((p, i) => { const k = p[0] + ',' + p[1]; if (!ids.has(k)) ids.set(k, i); return ids.get(k); }), N = pts.length, all = [...ids.values()], E = new Set(), todo = [], out = [];
+  let n = 0; rings.forEach(r => { r.forEach((p, i) => { const a = id[n + i], b = id[n + (i + 1) % r.length]; E.add(a * N + b).add(b * N + a); }); n += r.length; });   // the walls, whichever way the ring runs
+  for (let i = 0; i < idx.length; i += 3) { const t = [id[idx[i]], id[idx[i + 1]], id[idx[i + 2]]]; todo.push(t); t.forEach((q, j) => E.add(q * N + t[(j + 1) % 3])); }
+  // The point nearest to a on the way to b, for an edge that no wall and no other triangle has.
+  const on = (a, b) => {
+    const [x, y] = pts[a], u = pts[b][0] - x, v = pts[b][1] - y, L = u * u + v * v; let best = -1, at = 1 - 1e-9;
+    for (const k of all) { if (k === a || k === b) continue; const p = pts[k][0] - x, q = pts[k][1] - y, t = (p * u + q * v) / L; if (t > 1e-9 && t < at && Math.abs(p * v - q * u) <= 1e-9 * L) { at = t; best = k; } }
+    return best;
+  };
+  while (todo.length) {
+    const t = todo.pop(); let cut = false;
+    for (let j = 0; j < 3 && !cut; j++) { const a = t[j], b = t[(j + 1) % 3], c = t[(j + 2) % 3]; if (E.has(b * N + a)) continue; const k = on(a, b); if (k >= 0 && k !== c) { todo.push([a, k, c], [k, b, c]); [[c, k], [k, c]].forEach(([p, q]) => E.add(p * N + q)); cut = true; } }
+    if (!cut) out.push(...t);
+  }
+  return out;
+}
 // Flat polygon (outer counter-clockwise, holes clockwise) at height z, facing up or down.
 function cap(rings, z, up) {
   const flat = [], holes = [], pts = [], out = [];
   rings.forEach((r, k) => { if (k) holes.push(pts.length); r.forEach(p => { pts.push(p); flat.push(p[0], p[1]); }); });
-  const idx = earcut(flat, holes.length ? holes : null, 2);
+  let idx = earcut(flat, holes.length ? holes : null, 2);
+  // All counter-clockwise. The sign of a triangle without an area (three points in a line, to the last digit) says nothing:
+  // it turns like the others, which is how earcut gives them, or its three edges would be open.
+  const twice = i => { const [a, b, c] = [pts[idx[i]], pts[idx[i + 1]], pts[idx[i + 2]]], u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - a[0], c[1] - a[1]], t = u[0] * v[1] - v[0] * u[1]; return Math.abs(t) > 1e-9 * (u[0] * u[0] + u[1] * u[1] + v[0] * v[0] + v[1] * v[1]) ? t : 0; };
+  let all = 0; for (let i = 0; i < idx.length; i += 3) all += twice(i);
+  for (let i = 0; i < idx.length; i += 3) if ((twice(i) || all) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+  if (idx.length < 3 * (pts.length + 2 * holes.length - 2)) idx = whole(idx, pts, rings);
   for (let i = 0; i < idx.length; i += 3) {
-    let [A, B, C] = [idx[i], idx[i + 1], idx[i + 2]].map(k => pts[k]);
-    const ccw = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]) > 0;
-    if (ccw !== up) [B, C] = [C, B];
-    out.push([[A[0], A[1], z], [B[0], B[1], z], [C[0], C[1], z]]);
+    const [A, B, C] = [idx[i], idx[i + 1], idx[i + 2]].map(k => pts[k]), t = [[A[0], A[1], z], [B[0], B[1], z], [C[0], C[1], z]];
+    out.push(up ? t : [t[0], t[2], t[1]]);
   }
   return out;
 }

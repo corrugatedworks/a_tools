@@ -101,6 +101,17 @@ const gm = M.ground((x, y) => 0.1 * x + 5, 50, 10, 5);
 ok(near(vol([...gm.top, ...gm.base]), 100000, 0.1) && !open([...gm.top, ...gm.base]), 'printable ground slab is closed');
 ok(near(vol(M.dome(0, 0, 0, 10, 10)), 2 / 3 * Math.PI * 1000, 120), 'dome volume close to a hemisphere');
 ok(vol(M.spire([0, 0], 2, 0, 30, 5)) > 0, 'spire faces point outwards');
+// Holes in one row (the openings of a hollow plate, two courtyards side by side): the points on their common line stay in the
+// top and the bottom. Turned and rounded to the millimetre, the points of a row are almost in a line, and no triangle of
+// that line may face the wrong way (six open edges on a laser plate).
+{
+  const slab = R => [...M.walls(R, 0, 2), ...M.cap(R, 2, true), ...M.cap(R, 0, false)], size = R => R.reduce((s, r) => s + r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + (p[0] * q[1] - q[0] * p[1]) / 2; }, 0), 0);
+  const hole = (x, y, w, h) => [[x, y], [x, y + h], [x + w, y + h], [x + w, y]];
+  const row = [[[0, 0], [60, 0], [60, 40], [0, 40]], hole(5, 5, 10, 10), hole(20, 5, 10, 10), hole(40, 5, 10, 10)];
+  const turned = [[[0, 0], [9.691, 2.467], [19.382, 4.934], [14.448, 24.316], [-4.934, 19.382]], [[0.361, 0.608], [-0.132, 2.546], [2.775, 3.286], [3.268, 1.348]], [[-2.106, 10.299], [-2.599, 12.237], [1.277, 13.224], [1.77, 11.286]], [[10.052, 3.075], [9.065, 6.951], [14.88, 8.432], [15.867, 4.555]], [[7.585, 12.766], [5.611, 20.519], [11.426, 21.999], [13.4, 14.246]]];
+  const l = [row, turned].map(R => [open(slab(R)), +vol(slab(R)).toFixed(3), +(2 * size(R)).toFixed(3)]);
+  ok(l.every(([o, v, w]) => !o && near(v, w, 0.01)), `a plate with its holes in one row is closed, straight and turned (open edges, volume, area times height: ${JSON.stringify(l)})`);
+}
 // Writers
 const m = { parts: [{ name: 'b', layer: 'Buildings', tris: M.building(box, { z0: 0, z1: 9, top: 9, rr: 0, domeH: 0, pyrH: 0 }) }], lines: [{ layer: 'Streets', pts: [[0, 0, 0], [5, 5, 0]] }], points: [{ layer: 'Trees', p: [1, 2, 0] }], note: 'test' };
 ok(M.obj(m).split('\nf ').length - 1 === 12, 'OBJ has 12 faces');
