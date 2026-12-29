@@ -1,0 +1,58 @@
+// Unit checks: the estimated forms of historic buildings (assets/lib/forms.js): churches, hipped roofs, courtyards, stage
+// buildings, monuments, plain castle walls, and what is chosen by hand. The list of parts is in unit.js.
+const { ctx, F, LD, ok, near } = require('./unit-shared.js');
+const { ATForms: FO } = ctx.window;
+
+const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], round = (cx, cy, r, a0, a1, n = 9) => [...Array(n)].map((_, i) => { const a = a0 + (a1 - a0) * i / (n - 1); return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+const area = r => Math.abs(F.signedArea(r)), vol = t => t.reduce((s, [a, b, c]) => s + (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
+const turn = (r, a) => r.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a) + 40, x * Math.sin(a) + y * Math.cos(a) - 25]);
+const mass = (outer, tags, more = {}) => ({ gid: 'abcdefghi', outer, holes: [], z0: 99, zm: 100, z1: 114, height: 14, known: false, est: 'landmark rule', tags, landmark: tags.name || null, ...more });
+const roles = l => l.map(p => p.role).join(), closed = l => l.every(p => F.closedSolid(p.lod2 ? p.lod2.tris : p.tris));
+
+// Churches: a hall, a hall with a choir, a basilica with a transept; each at five angles.
+{
+  const hall = box(-12, -5, 12, 5), choir = [[-14, -6], [12, -6], ...round(12, 0, 4.5, -Math.PI / 2, Math.PI / 2), [12, 6], [-14, 6]];
+  const cross = [[-35, -12], [5, -12], [5, -19], [16, -19], [16, -12], [24, -12], [24, -6], ...round(24, 0, 6, -Math.PI / 2, Math.PI / 2).slice(1, -1), [24, 6], [24, 12], [16, 12], [16, 19], [5, 19], [5, 12], [-35, 12]];
+  const res = [0, 0.4, 1.1, 2, 2.9].map(a => [hall, choir, cross].map(r => FO.church(turn(r, a))));
+  ok(res.every(l => l.every(c => c && closed(c.parts))) && res.every(([a, b, c]) => roles(a.parts) === 'nave' && /nave.*apse/.test(roles(b.parts)) && /aisles.*nave.*apse.*transept/.test(roles(c.parts))), `church: a hall is one nave, a choir gets an apse, a basilica aisles and a transept (${roles(res[0][2].parts)}), closed at five angles`);
+  const h = [hall, choir, cross].map(r => [FO.church(r).h, FO.ridge(area(r))]); ok(h.every(([a, b]) => near(a, b, 0.01)) && FO.ridge(10) === 7 && FO.ridge(20000) === 40, `church: the roof is as high as the rule says (${h.map(q => q[0].toFixed(1)).join(', ')} m), between 7 and 40 m`);
+  ok(res.every(l => l.every(c => c.parts.every(p => p.role !== 'tower' && p.role !== 'dome'))), 'church: no tower and no dome that nobody chose');
+  const t = ['a', 'b', 'c'].map(tower => FO.church(cross, { tower })), n = t.map(c => c.parts.filter(p => p.role === 'tower')), x = q => q.outer.reduce((s, p) => s + p[0], 0) / 4;
+  ok(n.map(l => l.length).join() === '1,2,1' && x(n[0][0]) < -25 && near(x(n[2][0]), 10.5, 2) && n.flat().every(q => q.h > 1.5 * t[0].h) && t.every(c => closed(c.parts)), 'church: a tower chosen by hand stands in front, away from the choir, as a pair, or over the crossing');
+  const d = [false, true].map(front => FO.church(cross, { dome: 10, front }).parts.find(p => p.role === 'dome')).map(p => p.outer.map(q => q[0])), w = l => Math.max(...l) - Math.min(...l); ok(near(w(d[0]), 10, 0.1) && Math.min(...d[1]) < -28 && Math.min(...d[0]) > 0, 'church: a dome of 10 m over the crossing or at the entrance');
+  ok(!FO.church([[-40, -8], [40, -8], [40, 40], [26, 40], [26, 8], [-26, 8], [-26, 40], [-40, 40]]), 'church: a monastery around a court gets no nave');
+}
+
+// Which building gets which form; heights.
+{
+  const m = (r, t, x) => FO.kindOf(mass(r, t, x)), R = box(-20, -8, 20, 8), big = box(-25, -20, 25, 20);
+  ok(m(R, { building: 'church' }) === 'church' && m(R, { building: 'yes', amenity: 'place_of_worship', religion: 'christian' }) === 'church' && !m(R, { building: 'mosque', amenity: 'place_of_worship', religion: 'muslim' }) && !m(R, { building: 'church', 'roof:shape': 'gabled' }) && !m(R, { building: 'church' }, { ruin: true }) && !m(R, { building: 'church' }, { holds: 12 }) && m(R, { building: 'church' }, { holds: 60 }) === 'church', 'forms: churches by their tags; not a mosque, a mapped roof, a ruin or one with mapped parts, but one with only its tower mapped');
+  ok(m(big, { building: 'yes', name: 'Çukur Han', historic: 'yes' }) === 'yard' && m(big, { building: 'caravanserai' }) === 'yard' && !m(big, { building: 'yes', name: 'Çukur Han' }) && !m(box(-9, -8, 9, 8), { building: 'caravanserai' }), 'forms: a courtyard for a historic han and a caravanserai, not for a shop called han nor a small one');
+  ok(m(big, { building: 'palace' }) === 'hall' && !m(R, { building: 'palace' }) && !m(big, { building: 'yes' }) && FO.kindOf(mass(big, { building: 'yes' }), [box(-90, -90, 90, 90)]) === 'hall', 'forms: a hipped roof for large palaces and the large buildings of a castle');
+  const P = mass(big, { building: 'palace' }), roof = (code, hips) => { const r = FO.build(P, 'hall', code, { hips }); return r ? r.map(q => q.role || 'flat').join() : 'flat'; };
+  ok(FO.pitched(50, 14) && FO.pitched(37, -5) && FO.pitched(38, 23) && !FO.pitched(41, 29) && !FO.pitched(36.8, 10.2) && !FO.pitched(27, 78) && roof('', true) === 'roof' && roof('x', true) === 'flat' && roof('', false) === 'flat' && roof('h', false) === 'roof' && roof('m', false) === 'flat,dome', 'forms: the hipped roof comes by itself in Europe, elsewhere only when it is chosen');
+  const S = FO.ridge(area(R)), b = (x, code) => FO.build(mass(R, { building: 'church' }, x), 'church', code), top = l => Math.max(...l.map(p => p.z1 - p.zm));
+  const none = b({}), wiki = b({ est: 'wikidata', z1: 162, height: 62 }), own = b({ known: true, z1: 116, height: 16, tags: { building: 'church', height: '16' } }), tall = b({ known: true, z1: 162, height: 62, tags: { building: 'church', height: '62' } });
+  ok(near(top(none), S, 0.01) && near(top(wiki), S, 0.01) && near(top(own), 16, 0.01) && near(top(tall), S, 0.01) && wiki[0].towerH === 62 && tall[0].towerH === 62 && !own[0].towerH, `church: the body is ${S.toFixed(1)} m with and without a Wikidata height; a mapped 16 m stays, a mapped 62 m is the tower's`);
+  ok(near(top(b({ est: 'wikidata', z1: 162, height: 62 }, 'a')), 62, 0.01), 'church: a tower chosen by hand is as high as the known height');
+  const plain = b({}, 'x'), codes = ['x', 'a', 'xb', 'cm12', 'f', 'm8'], bad = ['z', 'ma', 'm123', 'ab', '<b>']; ok(plain === null && codes.every(c => FO.CODE.test(c)) && !bad.some(c => FO.CODE.test(c)), 'forms: the choice "as on the map" gives the plain block; only known choices are read from a link');
+  ok(FO.offers(mass(R, { building: 'house' })) === null && FO.offers(mass(big, { building: 'yes', name: 'Ankara Palas' })).dome, 'forms: a dome can be chosen on a named building, not on a house');
+}
+
+// Hipped roofs, courtyards, stage buildings, monuments.
+{
+  const L = [[-30, -20], [30, -20], [30, -4], [-10, -4], [-10, 25], [-30, 25]], U = [[-30, -20], [30, -20], [30, 22], [16, 22], [16, -5], [-14, -5], [-14, 18], [-30, 18]], rs = [box(-25, -14, 25, 14), box(-20, -20, 20, 20), L, U].flatMap(r => [0, 0.7, 2.2].map(a => turn(r, a))), hs = rs.map(r => FO.hipped(r, 14));
+  ok(hs.every((s, i) => s && F.closedSolid(s.tris) && Math.max(...s.tris.flat().map(p => p[2])) <= 14.001 && vol(s.tris) < area(rs[i]) * 14 && vol(s.tris) > area(rs[i]) * 14 * 0.6), 'hipped roof: a block, a square, an L and a U close at three angles and stay under their height');
+  const han = turn(box(-25, -20, 25, 20), 0.5), y = FO.yard(han), Y = FO.build(mass(han, {}), 'yard')[0]; ok(y && near(area(y), (50 - 19.2) * (40 - 19.2), 2) && Y.holes.length === 1 && F.signedArea(Y.holes[0]) < 0, `courtyard: wings a quarter of the width deep (${area(y).toFixed(0)} m² open)`);
+  const st = FO.stage(turn([...round(0, 0, 50, 0, Math.PI, 25)], 0), [0, -1]); const ys = st.map(p => p[1]), xs = st.map(p => p[0]); ok(st && near(Math.max(...xs) - Math.min(...xs), 70, 1) && near(Math.max(...ys) - Math.min(...ys), 10, 0.5) && near(Math.min(...ys), -25, 0.1), 'stage building: across the open side, 70 % of the width, 10 m deep');
+  const kinds = Object.keys(FO.TALL), ms = kinds.map(k => FO.monument(k, [5, 5], FO.TALL[k])); ok(ms.every((s, i) => F.closedSolid(s.tris) && near(Math.max(...s.tris.flat().map(p => p[2])), FO.TALL[kinds[i]], 0.01) && vol(s.tris) > 0), `monuments: ${kinds.join(', ')} close and have their height`);
+  const k = t => FO.monumentKind(t); ok(k({ historic: 'monument', artwork_type: 'statue', statue: 'equestrian' }) === 'rider' && k({ monument: 'obelisk' }) === 'obelisk' && k({ memorial: 'bust' }) === 'bust' && k({ memorial: 'statue' }) === 'statue' && k({ memorial: 'vehicle' }) === null && k({ historic: 'monument' }) === null, 'monuments: the kind comes from the tags; one without a kind keeps its marker');
+}
+
+// Walls said to be of a castle's kind: plain, low, without towers.
+{
+  const g = pts => pts.map(([x, y]) => ({ lat: 40 + y / 111132, lon: 29 + x / 85394 })), way = (id, tags) => ({ type: 'way', id, tags, geometry: g([[0, 0], [60, 0], [60, 45]]) });
+  const lay = LD.parse({ elements: [way(1, { barrier: 'wall', wall: 'castle_wall' }), way(2, { barrier: 'wall', wall: 'castle_wall', height: '4' }), way(3, { barrier: 'wall' }), way(4, { barrier: 'city_wall' })] }, { lat: 40, lng: 29 }, 200), w = lay.walls;
+  const s = LD.wallSolids(w.filter(q => q.kind === 'plain').slice(0, 1), [], () => 10, []);
+  ok(w.map(q => q.kind).join() === 'plain,plain,city' && w[0].h === 2.5 && w[1].h === 4 && s.length > 0 && s.every(b => !b.merlon && near(b.z1 - b.z0, 2.5, 0.01)) && w[0].w === 1, `castle walls: 2.5 m or the mapped height, no towers and no merlons (${s.length} pieces)`);
+}

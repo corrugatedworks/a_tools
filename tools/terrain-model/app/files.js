@@ -13,6 +13,7 @@ import { laserInfo } from './laser.js';
 import { scaleOptions } from './drawing.js';
 import { buildSum, filesStep, foldSums, glDraw, sizeText } from './layout.js';
 import { dlg, msg } from './frame.js';
+import { FORM } from './forms.js';
 
 // ---------- Your files: parcel boundary, reference model, underlay (read in the browser, never uploaded) ----------
 export let PARCEL = null, REF = null, UNDER = null;
@@ -180,11 +181,11 @@ function unread(f, err) { console.error(err); msg(`${f.name} could not be read.`
 // ---------- Work that would be lost: changed heights, picked buildings, your files, a drawn area ----------
 // The page asks before it is closed while there is some that is in no saved project and in no copied link. A parcel is
 // not lost: the browser keeps it for all the tools.
-const workSig = () => JSON.stringify([[...ED.h], [...PRINT], OWN && OWN.name, UNDER && UNDER.name, REF && REF.name, AREA && AREA.t === 'poly' ? encode(AREA) : '', $('mine').value]);
+const workSig = () => JSON.stringify([[...ED.h], [...FORM.of], [...PRINT], OWN && OWN.name, UNDER && UNDER.name, REF && REF.name, AREA && AREA.t === 'poly' ? encode(AREA) : '', $('mine').value]);
 let safe = workSig();
 export const saved = () => { safe = workSig(); };
 export const unsaved = () => workSig() !== safe && workSig() !== NOTHING;
-const NOTHING = JSON.stringify([[], [], null, null, null, '', '']);
+const NOTHING = JSON.stringify([[], [], [], null, null, null, '', '']);
 addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
@@ -205,6 +206,7 @@ function stateOf() {
     P.data = { s2: M.s2 && M.s2.id, s2w: M.s2w && M.s2w.id, overture: M.overture || null, windYear: M.wind ? M.wind.year : null, dem: M.T.src, built: M.built.toISOString() };
     P.camera = { position: camera.position.toArray(), target: controls.target.toArray(), zoom: camera.zoom };
   }
+  if (FORM.of.size) P.forms = Object.fromEntries(FORM.of);   // church towers, domes and estimated forms chosen by hand: id → choice
   if (ED.h.size) P.edits = Object.fromEntries(ED.h);   // building heights edited by hand: id → metres
   if (PRINT.size) P.print = [...PRINT];   // buildings picked for 3D printing
   return P;
@@ -227,9 +229,11 @@ export function linkHash(P = stateOf()) {
   if (P.area) q.set('area', P.area);
   if (P.camera) q.set('cam', [...P.camera.position.map(r), ...P.camera.target.map(r), +(+P.camera.zoom || 1).toFixed(3)].join(','));
   if (P.edits && Object.keys(P.edits).length) q.set('bh', Object.entries(P.edits).map(([k, v]) => k + '-' + fmtH(+v)).join('_'));
+  if (P.forms && Object.keys(P.forms).length) q.set('bf', Object.entries(P.forms).map(([k, v]) => k + '-' + v).join('_'));
   if (P.data && (P.data.s2 || P.data.s2w || P.data.overture || P.data.windYear)) q.set('pin', [P.data.s2, P.data.s2w, P.data.overture, P.data.windYear].map(v => v || '').join('~'));
   return q.toString();
 }
+const isForm = ([k, v]) => /^[0-9a-z]{9}$/.test(k) && !!v && ATForms.CODE.test(v);
 function stateFromHash(h) {
   const q = new URLSearchParams(h.replace(/^#/, '')), at = (q.get('at') || '').split(',').map(Number);
   if (at.length !== 2 || !at.every(Number.isFinite) || Math.abs(at[0]) > 85 || Math.abs(at[1]) > 180) return null;
@@ -245,6 +249,8 @@ function stateFromHash(h) {
   if (q.has('pin')) P.data = { s2: pin[0] || null, s2w: pin[1] || null, overture: pin[2] || null, windYear: +pin[3] || null };
   const bh = (q.get('bh') || '').split('_').map(e => e.split('-')).filter(([k, v]) => /^[0-9a-z]{9}$/.test(k) && +v > 0);
   if (bh.length) P.edits = Object.fromEntries(bh.map(([k, v]) => [k, +v]));
+  const bf = (q.get('bf') || '').split('_').map(e => e.split('-')).filter(isForm);
+  if (bf.length) P.forms = Object.fromEntries(bf);
   return P;
 }
 export let applying = false, AFTER = null;   // AFTER: a large shared model waits for Build model, then takes its layer and view
@@ -271,6 +277,7 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
       filesUi();
       $('parcelNote').textContent = PARCEL ? `${PARCEL.name} (from the project).` : $('parcelNote').textContent;
     }
+    FORM.of = new Map(Object.entries(P.forms || {}).filter(isForm));
     ED.h = new Map(Object.entries(P.edits || {}).map(([k, v]) => [k, +v]).filter(([, v]) => v > 0)); ED.site = { lat: P.site.lat, lng: P.site.lng };
     PRINT.clear(); (P.print || []).forEach(id => PRINT.add(String(id))); laserInfo();
     setPin(P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null);

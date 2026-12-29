@@ -13,6 +13,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `unit-sources.js` | shapefiles, source registry, security policy, OpenStreetMap, Wikidata; prints the result |
 | `unit-writers.js` | GeoTIFF, DXF, packing, `.3dm` (archive version 7, read back), glTF, COLLADA, 3MF, IFC, Overture tiles, drawing sheets, parcels |
 | `unit-landmarks.js` | castles, walls, bridges, mosques, churches, monuments |
+| `unit-forms.js` | estimated shapes: churches, hipped roofs, courtyards, stage buildings, monuments, plain castle walls |
 | `browser-shared.js` | the mocked network, counts the failures |
 | `browser-tools.js` | every tool opens; search, hub, sheets, Zoning, the Site Board, shared layout, Climate |
 | `browser-drawings.js` | Urban Analysis |
@@ -28,6 +29,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-site-laser.js` | Site Model, the laser page in use: water lines in the view, many thin plates, the wait with Cancel; another place after a model |
 | `browser-walk.js` | Urban Analysis, the Walking sheet: the network, the slope, the places, the rule for Türkiye, the files |
 | `browser-growth.js` | Urban Analysis, the Growth sheet: the years from the colours, the outlines, the numbers, the files, a server that fails |
+| `browser-site-forms.js` | Site Model: estimated shapes of historic buildings, the choices on their card, Undo, project file, link, files, report |
 | `browser-site-clicks.js` | Site Model: what a click means (walls, slim towers, your own building), its mark, the ground under bridges, the cut of a dome |
 | `browser-note.js` | the line and the first-visit note about automatically built data, on every tool, wide and on a phone |
 | `browser-place.js` | What the tools share: the place, the area, the link, a phone; estimated uses |

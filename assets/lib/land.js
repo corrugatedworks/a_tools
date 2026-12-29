@@ -30,7 +30,7 @@ const num = v => { const n = parseFloat(String(v || '').replace(',', '.')); retu
 const THEATRE = ['["historic"~"^(theatre|amphitheatre)$"]', '["archaeological_site"~"^(theatre|amphitheatre)$"]', '["ruins"~"^(theatre|odeon)$"]', '["theatre:type"="amphi"]'];
 // Walls, towers and bridges: also asked on their own when the main answer came from a stand-in without them.
 // With them the earthworks: banks, ditches and moats, the grounds of forts and old sites, and antique theatres.
-const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];
+const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];way["barrier"="wall"]["wall"="castle_wall"];
      node["man_made"="tower"]["tower:type"="defensive"];node["historic"="tower"];
      node["tower:type"~"^(minaret|bell_tower|campanile)$"];node["historic"~"^(monument|memorial)$"];
      way["man_made"="embankment"];way["barrier"="ditch"];relation["barrier"="ditch"]["type"="multipolygon"];
@@ -131,11 +131,13 @@ function assemble(ways) {
 const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
 // Walls of castles and cities: [kind, height m, thickness m]. Only where a wall is mapped: the outline of a fort or a castle
 // alone is its grounds (Fort de Vaux: earthworks and a ditch, no wall).
-const WALL = { city: [10, 3], castle: [8, 2.5], wall: [4, 1] };
+// plain: a wall that is only said to be of a castle's kind (wall=castle_wall), mostly in ruins: no towers and no merlons, and
+// 2.5 m high (the middle of the 443 mapped ones with a height).
+const WALL = { city: [10, 3], castle: [8, 2.5], wall: [4, 1], plain: [2.5, 1] };
 function wallKind(t) {
   if (t.barrier === 'city_wall' || t.historic === 'citywalls') return 'city';
   if (t.historic === 'castle_wall') return 'castle';
-  return t.barrier === 'wall' && (t.historic || t.castle_type) ? (/^(castle|fort|fortress|citadel)$/.test(t.historic || '') || t.castle_type ? 'castle' : 'wall') : null;
+  return t.barrier === 'wall' && (t.historic || t.castle_type) ? (/^(castle|fort|fortress|citadel)$/.test(t.historic || '') || t.castle_type ? 'castle' : 'wall') : t.barrier === 'wall' && t.wall === 'castle_wall' ? 'plain' : null;
 }
 const area = r => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 // Overpass element → polygons [{ outer, holes }] in local metres.
@@ -175,8 +177,8 @@ function earthOf(el, t, P, near, out) {
     const g = el.geometry, closed = el.type !== 'way' || (g && g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon);
     if (dug && closed) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.ditches.push({ ...pg, depth: wet ? 2 : 4 }); });
   }
-  if (/^(fort|fortress|castle|citadel|archaeological_site)$/.test(t.historic || '') || t.military === 'fort') polygons(el, P).forEach(pg => out.sites.push({ outer: pg.outer, old: t.historic === 'archaeological_site' && t.military !== 'fort' }));
-  const th = ANTIQUE(t); if (th) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.theatres.push({ outer: pg.outer, key: el.type + el.id, sure: th === 1 }); });
+  if (/^(fort|fortress|castle|citadel|archaeological_site)$/.test(t.historic || '') || t.military === 'fort') polygons(el, P).forEach(pg => out.sites.push({ outer: pg.outer, castle: /^(castle|fortress|citadel)$/.test(t.historic || '') && !(t.ruins && t.ruins !== 'no'), old: t.historic === 'archaeological_site' && t.military !== 'fort' }));
+  const th = ANTIQUE(t); if (th) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.theatres.push({ outer: pg.outer, key: el.type + el.id, sure: th === 1, tags: t, gid: ATFabric.outlineId(el.geometry || el.members.find(m => m.geometry).geometry) }); });
 }
 // Are the city walls of a place the facing of earth ramparts (a star fort), so that no wall with merlons and towers stands on
 // them? So when most of their lines run along banks, ditches or moats, and the ground (finer than 10 m) shows the ramparts.
@@ -204,7 +206,7 @@ function parse(j, o, half) {
     if (el.type === 'node' && /^(minaret|bell_tower|campanile)$/.test(t['tower:type'] || '')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.spires.push({ p, kind: t['tower:type'] === 'minaret' ? 'minaret' : 'bell tower', h: num(t.height), name: t.name || '' }); return; }
     if (el.type === 'node' && /^(monument|memorial)$/.test(t.historic || '') && !t.building) {
       const p = L.xy(el.lat, el.lon), big = /^(obelisk|statue|monument|column|war_memorial|stele|sculpture)$/.test(t.memorial || t.monument || '') || t.historic === 'monument' || !!num(t.height);
-      if (big && Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.monuments.push({ p, h: num(t.height), kind: t.memorial || t.monument || t.historic, name: t.name || '' });
+      if (big && Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.monuments.push({ p, h: num(t.height), kind: t.memorial || t.monument || t.historic, form: window.ATForms ? ATForms.monumentKind(t) : null, name: t.name || '' });
       return;
     }
     if (el.type === 'node' && (t['tower:type'] === 'defensive' || t.historic === 'tower')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.towers.push({ p, h: num(t.height) || 14, r: (num(t.diameter) || 9) / 2, name: t.name || '' }); return; }
@@ -381,6 +383,7 @@ function wallSolids(walls, towers0, ground, buildings = []) {
       if (c.length === 1 && size(c) > 0.98 * a) return { ...c[0], z0: b.z0, z1: b.z1 + 1, lift: b.z1 - b.z0, height: b.height + 1, known: false, est: 'wall rule', wall: true, merlon: true, tags: { historic: 'wall' } }; }
     return null;
   };
+  const bare = wl => wl.kind === 'wall' || wl.kind === 'plain';   // no towers, no merlons
   const wallPiece = (s, z0, z1, wl) => ({ ...s, z0, z1, height: wl.h, known: wl.known, est: 'wall rule', wall: true, tags: { name: wl.name, historic: 'wall' }, landmark: wl.name || '' });
 
   // Outlines and lines. Open lines of one kind that meet end to end are one line.
@@ -424,7 +427,7 @@ function wallSolids(walls, towers0, ground, buildings = []) {
 
   // Towers by rule along the lines.
   const auto = [];
-  L.filter(wl => wl.kind !== 'wall').forEach(wl => {
+  L.filter(wl => !bare(wl)).forEach(wl => {
     const P = wl.closed ? wl.pts.slice(0, -1) : wl.pts, n = P.length, r = Math.max(2.5, wl.w * 1.4), cs = []; let s = 0;
     const ang = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI;
     P.forEach((p, i) => { if (i) s += dist(P[i - 1], p);
@@ -461,7 +464,7 @@ function wallSolids(walls, towers0, ground, buildings = []) {
       free(s).forEach(p => pieces.push(wallPiece(p, z0, (zt + z0) / 2 + wl.h, wl)));
     };
     split(wl.s); pieces.forEach(take); out.push(...pieces);
-    if (wl.kind === 'wall') return;
+    if (bare(wl)) return;
     // Merlons along the outline's own edges.
     const r = wl.s.outer, d = Math.min(0.8, wl.t * 0.3), teeth = [];
     r.forEach((a, i) => { const b = r[(i + 1) % r.length], len = dist(a, b), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], at = (m, k) => [a[0] + u[0] * m - u[1] * k, a[1] + u[1] * m + u[0] * k];
@@ -476,7 +479,7 @@ function wallSolids(walls, towers0, ground, buildings = []) {
       const gs = q.s.outer.map(p => ground(p[0], p[1])), z0 = Math.min(...gs), top = (Math.max(...gs) + z0) / 2 + wl.h, ps = free(q.s).map(p => wallPiece(p, z0, top, wl));
       ps.forEach(take); out.push(...ps);
       const at = (m, k) => [q.a[0] + q.u[0] * m + q.nn[0] * k, q.a[1] + q.u[1] * m + q.nn[1] * k];
-      if (wl.kind !== 'wall') for (let m = q.s0 + 1.2; m + 1.4 <= q.s1 - 0.4; m += 3.2) { const t = tooth(ps, [at(m, -1), at(m + 1.4, -1), at(m + 1.4, 1), at(m, 1)]); if (t) out.push(t); }
+      if (!bare(wl)) for (let m = q.s0 + 1.2; m + 1.4 <= q.s1 - 0.4; m += 3.2) { const t = tooth(ps, [at(m, -1), at(m + 1.4, -1), at(m + 1.4, 1), at(m, 1)]); if (t) out.push(t); }
     });
   });
   return out;
@@ -486,7 +489,8 @@ function wallSolids(walls, towers0, ground, buildings = []) {
 // belongs to), heritage the Wikidata items in local metres. Heights, in this order: the OpenStreetMap height; a minaret
 // or bell tower next to a mosque or church with a Wikidata height (never lower than the rule); a rule by the span of the
 // nearest mosque (minaret 30-45 m) or church (bell tower 20-30 m); a monument only by a height in the data (the tag, or
-// a Wikidata item within 25 m), else a 2.5 m marker. A tower inside a building:part minaret, and a monument on a footprint,
+// a Wikidata item within 25 m) or, when its kind is known (a rider, a statue, an obelisk …), the usual one of the kind, and
+// then with the figure of its kind (ATForms.monument); else a 2.5 m marker. A tower inside a building:part minaret, and a monument on a footprint,
 // are left out.
 const MONUMENT = /monument|memorial|obelisk|column|statue|anıt|abide|sütun|heykel/i;
 function spireSolids({ spires = [], monuments = [] }, buildings, heritage, ground) {
@@ -519,11 +523,16 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
     add(sp.p, h, minaret ? 1.6 : 2.6, cone, minaret ? 12 : 4, est, sp.name, sp.kind);
   });
   const items = monuments.map(m => ({ ...m, wd: null }));
-  (heritage || []).forEach(w => { if (w.height > 3 && MONUMENT.test((w.kind || '') + ' ' + (w.name || '')) && w.x != null && !items.some(m => Math.hypot(m.p[0] - w.x, m.p[1] - w.y) < 25)) items.push({ p: [w.x, w.y], h: null, wd: w, name: w.name || '', kind: 'monument' }); });
+  (heritage || []).forEach(w => { if (w.height > 3 && MONUMENT.test((w.kind || '') + ' ' + (w.name || '')) && w.x != null && !items.some(m => Math.hypot(m.p[0] - w.x, m.p[1] - w.y) < 25)) items.push({ p: [w.x, w.y], h: null, wd: w, name: w.name || '', kind: 'monument', form: window.ATForms ? ATForms.monumentKind({ kind: w.kind }) : null }); });
   items.forEach(m => {
     if (info.some(i => inside(m.p, i.b.outer))) return;
     let h = m.h, est = 'osm';
     if (!h) { const w = m.wd || (heritage || []).find(w => w.height > 3 && w.x != null && Math.hypot(w.x - m.p[0], w.y - m.p[1]) < 25); if (w) { h = w.height; est = 'wikidata'; } }
+    if (m.form) {
+      if (!h) { h = ATForms.TALL[m.form]; est = 'monument rule'; }
+      const { outer, tris } = ATForms.monument(m.form, m.p, h), gs = outer.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), zm = (Math.max(...gs) + z0) / 2;
+      out.push({ outer, holes: [], z0, zm, z1: zm + h, height: h, known: est === 'osm', est: est === 'osm' ? null : est, wall: true, spire: 'monument', figure: m.form, lod2: { tris, h }, tags: { name: m.name, historic: 'monument' }, landmark: m.name || '' }); return;
+    }
     if (!h) { add(m.p, 2.5, 0.7, 0, 4, 'marker', m.name, 'monument'); return; }
     add(m.p, h, Math.max(0.8, h * 0.05), h * 0.15, 4, est, m.name, 'monument');
   });

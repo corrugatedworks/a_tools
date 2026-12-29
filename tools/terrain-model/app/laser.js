@@ -98,7 +98,7 @@ ABOUT.laser = () => [...LONG, 'There is one file for each material.', 'Red lines
 // changes in between.
 const L_IDS = ['lScale', 'lThick', 'lVx', 'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH', 'lHollow', 'lRim', 'lRoad', 'lBld', 'lSea', 'lSeaOn', 'lHatch', 'lNest', 'lBTurn', 'lSheet', 'lSheetW', 'lSheetH', 'lNum', 'lThinB', 'lThinW'];
 var MADE = null;
-const laserSig = () => JSON.stringify([+M.built, M.buildings.reduce((a, b) => a + b.z1 - b.z0, 0), !!M.parcel, $('mine').value, [...PRINT], L_IDS.map(id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; })]);
+const laserSig = () => JSON.stringify([+M.built, M.formSig, M.buildings.reduce((a, b) => a + b.z1 - b.z0, 0), !!M.parcel, $('mine').value, [...PRINT], L_IDS.map(id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; })]);
 const isMade = () => !!MADE && MADE.sig === laserSig();
 export const made = () => (isMade() ? MADE : keepMade(laserSig(), laser()));
 function keepMade(sig, L) {

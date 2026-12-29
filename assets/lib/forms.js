@@ -1,0 +1,292 @@
+// a_tools estimated forms: what a historic building most likely looks like when the map has only its outline. A church gets
+// a nave, aisles and an apse, a large castle or palace a hipped roof, a caravanserai its courtyard, an antique theatre its
+// stage building, a monument the figure of its kind. Nothing that only a guess could place (a church tower, a dome) is
+// added by itself: those are chosen by hand (see CODE). Local metres; a roof is triangles of [x, y, dz] with dz above the
+// building's middle ground, as in ATFabric.roofSolid. Needs ATFabric, ATModel, ATLand, Clipper and earcut.
+(function () {
+const F = () => window.ATFabric, M = () => window.ATModel, CL = () => window.ClipperLib || ClipperLib, K = 1000, rad = Math.PI / 180;
+const path = r => r.map(p => ({ X: Math.round(p[0] * K), Y: Math.round(p[1] * K) })), back = r => r.map(p => [p.X / K, p.Y / K]);
+const signed = r => F().signedArea(r), size = r => Math.abs(signed(r)), ccw = r => (signed(r) < 0 ? r.slice().reverse() : r), mid = r => [0, 1].map(k => r.reduce((s, p) => s + p[k], 0) / r.length);
+const median = a => a.slice().sort((x, y) => x - y)[a.length >> 1], num = v => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? n : null; };
+// A ring without double points and points in line.
+function tidy(r) {
+  let q = r.filter((p, i) => { const n = r[(i + 1) % r.length]; return Math.hypot(n[0] - p[0], n[1] - p[1]) > 0.02; });
+  for (let i = 0, still = 0; q.length > 3 && still < q.length;) {
+    i %= q.length; const a = q[(i - 1 + q.length) % q.length], b = q[(i + 1) % q.length], p = q[i];
+    if (Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) < 0.002 * Math.hypot(b[0] - a[0], b[1] - a[1])) { q.splice(i, 1); still = 0; } else { i++; still++; }
+  }
+  return q;
+}
+function offset(r, d) { const C = CL(), o = new C.ClipperOffset(2), q = new C.Paths(); o.AddPath(path(ccw(r)), C.JoinType.jtMiter, C.EndType.etClosedPolygon); o.Execute(q, d * K); return q.map(back); }
+function clip(a, b, type) {   // the pieces of ring a inside (or outside) the rings b
+  const C = CL(), c = new C.Clipper(), s = new C.Paths(); c.AddPath(path(ccw(a)), C.PolyType.ptSubject, true); c.AddPaths(b.map(q => path(ccw(q))), C.PolyType.ptClip, true); c.Execute(type, s, 1, 1);
+  return s.map(back).filter(r => r.length > 2 && signed(r) > 1).map(tidy).filter(r => r.length > 2 && signed(r) > 1);
+}
+const within = (a, ...b) => clip(a, b, CL().ClipType.ctIntersection), beyond = (a, ...b) => clip(a, b, CL().ClipType.ctDifference);
+
+// ---------- Solids ----------
+const block = (r, h) => [...M().walls([r], 0, h), ...M().cap([r], 0, false), ...M().cap([r], h, true)];
+const flat = (r, h) => ({ outer: ccw(r), tris: block(ccw(r), h), h });
+// Walls up to the eaves, then a face from every edge to one point, which may lie on an edge.
+function fan(ring, eave, at, top) {
+  const r = ccw(ring), out = [...M().walls([r], 0, eave), ...M().cap([r], 0, false)];
+  r.forEach((p, i) => { const q = r[(i + 1) % r.length]; out.push([[...p, eave], [...q, eave], [...at, top]]); });
+  return { outer: r, tris: out, h: top };
+}
+// A block whose top is the lowest of some planes z = f[0] + f[1]·x + f[2]·y; a flat one of the same mean height when the
+// notches of the outline do not let it close.
+function under(ring0, planes) {
+  const ring = ccw(ring0), at = (f, p) => f[0] + f[1] * p[0] + f[2] * p[1], low = p => Math.min(...planes.map(f => at(f, p))), z = p => Math.max(0.5, low(p)), out = [], dense = [], bends = ring.map(() => []);
+  ring.forEach((p, i) => {   // where the roof line bends along the outline
+    const q = ring[(i + 1) % ring.length], ts = []; dense.push(p);
+    planes.forEach((f, a) => planes.slice(a + 1).forEach(g => {
+      const dp = at(f, p) - at(g, p), dq = at(f, q) - at(g, q); if (dp * dq >= 0) return;
+      const s = dp / (dp - dq), x = [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]; if (s > 1e-6 && s < 1 - 1e-6 && Math.abs(at(f, x) - low(x)) < 1e-6) ts.push(s);
+    }));
+    ts.sort((x, y) => x - y).forEach(s => { const x = [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]; dense.push(x); bends[i].push(x); });
+  });
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length], tops = [[...q, z(q)], ...bends[i].slice().reverse().map(x => [...x, z(x)]), [...p, z(p)]], foot = [...p, 0];
+    out.push([foot, [...q, 0], tops[0]]); for (let k = 0; k + 1 < tops.length; k++) out.push([foot, tops[k], tops[k + 1]]);
+  });
+  out.push(...M().cap([ring], 0, false));
+  planes.forEach((f, i) => {
+    let poly = dense;
+    planes.forEach((g, j) => {
+      if (j === i || poly.length < 3) return; const d = p => at(f, p) - at(g, p), res = [];
+      poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length], dp = d(p), dq = d(q); if (dp <= 1e-9) res.push(p); if ((dp < -1e-9 && dq > 1e-9) || (dp > 1e-9 && dq < -1e-9)) { const s = dp / (dp - dq); res.push([p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]); } });
+      poly = res;
+    });
+    if (poly.length > 2 && size(poly) > 0.01) M().cap([ccw(poly)], 0, true).forEach(t => out.push(t.map(p => [p[0], p[1], z(p)])));
+  });
+  if (!F().closedSolid(out)) return flat(ring, Math.max(1, ring.reduce((s, p) => s + z(p), 0) / ring.length));
+  return { outer: ring, tris: out, h: Math.max(...out.flat().map(p => p[2])) };
+}
+const circle = (c, r, n) => [...Array(n)].map((_, i) => [c[0] + r * Math.cos(i / n * 2 * Math.PI), c[1] + r * Math.sin(i / n * 2 * Math.PI)]);
+const domed = (c, r, foot) => ({ outer: circle(c, r, 24), h: foot + r, tris: [...block(circle(c, r, 24), foot), ...M().dome(c[0], c[1], foot, r, r, 24, 8)] });
+
+// ---------- Churches ----------
+// The top of the roof from the area of the outline (m²): fitted to the mapped churches of 9 towns.
+const ridge = a => { const q = Math.sqrt(a); return Math.min(40, Math.max(7, q < 30 ? 4 + 0.573 * q : 9.5 + 0.39 * q)); };
+// What an outline says: its width every half metre along the long axis gives the body, the arms of a transept, and the
+// narrower ends. east is the end with the choir (the longer, rounder one, or the one nearer to the transept).
+function read(outer) {
+  const area = size(outer), B0 = F().obb(ccw(outer)); if (!B0) return null; let r = ccw(outer);
+  const d = Math.min(1.3, 0.24 * B0.hw), smooth = offset(r, -d).filter(q => signed(q) > 0).flatMap(q => offset(q, d)).sort((a, b) => size(b) - size(a))[0]; if (smooth && size(smooth) > 0.7 * area) r = ccw(smooth);   // without its buttresses
+  const B = F().obb(r); if (!B || B.hw < 2) return null;
+  const u = B.u, v = [-u[1], u[0]], along = p => (p[0] - B.c[0]) * u[0] + (p[1] - B.c[1]) * u[1], across = p => (p[0] - B.c[0]) * v[0] + (p[1] - B.c[1]) * v[1], s0 = Math.min(...r.map(along)), s1 = Math.max(...r.map(along)), S = [], L = s1 - s0;
+  for (let s = s0 + 0.25; s < s1; s += 0.5) {
+    const x = []; r.forEach((p, i) => { const q = r[(i + 1) % r.length], c = along(p) - s, e = along(q) - s; if ((c > 0) !== (e > 0)) x.push(across(p) + (across(q) - across(p)) * c / (c - e)); }); x.sort((m, n) => m - n);
+    let b = null; for (let i = 0; i + 1 < x.length; i += 2) if (!b || x[i + 1] - x[i] > b[1] - b[0]) b = [x[i], x[i + 1]]; if (b) S.push({ s, a: b[0], b: b[1], w: b[1] - b[0] });
+  }
+  if (S.length < 8) return null;
+  // The body: the width that the largest share of the length has.
+  let W = 0, most = -1; S.forEach(q => { const n = S.filter(k => Math.abs(k.w - q.w) < 0.06 * q.w).length * Math.pow(q.w, 0.35); if (n > most) { most = n; W = q.w; } });
+  const near = S.filter(q => Math.abs(q.w - W) < 0.08 * W), ta = median(near.map(q => q.a)), tb = median(near.map(q => q.b)), w = tb - ta, t0 = (ta + tb) / 2;
+  const arms = []; let cur = null; S.forEach(q => { if (Math.max(ta - q.a, q.b - tb) > Math.max(1.5, 0.08 * w)) { if (!cur) arms.push(cur = []); cur.push(q); } else cur = null; });
+  const cross = arms.map(m => {
+    const e = q => Math.max(ta - q.a, 0) + Math.max(q.b - tb, 0), top = Math.max(...m.map(e)); let b = [], c = []; m.forEach(x => { if (e(x) >= 0.7 * top) c.push(x); else { if (c.length > b.length) b = c; c = []; } }); if (c.length > b.length) b = c;
+    const a0 = median(b.map(x => x.a)), b0 = median(b.map(x => x.b)), i0 = b[0].s - 0.25, i1 = b[b.length - 1].s + 0.25; return { i0, i1, len: i1 - i0, a: Math.min(a0, ta), b: Math.max(b0, tb), both: ta - a0 > 1.2 && b0 - tb > 1.2, reach: Math.max(ta - a0, b0 - tb) };
+  }).filter(m => m.len >= 3.5 && m.len <= 0.45 * L && m.both).sort((a, b) => b.reach - a.reach)[0] || null;
+  const end = l => { let i = 0; while (i < l.length && l[i].w < 0.8 * w) i++; const run = l.slice(0, i); return { len: i * 0.5, run, w: run.length ? median(run.map(q => q.w).sort((a, b) => b - a).slice(0, Math.max(1, run.length >> 1))) : 0, c: run.length ? median(run.map(q => (q.a + q.b) / 2)) : t0 }; };
+  const hi = end(S.slice().reverse()), lo = end(S), round = e => (e.run.length > 2 ? 1 - e.run[0].w / Math.max(0.1, e.w) : 0);
+  const score = (e, k) => Math.min(e.len, 0.45 * L) * (0.5 + round(e)) + (cross && k * ((cross.i0 + cross.i1) / 2 - (s0 + s1) / 2) > 0.06 * L ? 0.12 * L : 0), a = score(hi, 1), b = score(lo, -1);
+  const R = { area, r, c: B.c, u, v, s0, s1, w, ta, tb, t0, cross, east: hi, west: lo }; if (Math.abs(a - b) > 0.02 * L ? a > b : u[0] >= 0) return R;   // (alike: the choir is in the east)
+  return { ...R, u: u.map(x => -x), v: v.map(x => -x), s0: -s1, s1: -s0, ta: -tb, tb: -ta, t0: -t0, cross: cross && { ...cross, i0: -cross.i1, i1: -cross.i0, a: -cross.b, b: -cross.a }, east: { ...lo, c: -lo.c }, west: { ...hi, c: -hi.c } };
+}
+// The solids of a church: { parts: [{ role, outer, tris, h }], h: the top of its roof }, or null when the outline is not
+// that of a church (a monastery, a school around a chapel) or cannot be drawn. h: the height when it is known. tower: 'a'
+// one in front, 'b' a pair in front, 'c' one over the middle, up to towerTop when that is known;
+// dome: its width, or true for a usual one (front: over the entrance).
+function church(outer, { h = null, tower = '', towerTop = 0, dome = 0, front = false } = {}) {
+  const R = read(outer); if (!R) return null; const { area, r, c, u, v, s0, s1, w, ta, tb, t0, cross, east, west } = R, H = h || ridge(area), own = ccw(outer);
+  const at = (s, t) => [c[0] + u[0] * s + v[0] * t, c[1] + u[1] * s + v[1] * t], box = (a, b, p, q) => ccw([at(a, p), at(b, p), at(b, q), at(a, q)]);
+  const plane = (z, a, b) => [z - a * (c[0] * u[0] + c[1] * u[1]) - b * (c[0] * v[0] + c[1] * v[1]), a * u[0] + b * v[0], a * u[1] + b * v[1]];   // z + a·s + b·t
+  const aisled = w >= 20, choir = east.len > 2.5 && east.w > 0.3 * w && Math.abs(east.c - t0) < 0.2 * w, cw = choir ? east.w : 0, usual = Math.min(20, (w < 28 ? 0.6 : 0.5) * w);
+  let wn = !aisled ? w : cw && cw < 0.72 * w ? Math.min(20, Math.max(0.42 * w, cw)) : usual;   // the nave
+  // A broad round end around a high choir (an ambulatory): the outline narrows only over its last part.
+  const run = east.run, amb = aisled && choir && run.length > 4 && run[run.length >> 1].w / run[run.length - 1].w < 0.85 && east.len < 0.5 * w; if (amb) wn = usual;
+  const h2 = wn / 2, rise = Math.min(0.32 * H, h2 * 1.15), eave = H - rise, wa = (w - wn) / 2, parts = [];
+  const add = (role, s) => { if (s && !F().closedSolid(s.tris)) s = flat(tidy(s.outer), role === 'apse' ? eave + rise / 3 : s.h * 0.9); if (s) parts.push({ role, ...s }); };
+  const e1 = amb ? s1 - Math.min(wa, 0.25 * w) - h2 : s1 - (choir ? Math.min(east.len, 1.05 * h2) : 0), n0 = s0 + (west.len > 1 && west.w < 0.9 * wn ? west.len : 0);
+  if (aisled) {   // the aisles, whose roofs lean on the nave
+    const low = Math.max(3.5, 0.6 * H), k = (Math.min(eave - 0.6, low + wa * 0.6) - low) / Math.max(wa, 0.1), P = [plane(low - k * ta, 0, k), plane(low + k * tb, 0, -k)], band = box(s0 - 5, s1 + 5, ta - 0.6, tb + 0.6); if (amb) P.push(plane(low + k * s1, -k, 0));
+    within(own, band).forEach(q => add('aisles', under(q, P))); beyond(own, band).forEach(q => { if (size(q) > 2) add('side', flat(q, low)); });
+  } else beyond(own, box(n0, s1 - (choir ? east.len : 0), t0 - h2, t0 + h2)).forEach(q => { if (size(q) > 3) add('side', flat(q, 0.6 * eave)); });
+  const nave = within(r, box(n0, e1, t0 - h2, t0 + h2)).sort((a, b) => size(b) - size(a))[0]; if (!nave || size(nave) < 0.4 * (e1 - n0) * wn) return null;
+  const s = rise / h2; add('nave', under(nave, [plane(H - s * t0, 0, s), plane(H + s * t0, 0, -s)]));
+  const tip = at(e1, t0);   // its end: half a pyramid that leans on the last gable
+  if (amb) { const q = [at(e1, t0 + h2), at(e1, t0 - h2)]; for (let i = 1; i < 5; i++) { const f = -Math.PI / 2 + i * Math.PI / 5; q.push(at(e1 + h2 * Math.cos(f) * 0.98, t0 + h2 * Math.sin(f))); } const a = within(q, r)[0]; if (a) add('apse', fan(a, eave, tip, H)); }
+  else if (choir) { const o = Math.max(h2, cw / 2 + 0.5); within(r, box(e1, s1 + 1, t0 - o, t0 + o)).forEach(q => { if (size(q) > 5) add('apse', fan(q, eave, tip, H)); }); }
+  const m = cross ? (cross.i0 + cross.i1) / 2 : (s0 + s1) / 2;
+  if (cross) { const l = Math.min(cross.len, wn * 1.25) / 2, rt = Math.min(rise, l * 1.15), k = rt / l; within(r, box(m - l, m + l, cross.a - 0.5, cross.b + 0.5)).forEach(q => { if (size(q) > 10) add('transept', under(q, [plane(eave + rt - k * m, k, 0), plane(eave + rt + k * m, -k, 0)])); }); }
+  if (parts.filter(q => q.role === 'side').reduce((a, q) => a + size(q.outer), 0) > 0.4 * area) return null;
+  if (tower) {   // chosen by hand: a third of the body wide, half as high again as the roof, with a spire (the middle of 154 mapped ones)
+    const b = Math.min(5, Math.max(1.8, 0.16 * w)), top = towerTop > 1.1 * H ? towerTop : 1.55 * H, one = (a, t) => add('tower', fan(box(a - b, a + b, t - b, t + b), top - 2 * b, at(a, t), top));
+    if (tower === 'c') one(m, t0); else if (tower === 'b') { one(s0 + b, ta + b); one(s0 + b, tb - b); } else one(s0 + b, t0);
+  }
+  if (dome) { const q = Math.min(h2, dome > 1 ? dome / 2 : Math.min(0.8 * h2, 7)); add('dome', domed(at(front ? s0 + q + 0.5 : m, t0), q, H + 0.5 * q)); }
+  return parts.every(q => F().closedSolid(q.tris)) ? { parts, h: H } : null;
+}
+
+// ---------- Hipped roof over any outline ----------
+// The lines of the walls move inwards together (a straight skeleton), up to `top` metres. → { r, strips, caps }: strips are
+// the roof faces between two moments, caps what is left flat in the middle; null when the outline does not allow it.
+const cross2 = (a, b) => a[0] * b[1] - a[1] * b[0], sub = (a, b) => [a[0] - b[0], a[1] - b[1]], dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function skeleton(ring, top) {
+  let r = ccw(ring).slice();   // small notches go, or the roof would follow every buttress
+  for (let i = 0, still = 0; r.length > 3 && still < r.length;) { i %= r.length; const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length]; if (dist(b, c) < 0.3 || Math.abs(cross2(sub(c, a), sub(b, a))) / (dist(a, c) || 1e-9) < 0.35) { r.splice(i, 1); still = 0; } else { i++; still++; } }
+  if (r.length < 3 || signed(r) < 1) return null;
+  const E = r.map((p, i) => { const q = r[(i + 1) % r.length], l = dist(p, q); return { p, d: [(q[0] - p[0]) / l, (q[1] - p[1]) / l], n: [-(q[1] - p[1]) / l, (q[0] - p[0]) / l] }; });
+  const meet = (a, b, t) => { const p = [a.p[0] + a.n[0] * t, a.p[1] + a.n[1] * t], q = [b.p[0] + b.n[0] * t, b.p[1] + b.n[1] * t], c = cross2(a.d, b.d); if (Math.abs(c) < 1e-6) return null; const s = cross2(sub(q, p), b.d) / c; return [p[0] + a.d[0] * s, p[1] + a.d[1] * s]; };
+  const corners = (f, t) => { const P = f.map((e, i) => meet(E[f[(i + f.length - 1) % f.length]], E[e], t)); return P.every(Boolean) ? P : null; };
+  const strips = [], caps = [], todo = [{ f: E.map((_, i) => i), t: 0 }];
+  for (let guard = 0; todo.length; guard++) {
+    if (guard > 600) return null; const { f, t } = todo.pop(), n = f.length; if (n < 3) continue; const P = corners(f, t), V = P && corners(f, t + 1); if (!V) return null; const v = P.map((p, i) => sub(V[i], p));
+    let next = { t: top, k: 'top' };
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, d = E[f[i]].d, l = cross2(sub(P[j], P[i]), [-d[1], d[0]]), s = cross2(sub(v[j], v[i]), [-d[1], d[0]]); if (s < -1e-9) { const x = t + Math.max(0, -l / s); if (x < next.t) next = { t: x, k: 'edge', i }; }   // a side shrinks to nothing
+      const a = E[f[(i + n - 1) % n]], b = E[f[i]]; if (cross2(a.d, b.d) >= -1e-6) continue;   // an inner corner runs into another side
+      for (let m = 0; m < n; m++) {
+        if (m === i || m === (i + n - 1) % n) continue; const e = E[f[m]], h = (P[i][0] - e.p[0]) * e.n[0] + (P[i][1] - e.p[1]) * e.n[1] - t, g = v[i][0] * e.n[0] + v[i][1] * e.n[1] - 1; if (g >= -1e-9 || h < -1e-6) continue;
+        const x = t + h / -g; if (x >= next.t - 1e-7) continue; const y = [P[i][0] + v[i][0] * (x - t), P[i][1] + v[i][1] * (x - t)], q = k => (P[k][0] + v[k][0] * (x - t) - y[0]) * e.d[0] + (P[k][1] + v[k][1] * (x - t) - y[1]) * e.d[1]; if (q(m) < -1e-6 && q((m + 1) % n) > 1e-6) next = { t: x, k: 'split', i, m };
+      }
+    }
+    const Q = P.map((p, i) => [p[0] + v[i][0] * (next.t - t), p[1] + v[i][1] * (next.t - t)]); for (let i = 0; i < n; i++) strips.push({ a: P[i], b: P[(i + 1) % n], c: Q[(i + 1) % n], d: Q[i], t0: t, t1: next.t });
+    if (next.k === 'top') { caps.push({ r: Q, t: next.t }); continue; }
+    const go = g => {
+      for (let again = true; again && g.length > 2;) {
+        again = false; const X = g.map((e, i) => meet(E[g[(i + g.length - 1) % g.length]], E[e], next.t));
+        for (let i = 0; i < g.length; i++) { const j = (i + 1) % g.length, a = E[g[i]], b = E[g[j]]; if (Math.abs(cross2(a.d, b.d)) < 1e-6) { if (a.d[0] * b.d[0] + a.d[1] * b.d[1] < 0) return; g = g.filter((_, k) => k !== j); again = true; break; } if (X[i] && X[j] && dist(X[i], X[j]) < 1e-5) { g = g.filter((_, k) => k !== i); again = true; break; } }
+      }
+      if (g.length > 2) { const X = corners(g, next.t); if (X && signed(X) > 1e-3) todo.push({ f: g, t: next.t }); }
+    };
+    if (next.k === 'edge') go(f.filter((_, k) => k !== next.i)); else { const seq = (a, b) => { const o = []; for (let k = a; ; k = (k + 1) % n) { o.push(f[k]); if (k === b) return o; } }; go(seq(next.i, next.m)); go(seq(next.m, (next.i + n - 1) % n)); }
+  }
+  return { r, strips, caps };
+}
+// One corner for corners closer than 4 mm, and triangles cut where another corner lies on their side; [] when it does not end.
+function weld(T) {
+  const G = new Map(), L = [], cell = (p, d) => p.map((x, i) => Math.floor(x / 0.01) + d[i]).join(), around = [-1, 0, 1].flatMap(a => [-1, 0, 1].flatMap(b => [-1, 0, 1].map(c => [a, b, c])));
+  const id = p => { for (const d of around) for (const i of G.get(cell(p, d)) || []) if (Math.hypot(L[i][0] - p[0], L[i][1] - p[1], L[i][2] - p[2]) < 0.004) return i; L.push(p); const k = cell(p, [0, 0, 0]); (G.get(k) || G.set(k, []).get(k)).push(L.length - 1); return L.length - 1; };
+  const todo = T.map(t => t.map(id)), out = [], on = new Map();
+  const between = (a, b) => {   // the corners on the side a–b, worked out once for both its triangles
+    const k = a < b ? a * 1e5 + b : b * 1e5 + a; if (on.has(k)) return on.get(k); const A = L[a], B = L[b], d = B.map((x, i) => x - A[i]), l = Math.hypot(...d), res = [];
+    for (let v = 0; v < L.length; v++) { if (v === a || v === b) continue; const p = L[v], x = p[0] - A[0], y = p[1] - A[1], z = p[2] - A[2], s = (x * d[0] + y * d[1] + z * d[2]) / l; if (s > 0.004 && s < l - 0.004 && Math.hypot(x - d[0] * s / l, y - d[1] * s / l, z - d[2] * s / l) < 0.006) res.push(v); }
+    on.set(k, res); return res;
+  };
+  for (let n = 0; todo.length; n++) {
+    if (n > 12 * T.length + 200) return []; const t = todo.pop(); if (t[0] === t[1] || t[1] === t[2] || t[0] === t[2]) continue; let cut = false;
+    for (let e = 0; e < 3 && !cut; e++) { const a = t[e], b = t[(e + 1) % 3], c = t[(e + 2) % 3], x = between(a, b).find(q => q !== c); if (x != null) { todo.push([a, x, c], [x, b, c]); cut = true; } }
+    if (!cut) out.push(t);
+  }
+  return out.map(t => t.map(i => L[i]));
+}
+// A block with a hipped roof of 32°, at most 7 m and 45 % of its height h; a wide one stays flat in the middle. Null when
+// it does not come out as one closed solid over the whole outline. Where several corners meet at the same moment (a
+// regular plan) a corner moved by a centimetre or two tells them apart.
+function hipped(ring, h) {
+  for (const e of [0, 0.012, 0.025, 0.04]) { const s = hippedOnce(e ? ring.map(([x, y], i) => [x + e * Math.sin(i * 12.9898 + e * 900), y + e * Math.sin(i * 78.233 + e * 500)]) : ring, h); if (s) return s; }
+  return null;
+}
+function hippedOnce(ring, h) {
+  const k = Math.tan(32 * rad), S = skeleton(ring, Math.min(7, 0.45 * h) / k); if (!S) return null;
+  const eave = h - k * Math.max(...S.strips.map(s => s.t1)), z = (p, t) => [p[0], p[1], eave + k * t], T = [], tri = (a, b, c) => { if (Math.abs(cross2(sub(b, a), sub(c, a))) > 1e-6) T.push([a, b, c]); };
+  T.push(...M().walls([S.r], 0, eave), ...M().cap([S.r], 0, false)); S.strips.forEach(s => { tri(z(s.a, s.t0), z(s.b, s.t0), z(s.c, s.t1)); tri(z(s.a, s.t0), z(s.c, s.t1), z(s.d, s.t1)); }); S.caps.forEach(c => M().cap([tidy(c.r)], eave + k * c.t, true).forEach(t => T.push(t)));
+  const tris = weld(T), over = tris.reduce((s, t) => s + (t.every(p => p[2] >= eave - 0.005) ? cross2(sub(t[1], t[0]), sub(t[2], t[0])) / 2 : 0), 0);
+  return tris.length && Math.abs(over - signed(S.r)) < 0.01 * over && F().closedSolid(tris) ? { outer: S.r, tris, h, rise: h - eave } : null;
+}
+
+// ---------- Courtyards, stage buildings, monuments ----------
+// The courtyard of a caravanserai or a madrasa: wings a quarter of the width deep, 6 to 15 m (134 mapped ones: 12.8 m).
+function yard(outer) { const B = F().obb(outer); if (!B) return null; const q = offset(outer, -Math.min(15, Math.max(6, 0.48 * B.hw))).filter(r => signed(r) > 25).sort((a, b) => size(b) - size(a))[0]; return q ? tidy(q).reverse() : null; }
+// The stage building of an antique theatre: across its open side (out: the unit vector that points there), inside the outline.
+function stage(outer, out) {
+  const along = [-out[1], out[0]], f = p => p[0] * out[0] + p[1] * out[1], g = p => p[0] * along[0] + p[1] * along[1], far = Math.max(...outer.map(f)), G = outer.map(g), m = (Math.min(...G) + Math.max(...G)) / 2, W = Math.max(...G) - Math.min(...G), deep = Math.max(6, 0.1 * W), at = (a, b) => [out[0] * a + along[0] * b, out[1] * a + along[1] * b];
+  return within(outer, [at(far - deep, m - 0.35 * W), at(far + 1, m - 0.35 * W), at(far + 1, m + 0.35 * W), at(far - deep, m + 0.35 * W)]).sort((a, b) => size(b) - size(a))[0] || null;
+}
+// Monuments by their kind: the usual height (the middle one of the mapped monuments of the kind), or null for no kind.
+const TALL = { rider: 9.6, obelisk: 6.1, statue: 4.7, column: 3, bust: 2.5, stele: 2 };
+function monumentKind(t) {
+  const s = [t.memorial, t.monument, t.statue, t.artwork_type, t.kind].filter(Boolean).join(' ').toLowerCase();
+  return /equestrian/.test(s) ? 'rider' : /obelisk/.test(s) ? 'obelisk' : /\bbust\b/.test(s) ? 'bust' : /\bstat(ue|ua)\b|sculpture/.test(s) ? 'statue' : /\bcolumn\b/.test(s) ? 'column' : /\bstele\b/.test(s) ? 'stele' : null;
+}
+const HORSE = [[-1, 0], [-0.72, 0], [-0.62, 0.62], [0.45, 0.62], [0.55, 0], [0.8, 0], [0.8, 0.75], [1.2, 1.25], [1.05, 1.5], [0.75, 1.45], [0.45, 1.08], [0.2, 1.08], [0.22, 1.75], [0.08, 2.05], [-0.12, 2.05], [-0.25, 1.75], [-0.25, 1.08], [-0.8, 1.05], [-1.1, 0.5]];
+// → { outer: its foot, tris } of height h at c, facing east (the way it faces is not known).
+function monument(kind, c, h) {
+  const box = (a, b, top, foot = 0) => block([[c[0] - a, c[1] - b], [c[0] + a, c[1] - b], [c[0] + a, c[1] + b], [c[0] - a, c[1] + b]], top - foot).map(t => t.map(p => [p[0], p[1], p[2] + foot]));
+  const up = (r, foot, top, tip = r) => { const n = 12, a = circle(c, r, n), b = circle(c, tip, n), o = [...M().cap([a], foot, false), ...M().cap([b], top, true)]; a.forEach((p, i) => { const j = (i + 1) % n; o.push([[...p, foot], [...a[j], foot], [...b[j], top]], [[...p, foot], [...b[j], top], [...b[i], top]]); }); return o; };
+  const point = (r, foot, neck, top, thin) => { const q = d => [[c[0] - d, c[1] - d], [c[0] + d, c[1] - d], [c[0] + d, c[1] + d], [c[0] - d, c[1] + d]], a = q(r), b = q(thin), o = M().cap([a], foot, false); a.forEach((p, i) => { const j = (i + 1) % 4; o.push([[...p, foot], [...a[j], foot], [...b[j], neck]], [[...p, foot], [...b[j], neck], [...b[i], neck]], [[...b[i], neck], [...b[j], neck], [...c, top]]); }); return o; };
+  let w = 0.2 * h, d = w, T;
+  if (kind === 'rider') {   // the side view of a rider, drawn out to its width
+    const s = h * 0.38 / 2.05, foot = h * 0.62 - 0.02; w = 0.36 * h; d = 0.27 * h; T = [...box(w, d, 0.05 * h), ...box(0.29 * h, 0.2175 * h, 0.1 * h), ...box(1.25 * s, 0.62 * s, 0.62 * h)];
+    T.push(...block(HORSE, 1).map(t => t.map(([x, z, y]) => [c[0] + x * s, c[1] + (0.5 - y) * 0.62 * s, foot + z * (h - foot) / 2.05])));
+  } else if (kind === 'statue') T = [...box(w, w, 0.06 * h), ...box(0.13 * h, 0.13 * h, 0.45 * h), ...up(0.075 * h, 0.44 * h, 0.88 * h, 0.06 * h), ...up(0.035 * h, 0.87 * h, h)];
+  else if (kind === 'bust') T = [...box(w, w, 0.06 * h), ...box(0.12 * h, 0.12 * h, 0.68 * h), ...up(0.11 * h, 0.67 * h, 0.8 * h, 0.05 * h), ...up(0.06 * h, 0.79 * h, h)];
+  else if (kind === 'column') { w = d = 0.12 * h; T = [...box(w, w, 0.1 * h), ...up(0.065 * h, 0.09 * h, 0.94 * h, 0.055 * h), ...box(0.085 * h, 0.085 * h, h, 0.93 * h)]; }
+  else if (kind === 'obelisk') { w = d = 0.12 * h; T = [...box(w, w, 0.1 * h), ...point(0.07 * h, 0.09 * h, 0.92 * h, h, 0.045 * h)]; }
+  else { w = 0.28 * h; d = 0.12 * h; T = [...box(w, d, 0.1 * h), ...box(0.2 * h, 0.05 * h, h)]; }   // a stele
+  return { outer: [[c[0] - w, c[1] - d], [c[0] + w, c[1] - d], [c[0] + w, c[1] + d], [c[0] - w, c[1] + d]], tris: T };
+}
+
+// ---------- Which building gets which ----------
+// What is chosen by hand, as short text (the link and the project keep it): x: as the map has it; h: the hipped roof where it
+// is not drawn by itself; a, b, c: a church tower
+// (one in front, a pair in front, one over the middle); m, f: a dome in the middle or at the front, with its width in metres.
+const CODE = /^[xh]?[abc]?(?:[mf]\d{0,2})?$/;
+const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2}))?$/.exec(s || '') || []; return { plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || '', wide: +q[4] || 0 }; };
+const CHURCH = /^(church|cathedral|basilica|chapel)$/, HALL = /^(castle|palace|manor|mansion|monastery)$/, INN = /(^|\s)(han|hanı|kervansaray\S*|medrese\S*|caravanserai)$/i, COURT = /^(caravanserai|madrasah?|madrasa|medrese)$/;
+const whole = m => !!(m.gid && !m.part && !m.wall && !m.bridge && !m.ruin && !m.court && !m.body && !m.split && !m.up && m.zr == null && !m.lod2 && !(m.tags || {})['roof:shape'] && !(m.holes || []).length);
+// sites: the grounds of castles, whose buildings are the castle's.
+function kindOf(m, sites = []) {
+  const t = m.tags || {}, a = size(m.outer), B = t.building || ''; if (!whole(m)) return null;
+  if (m.holds && !(CHURCH.test(B) && m.holds > 1.15 * ridge(a))) return null;   // (a church with a mapped tower on it keeps it)
+  if (CHURCH.test(B) || CHURCH.test(m.historicArea || '') || (t.amenity === 'place_of_worship' && t.religion === 'christian')) return a >= 40 && !(m.known && m.height < 7) ? 'church' : null;
+  if (COURT.test(B) || COURT.test(t.historic || '') || ((INN.test(t.name || '') || INN.test(t.alt_name || '')) && (t.historic || t.tourism || t.wikidata))) { const o = F().obb(m.outer); return o && o.fill > 0.7 && o.hw >= 10 && o.hw <= 45 && o.hw / o.hl > 0.5 ? 'yard' : null; }
+  if (a < 900 || m.domeRule || (m.z1 - m.zm) < 5) return null;
+  return HALL.test(B) || HALL.test(t.historic || '') || (!/^(mosque|temple|synagogue|roof|greenhouse)$/.test(B) && sites.some(s => F().inside(mid(m.outer), s))) ? 'hall' : null;
+}
+// A dome can be set by hand on a building that is more than a house: a named, listed or public one.
+const domeable = m => { const t = m.tags || {}; return whole(m) && size(m.outer) >= 150 && !!(t.name || t.historic || t.wikidata || t.heritage || t.tourism || t.amenity); };
+// The front of a building: the middle of the long side that is nearest to a street (roads: lines of points).
+function front(m, r, roads) {
+  const B = F().obb(m.outer), near = p => roads.reduce((d, l) => l.reduce((e, q) => Math.min(e, Math.hypot(q[0] - p[0], q[1] - p[1])), d), Infinity), s = [1, -1].map(k => [B.c[0] + k * B.v[0] * B.hw, B.c[1] + k * B.v[1] * B.hw]), k = near(s[1]) < near(s[0]) ? -1 : 1, d = Math.max(0, B.hw - r - 0.5);
+  return [B.c[0] + k * B.v[0] * d, B.c[1] + k * B.v[1] * d];
+}
+// Large castles and palaces have a pitched roof on the maps of Europe (of 900 m² and more: 71 of 76 in and around Czechia and
+// Austria, 10 of 11 in Spain). Elsewhere too few maps say it, and in dry countries many roofs are flat: there the roof stays
+// flat until it is chosen on the card. (Europe without Türkiye and the coast of North Africa.)
+const pitched = (lat, lng) => lat > 36 && lat < 72 && lng > -25 && lng < 40 && !(lng > 26 && lat < 42.1) && !(lat < 37.6 && lng > -1 && lng < 11.5);
+// Is the estimated form of a building drawn? hips: hipped roofs come by themselves here.
+const drawn = form => { const o = choice(form.code); return !o.plain && (form.kind !== 'hall' || form.hips || o.hip); };
+// The pieces of one building, or null when it stays as it is. Every piece has the building's id and its form: { kind, raw:
+// the building as the map has it, code: what was chosen, h: its height without tower and dome }.
+function build(m, kind, code = '', { roads = [], roofs = true, hips = true } = {}) {
+  const form = { kind, raw: m, code, h: m.z1 - m.zm, hips }, o = choice(code), on = drawn(form), H = form.h, out = [], piece = (s, role) => ({ ...m, outer: s.outer, z1: m.zm + s.h, height: s.h, lod2: { tris: s.tris, h: s.h }, form, role });
+  if (kind === 'stage') return on ? [{ ...m, form }] : [];
+  const B = F().obb(m.outer), R = Math.max(1, Math.min(B.hw, (o.wide || Math.round(Math.min(12, 0.6 * B.hw))) / 2));
+  if (on && roofs && kind === 'church') {
+    // A height on the map that is far above any nave of this size is that of a tower; one from Wikidata may be either. The
+    // body then has the usual height, whether Wikidata answers or not, and a mapped bell tower takes the known one.
+    const rule = ridge(size(m.outer)), own = m.known && num((m.tags || {}).height) && H <= 1.6 * rule ? H : null, C = church(m.outer, { h: own, tower: o.tower, towerTop: (m.known && H > 1.6 * rule) || m.est === 'wikidata' ? H : m.towerH, dome: o.dome ? o.wide || true : 0, front: o.dome === 'f' });
+    if (C) { form.h = C.h; const q = own ? {} : { known: false, est: 'landmark rule', ...((m.known && H > 1.6 * rule) || m.est === 'wikidata' ? { towerH: m.towerH || H } : {}) }; return C.parts.map(p => ({ ...piece(p, p.role), ...q, split: m.gid })); }
+  }
+  if (on && roofs && kind === 'hall') { const s = hipped(m.outer, H); if (s) out.push({ ...piece(s, 'roof'), roof: { kind: 'hipped', shape: 'hipped', guessed: true, h: s.rise } }); }
+  if (on && kind === 'yard') { const y = yard(m.outer); if (y) out.push({ ...m, holes: [y], form, role: 'yard' }); }
+  if (kind === 'hall' && !on && !o.dome) out.push({ ...m, form });
+  if (o.dome) { if (!out.length) out.push({ ...m, form }); const c = o.dome === 'f' ? front(m, R, roads) : B.c; out.push({ ...piece(domed(c, R, H + 0.25 * R), 'dome') }); out.forEach(b => { b.split = m.gid; }); }
+  return out.length ? out : null;
+}
+// The buildings of a model with their estimated forms: { list, n: { church, hall, yard } }. may(m): not cut by the edge.
+function apply(ms, { sites = [], roads = [], roofs = true, hips = true, may = () => true } = {}) {
+  const n = { church: 0, hall: 0, yard: 0 };
+  return { n, list: ms.flatMap(m => { const k = kindOf(m, sites); if (!k || !may(m)) return [m]; let r = null; try { r = build(m, k, '', { roads, roofs, hips }); } catch (e) { r = null; } if (!r) return [m]; if (drawn(r[0].form)) n[k]++; return r; }) };
+}
+// What the card of a building offers: { kind, code, tower, dome, estimate }, or null.
+function offers(b) {
+  const raw = b.form ? b.form.raw : b, k = b.form ? b.form.kind : null; if (!b.form && !domeable(b)) return null;
+  return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church', dome: k !== 'stage' && k !== 'yard' && size(raw.outer) >= 60 };
+}
+
+window.ATForms = { CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, monumentKind, monument, TALL, kindOf, build, apply, offers, pitched, drawn };
+})();

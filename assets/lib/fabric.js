@@ -113,7 +113,7 @@ function estimate(t, a, id, g, defH, floorH = 3, bin = null) {
   if (t.man_made === 'tower' || t.building === 'tower') return tt === 'clock' ? 18 : 14;
   if (t.historic === 'castle' || t.building === 'castle') return 20;
   if (t.building === 'mosque' || (t.amenity === 'place_of_worship' && t.religion === 'muslim')) return Math.round(Math.min(24, Math.max(9, 4 + Math.sqrt(a) * 0.2)));
-  if (/^(church|cathedral|chapel|synagogue)$/.test(t.building || '')) return 14;
+  if (/^(church|cathedral|chapel|synagogue)$/.test(t.building || '')) return Math.round(areaHeight('church', a));   // (as the landmark rule: the same whether Wikidata answers or not)
   if (/^(garage|garages|shed|kiosk|roof|hut|carport)$/.test(t.building || '')) return Math.min(3, defH);
   if (!(g > 0) && !bin) return defH;
   const r = Math.abs(Math.round(+String(id).replace(/\D/g, '').slice(-6) || 0)) % 3;
@@ -261,7 +261,7 @@ function forecourt(pg, parts) {
 // ghsl (from ATGhsl.built or .load) estimates unknown heights, est says which source was used: 'ghsl' (90 m average),
 // 'ghsl-c' (the 10 m class, alone or bounding the average), 'default', 'wikidata' or 'landmark rule'; use and band are
 // the 10 m class's use ('residential' / 'non-residential') and height band ('6–15 m'), or null; heritage (from ATData.heritage, items in the same local metres or with lat/lng) lifts landmarks.
-// ATData.context(site, R) gives { ghsl, heritage } for one call.
+// ATData.context(site, R) gives { ghsl, heritage } for one call. holds: the height of the tallest mapped part on an outline; body: what the parts leave of one.
 // Ruins without a height become low walls (est 'ruin rule', ruin: true); those that are only a line on the ground go to
 // trace({ outer, holes, name }) instead, also where shown(outer, holes) says that the ground itself shows the remains.
 // flat: the elements (type and id) that the shaped ground shows already (an antique theatre); only their line is given.
@@ -435,7 +435,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (pg.partTop && !pg.court) h = Math.min(h, Math.max(3, 0.6 * pg.partTop));
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.ruin ? { ruin: true } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}) };
   });
   return stand(list, ground);
 }
