@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: the area that is analysed. A square, a circle, a polygon or a rectangle, with the same rules as in the Site
 // Model (tools/terrain-model/app/area.js): at least 50 m across; a square or a circle at most 5 km across, a polygon or a
 // rectangle 10 km; never more than 25 km². The numbers count what is inside the area. The sheets also show what is around it.

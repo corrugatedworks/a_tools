@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools data source registry: every outside address the tools read from, in one list.
 // Read by the nightly check (tests/sources-check.js, .github/workflows/sources.yml), which asks each one from the site's
 // origin, as a browser would, and opens an issue when one stops answering or stops sending CORS headers.

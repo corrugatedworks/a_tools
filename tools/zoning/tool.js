@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 const $ = id => document.getElementById(id);
 const v = id => Math.max(0, parseFloat($(id).value) || 0);
 const m2 = a => Math.round(a).toLocaleString('en-US') + ' m²';

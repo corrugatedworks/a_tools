@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools drawing sheets: one page language for every printed output.
 // A nod to the drafting sheet (a double frame with grid references along the border, register marks, a ruled title
 // block, an alternating scale bar, a stamped sheet number), set in Inter and JetBrains Mono on warm paper, with one

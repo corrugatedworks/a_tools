@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools Overture Maps reader: buildings (OpenStreetMap plus footprints traced from satellite imagery by Microsoft,
 // Google and others), roads and rail, water, land use and land cover, read from Overture's monthly PMTiles with range
 // requests (assets/lib/pmtiles.js). Features come back as OpenStreetMap-style elements, so the same parsers read them.
@@ -112,7 +113,8 @@ function placeOf(p, lon, lat) {
   const m = cats.match(PLACE); if (!m) return null;
   const nm = json(p.names), name = p['@name'] || (nm && nm.primary) || ''; if (!name) return null;
   const rank = /landmark|monument|memorial|castle|fort|palace|historic|archaeolog|ruin|museum|mosque|church|cathedral|synagogue|lighthouse|tower|bridge/.test(m[1]) ? 3 : /university|hospital|stadium|park|plaza|square|theat|library|station|terminal|town_hall|city_hall|market|bazaar|beach|harbo|marina/.test(m[1]) ? 2 : 1;
-  return { name, kind: m[1].replace(/_/g, ' '), lat, lon, conf: +p.confidence || 0, rank };
+  const many = (nm && nm.common) || {}, en = Array.isArray(many) ? (many.find(x => Array.isArray(x) ? x[0] === 'en' : x && x.key === 'en') || []) : many.en, eng = Array.isArray(en) ? en[1] : en && en.value || en;   // a map, or a list of pairs
+  return { name, ...(typeof eng === 'string' && eng ? { en: eng } : {}), kind: m[1].replace(/_/g, ' '), lat, lon, conf: +p.confidence || 0, rank };
 }
 
 // Every place as an OpenStreetMap-style point (for tools that read amenities and shops when Overpass is down): the

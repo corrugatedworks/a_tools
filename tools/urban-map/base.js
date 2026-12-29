@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: what every part uses, and the paper. The parts in their order: base, area (the area and the map to choose it
 // on), data (OpenStreetMap), numbers, draw (the maps and the sheets), tool (the page).
 const $ = id => document.getElementById(id), narrow = () => innerWidth <= 820;

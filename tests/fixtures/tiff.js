@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Test fixture: a tiled float GeoTIFF in memory (used by unit.js and browser.js).
 const zlib = require('zlib');
 // A tiled float GeoTIFF in memory (classic TIFF, deflate, optional horizontal predictor on the raw words, as GDAL

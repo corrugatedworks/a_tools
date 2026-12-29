@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, the Explore page: light, styles, layers, contour lines, place names, the card of a building,
 // Undo, the note at a point, measuring. The list of parts is in browser.js.
 const { ok, place } = require('./browser-shared.js');

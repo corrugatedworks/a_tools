@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools climate library: download one year or several years of ERA5 hours from Open-Meteo, summarise them, and draw the charts.
 // Used by tools/climate and tools/site-sheet. Every chart function returns an SVG string.
 (function () {

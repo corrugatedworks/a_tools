@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools GIS file writers: ZIP archives, ESRI Shapefiles from GeoJSON features, and KMZ.
 // ATGis.zip([{ name, data: Uint8Array | string }]) → Promise<Uint8Array> (deflated when the browser can, stored otherwise)
 // ATGis.shapefiles(features, prefix) → [{ name, data }]: one .shp/.shx/.dbf/.prj/.cpg set per `layer` property and geometry kind

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: your own building: an outline drawn on the model (or the mass that Zoning worked out) with a height, in the
 // place of the buildings that the map has there. It stands in every view, drawing and file, and the link and the project
 // file keep it in #mine: height~floors~from~points, a point as latitude.longitude in 1e-7 degrees, points joined with _,

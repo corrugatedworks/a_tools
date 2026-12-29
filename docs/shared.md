@@ -32,7 +32,7 @@ All tools share `assets/atools.css` and `assets/atools.js`. Calculations used by
 
 Each tool is a single static HTML file with no build step. Regression checks live in `tests/` (see `tests/README.md`) and run on every push. Open it in a browser or serve the repo with any static host.
 
-Data: map tiles © OpenStreetMap contributors (openstreetmap.org standard tiles, greyed in CSS); buildings via the Overpass API; place search via Nominatim, and **Photon** (komoot, the same OpenStreetMap data) when Nominatim fails, finds nothing or has not answered in 4 s (`ATools.geocode`; a short message says so; of Photon's answers with one name the largest settlement wins, so "Kadıköy" is the Istanbul district). Neighbour heights come from OSM `height` / `building:levels` tags and are often missing, so the tool falls back to an editable default.
+Data: map tiles © OpenStreetMap contributors (openstreetmap.org standard tiles, greyed in CSS); buildings via the Overpass API; place search via Nominatim (a city comes before the province, state or country of the same name that it lies in, `cityFirst`), and **Photon** (komoot, the same OpenStreetMap data) when Nominatim fails, finds nothing or has not answered in 4 s (`ATools.geocode`; a short message says so; of Photon's answers with one name the largest settlement wins, so "Kadıköy" is the Istanbul district). Neighbour heights come from OSM `height` / `building:levels` tags and are often missing, so the tool falls back to an editable default.
 
 ## Pilot settings
 

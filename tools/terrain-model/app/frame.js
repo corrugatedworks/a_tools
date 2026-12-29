@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the page itself, apart from the model: icons, messages and windows, buttons that stand for a list or a
 // slider, the panel's edge and its grip, tooltips. It knows nothing of the other parts. The list of parts is in ../app.js.
 import { TIPS } from './tips.js';

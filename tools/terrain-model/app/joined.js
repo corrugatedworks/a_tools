@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the buildings of the 3D print. The pieces of one building (its hall, domes, minarets, towers and wall pieces)
 // become one closed solid with nothing inside it, and whatever is thinner than a printer can make is made thicker. Nothing
 // here touches the page: it runs beside it too (jobs.js). The list of parts is in ../app.js.

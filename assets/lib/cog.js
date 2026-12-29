@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools Cloud-Optimised GeoTIFF reader: reads only the tiles that cover a pixel window, with HTTP range requests.
 // Handles classic TIFF and BigTIFF, tiled or striped images, no compression, DEFLATE or JPEG (decoded by the browser,
 // with the shared JPEG tables), horizontal predictor (2), 8/16-bit integers and 32-bit floats, one or more interleaved

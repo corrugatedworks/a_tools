@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: files for GIS and Google Earth. The list of parts is in ../app.js.
 import './print3d.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, MS } from './site.js';
@@ -9,6 +10,8 @@ import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { classOutlines, coverOutlines, groundOutlines, riseOutlines } from './outlines.js';
 import { base, clipLine, clipSquare, whiteOut } from './export.js';
+import { houseOf } from './labels.js';
+import { nameOf, namesAt, plainName } from './names.js';
 import { isOwn, PARCEL } from './files.js';
 import { oneEach } from './forms.js';
 
@@ -75,7 +78,7 @@ function geoFeatures() {
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   // The parts of one building have their own height, so each is an outline of its own; bld_no says which building it is part of.
   const no = new Map(), nr = b => { const k = b.grp || b; if (!no.has(k)) no.set(k, no.size + 1); return no.get(k); };
-  oneEach(M.buildings).forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.spire ? 'tower' : b.wall ? 'wall' : 'building', ...(b.bridge || b.wall ? {} : { bld_no: nr(b) }), height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), ...(b.work ? { structure: b.work === 'gate' ? 'city gate' : b.work } : {}), height_source: b.mine ? 'yours' : b.known ? (isOwn(b) ? 'your file' : 'osm') : b.est || 'default', ...(isOwn(b) ? { outline_source: 'your file' } : {}), ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  oneEach(M.buildings).forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.spire ? 'tower' : b.wall ? 'wall' : 'building', ...(b.bridge || b.wall ? {} : { bld_no: nr(b) }), height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), ...(b.work ? { structure: b.work === 'gate' ? 'city gate' : b.work } : {}), height_source: b.mine ? 'yours' : b.known ? (isOwn(b) ? 'your file' : 'osm') : b.est || 'default', ...(isOwn(b) ? { outline_source: 'your file' } : {}), ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: nameOf(b) }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
   M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src, height_measured: !!t.measured }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
@@ -83,7 +86,7 @@ function geoFeatures() {
   AP.basins.forEach(b => b.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'catchment', id: b.id, area_ha: +(b.area / 1e4).toFixed(2) }, geometry: poly(pg) })));
   AP.slr.forEach(l => l.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'sea_level_rise', year: l.year, scenario: l.name, rise_m: l.rise, source: 'IPCC AR6 WGI Table 9.9' }, geometry: poly(pg) })));
   if (M.parcel) M.parcel.rings.forEach(r => F.push({ type: 'Feature', properties: { layer: 'parcel', name: M.parcel.name, area_m2: r.closed ? Math.round(Math.abs(ATTerrain.signedArea(r))) : 0 }, geometry: r.closed ? { type: 'Polygon', coordinates: [ring(r)] } : { type: 'LineString', coordinates: r.map(ll) } }));
-  (M.places || []).forEach(pl => F.push({ type: 'Feature', properties: { layer: 'place', name: pl.name, kind: pl.kind, source: pl.src, wikidata: pl.id || '', listed: !!pl.listed }, geometry: { type: 'Point', coordinates: ll([pl.x, pl.y]) } }));
+  (M.places || []).forEach(pl => F.push({ type: 'Feature', properties: { layer: 'place', name: plainName(namesAt(pl, houseOf(pl))), kind: pl.kind, source: pl.src, wikidata: pl.id || '', listed: !!pl.listed }, geometry: { type: 'Point', coordinates: ll([pl.x, pl.y]) } }));
   lcPolys().forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover_s2', class: c.key, name: c.name, code: c.id, area_ha: +(Math.abs(ATTerrain.signedArea(pg.outer)) / 1e4).toFixed(2), scene: M.lc.date }, geometry: poly(pg) })));
   extraPolys('change').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'change', change: c.name, code: c.id, from: M.extra.change.from, to: M.extra.change.to }, geometry: poly(pg) })));
   extraPolys('burn').forEach(c => c.polys.forEach(pg => F.push({ type: 'Feature', properties: { layer: M.extra.burn.fires ? 'fire' : 'burn_scar', class: c.name, code: c.id, from: M.extra.burn.from, to: M.extra.burn.to }, geometry: poly(pg) })));
@@ -119,11 +122,11 @@ export async function kmz() {
 ${style('site', ['ff3d55c8', 2])}${style('bld', ['ff6b6b6b', 1], 'ffece8e0')}${style('road', ['ffffffff', 2])}${style('path', ['ffcfd8dc', 1])}${style('water', ['ffc2885a', 1], '99d6b07a')}${style('stream', ['ffc2885a', 2])}${style('flow', ['ffe0b070', 2])}${style('flood', ['ffa06a2f', 1], '66a06a2f')}${style('basin', ['ff5a7a4a', 2])}${style('slr', ['ff90662f', 1], '5590662f')}${lcRamp().map((c, i) => style('lc' + (i + 1), ['ff' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3), 1], '99' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3))).join('')}
 <GroundOverlay><name>${esc(planName())}</name><Icon><href>files/plan.png</href></Icon><LatLonBox><north>${nw.lat.toFixed(7)}</north><south>${se.lat.toFixed(7)}</south><east>${se.lng.toFixed(7)}</east><west>${nw.lng.toFixed(7)}</west></LatLonBox></GroundOverlay>
 ${pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co(CUT || [[-h, -h], [h, -h], [h, h], [-h, h]])}</coordinates></LineString>`, M.area ? 'Site area, ' + modelText() : `Site square ${MS()} m`)}
-${folder('Buildings', oneEach(M.buildings).map(b => pm('bld', poly(b, b.z1 - b.z0, true), `${(b.tags && b.tags.name) || 'Building'} · ${Math.round(b.z1 - b.z0)} m`)).join(''))}
+${folder('Buildings', oneEach(M.buildings).map(b => pm('bld', poly(b, b.z1 - b.z0, true), `${nameOf(b) || 'Building'} · ${Math.round(b.z1 - b.z0)} m`)).join(''))}
 ${folder('Roads', M.lay.roads.filter(r => !r.tunnel).flatMap(r => clipLine(r.pts, half).map(pts => pm(r.car ? 'road' : 'path', line(pts), r.name || r.kind))).join(''))}
 ${folder('Water', [...M.lay.sea, ...M.lay.water].map(pg => pm('water', poly({ outer: clipSquare(pg.outer, half), holes: pg.holes.map(r => clipSquare(r, half)).filter(r => r.length > 2) }, 0), pg.name || 'Water')).join('') + M.lay.waterways.filter(w => !w.tunnel).flatMap(w => clipLine(w.pts, half).map(pts => pm('stream', line(pts), w.name || w.kind))).join(''))}
 ${M.parcel ? folder('Parcel', M.parcel.rings.map(r => pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co(r, 0, !!r.closed)}</coordinates></LineString>`, M.parcel.name)).join('')) : ''}
-${folder('Places', (M.places || []).map(pl => `<Placemark><name>${esc(pl.name)}</name><description>${esc(pl.kind || '')}</description><Point><coordinates>${LL([pl.x, pl.y])},0</coordinates></Point></Placemark>`).join(''))}
+${folder('Places', (M.places || []).map(pl => `<Placemark><name>${esc(plainName(namesAt(pl, houseOf(pl))))}</name><description>${esc(pl.kind || '')}</description><Point><coordinates>${LL([pl.x, pl.y])},0</coordinates></Point></Placemark>`).join(''))}
 ${folder('Flow lines', M.A.streams.map(f => pm('flow', line(f.pts), Math.round(f.area / 1e4) + ' ha')).join(''))}
 ${folder('Flood: under 2 m above water', AP.flood.filter(f => f.level === 2).flatMap(f => f.polys.map(pg => pm('flood', poly(pg, 0)))).join(''))}
 ${folder('Catchments', AP.basins.flatMap(b => b.polys.map(pg => pm('basin', poly(pg, 0), `Catchment ${b.id} · ${ha(b.area)}`))).join(''))}

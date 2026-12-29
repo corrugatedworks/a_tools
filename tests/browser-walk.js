@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Urban Analysis, the Walking sheet. The list of parts is in browser.js.
 const { LL, ok, page, ROOT } = require('./browser-shared.js');
 const way = (id, tags, pts, nodes) => ({ type: 'way', id, tags, geometry: pts.map(LL), ...(nodes ? { nodes } : {}) }), dot = (id, tags, p) => ({ type: 'node', id, tags, lat: LL(p).lat, lon: LL(p).lon });

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: bridges, aqueducts, town gates, dams, towers, open roofs, the walls of old sites and the roof of a stadium
 // (assets/lib/structures.js), and what the map gives for them (land.js). The list of parts is in unit.js.
 const { ctx, F, LD, near, ok, TR } = require('./unit-shared.js');

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: roof stripping, closed 3D meshes, roof shapes, the first writers (.obj, .dxf, .stl). The list of parts is in unit.js.
 const { F, M, near, ok } = require('./unit-shared.js');
 

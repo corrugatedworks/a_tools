@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: OpenStreetMap busy; Precedents. The list of parts is in browser.js.
 const { F, json, lat0, LEAF, lng0, ok, page, ROOT, runBtn } = require('./browser-shared.js');
 

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Urban Analysis, the Growth sheet. The list of parts is in browser.js.
 const zlib = require('zlib');
 const { LL, ok, page } = require('./browser-shared.js');

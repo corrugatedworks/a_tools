@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools PMTiles v3 reader and Mapbox Vector Tile decoder, for reading cloud-hosted vector tiles with HTTP range requests.
 // ATPmtiles.open(url) → archive; ATPmtiles.tile(archive, z, x, y) → Uint8Array | null; ATPmtiles.decode(bytes, z, x, y) → layers
 // with features in longitude / latitude: { name: [{ id, type: 1 point | 2 line | 3 polygon, props, geom }] }.

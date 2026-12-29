@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, the section along a line that is drawn on the model: two clicks, the widths of the streets, the
 // other way of looking, the sheet, the .dxf, the link; the old address of Site Section. The list is in browser.js.
 const { ok, place } = require('./browser-shared.js');

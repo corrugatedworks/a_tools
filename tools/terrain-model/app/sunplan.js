@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the sheet "Sun before and after": the hours of sun on the ground around your building, now and with it, what
 // the neighbours and the open spaces lose, and the sun on your own walls on that day and in a whole year. Without a building
 // of yours: the sun in the whole chosen area as it is. The work is done in sunwork.js, beside the page. The list of parts is in ../app.js.

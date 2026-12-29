@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools shared helpers: the site (location) that every tool shares, plus small utilities.
 (function () {
   const KEY = 'atools.site';
@@ -308,14 +309,28 @@
       .sort((a, b) => (b.lat === hit.lat && b.lng === hit.lng) - (a.lat === hit.lat && a.lng === hit.lng)).filter(r => { const k = r.name + '|' + r.detail; return !seen.has(k) && seen.add(k); });
     return Object.defineProperty(hit, 'all', { value: all });
   }
+  // A province, a state or a small country often has the name of its city, and its middle is open country. The city is then
+  // the place that is meant: the largest settlement of that name inside the region comes first. A name of the city may end
+  // in the Turkish word for the centre of a province or for its municipality. rows: { name, kind, box: [w, s, e, n], lat, lng }.
+  const REGION = /^(country|state|province|region|county|state_district|district|department|prefecture)$/, TOWNS = ['city', 'municipality', 'town', 'borough', 'village'];
+  const plainPlace = s => String(s || '').toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/\s+(merkez|belediyesi)$/, '').trim();
+  function cityFirst(rows, q) {
+    const a = rows[0]; if (!a || !REGION.test(a.kind) || !a.box) return rows;
+    const names = [a.name, String(q).split(',')[0]].map(plainPlace), rank = r => TOWNS.indexOf(r.kind);
+    const c = rows.filter(r => rank(r) >= 0 && names.includes(plainPlace(r.name)) && r.lng >= a.box[0] && r.lat >= a.box[1] && r.lng <= a.box[2] && r.lat <= a.box[3]).reduce((m, r) => (m && rank(m) <= rank(r) ? m : r), null);
+    return c ? [c, ...rows.filter(r => r !== c)] : rows;
+  }
+  // (Nominatim refuses a program that does not say who it is, with 403; a page on the web is let through by its address.)
   async function nominatim(q) {
-    const j = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=6&q=' + encodeURIComponent(q), {}, 15000);
+    const j = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=10&q=' + encodeURIComponent(q), {}, 15000);
     if (!j[0]) return null;
     const w = r => r.display_name.split(',').map(x => x.trim());
-    return found({ lat: +j[0].lat, lng: +j[0].lon, name: w(j[0]).slice(0, 2).join(', '), by: 'nominatim' }, j.map(r => [+r.lat, +r.lon, w(r)]));
+    const rows = cityFirst(j.map(r => ({ name: r.name || w(r)[0], kind: r.addresstype || r.type || '', box: r.boundingbox && [2, 0, 3, 1].map(i => +r.boundingbox[i]), lat: +r.lat, lng: +r.lon, w: w(r) })), q);
+    return found({ lat: rows[0].lat, lng: rows[0].lng, name: rows[0].w.slice(0, 2).filter((x, i, a) => a.indexOf(x) === i).join(', '), by: 'nominatim' }, rows.map(r => [r.lat, r.lng, r.w]));
   }
   async function photon(q) {
-    const j = await fetchJson('https://photon.komoot.io/api/?limit=5&q=' + encodeURIComponent(q), {}, 12000), fs = ((j && j.features) || []).filter(f => f.geometry);
+    const j = await fetchJson('https://photon.komoot.io/api/?limit=10&q=' + encodeURIComponent(q), {}, 12000), all = ((j && j.features) || []).filter(f => f.geometry);
+    const fs = cityFirst(all.map(f => { const p = f.properties || {}, e = p.extent; return { f, name: p.name, kind: (p.osm_value === 'administrative' ? p.type : p.osm_value) || '', box: e && [e[0], Math.min(e[1], e[3]), e[2], Math.max(e[1], e[3])], lng: +f.geometry.coordinates[0], lat: +f.geometry.coordinates[1] }; }), q).map(r => r.f);
     if (!fs.length) return null;
     // Photon does not rank places by size: when the first answer is a settlement, take the largest settlement of
     // that name ("Kadıköy": the Istanbul district, not a village of that name). Other answers (a castle) stay first.
@@ -476,7 +491,8 @@
   // The tools draw what open data says, and it can be wrong. Every tool says so in one line on the screen, and at the
   // first visit in a note at the foot of the window, until it is closed. Nothing is added to files or drawings.
   // The hub and the sources page (main.hub) show no such data.
-  const AUTO = 'Automatically built from open data, may contain errors.', KEYNOTE = 'atools.autoNote';
+  const AUTO = 'Automatically built from open data, may contain errors.', KEYNOTE = 'atools.autoNote', NOTED = '2';   // (raised when the note says something new, so that it is shown once more)
+  const FREE = 'Free for non-commercial use only. Commercial use is not allowed.', terms = () => `<a href="${ROOT}sources.html#terms">Terms</a>`;
   const isTool = () => !document.querySelector('main.hub');
   const autoLine = tag => { const el = document.createElement(tag); el.className = 'at-auto'; el.textContent = AUTO; return el; };
   function addAutoNote() {
@@ -484,13 +500,16 @@
     // It stands at the foot of the tool's panel, under the credit where there is one. In the Site Model, while the map is
     // shown, it is beside the credit of the map instead (see baseMap).
     const host = document.querySelector('.tool > .panel > .action-bar') || document.querySelector('.tool > .panel') || document.getElementById('panel');
-    if (host && !host.querySelector('.at-auto')) host.appendChild(autoLine('p'));
-    try { if (localStorage.getItem(KEYNOTE)) return; } catch {}
+    if (host && !host.querySelector('.at-auto')) {
+      host.appendChild(autoLine('p'));
+      const free = document.createElement('p'); free.className = 'at-free'; free.innerHTML = `${FREE} ${terms()}`; host.appendChild(free);
+    }
+    try { if (localStorage.getItem(KEYNOTE) === NOTED) return; } catch {}
     const note = document.createElement('aside'); note.className = 'at-note'; note.setAttribute('aria-label', 'About the data');
-    // The Site Model's note has the first two sentences of the warning in its "About this model" (app/report.js).
-    const short = document.getElementById('aboutModel') ? 'This model is built automatically from open data. Buildings, heights and terrain can be missing or wrong.'
-      : 'The results shown here are generated automatically from open data and may be incomplete or inaccurate. Please verify them before relying on them.';
-    note.innerHTML = '<p>' + short + ' <button type="button" class="at-note-fb">Found an error? Send feedback</button></p><button type="button" class="at-note-x" aria-label="Close this note">×</button>';
+    // The Site Model's note has the warning of its "About this model" (app/report.js).
+    const short = document.getElementById('aboutModel') ? 'This model is built automatically from open data. Buildings, heights and terrain can be missing or wrong. Check it against a survey or official records before relying on it for professional or academic work.'
+      : 'The results shown here are generated automatically from open data and may be incomplete or inaccurate. Check them against official records before relying on them for professional or academic work.';
+    note.innerHTML = `<p>${short} <button type="button" class="at-note-fb">Found an error? Send feedback</button><br><b>${FREE}</b> ${terms()}</p><button type="button" class="at-note-x" aria-label="Close this note"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;
     document.body.appendChild(note);
     // The page gives the note its own room (--at-note-h), so it never lies over a control.
     const room = h => { document.documentElement.style.setProperty('--at-note-h', h + 'px'); window.dispatchEvent(new Event('resize')); };
@@ -498,7 +517,7 @@
     note.querySelector('.at-note-fb').onclick = feedbackDialog;
     note.querySelector('.at-note-x').onclick = () => {
       size.disconnect(); note.remove(); room(0);
-      try { localStorage.setItem(KEYNOTE, '1'); } catch {}
+      try { localStorage.setItem(KEYNOTE, NOTED); } catch {}
     };
   }
 

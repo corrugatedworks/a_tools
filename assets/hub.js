@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // The hub: the block of the Site Model shows what is made from one model. A button brings its picture and its sentence.
 // Pictures: assets/hub/site-<output>.webp and -dark.webp, made by tests/hub-images.js. Under "3D model" the models of a
 // few places take turns (site-model-<id>.webp); each is loaded only when its turn comes.

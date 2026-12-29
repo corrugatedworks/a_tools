@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the sun before and after your building (sunplan.js), worked out beside the page: plain data in, plain data
 // out. Everything is a height field of half metres: the ground with the buildings on it, once as it is now and once with your
 // building; from every point the way to the sun is followed until it is clear or meets something. The list of parts is in ../app.js.

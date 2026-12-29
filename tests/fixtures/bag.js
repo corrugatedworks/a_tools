@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Test fixture: one page of the 3DBAG API (CityJSON features in RD New, as api.3dbag.nl answers) with gable-roofed
 // houses placed in metres from (cx, cy). Each house: { id, ox, oy, w (east), d (north), e (eaves), r (ridge rise) },
 // on ground at NAP g. Its LoD 2.2 solid is closed and faces outwards; its volume is w·d·e + w·d·r/2.

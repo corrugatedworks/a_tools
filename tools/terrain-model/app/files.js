@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: your own files, the project file and the shared link. The list of parts is in ../app.js.
 import './laser.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';

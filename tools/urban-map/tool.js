@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: the page. First the place and the area; then the sheets, with their numbers and their files in the panel.
 
 // ---------- Scale and paper ----------

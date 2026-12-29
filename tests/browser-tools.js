@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: every tool opens and runs, place search, hub, sheets, Zoning, shared layout, Climate. The list of parts is in browser.js.
 const { F, json, kx0, ky0, lat0, LEAF, lng0, ok, page, path, ROOT, runBtn } = require('./browser-shared.js');
 
@@ -134,7 +135,7 @@ module.exports = async browser => {
     await p.goto(ROOT + 'sources.html'); await p.waitForTimeout(300);
     const sp = await p.evaluate(() => ({ groups: document.querySelectorAll('main section').length, items: document.querySelectorAll('.item').length, whole: [...document.querySelectorAll('.item')].every(i => i.querySelector('h3 a') && i.querySelector(':scope > p') && i.querySelectorAll('dd').length === 2), toc: [...document.querySelectorAll('.s-toc a')].every(a => document.querySelector(a.getAttribute('href'))), credit: /© 2026 Utku Coşkuner/.test(document.querySelector('footer').textContent) }));
     await p.setViewportSize({ width: 375, height: 800 }); sp.side = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.setViewportSize({ width: 1366, height: 900 });
-    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 9 && sp.items >= 23 && sp.whole && sp.toc && sp.side <= 0 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups, each with its text, tools and licence, and fits a phone ${JSON.stringify(cr.link)}`);
+    ok(/sources\.html$/.test(cr.link) && /© 2026 Utku Coşkuner/.test(cr.foot) && sp.groups === 10 && sp.items >= 23 && sp.whole && sp.toc && sp.side <= 0 && sp.credit && !p.errs.length, `Credit and data sources: the hub links the sources page, which lists ${sp.items} sources in ${sp.groups} groups, each with its text, tools and licence, and fits a phone ${JSON.stringify(cr.link)}`);
     await p.goto(ROOT + 'tools/precedents/index.html'); await p.waitForTimeout(500);
     await p.evaluate(() => { choose('where', 'world'); document.getElementById('type').value = 'Q7075 Q856584'; });   // libraries
     const q = await p.evaluate(() => { document.getElementById('award').checked = true; document.getElementById('listed').checked = true; const s1 = sparql(filters()); document.getElementById('type').value = ''; document.getElementById('needArch').checked = false; return { typed: s1, all: sparql(filters()), world: world() }; });

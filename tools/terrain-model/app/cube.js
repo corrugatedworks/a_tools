@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the view cube, with six faces, twelve edges and eight corners. A click looks from that side, a drag turns
 // the model. The list of parts is in ../app.js.
 import * as THREE from 'three';

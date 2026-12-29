@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the four steps (Place, Explore, Report, Export), the layers, the default view, and the start. The list of parts is in ../app.js.
 import './draw.js';   // first, so that the parts run in the order of ../app.js
 import { areaText, CUT, decode, encode, spans, tooBig } from './area.js';
@@ -50,12 +51,14 @@ export function panel() {
   updateSun(); barUi(); notes(); requestRender();
 }
 let cameFrom = 'explore';   // the step that Back to model returns to
+// On a phone each step opens the panel at its usual height, so that the model stays in sight above it, whatever height it was pulled to.
+const usualHeight = () => { if (phone()) document.documentElement.style.removeProperty('--sh2'); };
 export function job(j) {
   if (!M) return;
   if (j === 'place' && JOB !== 'place') cameFrom = JOB;
   if (picking) pickMode(false);
   if (SEL) select(null);
-  JOB = j; if (phone()) shut(false);
+  if (j !== JOB) usualHeight(); JOB = j; if (phone()) shut(false);
   modes(); panel(); refit(); sync();
 }
 export function setTab(t) { TAB = t; modes(); panel(); }
@@ -314,7 +317,7 @@ $('nhReset').addEventListener('click', () => { resetEdits(); msg('All buildings 
 export function filesStep() { foldSums(); }
 // After a build: the model is there, so the panel opens at Explore.
 export function layoutAfterBuild(stay = false) {   // stay: only your own file changed
-  if (JOB === 'place' && !stay) JOB = 'explore';
+  if (JOB === 'place' && !stay) { JOB = 'explore'; if (phone()) { usualHeight(); shut(false); } }
   forget(); having(); modes(); glDraw(); foldSums(); sync(); queueHash();
 }
 
@@ -361,7 +364,7 @@ document.addEventListener('click', e => {
   if ((b = t('[data-copy]'))) return copyText(b.dataset.copy).then(ok => ok && msg('The coordinates are copied.', b.dataset.copy, { ms: 4000, id: 'copy' }));
   if ((b = t('[data-rm]'))) return removeFile(b.dataset.rm);
   if ((b = t('[data-own]'))) return takeFile(b.dataset.own);
-  if ((b = t('[data-job]'))) { const j = b.dataset.job; if (phone() && j === JOB && !app.classList.contains('shut') && !PROG) return shut(true); if (j === 'export' && JOB === 'export' && PROG) return setProg(null); return job(j); }
+  if ((b = t('[data-job]'))) { const j = b.dataset.job; if (j === 'export' && JOB === 'export' && PROG) { if (phone()) shut(false); return setProg(null); } return job(j); }
   if ((b = t('#xTabs [data-tab]'))) return setTab(b.dataset.tab);
   if ((b = t('[data-prog]'))) return setProg(b.dataset.prog);
   if ((b = t('[data-fmt] [data-v]'))) { FMT[b.closest('[data-fmt]').dataset.fmt] = b.dataset.v; fileUi(); return; }

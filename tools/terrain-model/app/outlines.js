@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: outlines of the analysis and of the land cover, the edges of the line drawing, and where a point lies in a
 // file, from the parts of the model alone, so that they can also be worked out beside the page (jobs.js). The list of parts
 // is in ../app.js.

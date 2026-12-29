@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools shared data layer.
 // ATData.openfreemap(query) → Overpass-style JSON for the area of an Overpass query from the OpenFreeMap vector
 //   tiles (OpenStreetMap, OpenMapTiles schema, rebuilt every week; buildings with heights, roads, water, land cover,
@@ -161,7 +162,8 @@ async function mergeBuildings(j, q) {
 // tags through the entity API (fast, answers to any page: height P2048, heritage P1435, label, coordinates). The second is
 // the items in the box for landmarks the map has no tag for (the geosearch, else the SPARQL box query; both only list the
 // items and their points, the details come from the entity API too): a shorter limit, one retry and a week's cache in localStorage per site. A landmark is { id, name, x, y, lat, lng, kinds, kind, listed,
-// height, floors } (x, y in metres east and north of the site).
+// height, floors, en, local, wiki } (x, y in metres east and north of the site; en: its English name; local: its name in
+// Turkish when it stands in Türkiye, the only other language that is asked for; wiki: [language, title] of its article).
 const WD = 'https://query.wikidata.org/sparql?format=json&query=';
 const WDGEO = 'https://www.wikidata.org/w/api.php?action=query&list=geosearch&format=json&origin=*&gslimit=500&gscoord=';
 const WDAPI = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&languages=';
@@ -212,7 +214,7 @@ const oldArches = ({ kinds = '', material = '', style = '', year = null }) => /b
 // wbgetentities in chunks of 50 ids; { got: { Q…: entity }, lost: true when a chunk did not answer }. An item is asked for
 // once, also when the map data and the box search both name it; only the claims used here are kept.
 const wbKept = new Map(), CLAIMS = ['P31', 'P625', 'P1435', 'P2048', 'P1101', 'P17', 'P186', 'P149', 'P571', 'P1314'];
-const slim = e => (e && e.claims ? { ...e, claims: Object.fromEntries(CLAIMS.filter(p => e.claims[p]).map(p => [p, e.claims[p]])) } : e);
+const slim = e => (e && e.claims ? { id: e.id, labels: e.labels, sitelinks: e.sitelinks, claims: Object.fromEntries(CLAIMS.filter(p => e.claims[p]).map(p => [p, e.claims[p]])) } : e);
 async function wbGet(ids, props, langs) {
   const key = id => props + langs + id, fresh = ids.filter(id => !wbKept.has(key(id)));
   for (let i = 0; i < fresh.length; i += 50) {
@@ -228,23 +230,31 @@ async function wbGet(ids, props, langs) {
   const got = {}; all.forEach((r, i) => { if (r.status === 'fulfilled' && r.value) got[ids[i]] = r.value; });
   return { got, lost: bad.length > 0 };
 }
+// The names and the article of every item that was read, also of those that are no landmark: { en, local, wiki } by id.
+const wdSeen = new Map(), wdInfo = id => wdSeen.get(id) || null, seen = l => l.forEach(({ id, en, local, wiki }) => { if (!wdSeen.has(id)) wdSeen.set(id, { en, local, wiki }); });
+// The article to link to: the English one, in Türkiye else the Turkish one, else the only one there is.
+function articleOf(e, turkish) {
+  const S = e.sitelinks || {}, own = Object.keys(S).filter(k => /^[a-z_]+wiki$/.test(k) && !/^(commons|species|meta|wikidata|sources|mediawiki|incubator)wiki$/.test(k)), k = S.enwiki ? 'enwiki' : turkish && S.trwiki ? 'trwiki' : own.length === 1 ? own[0] : null;
+  return k ? [k.slice(0, -4).replace(/_/g, '-'), S[k].title] : null;
+}
 const claimVals = (e, p) => ((e.claims || {})[p] || []).filter(c => c.rank !== 'deprecated' && c.mainsnak && c.mainsnak.datavalue).map(c => c.mainsnak.datavalue.value);
 async function fromEntities(ids, o, R, at = {}) {
-  const { got: ents, lost } = await wbGet(ids, 'claims|labels', 'tr|en|mul'), M = ATUtm.mpd(o.lat), inst = new Set();
+  const { got: ents, lost } = await wbGet(ids, 'claims|labels|sitelinks', 'tr|en|mul'), M = ATUtm.mpd(o.lat), inst = new Set();
   Object.values(ents).forEach(e => ['P31', 'P186', 'P149'].forEach(p => claimVals(e, p).forEach(v => v && v.id && inst.add(v.id))));
   // Without the names of the kinds, a castle or a mosque that is not listed cannot be told from a shop: the list is then not whole.
   let labs = {}, noKinds = false; if (inst.size) { try { const r = await wbGet([...inst], 'labels', 'en'); labs = r.got; noKinds = r.lost; } catch (e) { noKinds = true; } }
   const out = []; out.partial = lost || noKinds;
   Object.values(ents).forEach(e => {
     if (!e || !e.id || e.missing !== undefined) return;
+    const lab = e.labels || {}, tur = claimVals(e, 'P17').some(v => v && v.id === 'Q43'), en = (lab.en || lab.mul || {}).value || '', local = (tur && lab.tr || {}).value || '', wiki = articleOf(e, tur); wdSeen.set(e.id, { en, local, wiki });
     const c = claimVals(e, 'P625')[0], pt = c && c.latitude != null ? { lat: +c.latitude, lng: +c.longitude } : at[e.id]; if (!pt) return;
     const x = (pt.lng - o.lng) * M[0], y = (pt.lat - o.lat) * M[1], away = Math.abs(x) > R || Math.abs(y) > R;
-    const lab = e.labels || {}, name = ((claimVals(e, 'P17').some(v => v && v.id === 'Q43') && lab.tr) || lab.en || lab.mul || {}).value || ''; if (!name && !lab.tr) return;   // The site is in English; in Türkiye (Q43) a place has its Turkish name. One with only a Turkish name elsewhere gives its kind and height, and the map gives the name.
+    const name = local || en; if (!name && !lab.tr) return;   // In Türkiye (Q43) a place goes by its Turkish name here. One with only a Turkish name elsewhere gives its kind and height, and the map gives the name.
     const names = p => claimVals(e, p).map(v => v && v.id && labs[v.id] && labs[v.id].labels && labs[v.id].labels.en && labs[v.id].labels.en.value).filter(Boolean).join('|'), kinds = names('P31'), listed = claimVals(e, 'P1435').length > 0;
     if (!listed && !KINDS.test(kinds)) return;
     const hs = claimVals(e, 'P2048').filter(v => v && /Q11573$/.test(v.unit || '') && +v.amount > 0 && +v.amount < 300).map(v => +v.amount);
     const fl = claimVals(e, 'P1101').map(v => v && +v.amount).filter(v => v > 0);
-    const it = { id: e.id, name, x, y, lat: pt.lat, lng: pt.lng, kinds, listed, height: hs.length ? Math.max(...hs) : null, floors: fl.length ? Math.max(...fl) : null };
+    const it = { id: e.id, name, x, y, lat: pt.lat, lng: pt.lng, kinds, listed, height: hs.length ? Math.max(...hs) : null, floors: fl.length ? Math.max(...fl) : null, en, local, wiki };
     const yr = claimVals(e, 'P571').map(v => /^([+-]\d+)-/.exec((v && v.time) || '')).filter(Boolean).map(m => +m[1]), sp = claimVals(e, 'P1314').map(v => v && +v.amount).filter(v => v > 0 && v < 200);
     if (oldArches({ kinds, material: names('P186'), style: names('P149'), year: yr.length ? Math.min(...yr) : null })) { it.arches = true; if (sp.length) it.spans = sp[0]; }
     if (away && !(it.arches && at[e.id])) return;   // (the middle of a long bridge may lie outside when a part of it is in the model)
@@ -256,9 +266,9 @@ const boxKey = (o, R) => [o.lng.toFixed(3), o.lat.toFixed(3), Math.round(R)].joi
 const store = () => { try { return window.localStorage || null; } catch (e) { return null; } };
 async function heritageBox(o, R) {
   const dLat = R / ATUtm.mpd(o.lat)[1], dLng = R / ATUtm.mpd(o.lat)[0], B = { w: o.lng - dLng, s: o.lat - dLat, e: o.lng + dLng, n: o.lat + dLat };
-  const ck = boxKey(o, R), lk = 'atools.wd3.' + ck, ls = store();
+  const ck = boxKey(o, R), lk = 'atools.wd4.' + ck, ls = store();
   if (wdCache.has(ck)) return wdCache.get(ck);
-  try { const c = ls && JSON.parse(ls.getItem(lk) || 'null'); if (c && Date.now() - c.t < WD_TTL && Array.isArray(c.v)) return c.v; } catch (e) {}
+  try { const c = ls && JSON.parse(ls.getItem(lk) || 'null'); if (c && Date.now() - c.t < WD_TTL && Array.isArray(c.v)) { seen(c.v); return c.v; } } catch (e) {}
   // The box query asks only for the items and their points: any join in it (heritage status, height, kinds) makes the
   // service take 8 to 40 s or time out (measured at Sinop, 1 km: 1 to 40 s with the joins, 0.3 to 4 s without). Everything
   // else about those items comes from the entity API, which answers in about half a second.
@@ -322,5 +332,5 @@ async function context(o, R, { ghsl = true, wikidata = true, ids = null } = {}) 
 // When Overpass fails: OpenFreeMap, then Overture.
 async function fallback(q) { try { return await openfreemap(q); } catch (e) { return overture(q); } }
 
-window.ATData = { fallback, openfreemap, ofmTags, overture, mergeBuildings, heritage, wikidataIds, oldArches, context, areaOf, themesOf };
+window.ATData = { fallback, openfreemap, ofmTags, overture, mergeBuildings, heritage, wikidataIds, wdInfo, oldArches, context, areaOf, themesOf };
 })();

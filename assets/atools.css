@@ -442,13 +442,17 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 
 /* "Automatically built from open data": the line on the screen, and the note of the first visit (assets/atools.js). */
 body { padding-bottom: var(--at-note-h, 0px); }
-p.at-auto { margin: 8px 0 0; text-align: center; font-size: 11px; line-height: 1.35; color: var(--muted); }
-.panel .action-bar p.at-auto { margin: -4px 0 0; }
+p.at-auto, p.at-free { margin: 8px 0 0; text-align: center; font-size: 11px; line-height: 1.35; color: var(--muted); }
+.panel .action-bar p.at-auto, .panel .action-bar p.at-free { margin: -4px 0 0; }
+p.at-free { margin-top: 2px; }
+p.at-free a { color: inherit; }
 .at-note { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2500; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)) 16px;
   background: var(--surface); border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; }
 .at-note p { margin: 0; }
 .at-note button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .at-note .at-note-fb { padding: 0; font-weight: 600; text-decoration: underline; }
-.at-note .at-note-x { flex: none; width: 36px; height: 36px; font-size: 20px; line-height: 1; border-radius: 8px; }
+.at-note a { color: inherit; font-weight: 600; }
+.at-note .at-note-x { flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 8px; }
+.at-note .at-note-x svg { display: block; }
 .at-note .at-note-x:hover { background: var(--surface-2); }
-@media print { .at-note, .at-auto { display: none !important; } body { padding-bottom: 0; } }
+@media print { .at-note, .at-auto, .at-free { display: none !important; } body { padding-bottom: 0; } }

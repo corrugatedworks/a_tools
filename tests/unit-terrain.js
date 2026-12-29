@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: UTM, contours, plates, the ground mesh, shaping, flow, land cover, sea floor, sun and wind. The list of parts is in unit.js.
 const { fs, vm, path, root, CV, EX, LD, near, OD, ok, SW, TR, U } = require('./unit-shared.js');
 

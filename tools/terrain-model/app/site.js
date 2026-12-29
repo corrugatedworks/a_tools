@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the state every part shares, the site picker and the progress card. The list of parts is in ../app.js.
 import { app, clearMsg, ic, msg, narrow, phone, say } from './frame.js';
 import { areaText, capped, encode, extentOf, ringOf } from './area.js';
@@ -214,10 +215,16 @@ const GROUPS = [['Ground', ['dem', 'bathy', 'shape', 'analyse']], ['Roads and wa
 export let buildT0 = 0, buildEta = 30;
 export function progress(title, eta = 30) {
   prog = {}; stepNote = {}; stepT0 = {}; stepEl = {}; buildT0 = Date.now(); buildEta = eta; const el = $('progress'); el.hidden = false; $('load').hidden = false;
-  el.innerHTML = `<div class="t"><h2>${title}</h2><b id="pPct">0 %</b></div><div class="b"><i id="pBar"></i></div><p class="soft" id="pLeft"></p><ul>${GROUPS.map(([t], i) => `<li data-g="${i}">${ic('ok')}<span style="grid-column:2">${t}</span></li>`).join('')}</ul>
+  $('load').classList.remove('slim');
+  el.innerHTML = `<div class="t"><h2>${title}</h2><b id="pPct">0 %</b><button type="button" class="ib" id="pHide" aria-expanded="true"></button></div><div class="b"><i id="pBar"></i></div><p class="soft" id="pLeft"></p><ul>${GROUPS.map(([t], i) => `<li data-g="${i}">${ic('ok')}<span style="grid-column:2">${t}</span></li>`).join('')}</ul>
     <details><summary>Every source${ic('chev')}</summary><ol>${STEPS.map(([k, t]) => `<li id="p-${k}"><span>${t}</span><em></em><small class="el"></small></li>`).join('')}</ol></details>
     <button type="button" class="btn qt" data-do="stop">Stop</button><a class="link" href="../../sources.html" target="_blank" rel="noopener" style="justify-content:center">Data sources</a>`;
+  hideUi(false); $('pHide').onclick = () => hideUi(!$('load').classList.contains('slim'));
   clearInterval(tickTimer); tickTimer = setInterval(showElapsed, 1000); showElapsed();
+}
+// The card can be folded to a strip, so that the map or the last model can be seen and used while the new one is built.
+function hideUi(slim) {
+  $('load').classList.toggle('slim', slim); const b = $('pHide'); b.innerHTML = ic('chev'); b.title = slim ? 'Show the whole window again' : 'Make this window smaller'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-expanded', !slim);
 }
 // The time each step has taken, ticking while it runs (from 3 s on) and kept when it is done.
 function showElapsed() {

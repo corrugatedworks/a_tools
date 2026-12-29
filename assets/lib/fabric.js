@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools urban fabric library: buildings, roads, water and green space from OpenStreetMap (Overpass),
 // drawn as a 1000 × 1000 figure-ground. Used by tools/figure-ground and tools/site-sheet.
 (function () {
@@ -322,7 +323,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (outer.length < 3 || !inBox(outer) || Math.abs(signedArea(outer)) < 2) return;
       const a = Math.abs(signedArea(outer));
       if (lmKind && a > (t.historic && !/^(mosque|church|chapel|synagogue)$/.test(t.historic) ? 20000 : 2500)) return;
-      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a, gid: outlineId(p.g), part: !lmKind && (!t.building || t.building === 'no'), lm: lmKind, flat: !!(flat && flat.has(el.type + el.id)) });
+      polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a, gid: outlineId(p.g), part: !lmKind && (!t.building || t.building === 'no'), lm: lmKind, flat: !!(flat && flat.has(el.type + el.id)), osm: t['overture:source'] == null && el.id > 0 ? el.type + '/' + el.id : '' });
     });
   });
   // A landmark area that has real buildings on it (a museum outline around its halls, a mosque outline drawn twice) adds
@@ -459,7 +460,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     return wallRing(pg).map((s, i, all) => ({ ...pg, ...s, ruin: true, gid: pg.gid + (i ? 'r' + i : ''), ...(all.length > 1 ? { split: pg.gid } : {}) }));
   });
   // The tags of the building that is drawn by its parts alone: they carry its name.
-  gone.forEach(pg => { pg.tag = { ...pg.t, name: pg.item || pg.t.name }; });
+  gone.forEach(pg => { pg.tag = { ...pg.t, name: pg.item || pg.t.name, '@name': pg.t.name || '', '@osm': pg.osm }; });
   const of = q => { const c = mid0(q.outer), pg = gone.find(g => inside(c, g.outer)); return pg && pg.tag; };
   const list = stands.map(pg => {
     // The floors of a stadium say little about it: its stands are higher than so many storeys of a house.
@@ -493,7 +494,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (pg.partTop && !pg.court) h = Math.min(h, Math.max(3, 0.6 * pg.partTop));
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, osm: pg.osm, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
   });
   // The tops, each as a piece of its building (on: its id).
   const topsOn = (host, H, tops, opts, more) => topHeights(H, tops, opts).map(({ pg: q, outer, role, h, foot, r }) => ({ ...host, tops: undefined, core: undefined, holds: undefined, split: undefined, body: undefined, towerH: undefined, gid: q.gid, outer, holes: q.holes, z1: host.zm + h, height: h, known: false, est: role === 'tower' ? 'landmark rule' : 'dome rule', tags: q.t, landmark: null, part: true, role, top: { foot, r }, ...more }));

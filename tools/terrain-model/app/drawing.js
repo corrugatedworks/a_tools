@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the plan drawn to scale. The list of parts is in ../app.js.
 import './geodata.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, modelText, rad, segVal, MS } from './site.js';
@@ -257,7 +258,7 @@ export function planNames(at, ox, oy, w, h) {
   const s = 0.22, esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const items = named().map(p => { const q = at(spotOf(p)); return { p: { ...p, _side: null }, sx: q[0], sy: q[1] }; }), f = v => v.toFixed(2);
   return layoutNames(items, { W: w, H: h, x0: ox, y0: oy, s, most: 40 }).map(n => `<g inkscape:label="${esc(n.text)}">` + n.rows.map((t, i) =>
-    `<text x="${f(n.x)}" y="${f(n.y + ((i + 0.5) * NAME.lh + 0.35) * NAME.fs * s)}" text-anchor="middle" font-size="${f(NAME.fs * s)}" font-weight="${NAME.w}" fill="#111111" stroke="#ffffff" stroke-width="${f(7.8 * s)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text>`).join('') + '</g>').join('');
+    `<text x="${f(n.x)}" y="${f(n.y + ((i + 0.5) * NAME.lh + 0.35) * NAME.fs * s)}" text-anchor="middle" font-size="${f(NAME.fs * s)}" font-weight="${NAME.w}"${n.its[i] ? ' font-style="italic"' : ''} fill="#111111" stroke="#ffffff" stroke-width="${f(7.8 * s)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text>`).join('') + '</g>').join('');
 }
 // The sources of a drawing, as its sheet and the Site Board name them.
 export const sourceText = () => [`Elevation: ${M.T.src}${demCredit() ? ', ' + demCredit() : ''}`, '© OpenStreetMap contributors (ODbL)', M.overture && M.from.overtureBuildings ? `Overture Maps ${M.overture.slice(0, 10)} (buildings incl. Microsoft ML footprints)` : '', M.lod2 ? `Buildings and roofs: ${M.lod2.credit}` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit : '', `Heights: OSM, else ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} R2023A (EC JRC)`, M.s2 ? 'Vegetation: Copernicus Sentinel-2' : '', ownCredit(), coverClause()].filter(Boolean).join('; ');

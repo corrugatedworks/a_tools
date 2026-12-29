@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools sun and wind on a site: hours of direct sun and clear-sky irradiation over a surface model (ground,
 // buildings, tree crowns), and a simple wind exposure / shelter map from upwind obstacles. Not CFD: the wind map
 // only says where slopes, buildings and trees upwind are high enough to slow the wind.

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools tree height proxy (Netlify Functions, v2).
 // Passes range requests for the Meta / WRI Global Canopy Height v2 tiles (CC BY 4.0) from the public AWS bucket to
 // the Terrain Model in the browser, adding the CORS headers the bucket does not send. Only that dataset can be

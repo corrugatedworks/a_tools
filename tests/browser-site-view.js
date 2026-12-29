@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, the same page: mouse, view cube, place names, land cover, sun and wind, project file, shared link. The list of parts is in browser.js.
 const { fs, lat0, lng0, ok } = require('./browser-shared.js');
 

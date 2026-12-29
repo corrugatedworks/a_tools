@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: the walk from the middle of the area. The streets around it become a network; the walk along it is measured in
 // metres of flat ground, so that a slope makes it longer. Loaded when the sheet is opened, because it reaches further than the area.
 

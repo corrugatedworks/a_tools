@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools map projections: WGS84 lat/lng ↔ UTM (Krüger series, accurate to millimetres inside a zone),
 // the local site plane every tool uses (metres east/north of the site point), and Sentinel-2 MGRS tile names.
 (function () {

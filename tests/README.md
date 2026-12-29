@@ -32,6 +32,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-growth.js` | Urban Analysis, the Growth sheet: the years from the colours, the outlines, the numbers, the files, a server that fails |
 | `browser-site-forms.js` | Site Model: estimated shapes of historic buildings, the choices on their card, Undo, project file, link, files, report |
 | `browser-site-structures.js` | Site Model: bridges, aqueducts, gates, walls of old sites, the roof of a stadium on its card, Undo, link, files, laser, print, report |
+| `browser-site-names.js` | Site Model: the names of a building (English / local) and the link on its card, the window of a build as a strip, the wheel in a level view, the panel on a phone; place search: the city before its province |
 | `browser-site-clicks.js` | Site Model: what a click means (walls, slim towers, your own building), its mark, the ground under bridges, the cut of a dome |
 | `browser-note.js` | the line and the first-visit note about automatically built data, on every tool, wide and on a phone |
 | `browser-place.js` | What the tools share: the place, the area, the link, a phone; estimated uses |

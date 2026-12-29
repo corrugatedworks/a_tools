@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: what is loaded from OpenStreetMap, and how it is sorted: the use of a building, its floors, streets, stops,
 // open spaces and landmarks, in metres around the middle of the area.
 

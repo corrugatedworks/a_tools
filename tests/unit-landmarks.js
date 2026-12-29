@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: castles, walls and bridges, landmarks by rule, mosques, churches. The list of parts is in unit.js.
 const { ctx, F, fs, M, near, ok, path, LD, TR, U } = require('./unit-shared.js');
 const { open, vol } = require('./unit-mesh.js');

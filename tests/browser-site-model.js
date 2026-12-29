@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model: build, layout, your files, laser, the downloads. The list of parts is in browser.js.
 const { EARCUT, F, fs, json, lat0, LEAF, LL, lng0, mLat, mLng, ok, path } = require('./browser-shared.js');
 

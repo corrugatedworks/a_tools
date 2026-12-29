@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: shared building heights, GHSL, coverage of the outlines, bare ground, national adapters. The list of parts is in unit.js.
 const { ctx, DA, F, GH, near, OD, ok, TR, U } = require('./unit-shared.js');
 

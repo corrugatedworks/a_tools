@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Makes the pictures on the hub (assets/hub/) by running the tools on live data and keeping only their output: a small
 // <tool>.jpg for each tool, and site-<output>.webp for the block of the Site Model (light, -dark, and -small for the buttons).
 // Run: cd tests && node hub-images.js [name ...]   (no names: all of them). Needs the network; takes a few minutes.

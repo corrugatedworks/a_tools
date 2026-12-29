@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools estimated forms: what a historic building most likely looks like when the map has only its outline. A church gets
 // a nave, aisles and an apse, a large castle or palace a hipped roof, a caravanserai its courtyard, an antique theatre its
 // stage building, a monument the figure of its kind. Nothing that only a guess could place (a church tower, a dome) is

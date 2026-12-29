@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: what the tools share. The place in the panel (assets/lib/place.js), the area, the link, a phone, and what the
 // maps say about things that are only estimated. The list of parts is in browser.js.
 const { box, F, ok, page } = require('./browser-shared.js');

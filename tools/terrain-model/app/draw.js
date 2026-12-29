@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the area that is not a plain square (More under Size of the area): a circle, a polygon or a rectangle, with
 // points to drag and boxes to type the size in. A circle and a rectangle stand around the chosen point at once; the corners
 // of a polygon are clicked. The shapes themselves are in area.js. The list of parts is in ../app.js.

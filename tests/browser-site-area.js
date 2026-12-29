@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, the Place page: an area drawn on the map (circle, polygon, rectangle) and the model cut to it,
 // the places a search found, your own files, the question before the page is left. The list of parts is in browser.js.
 const { F, fs, json, lat0, lng0, ok, path, place } = require('./browser-shared.js');

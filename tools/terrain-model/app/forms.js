@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the estimated forms of buildings (assets/lib/forms.js) as they are chosen by hand on the card of a building: a
 // church tower, a dome, or no estimated form at all. FORM.of: building id (gid) → the choice as short text (ATForms.CODE);
 // the link (bf=id-choice_id-choice), the project file and Undo carry it. M.first keeps the buildings as they were shaped. The

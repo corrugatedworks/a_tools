@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Realistic-ish OSM / Open-Meteo fixtures around Kadıköy for stress tests.
 const lat0 = 40.9900, lng0 = 29.0280, [kx0, ky0] = require('./utm.js').mpd(lat0), mLat = 1 / ky0, mLng = 1 / kx0;
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

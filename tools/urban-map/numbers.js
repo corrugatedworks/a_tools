@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: the numbers of the area. Everything counts only what is inside the area; a building counts where its middle is.
 const FL = [['fl1', '1–2 floors', 1, 2], ['fl2', '3–4 floors', 3, 4], ['fl3', '5–6 floors', 5, 6], ['fl4', '7–9 floors', 7, 9], ['fl5', '10 floors or more', 10, 999]];
 const flKey = n => n == null ? 'flU' : (FL.find(r => n >= r[2] && n <= r[3]) || FL[4])[0];
