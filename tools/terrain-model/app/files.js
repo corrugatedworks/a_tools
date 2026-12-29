@@ -221,6 +221,7 @@ export function projectJson() {
   return JSON.stringify(P, null, 1);
 }
 // The link: #at=lat,lng&n=name&size=1000&mapOn=slope&…&cam=x,y,z,tx,ty,tz,zoom&pin=s2~s2w~overture~windYear
+// Without a model it ends in wait=1: it keeps the place and the settings over a reload, and Build is left to the person.
 export function linkHash(P = stateOf()) {
   const q = new URLSearchParams(), r = v => +(+v).toFixed(1);
   q.set('at', `${(+P.site.lat).toFixed(5)},${(+P.site.lng).toFixed(5)}`); if (P.site.name) q.set('n', P.site.name);
@@ -231,6 +232,7 @@ export function linkHash(P = stateOf()) {
   if (P.edits && Object.keys(P.edits).length) q.set('bh', Object.entries(P.edits).map(([k, v]) => k + '-' + fmtH(+v)).join('_'));
   if (P.forms && Object.keys(P.forms).length) q.set('bf', Object.entries(P.forms).map(([k, v]) => k + '-' + v).join('_'));
   if (P.data && (P.data.s2 || P.data.s2w || P.data.overture || P.data.windYear)) q.set('pin', [P.data.s2, P.data.s2w, P.data.overture, P.data.windYear].map(v => v || '').join('~'));
+  if (!M) q.set('wait', 1);
   return q.toString();
 }
 const isForm = ([k, v]) => /^[0-9a-z]{9}$/.test(k) && !!v && ATForms.CODE.test(v);
@@ -255,7 +257,7 @@ function stateFromHash(h) {
 }
 export let applying = false, AFTER = null;   // AFTER: a large shared model waits for Build model, then takes its layer and view
 // Sets the site and settings, builds, then the look, the view and the camera. files: false keeps your own files (a link).
-async function applyState(P, { files = true, ask = false, note = '' } = {}) {
+async function applyState(P, { files = true, ask = false, wait = false, note = '' } = {}) {
   applying = true;
   try {
     setSite(P.site);
@@ -282,13 +284,14 @@ async function applyState(P, { files = true, ask = false, note = '' } = {}) {
     PRINT.clear(); (P.print || []).forEach(id => PRINT.add(String(id))); laserInfo();
     setPin(P.data ? { s2: P.data.s2, s2w: P.data.s2w, overture: P.data.overture, windYear: P.data.windYear } : null);
     buildSum();
+    if (wait) return;
     if (tooBig(AREA)) { $('projNote').textContent = `${note} Its area is ${sized(m2(AREA))} and a model can be at most 25 km², so make the area smaller to build it.`; msg(`This area is ${sized(m2(AREA))}.`, 'A model can be at most 25 km². Make the area smaller to build it.', { warn: 1, id: 'area' }); return; }
     if (ask) { AFTER = P; $('projNote').textContent = `${note} It is a ${sizeText()} model: press Build model to build it.`; msg(`This link opens ${P.site.name || 'a site'} (${sizeText()}).`, 'The area is large, so it does not start by itself. Press "Build model" to start.', { ic: 'info', ms: 12000 }); return; }
     $('projNote').textContent = `${note} The model is being built again with today\'s data${P.data && P.data.s2 ? ` and the same satellite pictures (${P.data.s2.split('_')[2] || P.data.s2})` : ''}.`;
     await build();
     afterState(P, files);
     $('projNote').textContent = note;
-  } finally { applying = false; queueHash(); saved(); }
+  } finally { applying = false; if (M) queueHash(); saved(); }   // a link whose model could not be built stays, so that a reload tries again
 }
 // After the build: the look, the view, the camera, the sun and the laser scale as saved.
 export function afterState(P, files = true) {
@@ -323,6 +326,7 @@ export function queueHash() { clearTimeout(hashT); hashT = setTimeout(writeHash,
 ['click', 'change', 'input'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('#q')) queueHash(); }, true));
 export async function openLink(h) {
   const P = stateFromHash(h); if (!P) return false;
+  if (new URLSearchParams(h.replace(/^#/, '')).get('wait') === '1') { await applyState(P, { files: false, wait: true }); return true; }   // a place, not a model
   const g = decode(P.area), big = (g ? Math.max(...extentOf(g)) : +P.segs.size) >= 3000, note = `This is the shared model of ${P.site.name || 'a site'}. The files that the sender added, such as a parcel or a plan, are not in the link.`;
   try { await applyState(P, { files: false, ask: big, note }); } catch (err) { console.error(err); $('projNote').textContent = 'The link could not be opened: ' + (err.why || err.message); }
   return true;

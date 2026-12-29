@@ -372,7 +372,7 @@ addEventListener('keydown', e => {
 const themeUi = () => all('[data-do="theme"]').forEach(b => { b.setAttribute('aria-pressed', ATools.theme() === 'dark'); }); window.addEventListener('atools:theme', themeUi); themeUi();
 
 const doBuild = async () => {
-  const P = AFTER; setAfter(null); await build(); if (M && old) { const o = old; old = ''; if (o === '#section') press('view', 'section'); else { job('export'); setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); } }
+  const P = AFTER; setAfter(null); await build(); queueHash(); if (M && old) { const o = old; old = ''; if (o === '#section') press('view', 'section'); else { job('export'); setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); } }
   if (P && M) { setApplying(true); try { afterState(P, false); } finally { setApplying(false); queueHash(); } }   // a large shared model: its layer and view
 };
 let old = ['#section', '#sun'].includes(location.hash) ? location.hash : '';   // the old addresses of Site Section and Sun Study: the first model opens cut, or at the sun drawing
