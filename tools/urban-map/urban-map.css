@@ -54,7 +54,7 @@
   body.um { overflow: hidden; }
   .um .topbar { gap: 5px; padding: 0 12px; }
   .um .spacer { min-width: 0; }
-  #um.tool { display: block; height: calc(100dvh - 52px); }
+  #um.tool { display: block; height: calc(100dvh - 52px - var(--at-note-h, 0px)); }
   #um .um-canvas { position: absolute; inset: 0; bottom: calc(var(--low) - 12px); }
   #um { --low: min(50dvh, 400px); }
   #um[data-step="sheet"] { --low: 230px; }

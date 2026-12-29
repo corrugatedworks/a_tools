@@ -373,6 +373,10 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     L.control.scale({ metric: true, imperial: false, maxWidth: 160 }).addTo(map);
+    if (!document.querySelector('.tool > .panel')) {   // no panel to say it in: beside the credit of the map
+      const Auto = L.Control.extend({ onAdd: () => autoLine('div') });
+      map.addControl(new Auto({ position: 'bottomright' }));
+    }
     // A small map in the tool panel opens full size over the drawing area: at the start (opts.start) and from its ⤢ button.
     const box = map.getContainer();
     // The map takes the whole of its box when a panel beside it closes, opens or is pulled wider, not only with the window.
@@ -467,6 +471,35 @@
     b.addEventListener('click', feedbackDialog);
     const pill = document.getElementById('sitePill'); bar.insertBefore(b, pill || null);
     document.querySelectorAll('[data-feedback]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); feedbackDialog(); }));
+  }
+
+  // The tools draw what open data says, and it can be wrong. Every tool says so in one line on the screen, and at the
+  // first visit in a note at the foot of the window, until it is closed. Nothing is added to files or drawings.
+  // The hub and the sources page (main.hub) show no such data.
+  const AUTO = 'Automatically built from open data, may contain errors.', KEYNOTE = 'atools.autoNote';
+  const isTool = () => !document.querySelector('main.hub');
+  const autoLine = tag => { const el = document.createElement(tag); el.className = 'at-auto'; el.textContent = AUTO; return el; };
+  function addAutoNote() {
+    if (!isTool()) return;
+    // It stands at the foot of the tool's panel, under the credit where there is one. In the Site Model, while the map is
+    // shown, it is beside the credit of the map instead (see baseMap).
+    const host = document.querySelector('.tool > .panel > .action-bar') || document.querySelector('.tool > .panel') || document.getElementById('panel');
+    if (host && !host.querySelector('.at-auto')) host.appendChild(autoLine('p'));
+    try { if (localStorage.getItem(KEYNOTE)) return; } catch {}
+    const note = document.createElement('aside'); note.className = 'at-note'; note.setAttribute('aria-label', 'About the data');
+    // The Site Model's note has the first two sentences of the warning in its "About this model" (app/report.js).
+    const short = document.getElementById('aboutModel') ? 'This model is built automatically from open data. Buildings, heights and terrain can be missing or wrong.'
+      : 'The results shown here are generated automatically from open data and may be incomplete or inaccurate. Please verify them before relying on them.';
+    note.innerHTML = '<p>' + short + ' <button type="button" class="at-note-fb">Found an error? Send feedback</button></p><button type="button" class="at-note-x" aria-label="Close this note">×</button>';
+    document.body.appendChild(note);
+    // The page gives the note its own room (--at-note-h), so it never lies over a control.
+    const room = h => { document.documentElement.style.setProperty('--at-note-h', h + 'px'); window.dispatchEvent(new Event('resize')); };
+    const size = new ResizeObserver(() => room(note.offsetHeight)); size.observe(note);
+    note.querySelector('.at-note-fb').onclick = feedbackDialog;
+    note.querySelector('.at-note-x').onclick = () => {
+      size.disconnect(); note.remove(); room(0);
+      try { localStorage.setItem(KEYNOTE, '1'); } catch {}
+    };
   }
 
   // Credit and the data sources page, on every page: a link in the top bar, a line at the foot of the tool panel
@@ -645,5 +678,5 @@
     if (!window.ResizeObserver) return;
     document.querySelectorAll('.view-tools').forEach(t => new ResizeObserver(() => t.parentElement.style.setProperty('--vt-h', t.offsetHeight + 'px')).observe(t));
   }
-  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addThemeButton(); addCredit(); addLinkButton(); openLink(); panelGrip(); rememberFolds(); toolBarHeight(); });
+  document.addEventListener('DOMContentLoaded', () => { showSite(); addFeedbackButton(); addThemeButton(); addCredit(); addAutoNote(); addLinkButton(); openLink(); panelGrip(); rememberFolds(); toolBarHeight(); });
 })();

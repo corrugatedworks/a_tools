@@ -29,6 +29,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-walk.js` | Urban Analysis, the Walking sheet: the network, the slope, the places, the rule for Türkiye, the files |
 | `browser-growth.js` | Urban Analysis, the Growth sheet: the years from the colours, the outlines, the numbers, the files, a server that fails |
 | `browser-site-clicks.js` | Site Model: what a click means (walls, slim towers, your own building), its mark, the ground under bridges, the cut of a dome |
+| `browser-note.js` | the line and the first-visit note about automatically built data, on every tool, wide and on a phone |
 | `browser-place.js` | What the tools share: the place, the area, the link, a phone; estimated uses |
 | `browser-late.js` | OpenStreetMap busy, Precedents |
 
