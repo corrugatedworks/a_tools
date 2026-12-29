@@ -50,6 +50,7 @@ const domeOf = b => { const d = (b.grp ? b.grp.pieces : [b]).find(p => p.role ==
 export function formFields(b) {
   const o = !b.mine && ATForms.offers(plain(b)); if (!o) return ''; const c = ATForms.choice(o.code), tower = o.tower && !c.plain && (b.grp ? b.grp.pieces : [b]).some(p => p.role === 'nave');
   const by = o.kind === 'hall' && !b.form.hips ? ['h', ''] : ['', 'x'], on = o.kind && ATForms.drawn(b.form);   // what turns the shape on and off
+  if (o.ring) return pick('bfShape', 'Roof', c.ring ? 'r' : '', [['', 'No roof'], ['r', 'Over the stands']]);
   return (o.kind ? pick('bfShape', 'Shape', by[on ? 0 : 1], [[by[0], SHAPE[o.kind][0]], [by[1], SHAPE[o.kind][1]]]) : '') +
     (tower ? pick('bfTower', 'Tower', c.tower, [['', 'No tower'], ['a', 'One in front'], ['b', 'Two in front'], ['c', 'Over the middle']]) : '') +
     (o.dome ? pick('bfDome', 'Dome', c.dome, [['', 'No dome'], ['m', 'In the middle'], ['f', 'At the entrance']]) + (c.dome ? `<div class="fld"><span>Width of the dome</span><span class="step"><input class="num" id="bfWide" type="number" min="2" max="60" step="1" inputmode="numeric" aria-label="Width of the dome" value="${domeOf(b)}"><i>m</i></span></div>` : '') : '');
@@ -61,6 +62,7 @@ export function formCode(el, b) {
 }
 export const formFacts = b => {
   const f = b.form; if (!f) return []; const c = ATForms.choice(f.code), out = [], up = (b.grp ? b.grp.pieces : [b]).some(p => p.spire || p.role === 'tower');
+  if (f.kind === 'bowl') return ['You added a roof over the stands. The stands and the roof are an estimate, made from the outline on the map'];
   if (ATForms.drawn(f)) out.push({ church: 'The nave and the roof are an estimate, made from the outline on the map', hall: 'The hipped roof is an estimate, as large historic buildings usually have one', yard: 'The courtyard is an estimate, as buildings of this kind have one and the map does not show it', stage: 'The stage building is an estimate, made from the outline and the open side of the theatre' }[f.kind]);
   else if (f.kind === 'hall') out.push('The map does not say what the roof looks like, so it is drawn flat');
   if (b.towerH && !up) out.push(`The known height of ${(+b.towerH).toFixed(1).replace(/\.0$/, '')} m is probably that of a tower. The map does not say where the tower stands`);

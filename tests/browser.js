@@ -22,6 +22,7 @@
 //   browser-site-cut.js      Site Model, the section along a drawn line, its .dxf; the old address of Site Section
 //   browser-site-mine.js     Site Model, your own building, drawn or sent by Zoning
 //   browser-site-forms.js    Site Model, the estimated shapes of churches, inns, palaces and monuments, and their card
+//   browser-site-structures.js  Site Model, bridges, aqueducts, gates, towers, walls of old sites, the roof of a stadium
 //   browser-site-sun.js      Site Model, the sheet with the sun before and after your building
 //   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
 //   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
@@ -57,6 +58,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-cut.js')(browser);
   await require('./browser-site-mine.js')(browser);
   await require('./browser-site-forms.js')(browser);
+  await require('./browser-site-structures.js')(browser);
   await require('./browser-site-sun.js')(browser);
   await require('./browser-site-making.js')(browser);
   await require('./browser-site-start.js')(browser);

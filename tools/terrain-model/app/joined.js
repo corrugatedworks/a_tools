@@ -68,8 +68,8 @@ function trisOf(s) {
 // left: the ones that could not be made; apart: the ones still in several solids; top }
 export function printBuildings(M, { mm, vx, Z, ground, floor }) {
   const out = { shells: [], thick: 0, left: 0, apart: 0, top: -Infinity }, SINK = 1.2, zOf = v => Z(0) + v * mm;   // v: a height in metres whose ground is stretched already
-  const inGroup = new Set(), groups = (M.groups || M.buildings.map((_, i) => [i])).map(g => g.map(k => { inGroup.add(k); return M.buildings[k]; }).filter(Boolean));
-  M.buildings.forEach((b, k) => { if (!inGroup.has(k)) groups.push([b]); });
+  const inGroup = new Set(), thin = b => !b.cable, groups = (M.groups || M.buildings.map((_, i) => [i])).map(g => g.map(k => { inGroup.add(k); return M.buildings[k]; }).filter(b => b && thin(b)));   // (the cable of a bridge is too thin to print)
+  M.buildings.forEach((b, k) => { if (!inGroup.has(k) && thin(b)) groups.push([b]); });
   // Bridge decks that follow each other are one piece of work.
   const decks = groups.filter(g => g.every(b => b.bridge)).flat(), rest = groups.filter(g => g.length && !g.every(b => b.bridge));
   // A narrow house in a row needs no more width: the houses it touches, about as tall, make the row thick enough. The two
@@ -87,7 +87,7 @@ export function printBuildings(M, { mm, vx, Z, ground, floor }) {
     const t = thicker(rings, top - foot, inRow(b)); if (t) { thick = true; if (t.move) { move = t.move; rings = rings.map(r => r.map(move)); } else rings = t.rings; }
     const flat = () => block(rings, foot, Math.max(top, foot + 0.2));
     let tris = null;
-    if (b.lod2 && !(t && t.rings)) { const k = (b.z1 - b.zm) / b.lod2.h * mm; tris = b.lod2.tris.map(q => q.map(([x, y, dz]) => { const p = move ? move(P([x, y])) : P([x, y]); return [p[0], p[1], dz < 0.05 ? foot : mid + dz * k]; })); }
+    if (b.lod2 && !(t && t.rings)) { const k = (b.z1 - b.zm) / b.lod2.h * mm; tris = (b.solid || b.lod2.tris).map(q => q.map(([x, y, dz]) => { const p = move ? move(P([x, y])) : P([x, y]); return [p[0], p[1], dz < 0.05 ? foot : mid + dz * k]; })); }
     return { b, rings, foot, top, thick, tris: tris || flat(), flat, plain: !tris };
   };
   const done = (tris, ps) => { out.shells.push(tris); if (ps.some(p => p.thick)) out.thick++; tris.forEach(t => t.forEach(p => { if (p[2] > out.top) out.top = p[2]; })); };
