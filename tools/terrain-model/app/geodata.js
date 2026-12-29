@@ -106,10 +106,11 @@ export async function kmz() {
   const style = (id, line, fill) => `<Style id="${id}"><LineStyle><color>${line[0]}</color><width>${line[1]}</width></LineStyle><PolyStyle>${fill ? `<color>${fill}</color>` : '<fill>0</fill>'}</PolyStyle></Style>`;
   const AP = analysisPolys(), half = M.half;
   const nw = Lc.ll(-h, h), se = Lc.ll(h, -h);
+  const credit = geoFeatures().attribution;   // in the same moment as the picture: another one may arrive while it is packed
   const png = new Uint8Array(await (await new Promise(r => whiteOut(paint(2048, { trees: true, buildings: false }), null).toBlob(r, 'image/png'))).arrayBuffer());
   const doc = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(base())}</name><open>1</open>
-<description>a_tools Site Model. ${esc(geoFeatures().attribution)}.</description>
+<description>a_tools Site Model. ${esc(credit)}.</description>
 ${style('site', ['ff3d55c8', 2])}${style('bld', ['ff6b6b6b', 1], 'ffece8e0')}${style('road', ['ffffffff', 2])}${style('path', ['ffcfd8dc', 1])}${style('water', ['ffc2885a', 1], '99d6b07a')}${style('stream', ['ffc2885a', 2])}${style('flow', ['ffe0b070', 2])}${style('flood', ['ffa06a2f', 1], '66a06a2f')}${style('basin', ['ff5a7a4a', 2])}${style('slr', ['ff90662f', 1], '5590662f')}${lcRamp().map((c, i) => style('lc' + (i + 1), ['ff' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3), 1], '99' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3))).join('')}
 <GroundOverlay><name>Plan (${esc($('mapOn').selectedOptions[0].text)})</name><Icon><href>files/plan.png</href></Icon><LatLonBox><north>${nw.lat.toFixed(7)}</north><south>${se.lat.toFixed(7)}</south><east>${se.lng.toFixed(7)}</east><west>${nw.lng.toFixed(7)}</west></LatLonBox></GroundOverlay>
 ${pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co(CUT || [[-h, -h], [h, -h], [h, h], [-h, h]])}</coordinates></LineString>`, M.area ? 'Site area, ' + modelText() : `Site square ${MS()} m`)}

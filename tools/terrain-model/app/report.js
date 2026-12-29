@@ -15,13 +15,16 @@ import { miniSection } from './sectiondraw.js';
 import { dqPill, notes, setMapNote } from './layout.js';
 
 // ---------- Look controls ----------
-let repaintT = null;
+let repaintT = null, due = false;
 export function repaint() {
   if (!M || !parts.ground) return;
-  clearTimeout(repaintT);
+  clearTimeout(repaintT); due = true;
   repaintT = setTimeout(() => (heavy() ? busyWhile(lineLook() ? 'Drawing the model in lines' : 'Drawing the model', async () => { draw(); await edged(); await painted(); }, { now: true }) : draw()), 60);
 }
+// Draws at once what still waits its turn, for a picture of the view.
+export async function drawn() { if (due) { clearTimeout(repaintT); draw(); } await edged(); }
 function draw() {
+    due = false;
     if (!M || !parts.ground) return;
     const st = viewSty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
     const m = parts.ground.material; m.map.dispose(); m.map = groundTexture();

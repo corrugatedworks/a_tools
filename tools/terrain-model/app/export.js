@@ -8,13 +8,13 @@ import { placer } from './outlines.js';
 import { $, M, modelText, MS, segVal } from './site.js';
 import { contours, CUT, cutMesh, many, nodes } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { gridMap, isDark, lcRamp, lodTris, MAPS } from './paint.js';
+import { gridMap, isDark, lcRamp, lodTris, MAPS, pictureReady } from './paint.js';
 import { camera, domeAt, footOf, parts, renderer, requestRender, scene, stage, sunAt, sunDate, widen } from './view.js';
 import { paintNames, viewNames } from './labels.js';
 import { fmtH } from './inspect.js';
 import { buildingGroups, clipToSquare, wallShell } from './shape.js';
 export { buildingGroups, clipSquare, clipToSquare, groupBuildings, wallShell } from './shape.js';
-import { ha } from './report.js';
+import { drawn, ha } from './report.js';
 import { printBeside, printFont, printName, printOpts, thinTrees } from './print3d.js';
 import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lcPolys, mapValues, outlinesReady, shapeZip } from './geodata.js';
 import { printPlan, sheetPng, sheetSvg, sourceText } from './drawing.js';
@@ -223,6 +223,11 @@ async function write(kind, btn, b) {
     if (kind === 'svg') saveBlob(base() + (sunny ? '-sun.svg' : cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
     if (kind === 'dxfcut') saveBlob(base() + '-section.dxf', sectionDxf(), 'application/dxf');
     if (kind === 'board') { const c = ATSheet.crop(sheetSvg().replace(/^<\?xml[^>]*>\s*/, '')); await ATSheet.board.add({ title: sunny ? 'Sun before and after' : cut ? 'Section' : 'Site plan', sub: sunny ? sunDayText() : `${modelText()}, 1:${$('pScale').value}`, tool: 'Site Model', site: M.site.name || '', lat: M.site.lat, lng: M.site.lng, svg: c.svg, aspect: c.aspect, sources: sourceText() }); msg(`The ${sunny ? 'sun drawing' : cut ? 'section' : 'plan'} is on the Site Board.`, 'Open the Site Board to place it on a sheet.'); }
+    // The ground as a picture: the file waits for the one that is chosen, so that it holds what its credit and the screen name.
+    if (kind === 'kmz' || kind === 'png') {
+      const m = M, j = pictureReady(); if (j) await busyWhile('Loading the satellite picture', x => { x.stop(j.stop); return j.done; });
+      if (M !== m) throw Object.assign(new Error('another model'), { stopped: true }); if (kind === 'png') await drawn();
+    }
     if (kind === 'png') saveBlob(base() + viewName() + '.png', await viewPng(), 'image/png');
     if (kind === 'svgview') saveBlob(base() + viewName() + '.svg', viewSvg(), 'image/svg+xml');
     if (kind === 'pngsheet') saveBlob(base() + (sunny ? '-sun.png' : cut ? '-section.png' : '-plan.png'), await sheetPng(), 'image/png');
