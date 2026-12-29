@@ -52,16 +52,22 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
   // wholly inside the square (those cut by its edge stay blocks).
   let roofN = null;
-  const roofed = bs => { if (!set.roofs) return bs;
-    roofN = ATFabric.roofs(bs, { floorH: set.floorH, guess: set.guess, keep: m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) && wholeIn(m.outer) }); return bs; };
-  let buildings = j && want.b ? cut(roofed(ATFabric.masses(j, o, half, massOpts()))) : [];
-  if (set.pads && buildings.length) { ATTerrain.pads(T, buildings, Math.max(2, T.step * 1.5)); flatSea(); buildings = cut(roofed(ATFabric.masses(j, o, half, massOpts()))); shaped.push('building pads'); }
+  const roofed = bs => { if (set.roofs) roofN = ATFabric.roofs(bs, { floorH: set.floorH, guess: set.guess, keep: wholly }); return bs; };
+  // The likely form of the churches, large castles and palaces, caravanserais and antique theatres that the map gives only
+  // as an outline (ATForms); not of those cut by the edge.
+  let forms = null;
+  const wholly = m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) && wholeIn(m.outer);
+  const formed = bs => { const r = ATForms.apply(bs, { sites: (earth.sites || []).filter(s => s.castle).map(s => s.outer), roofs: set.roofs, hips: ATForms.pitched(o.lat, o.lng), may: wholly }), st = stageSolids(works.stages, bs, gAt).filter(wholly); forms = { ...r.n, stage: st.length, roofs: !!set.roofs }; return r.list.concat(st); };
+  const gAt = (x, y) => ATTerrain.at(T, x, y);
+  let buildings = j && want.b ? ATFabric.masses(j, o, half, massOpts()) : [];
+  if (set.pads && buildings.length) { ATTerrain.pads(T, cut(buildings), Math.max(2, T.step * 1.5)); flatSea(); buildings = ATFabric.masses(j, o, half, massOpts()); shaped.push('building pads'); }
+  buildings = cut(roofed(formed(buildings)));
   lay.ruins = traces.flatMap(t => [t.outer, ...t.holes].map(r => ({ pts: [...r, r[0]], name: t.name })));
   let lod2 = null;
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cutPolys(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
   // overlaps another or a mapped building.
-  const gAt = (x, y) => ATTerrain.at(T, x, y), walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, buildings)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt, lay.rails || []));
+  const walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, buildings)) : [], decks = cut(ATLand.bridgeSolids(lay.roads || [], gAt, lay.rails || []));
   // Minarets, bell towers and monuments (OpenStreetMap nodes) by rule, next to the mosque or church they belong to.
   const spires = want.b ? cut(ATLand.spireSolids({ spires: lay.spires || [], monuments: lay.monuments || [] }, buildings, WD, gAt)) : [];
   buildings = buildings.concat(walls, spires, decks);
@@ -76,7 +82,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
     if (set.bench && lay.roads.length) ATTerrain.benches(Tx, benchRoads);
     if (set.beds && lay.waterways.length) ATTerrain.channels(Tx, beds);
     flatSea(Tx);
-    if (set.pads) { ATTerrain.pads(Tx, buildings.filter(b => !b.wall && !b.bridge).map(b => ({ outer: b.outer, holes: b.holes })), Math.max(2, T.step * 1.5)); flatSea(Tx); }
+    if (set.pads) { ATTerrain.pads(Tx, [...new Set(buildings.filter(b => !b.wall && !b.bridge).map(b => (b.form ? b.form.raw : b)))].map(b => ({ outer: b.outer, holes: b.holes })), Math.max(2, T.step * 1.5)); flatSea(Tx); }
     if (BA && seaMask) { ATOpen.seaFloor(Tx, seaMask, BA); ATTerrain.stats(Tx); }
   }
   const landmarks = landmarkList(buildings);
@@ -119,10 +125,21 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
     if (lc) { lc.count = lc.count.map(() => 0); for (let q = 0; q < mask.length; q++) if (mask[q]) lc.count[lc.cls[q]]++; lc.total = many(0, mask); }
   }
   const groups = groupBuildings(buildings);   // the pieces of one building as one object, from here on
-  return { T, Tx, Tn, seaMask, eased: ease.n, works: { scarps: works.scarps, ditches: works.ditches, theatres: works.theatres.length, faced }, A, rep, lay, buildings, groups, trees, cover: { size: cover.size, half: cover.half, cls: cover.cls }, outlineCover, lc, landmarks, chmNote, lod2, roofN,
+  return { T, Tx, Tn, seaMask, eased: ease.n, works: { scarps: works.scarps, ditches: works.ditches, theatres: works.theatres.length, faced }, A, rep, lay, buildings, groups, trees, forms, cover: { size: cover.size, half: cover.half, cls: cover.cls }, outlineCover, lc, landmarks, chmNote, lod2, roofN,
     bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places, osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, mapped: !!j };
 }
 
+// The stage buildings of the antique theatres that are shaped into the ground, where the map says that the theatre is a
+// building: as high as the rim when it stands (a Roman theatre), 6 m when it is a ruin. None where one is mapped.
+export function stageSolids(stages, bs, ground) {
+  return (stages || []).flatMap(s => {
+    const B = s.tags.building; if (!B || B === 'no') return []; const outer = ATForms.stage(s.outer, s.out); if (!outer) return [];
+    const mid = r => [0, 1].map(k => r.reduce((a, p) => a + p[k], 0) / r.length); if (bs.some(b => ATFabric.inside(mid(b.outer), outer))) return [];
+    const h = B === 'ruins' ? 6 : Math.min(25, Math.max(8, s.rise)), gs = outer.map(p => ground(p[0], p[1])), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
+    const m = { gid: s.gid, outer, holes: [], z0, zm, z1: zm + h, height: h, known: false, est: 'stage rule', tags: s.tags, landmark: s.tags.name || null, use: null, band: null };
+    return ATForms.build(m, 'stage');
+  });
+}
 // Which sources the outlines in the model come from, for the sentence that says they are incomplete.
 function outlineSources(bs) {
   const b = bs.filter(x => !x.wall && !x.bridge), traced = x => x.tags && x.tags['overture:source'] != null, ovt = b.some(traced);
@@ -136,8 +153,9 @@ function landmarkList(buildings) {
   buildings.forEach(b => {
     const t = b.tags || {};
     if (b.bridge) return;
+    if (b.form && b.split) { if (seen.has(b.gid)) return; seen.add(b.gid); }   // one line for the pieces of an estimated form
     if (b.wall) { if (b.landmark && !seen.has(b.landmark)) { seen.add(b.landmark); out.push({ name: b.landmark, h: b.height, why: b.est }); } return; }
-    if (b.landmark) out.push({ name: b.landmark, h: +(b.height || b.z1 - b.z0).toFixed(1), why: b.est });
+    if (b.landmark) out.push({ name: b.landmark, h: +(b.form ? b.form.h : b.height || b.z1 - b.z0).toFixed(1), why: b.est });
     else if (!b.known && (t.historic || /^(mosque|church|cathedral|castle|tower)$/.test(t.building || '')) && t.name) { b.landmark = t.name; out.push({ name: t.name, h: +(b.z1 - b.z0).toFixed(1), why: 'type default' }); }
   });
   return out;
@@ -314,10 +332,11 @@ export function buildingGroups(bs) {
 // numbers its pieces 12a, 12b, 12c. A building of several pieces (a mosque with its parts and minarets, a castle) keeps
 // the heights of the data: no arrow and no fields (see editable).
 export function groupBuildings(bs) {
-  const area = b => Math.abs(ATTerrain.signedArea(b.outer)), gs = buildingGroups(bs);
-  gs.forEach(g => { const pcs = g.map(k => bs[k]), body = pcs.filter(b => !b.wall && !b.spire && !b.merlon && !b.bridge), main = (body.length ? body : pcs).reduce((a, b) => (area(b) > area(a) ? b : a));
-    const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; }); });
-  return gs;
+  const gs = buildingGroups(bs); gs.forEach(g => groupOf(g.map(k => bs[k]))); return gs;
+}
+export function groupOf(pcs) {
+  const area = b => Math.abs(ATTerrain.signedArea(b.outer)), body = pcs.filter(b => !b.wall && !b.spire && !b.merlon && !b.bridge), main = (body.length ? body : pcs).reduce((a, b) => (area(b) > area(a) ? b : a));
+  const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; });
 }
 
 // A building cut by the square |x|, |y| <= half, as the pieces inside it: a concave outline can fall into several, and a

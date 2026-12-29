@@ -5,23 +5,27 @@ import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
 import { COVER_LOW, coverSentence, coverShare, failText, fewTrees, gapSwitch, LATE, osmWaiting, ownCredit, renderNote, SHORT } from './build.js';
 import { classOf, cloudlessCredit, demCredit, elevBreaks, GRID_KINDS, gridMap, lineLook, MAPS, SLR, slrClasses,
-  styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
+  coversText, styleRamps, tpiClass, viewBg, viewSty, wcGrid } from './paint.js';
 import { burnNote, changeNote, ensureExtra, hect } from './change.js';
 import { buildScene, DIR8, disposeGroup, dress, drawRose, edged, gridSeen, groundTexture, heavy, nameHouses, parts, refit, requestRender, roseSvg, scene, shadows, stage, sunTz, treeMeshes, updateSun, world } from './view.js';
 import { editedCount, escH, section } from './inspect.js';
 import { busyWhile, dlg, painted } from './frame.js';
 import { isOwn, OWN, PARCEL } from './files.js';
 import { miniSection } from './sectiondraw.js';
+import { buildingsOf, oneEach } from './forms.js';
 import { dqPill, notes, setMapNote } from './layout.js';
 
 // ---------- Look controls ----------
-let repaintT = null;
+let repaintT = null, due = false;
 export function repaint() {
   if (!M || !parts.ground) return;
-  clearTimeout(repaintT);
+  clearTimeout(repaintT); due = true;
   repaintT = setTimeout(() => (heavy() ? busyWhile(lineLook() ? 'Drawing the model in lines' : 'Drawing the model', async () => { draw(); await edged(); await painted(); }, { now: true }) : draw()), 60);
 }
+// Draws at once what still waits its turn, for a picture of the view.
+export async function drawn() { if (due) { clearTimeout(repaintT); draw(); } await edged(); }
 function draw() {
+    due = false;
     if (!M || !parts.ground) return;
     const st = viewSty(); scene.background = new THREE.Color(viewBg()); stage.style.background = viewBg();
     const m = parts.ground.material; m.map.dispose(); m.map = groundTexture();
@@ -110,7 +114,7 @@ export const seasonText = (wind = false) => ({ summer: wind ? 'June to August' :
 export const ha = a => (a >= 1e6 ? (a / 1e6).toFixed(2) + ' km²' : a >= 1e4 ? (a / 1e4).toFixed(a >= 1e5 ? 0 : 1) + ' ha' : Math.round(a) + ' m²');
 const pc = (a, n) => { const v = n ? 100 * a / n : 0; return `${v > 0 && v < 1 ? 'under 1' : v > 99 && v < 100 ? 'over 99' : Math.round(v)} %`; };
 const fmt = v => Math.round(v).toLocaleString('en-US'), cap = t => t.replace(/^./, c => c.toUpperCase());
-const realB = () => M.buildings.filter(x => !x.wall && !x.bridge && !x.mine);   // the buildings of the data
+const realB = () => buildingsOf(M.buildings), partsB = () => oneEach(M.buildings.filter(x => !x.wall && !x.bridge && !x.mine));   // the buildings of the data, and their parts
 const guessH = x => !x.known && !x.edited && x.est !== '3dbag' && x.est !== 'wikidata';   // a height from satellite data or a rule
 const windFrom = () => { if (!M.wind) return null; const R = ATSunWind.rose(M.wind.hours), k = R.freq.indexOf(Math.max(...R.freq)); return { dir: DIR8[k], share: R.freq[k] }; };
 // The share of the land less than 2 m above a stream, a lake, the sea or a flow line.
@@ -219,7 +223,7 @@ function qualityRows() {
   rows.push(['Map data', M.mapSrc === 'OpenStreetMap' ? 'measured' : M.mapSrc === 'none' ? 'none' : 'partial', M.mapSrc === 'none' ? 'No map answered, so there are no roads, water, green areas or buildings.' : `Roads, water, green areas and buildings come from ${M.mapSrc || 'OpenStreetMap'}.`]);
   const b = realB(), n = b.length;
   if (n) {
-    const own = b.filter(isOwn).length, ownH = b.filter(x => isOwn(x) && x.known && !x.edited).length, mapped = b.filter(x => (x.known || x.est === '3dbag') && !isOwn(x) && !x.edited).length, lm = b.filter(x => !x.known && !x.edited && (x.est === 'wikidata' || x.est === 'landmark rule')).length, ed = b.filter(x => x.edited).length, rest = n - mapped - ownH - lm - ed;
+    const own = b.filter(isOwn).length, ownH = b.filter(x => isOwn(x) && x.known && !x.edited).length, mapped = b.filter(x => (x.known || x.est === '3dbag') && !isOwn(x) && !x.edited).length, lm = b.filter(x => !x.known && !x.edited && (x.est === 'wikidata' || x.est === 'landmark rule' || x.est === 'stage rule')).length, ed = b.filter(x => x.edited).length, rest = n - mapped - ownH - lm - ed;
     const traced = b.filter(x => x.tags && x.tags['overture:source'] != null).length, osm = n - own - traced;
     rows.push(['Building heights', lvl(mapped + ed, n), say(ownH ? `Your file gives a height for ${pc(ownH, n)} of the buildings.` : '', `The maps${M.lod2 ? ' and 3DBAG' : ''} give a height for ${pc(mapped, n)} of the ${fmt(n)} buildings.`, lm ? `${pc(lm, n)} are landmarks, with a height from Wikidata or from their kind.` : '', ed ? `You changed the height of ${pc(ed, n)}.` : '', rest ? `The others, ${pc(rest, n)}, are estimated from satellite data or from the kind of building.` : '')]);
     const cs = coverShare(), ck = cs == null ? null : cs < 0.3 ? 'estimate' : cs < COVER_LOW ? 'partial' : null;
@@ -227,6 +231,8 @@ function qualityRows() {
     const lod = M.lod2 ? M.lod2.n : 0, rd = M.roofs ? M.roofs.n - M.roofs.guessed : 0, rg = M.roofs ? M.roofs.guessed : 0, all = lod + rd + rg;
     rows.push(['Roof shapes', !all ? 'none' : lod + rd >= rg ? 'partial' : 'estimate', !all ? ($('dRoofs').checked ? 'The maps give no roof shapes here, so all roofs are flat.' : 'All roofs are flat, because Roofs is set to Flat on the Place page.') :
       say(lod ? `${fmt(lod)} ${lod === 1 ? 'roof comes' : 'roofs come'} from 3DBAG.` : '', rd ? `The maps give ${rd === 1 ? 'one roof shape' : fmt(rd) + ' roof shapes'}.` : '', rg ? `${fmt(rg)} small ${rg === 1 ? 'house has' : 'houses have'} a guessed roof.` : '', all < n ? 'All others are flat.' : '')]);
+    const E = {}; partsB().forEach(x => { if (x.form && x.form.kind && ATForms.drawn(x.form)) E[x.form.kind] = (E[x.form.kind] || 0) + 1; }); const some = (k, one, more) => (k ? `${fmt(k)} ${k === 1 ? one : more}` : ''), parts = [some(E.church, 'church with a nave and a roof', 'churches with a nave and a roof'), some(E.hall, 'large historic building with a hipped roof', 'large historic buildings with a hipped roof'), some(E.yard, 'inn or school with a courtyard', 'inns or schools with a courtyard'), some(E.stage, 'stage building of an antique theatre', 'stage buildings of antique theatres')].filter(Boolean), figs = M.buildings.filter(x => x.figure).length;
+    if (parts.length || figs) rows.push(['Shapes of historic buildings', 'estimate', say(parts.length ? `The map gives only the outline of some historic buildings, so their usual shape is estimated: ${parts.join(', ')}.` : '', figs ? `${figs === 1 ? 'One monument is' : fmt(figs) + ' monuments are'} drawn as a simple figure of ${figs === 1 ? 'its' : 'their'} kind, such as a statue or an obelisk.` : '', parts.length ? 'Click a building to change its shape.' : '')]);
   } else rows.push(['Buildings', 'none', 'The maps have no buildings here' + (M.outlineCover && M.outlineCover.builtUp > 3000 ? `, although the satellite data shows ${(M.outlineCover.builtUp / 1e4).toFixed(1)} ha of built-up land.` : '.')]);
   const tr = M.trees, nt = tr.length;
   if (nt) { const me = tr.filter(t => t.measured).length, osm = tr.filter(t => t.src === 'osm').length;
@@ -247,6 +253,6 @@ export function report() {
   $('slopeBars').innerHTML = c.map((v, i) => `<div><span>${names[i]}</span><i style="width:${Math.max(1, 100 * v / top)}%"></i><span>${Math.round(v * 100)} %</span></div>`).join('');
   const ov = M.overture && (M.from.overtureBuildings || M.from.overtureLayers), list = [`Elevation: ${M.T.src}${demCredit() ? ` from ${demCredit()}` : ''}.`, M.s2 ? `Satellite picture: Sentinel-2, ${M.s2.date}.` : '', `Maps: OpenStreetMap${M.osmTime ? ' as of ' + M.osmTime.slice(0, 10) : ''}.`,
     ov ? `Overture Maps ${M.overture.slice(0, 10)}: ${fmt(M.from.overtureBuildings)} buildings traced from satellite pictures or from other sources${M.from.overtureLayers ? ', roads, water and land cover' : ''}.` : '', `Building heights that the maps do not have: GHSL (${ATGhsl.names(M.ghsl) || 'none reached'}).`, ownCredit() ? ownCredit() + '.' : '', M.outlineCover ? `Built-up land, to check the outlines: ${ATGhsl.srfCredit}.` : '',
-    M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `Place names: ${M.places.length} from Wikidata (${M.heritage.length} listed or historic) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial picture: ${M.oam.credit}.` : '', M.cloudless && M.cloudless.rgb ? cloudlessCredit(M.cloudless) + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; the model can invent small details).' : '', M.lod2 ? `Roof shapes of ${fmt(M.lod2.n)} buildings: ${M.lod2.credit}.` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit + '.' : ''];
+    M.bathy ? `Sea floor: ${M.bathy.src}, down to ${Math.round(-M.bathy.depth)} m.` : '', M.places && M.places.length ? `Place names: ${M.places.length} from Wikidata (${M.heritage.length} listed or historic) and Overture.` : '', M.oam && M.oam.rgb ? `Aerial picture: ${M.oam.credit}.${coversText(M.oam) ? ` It covers ${coversText(M.oam)}` : ''}` : '', M.cloudless && M.cloudless.rgb ? cloudlessCredit(M.cloudless) + '.' : '', M.satlas && M.satlas.rgb ? ATSentinel.satlasCredit + ' (about 2.5 m; the model can invent small details).' : '', M.lod2 ? `Roof shapes of ${fmt(M.lod2.n)} buildings: ${M.lod2.credit}.` : '', M.parcel && PARCEL && PARCEL.credit ? PARCEL.credit + '.' : ''];
   $('sources').textContent = list.filter(Boolean).join(' ');
 }

@@ -477,6 +477,16 @@ function plates({ T, base, stepM, nPl, half, area, sea, seaMode, fine, gap, beds
 }
 // Is the ring nowhere as wide as gap? Its own cut lines then lie nearer than gap to each other, whatever is around it.
 const slim = (ring, gap) => !grow([toPath(orient(ring, 1))], -gap / 2).length;
+// The courtyards of a building as they can be cut: the wings around and between them stay at least gap wide (a courtyard
+// gives way where they are thinner), and a courtyard is at least min wide. One that would lose more than half is left out,
+// so the building is solid there. Clockwise rings.
+function courtyards(outer, holes, gap, min) {
+  const room = grow([toPath(orient(outer, 1))], -gap), done = [];
+  return holes.map(h => [toPath(orient(h, 1))]).sort((a, b) => areaP(b) - areaP(a)).flatMap(h => {
+    const big = wide(D(I(h, room), grow(done, gap)), min / 2).filter(q => areaP([q]) > 0).sort((a, b) => areaP([b]) - areaP([a]))[0];
+    if (!big || areaP([big]) < areaP(h) / 2) return []; done.push(big); return [orient(fromPath(big), -1)];
+  });
+}
 // Regions a without regions b.
 const without = (a, b) => (a.length && b.length ? clipOp('diff', regPaths(a), regPaths(b)) : a);
 // Water on the plates, for the hatch: for every plate the part of its top that is water and stays in sight, so not under
@@ -799,5 +809,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { plates, simplify, strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, canWrite, NOTES_LAYER };
+window.ATLaser = { plates, simplify, strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, courtyards, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, canWrite, NOTES_LAYER };
 })();

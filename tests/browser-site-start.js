@@ -3,21 +3,43 @@
 const { fs, LL, box, F, ok, place } = require('./browser-shared.js');
 
 module.exports = async browser => {
-  // 12a. The first visit shows one of the places, the same one after a reload, and builds nothing; the place seen last and a
+  // 12a. The first visit shows one of the places, the same one when the page is opened again, and builds nothing; the place seen last and a
   // shared link come before it; the search box shows the name in grey until something is typed.
   {
     const { ctx, errs, open } = await place(browser); await ctx.addInitScript(() => { const k = 'atools.site', was = sessionStorage.was; if (was) localStorage.setItem(k, was); else localStorage.removeItem(k); addEventListener('pagehide', () => { sessionStorage.was = localStorage.getItem(k) || ''; }); });   // place() writes a site on every load
-    const p = await open(), at = () => p.evaluate(() => ({ name: document.getElementById('placeName').textContent, hint: document.getElementById('q').placeholder, co: document.getElementById('where').dataset.copy, model: !!TM.M, saved: localStorage.getItem('atools.site') })), a = await at();
+    // Opened again at its plain address: after a click the address becomes a link, and a link builds the model.
+    const p = await open(), reopen = () => p.goto('https://atools.test/tools/terrain-model/index.html'), at = () => p.evaluate(() => ({ name: document.getElementById('placeName').textContent, hint: document.getElementById('q').placeholder, co: document.getElementById('where').dataset.copy, model: !!TM.M, saved: localStorage.getItem('atools.site') })), a = await at();
     // The window: photograph with its credit, text with its source, another place, closed with Esc; it does not come back.
     const win = () => p.evaluate(async () => { const d = document.getElementById('dlg'), i = d.querySelector('.first img'); if (!d.open || !i) return null; await i.decode().catch(() => {}); return { title: d.querySelector('h2').textContent, pic: i.naturalWidth, asked: performance.getEntriesByType('resource').filter(e => /\/places\/.*\.jpg/.test(e.name)).length, links: [...d.querySelectorAll('a')].map(l => l.href), name: document.getElementById('placeName').textContent }; });
     const w1 = await win(); await p.click('#fNext'); const w2 = await win(), b2 = await at(); await p.keyboard.press('Escape'); const shut = await win();
-    await p.reload(); await p.waitForFunction(() => window.TM); const b = await at();
+    await reopen(); await p.waitForFunction(() => window.TM); const b = await at();
     const all = await p.evaluate(async () => { const { PLACES } = await import(new URL('app/places.js', location.href).href); return PLACES.map(q => q.name); });
-    await p.fill('#q', 'M'); const typing = await at(); await p.fill('#q', ''); const empty = await at(); await p.fill('#q', '48.6361, -1.5115'); await p.click('#go'); await p.waitForTimeout(300); await p.reload(); await p.waitForFunction(() => window.TM); const back = await at();
+    await p.fill('#q', 'M'); const typing = await at(); await p.fill('#q', ''); const empty = await at(); await p.fill('#q', '48.6361, -1.5115'); await p.click('#go'); await p.waitForTimeout(300); await reopen(); await p.waitForFunction(() => window.TM); const back = await at();
     ok(all.length === 19 && all.includes(a.name) && a.hint === a.name && !a.model && !a.saved && b.name === b2.name && b.co === b2.co && b2.name !== a.name && /Search a place or paste lat, lng/.test(empty.hint) && /Search a place/.test(typing.hint) && back.co === '48.63610, -1.51150' && !errs.length,
-      `Site Model, first visit: ${a.name}, one of ${all.length} places; another one (${b2.name}) stays after a reload and no model is built; "${empty.hint}" after typing; the place chosen last comes back (${back.co}) ${errs.join(' ')}`);
+      `Site Model, first visit: ${a.name}, one of ${all.length} places; another one (${b2.name}) stays when the page is opened again and no model is built; "${empty.hint}" after typing; the place chosen last comes back (${back.co}) ${errs.join(' ')}`);
+    // The address of a place without a model keeps the place, the size and the settings over a reload and builds nothing.
+    {
+      await p.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.querySelector('#detail [data-v="201"]').click(); }); await p.click('#pick', { position: { x: 700, y: 300 } }); await p.waitForTimeout(700);
+      const see = () => p.evaluate(() => ({ co: document.getElementById('where').dataset.copy, size: document.querySelector('#size .on').dataset.v, detail: document.querySelector('#detail .on').dataset.v, model: !!TM.M, busy: document.getElementById('build').disabled || !document.getElementById('progress').hidden, job: TM.job_, hash: location.hash })), c = await see();
+      await p.reload(); await p.waitForFunction(() => window.TM); await p.waitForTimeout(1500); const d = await see(); await p.reload(); await p.waitForFunction(() => window.TM); await p.waitForTimeout(1500); const e = await see();
+      ok(c.co !== back.co && /wait=1/.test(c.hash) && [d, e].every(x => x.co === c.co && x.size === '500' && x.detail === '201' && !x.model && !x.busy && x.job === 'place' && x.hash === c.hash) && !errs.length, `Site Model: a place clicked on the map is still there after two reloads, and no model is built ${JSON.stringify(e)} ${errs.join(' ')}`);
+      await p.evaluate(() => { document.querySelector('#build').click(); }); await p.waitForFunction(() => TM.M && !document.getElementById('build').disabled, null, { timeout: 120000 }); const t0 = Date.now(); await p.waitForFunction(() => !/wait=/.test(location.hash), null, { timeout: 10000 }).catch(() => {}); const f = { ...await see(), ms: Date.now() - t0 }; await p.reload(); await p.waitForFunction(() => window.TM && TM.M, null, { timeout: 120000 }).catch(() => {}); const g = await see();
+      ok(f.model && !/wait=/.test(f.hash) && g.model && g.co === c.co, `Site Model: with a model the address is its share link, and opening it builds the model ${JSON.stringify([f, g])}`);
+    }
+    // Another place after a model: the page keeps the model, its name and its link for Share; the address and a reload take the new place.
+    {
+      const at2 = () => p.evaluate(() => ({ co: document.getElementById('where').dataset.copy, top: document.getElementById('topCo').dataset.copy, m: TM.M && [TM.M.site.lat, TM.M.site.lng].map(v => v.toFixed(5)).join(', '), hash: location.hash, busy: document.getElementById('build').disabled })), a0 = await at2();
+      await p.evaluate(() => TM.job('place')); await p.waitForTimeout(500); await p.click('#pick', { position: { x: 760, y: 260 } }); await p.waitForTimeout(700); const a1 = await at2();
+      const sent = await p.evaluate(async () => { let t = ''; navigator.clipboard.writeText = async v => { t = v; }; TM.job('explore'); document.querySelector('[data-do=share]').click(); await new Promise(r => setTimeout(r, 100)); document.querySelector('[data-do=link]').click(); await new Promise(r => setTimeout(r, 600)); return t; }), a2 = await at2();
+      await p.reload(); await p.waitForFunction(() => window.TM); await p.waitForTimeout(1500); const a3 = await at2();
+      ok(a1.co !== a0.co && a1.m === a0.co && /wait=1/.test(a1.hash) && !/cam=|pin=/.test(a1.hash) && a2.top === a0.co && !/wait=/.test(sent) && sent.includes('at=' + a0.co.replace(', ', '%2C')) && a3.co === a1.co && !a3.m && !a3.busy && !errs.length, `Site Model: a place chosen after a model is the one a reload shows, without building; the model keeps its own coordinates and Share its link ${JSON.stringify([a0, a1, a2.top, sent.slice(-90), a3])}`);
+      // The address of a place opened over a model: the model goes.
+      await p.evaluate(() => { document.querySelector('#build').click(); }); await p.waitForFunction(() => TM.M && !document.getElementById('build').disabled, null, { timeout: 120000 }); await p.waitForTimeout(700); await p.evaluate(() => { document.body.click(); });   // the address is about to be written
+      await Promise.all([p.waitForEvent('load'), p.evaluate(() => { location.hash = '#at=48.64000,-1.52000&n=Elsewhere&size=500&detail=201&wait=1'; })]); await p.waitForFunction(() => window.TM); await p.waitForTimeout(1500); const a4 = await at2();
+      ok(a4.co === '48.64000, -1.52000' && !a4.m && !a4.busy && /wait=1/.test(a4.hash) && !errs.length, `Site Model: the address of a place opened over a model shows that place alone ${JSON.stringify(a4)}`);
+    }
     const again = await win(), full = w => w && w.pic === 640 && w.title === w.name && w.links.length >= 2 && w.links.some(l => /commons\.wikimedia\.org\/wiki\/File:/.test(l)) && w.links.every(l => /^https:/.test(l));
-    ok(full(w1) && full(w2) && w1.asked === 1 && w2.asked === 2 && w1.title === a.name && w2.title !== w1.title && !shut && !again, `Site Model, the window of the first visit: "${w1 && w1.title}", then "${w2 && w2.title}", one picture loaded for each, closed with Esc and gone after a reload`);
+    ok(full(w1) && full(w2) && w1.asked === 1 && w2.asked === 2 && w1.title === a.name && w2.title !== w1.title && !shut && !again, `Site Model, the window of the first visit: "${w1 && w1.title}", then "${w2 && w2.title}", one picture loaded for each, closed with Esc and gone when the page is opened again`);
     // On a phone it fits the screen; the backdrop and the cross close it; Try this place builds; a shared link opens without it.
     for (const how of ['cross', 'outside', 'try', 'link']) {
       const { ctx: c2, open: o2, errs: e2 } = await place(browser); await c2.addInitScript(() => localStorage.removeItem('atools.site')); const q = await o2(how === 'link' ? '#at=40.99,29.028' : ''); await q.waitForFunction(() => window.TM); await q.setViewportSize({ width: 390, height: 844 }); const isOpen = () => q.evaluate(() => document.getElementById('dlg').open), was = await isOpen();

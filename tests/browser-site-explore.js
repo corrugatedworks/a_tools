@@ -79,6 +79,20 @@ module.exports = async browser => {
     ok(r.plain && r.note === 'The files have the height you changed on 1 building.' && [r.obj, r.glb, r.dae, r.dxf].every(near) && /^25 × 25 cm.*1:2000\D.*A3/.test(r.plan[0]) && /A4/.test(r.plan[1]) && /^50 × 50 cm.*1:1000\D.*A1/.test(r.plan[2]),
       `Site Model export: the size said before the download, the plan on its paper, the note on changed heights ${JSON.stringify(r)}`);
   }
+  // 9g. One number of buildings everywhere: the parts of one building are one, a wall and a bridge are none.
+  {
+    const r = await p.evaluate(async () => {
+      const M = TM.M, W = ms => new Promise(q => setTimeout(q, ms)), $ = id => document.getElementById(id), [a, b, c, d] = M.buildings.filter(TM.editable), keep = [a, b, c, d].map(x => ({ grp: x.grp, wall: x.wall, bridge: x.bridge })), num = t => +t.replace(/,/g, ''), n0 = M.buildings.filter(x => !x.wall && !x.bridge).length;
+      const see = async () => {
+        TM.job('export'); await W(50); TM.setProg('rhino'); await W(80); const box = document.getElementById('modelNote'), out = { exp: num((/([\d,]+)\s*buildings/.exec(box ? box.textContent : '') || [])[1] || '') }; TM.setProg(null);
+        TM.setHeight(d, (d.height || 5) + 1); await W(50); TM.resetEdits(); await W(50); TM.job('report'); await W(80); out.rep = num((/([\d,]+)Buildings/.exec([...document.querySelectorAll('#nums .stat')].map(e => e.textContent).filter(t => /Buildings$/.test(t)).join()) || [])[1] || '');
+        $('aboutModel').click(); await W(80); out.about = num((/It has ([\d,]+) building/.exec($('dlg').textContent) || [])[1] || ''); out.of = num((/out of ([\d,]+)/.exec($('dlg').textContent) || [])[1] || ''); $('dlg').close(); const F = JSON.parse(TM.geoJson()).features.map(f => f.properties); out.gis = new Set(F.filter(f => f.bld_no).map(f => f.bld_no)).size; out.parts = F.filter(f => f.bld_no).length; return out;
+      };
+      const plain = await see(); a.grp = b.grp = { pieces: [a, b], main: a }; c.wall = true; const joined = await see(); [a, b, c, d].forEach((x, i) => Object.assign(x, keep[i])); await see(); TM.job('explore'); return { n0, plain, joined };
+    });
+    const one = q => q.exp > 0 && [q.rep, q.about, q.of, q.gis].every(v => v === q.exp);
+    ok(one(r.plain) && one(r.joined) && r.joined.exp === r.plain.exp - 2 && r.joined.parts === r.joined.gis + 1 + (r.plain.parts - r.plain.gis), `Site Model: Export, the Report, About this model and the GIS files count the same buildings, also with a building of two parts and a wall ${JSON.stringify(r)}`);
+  }
   // 9d. On a phone the card opens in the panel, with a way back.
   {
     await p.setViewportSize({ width: 390, height: 844 }); await wait(700);

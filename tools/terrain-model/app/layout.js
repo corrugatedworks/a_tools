@@ -1,10 +1,11 @@
 // Site Model: the four steps (Place, Explore, Report, Export), the layers, the default view, and the start. The list of parts is in ../app.js.
 import './draw.js';   // first, so that the parts run in the order of ../app.js
 import { areaText, CUT, decode, encode, spans, tooBig } from './area.js';
-import { $, AREA, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
+import { $, AREA, coords, setArea, DETAIL, fitMap, M, MS, pick, picking, PRINT, segVal, site, SIZE } from './site.js';
 import { ABOUT as MORE, app, busyWhile, clearMsg, did, dlg, forget, ic, msg, onSync, phone, redo, result, setIcon, shut, step, sync, syncSoon, undo } from './frame.js';
 import { askRebuild, build, BUILD_ID, contourInterval, coverSentence, coverShare, DATA, dataKey, stopBuild } from './build.js';
-import { lineLook, MAPS, paint } from './paint.js';
+import { buildingsOf } from './forms.js';
+import { groundPicture, lineLook, MAPS, paint } from './paint.js';
 import { PANEL, buildScene, camera, controls, DIR0, dirty, dayText, dress, faceOn, fit, go, gridOut, gridSeen, hitAt, hourText, parts, refit, renderer, requestRender, scene, setDay, setView, shadows, shadowsOut, stopMove, sun, sunUsed, touched, updateSun, useSun } from './view.js';
 import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
@@ -18,7 +19,7 @@ import { geoJson, geoTiff } from './geodata.js';
 import { pictureSvg, planSvg, previewSoon, scaleOptions } from './drawing.js';
 import { sectionDxf, sectionSvg } from './sectiondraw.js';
 import { cutFrame, streets } from './cutline.js';
-import { blockCsv, blockSheets, blockStl, explode, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
+import { blockCsv, blockSheets, blockStl, explode, hasWater, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
 import { AFTER, afterState, applying, clearOwn, copyLink, copyText, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
   REF, removeFile, setAfter, takeFile, unsaved, setApplying, UNDER } from './files.js';
 
@@ -37,7 +38,7 @@ export function panel() {
   if (shown !== key) PAGE_AT[shown] = body.scrollTop;
   all('[data-page]').forEach(p => { p.hidden = p.dataset.page !== JOB; });
   all('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== TAB; }); all('#xTabs [data-tab]').forEach(b => { const on = b.dataset.tab === TAB; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-  $('topCo').hidden = first;
+  $('topCo').hidden = first; placeHead();
   if (!first) $('buildRow').hidden = JOB !== 'place';
   app.classList.toggle('inplace', !first && JOB === 'place'); app.classList.toggle('inprog', JOB === 'export' && !!PROG);   // how high the panel is on a phone
   $('progList').hidden = !!PROG; $('progPage').hidden = !PROG; $('dlFoot').hidden = JOB !== 'export' || !PROG; $('foot').hidden = !first && $('buildRow').hidden && $('dlFoot').hidden;
@@ -93,13 +94,13 @@ export function barUi() {
 }
 $('stage').addEventListener('pointerdown', e => { if (e.target.matches('canvas.gl') && ++moved > 2) $('hint').hidden = true; }, true);
 let legOpen = false;
+const AI_NOTE = 'This picture is sharpened by AI. Details that you see may not be real, so check them on site.';
 export function notes() {
-  const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, src = $('satSrc').value, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), img = sat && !k;
-  const ai = on && (sat ? src === 'satlas' : under && M.satlas && M.satlas.rgb);
+  const k = $('mapOn').value, sat = segVal('style') === 'sat', under = k && !sat && +$('under').value > 0, on = !!M && JOB !== 'place' && !laserOn() && !printOn(), box = $('legBox'), pic = on && (sat || under) ? groundPicture() : null;
+  const ai = !!pic && pic.kind === 'satlas';
   box.hidden = !(on && (k || sat)) && !ai; box.classList.toggle('only', !k && !sat); box.classList.toggle('fold', phone() && !legOpen);
-  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = (k === 'change' || k === 'burn' ? MAPS[k].title : GL_ROWS[k || (sat ? 'img:' + src : '')].name) + (k === 'slope' ? ', per cent' : '');
-  if (img && src === 'mosaic' && M.cloudless && M.cloudless.rgb) $('legTitle').textContent = M.cloudless.old ? 'Satellite 2016' : `Satellite, ${M.cloudless.months}`;
-  $('legSat').hidden = !ai; $('legSat').textContent = 'Satellite picture of 2023, sharpened by AI';
+  $('legHead').hidden = !k && !sat; $('legend').hidden = !k; $('legTitle').textContent = (k === 'change' || k === 'burn' ? MAPS[k].title : k ? GL_ROWS[k].name : pic ? pic.name : GL_ROWS[''].name) + (k === 'slope' ? ', per cent' : '');
+  $('legSat').hidden = !ai; $('legSat').innerHTML = `${ic('info')}<span>${AI_NOTE}</span>`;
   const c = [], chip = (t, a, n) => c.push(`<div class="chip"><span>${t}</span><button type="button" class="cx" data-do="${a}" data-name="${n}" aria-label="${n}">${ic('x')}</button></div>`);
   if (on && sunUsed) chip(phone() ? `Sun ${hourText()}` : `Sun on ${dayText()}, ${hourText()}`, 'sunoff', 'Back to the usual light');
   if (on && +$('vx').value !== 1) chip(`${phone() ? 'Ground' : 'Ground raised'} × ${+$('vx').value}`, 'exoff', 'Back to the true heights');
@@ -113,18 +114,21 @@ const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees
 export const placeSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA)]);
 export const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA), DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 export let builtSig = null;
-let builtPlace = null;
+const builtPlace = () => (builtSig == null ? null : JSON.stringify(JSON.parse(builtSig).slice(0, 4)));   // the place, size and shape the model was built for
+export const placeWaits = () => !!M && builtSig != null && placeSig() !== builtPlace();   // another place is chosen and not built yet
 export const eta = () => SIZE > 3500 ? ['about 2 minutes', 120] : SIZE > 1400 ? ['about a minute', 60] : ['about half a minute', 30];
 export function buildState() {
   const b = $('build'), done = !!M && builtSig != null, dirtySig = done && buildSig() !== builtSig, back = done && !dirtySig;
-  $('buildLabel').textContent = !done ? 'Build model' : back ? 'Back to the model' : placeSig() === builtPlace ? 'Build again' : 'Build the new place';
+  $('buildLabel').textContent = !done ? 'Build model' : back ? 'Back to the model' : !placeWaits() ? 'Build again' : 'Build the new place';
   const over = tooBig(AREA); b.setAttribute('aria-disabled', over);   // a press says why (build)
   $('buildSum').textContent = back || over ? '' : eta()[0]; $('buildAgain').hidden = !back;
-  const kept = done && ED.h.size && placeSig() !== builtPlace && !sameSite(ED.site, site); $('buildWarn').hidden = !kept; if (kept) $('buildWarn').textContent = `If you build the new place, you lose the ${ED.h.size === 1 ? 'height you changed on 1 building' : `heights you changed on ${ED.h.size} buildings`}.`;
+  const kept = done && ED.h.size && placeWaits() && !sameSite(ED.site, site); $('buildWarn').hidden = !kept; if (kept) $('buildWarn').textContent = `If you build the new place, you lose the ${ED.h.size === 1 ? 'height you changed on 1 building' : `heights you changed on ${ED.h.size} buildings`}.`;
   b.classList.toggle('pri', !back); b.classList.toggle('qt', back); b.classList.toggle('dirty', dirtySig);
 }
-export function buildSum() { $('placeSize').textContent = sizeText(); }
-onSync(() => { buildState(); buildSum(); if (M) { notes(); barUi(); } fileUi(); });
+export function buildSum() { $('placeSize').textContent = M && JOB !== 'place' ? (M.area ? areaText(M.area) : MS() >= 1000 ? +(MS() / 1000).toFixed(2) + ' km' : MS() + ' m') : sizeText(); }
+// The name and the coordinates at the top belong to what is seen: the model, or on the Place page the chosen place.
+function placeHead() { const s = M && JOB !== 'place' ? M.site : site; coords($('topCo'), s); $('placeName').textContent = s.name || 'Chosen on the map'; buildSum(); }
+onSync(() => { buildState(); placeHead(); if (M) { notes(); barUi(); } fileUi(); });
 // The streets that the cut crosses, as a sentence: how wide the space between the buildings is, and how high they are.
 function streetText() {
   const l = streets(cutFrame()), r = Math.round, one = s => `${s.name || 'A street'} is ${r(s.w)} m wide between the buildings, which are ${r(s.l) === r(s.r) ? r(s.l) : `${r(s.l)} and ${r(s.r)}`} m high here`;
@@ -138,7 +142,7 @@ function fileUi() {
   if (!$('dlGo').dataset.busy) { $('dlGo').querySelector('span').textContent = 'Download ' + (zip ? '.zip' : EXT[k] || '.' + k); $('dlGo').disabled = !x || x.disabled; }
   $('dlSend').disabled = $('dlGo').disabled; const mb = fileMb(k); $('dlMb').textContent = !mb || $('dlGo').disabled ? '' : mb < 1 ? 'under 1 MB' : `about ${Math.round(mb)} MB`;
   $('nurbsNote').hidden = !(CUT && $('xGeom').value === 'nurbs'); $('dlInfo').hidden = !MORE[PROG];
-  if (M && PROGS[PROG][1] == null && PROG !== 'print') result('modelNote', { nums: [[MS() < 1000 ? `${spans(M.half).map(Math.round).join(' × ')} m` : `${spans(M.half).map(v => +(v / 1000).toFixed(2)).join(' × ')} km`, 'area'], [new Set(M.buildings.map(b => b.grp || b)).size.toLocaleString('en-US'), 'buildings'], ...($('xTree').value === 'off' ? [] : [[M.trees.length.toLocaleString('en-US'), 'trees']])] });
+  if (M && PROGS[PROG][1] == null && PROG !== 'print') result('modelNote', { nums: [[MS() < 1000 ? `${spans(M.half).map(Math.round).join(' × ')} m` : `${spans(M.half).map(v => +(v / 1000).toFixed(2)).join(' × ')} km`, 'area'], [buildingsOf(M.buildings).length.toLocaleString('en-US'), 'buildings'], ...($('xTree').value === 'off' ? [] : [[M.trees.length.toLocaleString('en-US'), 'trees']])] });
   if (PROG === 'gis') result('gisNote', { warn: k === 'tifmap' && !$('mapOn').value ? ['There is no map on the model. Choose one under View, Layers.'] : [] });
   const what = $('pWhat').value, cut = what === 'section', sun = what === 'sun', f = document.querySelector('[data-for="pFile"]'); $('planSet').hidden = what === 'view'; $('viewNote').hidden = what !== 'view'; $('secNote').hidden = $('secSet').hidden = !cut; const free = cut && M && cutFrame().free; $('secNRow').hidden = free; $('secStreet').hidden = !cut; if (cut && M) $('secStreet').textContent = streetText();
   $('secNote').textContent = free ? 'The section follows the line you drew. You can move it with the slider under the model.' : +$('secN').value > 1 ? 'The sections are cut at equal distances. You see one of them in the view, and the slider under the model moves them all.' : 'The section is cut where you see it in the view. You can move it with the slider under the model.'; $('boardT').parentElement.hidden = what === 'view'; $('boardT').textContent = `Keep the ${sun ? 'sun drawing' : cut ? 'section' : 'plan'} for the Site Board`;
@@ -199,7 +203,7 @@ const GL = [
   ['veg', 'Vegetation', [['ndvi', 'Vegetation', 'How green the ground is, from satellite.'], ['lc', 'Land cover', 'Nine kinds of ground, such as trees and fields.'], ['leaf', 'Evergreen and deciduous', 'Which trees stay green in winter.'], ['chm', 'Tree height', 'Height of the tree crowns, from satellite.'], ['ndmi', 'Moisture', 'Water in leaves and soil.'], ['ndwi', 'Water index', 'Open water and wet ground.'], ['ndbi', 'Built-up', 'Roofs, paving and bare rock.'], ['wc', 'ESA WorldCover', 'Land cover of 2021, to compare.']]],
   ['change', 'Change', [['change', 'Change between two years', 'New buildings, cleared or demolished ground, works, and plants that were lost or gained.'], ['burn', 'Fires', 'The fires on record since 2016, and how badly each one burnt.']]],
   ['sun', 'Sun & wind', [['sunh', 'Sun hours', 'Hours of direct sun on the ground.'], ['irr', 'Irradiation', 'Energy of the sun with a clear sky.'], ['wind', 'Wind exposure', 'Sheltered and open ground.']]],
-  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'Picture of 2023, sharpened by AI. Small details are guesses.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:mosaic', 'Satellite without clouds', 'A picture of 10 m, joined from the clear days of three months.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
+  ['img', 'Imagery', [['img:satlas', 'Satellite 2.5 m', 'The satellite picture of 10 m, made sharper by AI.'], ['img:s2', 'Satellite 10 m', 'The latest clear summer picture.'], ['img:mosaic', 'Satellite without clouds', 'A picture of 10 m, joined from the clear days of three months.'], ['img:oam', 'Aerial picture', 'A drone or aerial picture, if there is one here.']]],
 ];
 export const GL_ROWS = Object.fromEntries(GL.flatMap(([cat, , rows]) => rows.map(([k, name, desc]) => [k, { cat, name, desc }])));
 // What kind of data each map is: measured (read from a survey or an image), derived (computed from measured data),
@@ -231,15 +235,23 @@ function glHas(k) {
 const glOn = k => k.startsWith('img:') ? segVal('style') === 'sat' && $('satSrc').value === k.slice(4) : k ? $('mapOn').value === k : !$('mapOn').value && segVal('style') !== 'sat';
 let glCat = 'terrain', lastStyle = 'clay';
 const thumb = ([k, name]) => `<button type="button" class="th gl-row${glOn(k) ? ' on' : ''}${glHas(k) ? '' : ' no off'}" data-k="${k}" aria-pressed="${glOn(k)}"><img src="img/${k ? k.replace('img:', 'img_') : 'plain'}.jpg" alt="" loading="lazy">${name}</button>`;
+// What to say under a chosen picture when another one stands on the ground.
+const pictureNote = p => !p ? '' : p.kind === 'eox' ? 'The newest picture is not available here, so you see the one of 2016.' : !p.state ? '' : (p.state === 'loading' ? 'This picture is still loading.' : 'This picture could not be loaded.') + (p.kind ? ' You see the satellite picture of 10 m instead.' : '');
+// The picture on the ground: where it comes from, its date, how fine it is and its credit. While another one stands in for
+// the chosen one, that is the one described.
+const plain = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const pictureFacts = p => !p || !p.kind ? '' : `<dl class="picf" id="glFacts">${p.state ? `<dt>You see</dt><dd>${plain(p.name)}</dd>` : ''}${p.facts.filter(f => f[1]).map(([t, v]) => `<dt>${t}</dt><dd>${plain(v)}</dd>`).join('')}</dl>`;
 export function glDraw() {
   const cur = $('mapOn').value, sat = segVal('style') === 'sat', img = sat ? 'img:' + $('satSrc').value : '';
   $('glCats').innerHTML = GL.map(([cat, name, rows]) => `<button type="button" class="chip-cat${cat === glCat ? ' on' : ''}" data-cat="${cat}">${name}<b>${rows.length}</b></button>`).join('');
   $('glList').innerHTML = GL.find(g => g[0] === glCat)[2].map(thumb).join(''); $('sunMaps').innerHTML = GL.find(g => g[0] === 'sun')[2].map(thumb).join('');
   // What the chosen map shows and how sure it is, under the pictures of its own group.
   const k = cur && GL_ROWS[cur].cat === glCat ? cur : img && glCat === 'img' ? img : '', about = $('glAbout'); about.hidden = !k;
-  about.innerHTML = k ? `<b>${GL_ROWS[k].name}</b>${dqPill(glKind(k) || 'derived')}<p class="soft">${GL_ROWS[k].desc}</p><p class="soft" id="glMore"></p>` : '';
+  about.innerHTML = k ? `<b>${GL_ROWS[k].name}</b>${dqPill(glKind(k) || 'derived')}<p class="soft">${GL_ROWS[k].desc}</p><p class="soft" id="glMore"></p>${k === 'img:satlas' ? `<p class="warnt">${ic('info')}<span>${AI_NOTE}</span></p>` : ''}${k && k === img && M ? pictureFacts(groundPicture()) : ''}` : '';
   $('slrBox').hidden = !(k === 'slr'); $('underBox').hidden = !(k && k === cur) || sat; $('underV').textContent = $('under').value + ' %';
-  if (k && k === cur) $('glMore').textContent = mapNote; notes();
+  if (k && k === cur) $('glMore').textContent = mapNote;
+  else if (k && M) $('glMore').textContent = pictureNote(groundPicture());
+  notes();
 }
 let mapNote = '';
 export function setMapNote(t) { mapNote = t || ''; const e = $('glMore'); if (e && $('mapOn').value) e.textContent = mapNote; }
@@ -265,8 +277,9 @@ export function foldSums() {
 // On the closed parts of the export pages: what is set in them.
 onSync(() => {
   const on = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.options ? e.selectedOptions[0].textContent : e.value; }, put = (id, t) => { $(id + 'S').textContent = t; };
-  put('gWT', [$('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', '));
-  put('gLT', `1:${on('lScale')}, ${on('lThick')} mm`);   put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLS', on('lRoad').toLowerCase()); put('gLW', $('lHatchBox').hidden ? '' : on('lHatch') ? 'fine lines' : 'plain');
+  const dry = !!M && !hasWater(); $('xWaterInRow').hidden = $('xHatchRow').hidden = dry;
+  put('gWT', [dry ? 'no water' : $('xWaterIn').checked ? 'water lower' : 'water level', $('xTree').value === 'off' ? 'no trees' : 'trees'].join(', '));
+  put('gLT', `1:${on('lScale')}, ${on('lThick')} mm`);   put('gLB', on('lMake').toLowerCase().replace('3d', '3D').replace('cut in layers, some', 'layers, some').replace('cut in ', '')); put('gLW', $('lHatchBox').hidden ? '' : on('lHatch') ? 'fine lines' : 'plain');
   put('gLM', [on('lHollow') && 'hollow', on('lBase') && 'bottom plate'].filter(Boolean).join(', '));
 });
 onSync(foldSums); glDraw(); foldSums();
@@ -301,7 +314,7 @@ $('nhReset').addEventListener('click', () => { resetEdits(); msg('All buildings 
 export function filesStep() { foldSums(); }
 // After a build: the model is there, so the panel opens at Explore.
 export function layoutAfterBuild(stay = false) {   // stay: only your own file changed
-  builtPlace = placeSig(); if (JOB === 'place' && !stay) JOB = 'explore';
+  if (JOB === 'place' && !stay) JOB = 'explore';
   forget(); having(); modes(); glDraw(); foldSums(); sync(); queueHash();
 }
 
@@ -363,7 +376,7 @@ addEventListener('keydown', e => {
 const themeUi = () => all('[data-do="theme"]').forEach(b => { b.setAttribute('aria-pressed', ATools.theme() === 'dark'); }); window.addEventListener('atools:theme', themeUi); themeUi();
 
 const doBuild = async () => {
-  const P = AFTER; setAfter(null); await build(); if (M && old) { const o = old; old = ''; if (o === '#section') press('view', 'section'); else { job('export'); setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); } }
+  const P = AFTER; setAfter(null); await build(); queueHash(); if (M && old) { const o = old; old = ''; if (o === '#section') press('view', 'section'); else { job('export'); setProg('plan'); document.querySelector('[data-for="pWhat"] [data-v="sun"]').click(); } }
   if (P && M) { setApplying(true); try { afterState(P, false); } finally { setApplying(false); queueHash(); } }   // a large shared model: its layer and view
 };
 let old = ['#section', '#sun'].includes(location.hash) ? location.hash : '';   // the old addresses of Site Section and Sun Study: the first model opens cut, or at the sun drawing

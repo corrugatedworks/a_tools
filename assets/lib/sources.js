@@ -107,8 +107,7 @@ const S = [
   { id: 'effis', name: 'EFFIS burnt areas (Copernicus Emergency Management Service)', licence: 'CC BY 4.0', tools: ['site-model'],
     probe: { url: 'https://maps.effis.emergency.copernicus.eu/effis?service=WFS&request=GetFeature&outputFormat=geojson&version=1.1.0&typename=ms:modis.ba.poly&srsName=EPSG:4326&bbox=26.42,40.09,26.45,40.12' } },
   { id: 'openaerialmap', name: 'OpenAerialMap catalogue', licence: 'per image', tools: ['site-model'],
-    probe: { url: 'https://api.openaerialmap.org/meta?bbox=28.9,40.9,29.1,41.1&limit=1' },
-    known: 'its API sends CORS only to map.openaerialmap.org; needs the Netlify proxy (netlify/README.md)' },
+    probe: { url: 'https://api.imagery.hotosm.org/stac/search?collections=openaerialmap&bbox=39.2,-6.9,39.3,-6.75&limit=1' } },
 
   // ---------- Sun, weather and climate ----------
   { id: 'om-archive', name: 'Open-Meteo ERA5 archive', licence: 'CC BY 4.0', tools: ['climate', 'site-model', 'site-sheet'],

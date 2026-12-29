@@ -249,7 +249,7 @@ function remains(T, outer, holes = [], { thr = 0.5, r = 4 } = {}) {
 }
 // Earthworks of forts and old sites that the heights do not show, from their lines on the map (ATLand.parse, `earth`). What is
 // shaped is worked out once, on the measured ground, and then put on any grid of the same size: { scarps, ditches, theatres:
-// the keys of those shaped, apply(T) }. The ground stays as measured where it shows them already.
+// the keys of those shaped, stages: the same with the way they open (out) and the height of their rim (rise), apply(T) }. The ground stays as measured where it shows them already.
 // - A bank rises 1.5 m on its left and falls 1.5 m on its right, fading out 14 m from the line and at its two ends. A dry
 //   ditch goes down 4 m, a moat 2 m. Only inside the grounds of a fort, a castle or an old site (or within 30 m), so no road
 //   bank and no pond. When half of the lines of the place show a step of over a metre, none of them is touched.
@@ -257,7 +257,7 @@ function remains(T, outer, holes = [], { thr = 0.5, r = 4 } = {}) {
 // - An antique theatre on a slope becomes a half bowl, from the orchestra up to its rim. Only on data of 10 m and coarser,
 //   and only when the way the ground falls and the straight side of the outline agree within 30°.
 function earthworks(T, { scarps = [], ditches = [], sites = [], theatres = [] } = {}) {
-  const n = T.n, s = T.step, h = T.half, add = new Map(), set = new Map(), res = { scarps: 0, ditches: 0, theatres: [] };
+  const n = T.n, s = T.step, h = T.half, add = new Map(), set = new Map(), res = { scarps: 0, ditches: 0, theatres: [], stages: [] };
   const sm = t => (t <= 0 ? 0 : t >= 1 ? 1 : smooth01(t)), mean = a => a.reduce((x, y) => x + y, 0) / a.length;
   const nodes = (r, m, fn) => {   // the grid points of the box around some points, m metres wider
     const xs = r.map(p => p[0]), ys = r.map(p => p[1]), lo = v => Math.max(0, Math.ceil((v - m + h) / s)), hi = v => Math.min(n - 1, Math.floor((v + m + h) / s));
@@ -307,7 +307,7 @@ function earthworks(T, { scarps = [], ditches = [], sites = [], theatres = [] } 
     });
     sum.forEach(([f, w], k) => add.set(k, (add.get(k) || 0) + f / w));
   }
-  if (T.res >= 10) theatres.filter(t => t.sure || sites.some(a => a.old && inside(t.outer[0], a.outer))).forEach(t => { const b = bowl(T, t.outer, nodes, sm); if (b) { b.forEach((v, k) => set.set(k, v)); res.theatres.push(t.key); } });
+  if (T.res >= 10) theatres.filter(t => t.sure || sites.some(a => a.old && inside(t.outer[0], a.outer))).forEach(t => { const b = bowl(T, t.outer, nodes, sm); if (b) { b.forEach((v, k) => set.set(k, v)); res.theatres.push(t.key); res.stages.push({ ...t, out: b.out, rise: b.rise }); } });
   res.apply = G => { add.forEach((v, k) => { G.z[k] += v; }); set.forEach(([z, w], k) => { G.z[k] += (z - G.z[k]) * w; }); return stats(G); };
   return res;
 }
@@ -333,7 +333,7 @@ function bowl(T, ring, nodes, sm) {
   const foot = p => { let best = r[0], bd = Infinity; r.forEach((a, i) => { const b = r[(i + 1) % r.length], dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1e-9))), q = [a[0] + u * dx, a[1] + u * dy], d = len(p, q); if (d < bd) { bd = d; best = q; } }); return best; };
   // Outside the rim the bowl runs out into the ground over a few metres.
   const res = new Map(); nodes(r, edge, (k, p) => { if (inside(p, r)) res.set(k, [z(p), 1]); else { const q = foot(p), d = len(p, q); if (d < edge) res.set(k, [z(q), 1 - sm(d / edge)]); } });
-  return res;
+  return Object.assign(res, { out, rise: hi - lo });
 }
 // Roads cut and filled to a bench that follows the smoothed centre-line profile.
 function benches(T, roads, { shoulder = 3 } = {}) {

@@ -41,7 +41,7 @@ This is `assets/lib/sources.js` as a table; the list in plain words is [sources.
 | Meta / WRI Global Canopy Height v2 (open copy on Source Cooperative) | Site Model | CC BY 4.0 | https://data.source.coop |
 | JRC Global Surface Water | Site Model | © EC JRC / Google, free use with credit | https://storage.googleapis.com |
 | EFFIS burnt areas (Copernicus Emergency Management Service) | Site Model | CC BY 4.0 | https://maps.effis.emergency.copernicus.eu |
-| OpenAerialMap catalogue | Site Model | per image | https://api.openaerialmap.org |
+| OpenAerialMap catalogue | Site Model | per image | https://api.imagery.hotosm.org |
 | Open-Meteo ERA5 archive | Climate and hazards, Site Model, Site Board | CC BY 4.0 | https://archive-api.open-meteo.com |
 | Open-Meteo climate projections | Climate and hazards | CC BY 4.0 | https://climate-api.open-meteo.com |
 | Open-Meteo air quality (CAMS) | Climate and hazards | Copernicus, free with credit | https://air-quality-api.open-meteo.com |
@@ -68,4 +68,4 @@ Not asked for over the network, so not in the registry:
 - **Photographs of the suggested places** in the Site Model, from Wikimedia Commons, kept in `tools/terrain-model/places/`; author and licence of each stand in `tools/terrain-model/app/places.js`.
 - **Sun positions**, calculated with the equations of NOAA.
 
-OpenAerialMap allows only its own website to read its catalogue in a browser (checked on 27.12.2026), so the Site Model usually shows a satellite picture instead.
+The old catalogue of OpenAerialMap (api.openaerialmap.org) answers only its own website, so the Site Model reads the STAC catalogue that the Humanitarian OpenStreetMap Team keeps of the same images (checked on 29.12.2026: no key, open to every website, and so are the image files). Images whose licence is missing or forbids commercial use are left out.

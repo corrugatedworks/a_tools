@@ -206,7 +206,7 @@ async function inTurn(fn) {
 }
 // wbgetentities in chunks of 50 ids; { got: { Q…: entity }, lost: true when a chunk did not answer }. An item is asked for
 // once, also when the map data and the box search both name it; only the claims used here are kept.
-const wbKept = new Map(), CLAIMS = ['P31', 'P625', 'P1435', 'P2048', 'P1101'];
+const wbKept = new Map(), CLAIMS = ['P31', 'P625', 'P1435', 'P2048', 'P1101', 'P17'];
 const slim = e => (e && e.claims ? { ...e, claims: Object.fromEntries(CLAIMS.filter(p => e.claims[p]).map(p => [p, e.claims[p]])) } : e);
 async function wbGet(ids, props, langs) {
   const key = id => props + langs + id, fresh = ids.filter(id => !wbKept.has(key(id)));
@@ -225,7 +225,7 @@ async function wbGet(ids, props, langs) {
 }
 const claimVals = (e, p) => ((e.claims || {})[p] || []).filter(c => c.rank !== 'deprecated' && c.mainsnak && c.mainsnak.datavalue).map(c => c.mainsnak.datavalue.value);
 async function fromEntities(ids, o, R, at = {}) {
-  const { got: ents, lost } = await wbGet(ids, 'claims|labels', 'tr|en'), M = ATUtm.mpd(o.lat), inst = new Set();
+  const { got: ents, lost } = await wbGet(ids, 'claims|labels', 'tr|en|mul'), M = ATUtm.mpd(o.lat), inst = new Set();
   Object.values(ents).forEach(e => claimVals(e, 'P31').forEach(v => v && v.id && inst.add(v.id)));
   // Without the names of the kinds, a castle or a mosque that is not listed cannot be told from a shop: the list is then not whole.
   let labs = {}, noKinds = false; if (inst.size) { try { const r = await wbGet([...inst], 'labels', 'en'); labs = r.got; noKinds = r.lost; } catch (e) { noKinds = true; } }
@@ -234,7 +234,7 @@ async function fromEntities(ids, o, R, at = {}) {
     if (!e || !e.id || e.missing !== undefined) return;
     const c = claimVals(e, 'P625')[0], pt = c && c.latitude != null ? { lat: +c.latitude, lng: +c.longitude } : at[e.id]; if (!pt) return;
     const x = (pt.lng - o.lng) * M[0], y = (pt.lat - o.lat) * M[1]; if (Math.abs(x) > R || Math.abs(y) > R) return;
-    const lab = e.labels || {}, name = (lab.tr || lab.en || {}).value; if (!name) return;
+    const lab = e.labels || {}, name = ((claimVals(e, 'P17').some(v => v && v.id === 'Q43') && lab.tr) || lab.en || lab.mul || {}).value || ''; if (!name && !lab.tr) return;   // The site is in English; in Türkiye (Q43) a place has its Turkish name. One with only a Turkish name elsewhere gives its kind and height, and the map gives the name.
     const kinds = claimVals(e, 'P31').map(v => v && v.id && labs[v.id] && labs[v.id].labels && labs[v.id].labels.en && labs[v.id].labels.en.value).filter(Boolean).join('|'), listed = claimVals(e, 'P1435').length > 0;
     if (!listed && !KINDS.test(kinds)) return;
     const hs = claimVals(e, 'P2048').filter(v => v && /Q11573$/.test(v.unit || '') && +v.amount > 0 && +v.amount < 300).map(v => +v.amount);
@@ -248,7 +248,7 @@ const boxKey = (o, R) => [o.lng.toFixed(3), o.lat.toFixed(3), Math.round(R)].joi
 const store = () => { try { return window.localStorage || null; } catch (e) { return null; } };
 async function heritageBox(o, R) {
   const dLat = R / ATUtm.mpd(o.lat)[1], dLng = R / ATUtm.mpd(o.lat)[0], B = { w: o.lng - dLng, s: o.lat - dLat, e: o.lng + dLng, n: o.lat + dLat };
-  const ck = boxKey(o, R), lk = 'atools.wd.' + ck, ls = store();
+  const ck = boxKey(o, R), lk = 'atools.wd2.' + ck, ls = store();
   if (wdCache.has(ck)) return wdCache.get(ck);
   try { const c = ls && JSON.parse(ls.getItem(lk) || 'null'); if (c && Date.now() - c.t < WD_TTL && Array.isArray(c.v)) return c.v; } catch (e) {}
   // The box query asks only for the items and their points: any join in it (heritage status, height, kinds) makes the
