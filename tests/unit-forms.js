@@ -23,6 +23,13 @@ const roles = l => l.map(p => p.role).join(), closed = l => l.every(p => F.close
   ok(!FO.church([[-40, -8], [40, -8], [40, 40], [26, 40], [26, 8], [-26, 8], [-26, 40], [-40, 40]]), 'church: a monastery around a court gets no nave');
 }
 
+// For the laser the overlapping pieces stand side by side, without holes.
+{
+  const cross = [[-35, -12], [5, -12], [5, -19], [16, -19], [16, -12], [24, -12], [24, -6], ...round(24, 0, 6, -Math.PI / 2, Math.PI / 2).slice(1, -1), [24, 6], [24, 12], [16, 12], [16, 19], [5, 19], [5, 12], [-35, 12]];
+  const res = [{}, { tower: 'b' }, { tower: 'c' }, { dome: 9 }].map(o => { const c = FO.church(cross, o), l = FO.apart(cross, c.parts, 0.8), A = l.reduce((s, q) => s + area(q.ring), 0); let over = 0; l.forEach((p, i) => l.slice(i + 1).forEach(q => { const C = ctx.ClipperLib, x = new C.Clipper(), out = new C.Paths(), P = r => r.map(v => ({ X: Math.round(v[0] * 1000), Y: Math.round(v[1] * 1000) })); x.AddPath(P(p.ring), 0, true); x.AddPath(P(q.ring), 1, true); x.Execute(0, out, 1, 1); over += out.reduce((s, r) => s + Math.abs(C.Clipper.Area(r)) / 1e6, 0); })); return { n: l.length, share: A / area(cross), over, top: Math.max(...l.map(q => q.h)), low: Math.min(...l.map(q => q.h)) }; });
+  ok(res.every(r => r.n > 1 && r.n < 12 && near(r.share, 1, 0.03) && r.over < 0.5 && r.low > 5 && r.top > r.low + 2), `laser: the nave, the aisles, towers and a dome stand side by side and fill the outline (${res.map(r => r.n).join(', ')} blocks)`);
+}
+
 // Which building gets which form; heights.
 {
   const m = (r, t, x) => FO.kindOf(mass(r, t, x)), R = box(-20, -8, 20, 8), big = box(-25, -20, 25, 20);

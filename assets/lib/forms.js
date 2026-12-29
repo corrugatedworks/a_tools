@@ -229,6 +229,27 @@ function monument(kind, c, h) {
   return { outer: [[c[0] - w, c[1] - d], [c[0] + w, c[1] - d], [c[0] + w, c[1] + d], [c[0] - w, c[1] + d]], tris: T };
 }
 
+// The pieces of a form overlap (a nave stands in its aisles); cut from sheets they have to stand side by side. → [{ ring, h }]:
+// towers and domes, then the high part (nave, apse, transept), then the rest of the outline; a flat top keeps the volume.
+// raw: the outline; pcs: [{ outer, role, h }]; min: parts narrower than this are left out.
+function apart(raw, pcs, min) {
+  const C = CL(), T = C.PolyType, E = C.PolyFillType.pftNonZero, HIGH = /^(nave|apse|transept|roof)$/, out = []; let left = [path(ccw(raw))];
+  const run = (type, a, b) => { const c = new C.Clipper(), s = new C.Paths(); c.AddPaths(a, T.ptSubject, true); c.AddPaths(b, T.ptClip, true); c.Execute(type, s, E, E); return s; };
+  const grow = (r, d) => { const o = new C.ClipperOffset(2), q = new C.Paths(); o.AddPaths(r, C.JoinType.jtMiter, C.EndType.etClosedPolygon); o.Execute(q, d * K); return q; };
+  const lone = pcs.filter(p => p.role === 'tower' || p.role === 'dome').sort((a, b) => b.h - a.h).map(p => [p]), high = pcs.filter(p => HIGH.test(p.role || '')), low = pcs.filter(p => !lone.some(l => l[0] === p) && !high.includes(p));
+  // A part around another one is cut in two through it, since a block has no hole.
+  const solid = (paths, h, n = 0) => {
+    const hole = paths.find(q => !C.Clipper.Orientation(q)); if (!hole || n > 6) { paths.filter(q => C.Clipper.Orientation(q)).forEach(q => { const r = tidy(back(q)); if (r.length > 2 && signed(r) > 1) out.push({ ring: r, h }); }); return; }
+    const x = back(paths.flat()), B = F().obb(ccw(back(paths.find(q => C.Clipper.Orientation(q))))), m = mid(back(hole)), far = 2 * Math.max(...x.map(p => Math.hypot(p[0] - m[0], p[1] - m[1]))), at = (a, b) => [m[0] + B.v[0] * a + B.u[0] * b, m[1] + B.v[1] * a + B.u[1] * b];
+    [-1, 1].forEach(k => solid(run(C.ClipType.ctIntersection, paths, [path(ccw([at(-far, 0), at(far, 0), at(far, k * far), at(-far, k * far)]))]), h, n + 1));
+  };
+  [...lone, high, low].filter(l => l.length).forEach((l, i, all) => {
+    const own = l.map(p => path(ccw(p.outer))), last = i === all.length - 1, a = l.reduce((s, p) => s + size(p.outer), 0), h = l.reduce((s, p) => s + p.h * size(p.outer), 0) / a;
+    const here = last ? left : run(C.ClipType.ctIntersection, left, own); if (!last) left = run(C.ClipType.ctDifference, left, own); solid(grow(grow(here, -min / 2), min / 2), h);
+  });
+  return out;
+}
+
 // ---------- Which building gets which ----------
 // What is chosen by hand, as short text (the link and the project keep it): x: as the map has it; h: the hipped roof where it
 // is not drawn by itself; a, b, c: a church tower
@@ -288,5 +309,5 @@ function offers(b) {
   return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church', dome: k !== 'stage' && k !== 'yard' && size(raw.outer) >= 60 };
 }
 
-window.ATForms = { CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, monumentKind, monument, TALL, kindOf, build, apply, offers, pitched, drawn };
+window.ATForms = { CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, apart, monumentKind, monument, TALL, kindOf, build, apply, offers, pitched, drawn };
 })();

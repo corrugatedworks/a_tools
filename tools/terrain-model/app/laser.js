@@ -9,6 +9,7 @@ import { pickLayer, select } from './inspect.js';
 import { beside as outside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { base, clipLine, offsetLine, wallShell } from './export.js';
+import { ofForm } from './forms.js';
 import { dropPrintPreview, modelShow } from './print3d.js';
 import { scaleOptions } from './drawing.js';
 import { barUi, laserOn } from './layout.js';
@@ -451,7 +452,8 @@ function rawBlocks(p) {
   const slim = (b, ring) => { let v = cache.of.get(b); if (v === undefined || v.n !== b.outer) cache.of.set(b, v = { n: b.outer, slim: ATLaser.slim(ring, GAP_MM / p.mm) }); return v.slim; };
   // Walls that are printed keep their pieces; the laser gets them simplified (wallBlocks), and minarets and monuments as they stand.
   const solids = M.buildings.filter(b => !b.bridge && !b.merlon && (!b.wall || b.spire || toPrint(b))).concat(all ? [] : wallBlocks(p).filter(b => !toPrint(b)));
-  let list = solids.map(b => { const ring = simplify(b.outer, 0.3), c = ATTerrain.interiorPoint(ring) || ring[0], kind = landmarkKind(b), print = toPrint(b); return { b, ring, c, kind, print, z0: b.z0, h: kind && !print ? plainHeight(b) : b.z1 - b.z0, areaMm: Math.abs(ATTerrain.signedArea(ring)) * p.mm * p.mm, high: parseFloat((b.tags || {}).min_height) > 0 }; })
+  const cut = all ? solids : besides(solids, p, toPrint);
+  let list = cut.map(b => { const ring = simplify(b.outer, 0.3), c = ATTerrain.interiorPoint(ring) || ring[0], kind = landmarkKind(b), print = toPrint(b); return { b, ring, c, kind, print, z0: b.z0, h: kind && !print ? plainHeight(b) : b.z1 - b.z0, areaMm: Math.abs(ATTerrain.signedArea(ring)) * p.mm * p.mm, high: parseFloat((b.tags || {}).min_height) > 0 }; })
     .filter(x => x.areaMm > 1.5 || (x.b.wall && x.print));
   LEFT = {}; list.forEach(x => { x.thin = !x.print && slim(x.b, x.ring); });
   THIN.forEach(([id, wall]) => { if (!$(id).checked || p.make === 'off') return; const out = x => x.thin && !!x.b.wall === wall; LEFT[id] = groupsIn(list.filter(out)); list = list.filter(x => !out(x)); });
@@ -459,13 +461,25 @@ function rawBlocks(p) {
   list.sort((a, b) => Math.floor((half - a.c[1]) / row) - Math.floor((half - b.c[1]) / row) || a.c[0] - b.c[0]);
   // The pieces of one building share its number, with a letter each (12a for the main body, then 12b, 12c). A castle
   // wall is printed in one piece, so it has one number, written on its largest part (mute: the others).
-  const nos = new Map(); let next = 0;
+  const nos = new Map(), first = x => (x.b.grp && (x.b.grp.main === x.b || (x.b.lead)) ? 1 : 0); let next = 0;
   list.forEach(x => { const g = x.b.grp || x, k = nos.get(g); if (k) k.push(x); else nos.set(g, [x]); });
-  nos.forEach(xs => { next++; xs.sort((a, b) => (b.b.grp && b.b.grp.main === b.b) - (a.b.grp && a.b.grp.main === a.b)); const whole = xs[0].b.wall && xs[0].print; xs.forEach((x, j) => { x.mute = whole && j > 0; x.no = xs.length > 1 && !whole ? next + (j < 26 ? '' : String.fromCharCode(96 + Math.floor(j / 26))) + String.fromCharCode(97 + j % 26) : next; }); });
+  nos.forEach(xs => { next++; xs.sort((a, b) => first(b) - first(a)); const whole = xs[0].b.wall && xs[0].print; xs.forEach((x, j) => { x.mute = whole && j > 0; x.no = xs.length > 1 && !whole ? next + (j < 26 ? '' : String.fromCharCode(96 + Math.floor(j / 26))) + String.fromCharCode(97 + j % 26) : next; }); });
   list.forEach(x => {
     x.hMm = x.h * p.mm; x.name = (x.b.tags && x.b.tags.name) || '';
   });
   return list;
+}
+// The pieces of an estimated form, such as the nave and the aisles of a church, side by side for the cutter. Kept on the
+// model, as the plates know a block by its object.
+function besides(list, p, toPrint) {
+  const c = M.formCuts || (M.formCuts = new WeakMap()), seen = new Set();
+  return list.flatMap(b => {
+    if (!ofForm(b) || toPrint(b)) return [b]; if (seen.has(b.form)) return []; seen.add(b.form);
+    const pcs = list.filter(q => q.form === b.form), key = [p.mm, ...pcs.map(q => q.z1)].join(); let v = c.get(b.form); if (v && v.key === key) return v.list;
+    const parts = ATForms.apart(b.form.raw.outer, pcs.map(q => ({ outer: q.outer, role: q.role, h: plainHeight(q) })), 0.8 / p.mm), main = b.grp && b.grp.main;
+    const l = parts.map(q => ({ ...b, outer: q.ring, holes: [], z1: b.z0 + q.h, height: q.h, lod2: null, form: null, split: null, grp: b.grp })); if (main && main.form === b.form && l.length) l.reduce((a, q) => (ATTerrain.signedArea(q.outer) > ATTerrain.signedArea(a.outer) ? q : a)).lead = true;
+    c.set(b.form, { key, list: l }); return l;
+  });
 }
 // Buildings, not pieces: the parts of one building count once.
 const groupsIn = l => new Set(l.map(x => x.b.grp || x.b)).size;

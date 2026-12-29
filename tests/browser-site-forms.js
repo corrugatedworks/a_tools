@@ -29,6 +29,10 @@ module.exports = async browser => {
   ok(out.g.length === 1 && out.g[0] >= 19 && out.pts === 5 && out.mesh === 1, `Site Model shapes: in the GeoJSON the church is one outline of ${out.g.join()} m, in the 3D files one object`);
   ok(out.report && /1 church with/.test(out.report[0]) && /1 inn or school/.test(out.report[0]) && !/large historic building/.test(out.report[0]), `Site Model shapes: the report counts them: ${out.report && out.report[0]}`);
 
+  // The laser: the parts side by side, one number with letters.
+  const cut = await p.evaluate(() => { const l = TM.laserBlocks().filter(x => (x.b.tags || {}).name === 'Saint George'), a = r => Math.abs(ATTerrain.signedArea(r)); return { no: l.map(x => String(x.no)), sum: l.reduce((s, x) => s + a(x.ring), 0), h: l.map(x => +x.h.toFixed(1)), same: TM.laserBlocks().filter(x => (x.b.tags || {}).name === 'Saint George').every((x, i) => x.b === l[i].b) }; });
+  ok(cut.no.length > 2 && new Set(cut.no.map(n => parseInt(n, 10))).size === 1 && Math.abs(cut.sum - 720) < 25 && cut.same, `Site Model shapes: for the laser the church is ${cut.no.join(', ')}, side by side on ${cut.sum.toFixed(0)} m² (${cut.h.join(', ')} m)`);
+
   // Plain again, Undo; the caravanserai without its courtyard; a dome on the palace; the 3D print closes.
   await p.selectOption('#bfShape', 'x'); const x = await see(); await p.keyboard.press('Escape'); await p.evaluate(() => TM.undo()); const u = await see(); ok(x.church.roles === ',dome' && !/nave and the roof/.test(x.card) && u.church.roles === h.church.roles, 'Site Model shapes: the plain block of the map by choice (the dome stays on it), and Undo brings the church back');
   await click([20, 15]); await p.selectOption('#bfShape', 'x'); const y = await see(); await p.keyboard.press('Escape'); await click([-35, 57]); const flat = await see(); await p.selectOption('#bfShape', 'h'); const hip = await see(); await p.selectOption('#bfDome', 'f'); const d = await see(); await p.keyboard.press('Escape');

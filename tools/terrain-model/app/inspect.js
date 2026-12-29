@@ -207,8 +207,8 @@ export function selOutline() {
   ln.renderOrder = 11; selLayer.add(ln);
 }
 function roofPoint(b) {   // the middle of the roof, in the view's units (heights exaggerated under the roof only)
-  const c = ATTerrain.interiorPoint(b.outer) || b.outer[0];
-  return new THREE.Vector3(c[0], c[1], Math.max(...(ofForm(b) ? b.grp.pieces.filter(p => p.form === b.form) : [b]).map(p => levelsOf(p, VX()).top)));
+  if (ofForm(b)) b = b.grp.pieces.filter(p => p.form === b.form).reduce((a, p) => (p.z1 > a.z1 ? p : a));
+  const c = ATTerrain.interiorPoint(b.outer) || b.outer[0]; return new THREE.Vector3(c[0], c[1], levelsOf(b, VX()).top);
 }
 // The arrow stands on the selected roof (not in plan, where up and down cannot be seen).
 export function placeArrow() {
