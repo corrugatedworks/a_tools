@@ -7,6 +7,23 @@ const { lat0, lng0 } = F, [kx0, ky0] = require('./fixtures/utm.js').mpd(lat0), m
 const LL = ([x, y]) => ({ lat: lat0 + y * mLat, lon: lng0 + x * mLng });
 const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(LL);
 let fails = 0; const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
+// Chromium hands what a page writes to localStorage on a moment later: a page that opens in the same instant can start with
+// the old values (about 1 in 1400 times, more often on a busy computer). So every goto and reload waits when a page of the
+// same visitor is open already. All checks get their browser from here.
+const launch = chromium.launch.bind(chromium);
+chromium.launch = async o => {
+  const b = await launch(o), context = b.newContext.bind(b);
+  b.newContext = async c => {
+    const ctx = await context(c), tab = ctx.newPage.bind(ctx);
+    ctx.newPage = async () => {
+      const p = await tab();
+      for (const k of ['goto', 'reload']) { const go = p[k].bind(p); p[k] = async (...a) => { if (ctx.pages().some(q => q.url() !== 'about:blank')) await new Promise(r => setTimeout(r, 500)); return go(...a); }; }
+      return p;
+    };
+    return ctx;
+  };
+  return b;
+};
 const json = (r, o) => r.fulfill({ body: JSON.stringify(o), contentType: 'application/json' });
 
 // Climate projection 1991–2050 warming 0.04 °C a year, and three months of air quality (PM2.5 over the WHO guideline).
