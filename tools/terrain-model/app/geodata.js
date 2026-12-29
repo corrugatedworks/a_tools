@@ -3,7 +3,7 @@ import './print3d.js';   // first, so that the parts run in the order of ../app.
 import { $, M, modelText, MS } from './site.js';
 import { cells, contours, CUT, cutPolys, nodes } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
-import { demCredit, GRID_KINDS, gridMap, imgCredit, lcRamp, MAPS, paint, slrClasses, slrLevels } from './paint.js';
+import { demCredit, GRID_KINDS, gridMap, groundPicture, imgCredit, lcRamp, MAPS, paint, slrClasses, slrLevels } from './paint.js';
 import { ha } from './report.js';
 import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
@@ -73,7 +73,9 @@ function geoFeatures() {
   M.lay.waterways.forEach(w => clipLine(w.pts, half).forEach(pts => F.push({ type: 'Feature', properties: { layer: 'waterway', waterway: w.kind, name: w.name, width: w.width }, geometry: { type: 'LineString', coordinates: pts.map(ll) } })));
   [...M.lay.water, ...M.lay.sea].forEach(pg => F.push({ type: 'Feature', properties: { layer: 'water', name: pg.name || '' }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
   M.lay.cover.forEach(pg => F.push({ type: 'Feature', properties: { layer: 'landcover', class: pg.cls }, geometry: { type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) } }));
-  oneEach(M.buildings).forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.spire ? 'tower' : b.wall ? 'wall' : 'building', height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.mine ? 'yours' : b.known ? (isOwn(b) ? 'your file' : 'osm') : b.est || 'default', ...(isOwn(b) ? { outline_source: 'your file' } : {}), ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
+  // The parts of one building have their own height, so each is an outline of its own; bld_no says which building it is part of.
+  const no = new Map(), nr = b => { const k = b.grp || b; if (!no.has(k)) no.set(k, no.size + 1); return no.get(k); };
+  oneEach(M.buildings).forEach(b => F.push({ type: 'Feature', properties: { layer: b.bridge ? 'bridge' : b.spire ? 'tower' : b.wall ? 'wall' : 'building', ...(b.bridge || b.wall ? {} : { bld_no: nr(b) }), height: +(b.z1 - b.z0).toFixed(1), base: +b.z0.toFixed(2), height_source: b.mine ? 'yours' : b.known ? (isOwn(b) ? 'your file' : 'osm') : b.est || 'default', ...(isOwn(b) ? { outline_source: 'your file' } : {}), ...(b.bridge || b.wall ? {} : { edited: !!b.edited }), ...(b.use ? { use: b.use, height_band: b.band } : {}), ...(b.bag ? { bag_id: b.bag.id, roof_type: b.bag.roof, roof_shape: !!b.lod2 } : {}), ...(b.roof ? { roof: b.roof.shape, roof_height: +b.roof.h.toFixed(1), roof_guessed: b.roof.guessed } : {}), name: (b.tags && b.tags.name) || b.landmark || '' }, geometry: { type: 'Polygon', coordinates: [b.outer, ...b.holes].map(ring) } }));
   M.trees.forEach(t => F.push({ type: 'Feature', properties: { layer: 'tree', kind: t.kind, height: +t.h.toFixed(1), crown: +(2 * t.r).toFixed(1), source: t.src, height_measured: !!t.measured }, geometry: { type: 'Point', coordinates: ll([t.x, t.y]) } }));
   M.A.streams.forEach(s => F.push({ type: 'Feature', properties: { layer: 'flowline', catchment_ha: +(s.area / 1e4).toFixed(1) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } }));
   const AP = analysisPolys(), poly = pg => ({ type: 'Polygon', coordinates: [pg.outer, ...pg.holes].map(ring) });
@@ -93,6 +95,8 @@ export async function shapeZip() {
   files.push({ name: 'README.txt', data: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${modelText()}.\r\nOne shapefile per layer, WGS 84 (EPSG:4326), attributes in UTF-8.\r\nflood_zone: ground at most hand_max_m above the nearest stream, lake or sea (screening, not an official flood map).\r\nsea_level_rise: IPCC AR6 global mean sea level rise against 1995-2014, land connected to the sea.\r\nData: ${g.attribution}.\r\n` });
   return ATGis.zip(files);
 }
+// The plan by what it shows: the map, the picture under it, both or neither.
+const planName = () => { const pic = groundPicture(), on = [$('mapOn').value ? $('mapOn').selectedOptions[0].text : '', pic && pic.kind ? pic.name : ''].filter(Boolean); return 'Plan' + (on.length ? ` (${on.join(', ')})` : ''); };
 // Google Earth: buildings extruded to their heights, roads, water, flow lines, the flood and catchment outlines and
 // the plan as a ground overlay.
 export async function kmz() {
@@ -113,7 +117,7 @@ export async function kmz() {
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(base())}</name><open>1</open>
 <description>a_tools Site Model. ${esc(credit)}.</description>
 ${style('site', ['ff3d55c8', 2])}${style('bld', ['ff6b6b6b', 1], 'ffece8e0')}${style('road', ['ffffffff', 2])}${style('path', ['ffcfd8dc', 1])}${style('water', ['ffc2885a', 1], '99d6b07a')}${style('stream', ['ffc2885a', 2])}${style('flow', ['ffe0b070', 2])}${style('flood', ['ffa06a2f', 1], '66a06a2f')}${style('basin', ['ff5a7a4a', 2])}${style('slr', ['ff90662f', 1], '5590662f')}${lcRamp().map((c, i) => style('lc' + (i + 1), ['ff' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3), 1], '99' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3))).join('')}
-<GroundOverlay><name>Plan (${esc($('mapOn').selectedOptions[0].text)})</name><Icon><href>files/plan.png</href></Icon><LatLonBox><north>${nw.lat.toFixed(7)}</north><south>${se.lat.toFixed(7)}</south><east>${se.lng.toFixed(7)}</east><west>${nw.lng.toFixed(7)}</west></LatLonBox></GroundOverlay>
+<GroundOverlay><name>${esc(planName())}</name><Icon><href>files/plan.png</href></Icon><LatLonBox><north>${nw.lat.toFixed(7)}</north><south>${se.lat.toFixed(7)}</south><east>${se.lng.toFixed(7)}</east><west>${nw.lng.toFixed(7)}</west></LatLonBox></GroundOverlay>
 ${pm('site', `<LineString><tessellate>1</tessellate><coordinates>${co(CUT || [[-h, -h], [h, -h], [h, h], [-h, h]])}</coordinates></LineString>`, M.area ? 'Site area, ' + modelText() : `Site square ${MS()} m`)}
 ${folder('Buildings', oneEach(M.buildings).map(b => pm('bld', poly(b, b.z1 - b.z0, true), `${(b.tags && b.tags.name) || 'Building'} · ${Math.round(b.z1 - b.z0)} m`)).join(''))}
 ${folder('Roads', M.lay.roads.filter(r => !r.tunnel).flatMap(r => clipLine(r.pts, half).map(pts => pm(r.car ? 'road' : 'path', line(pts), r.name || r.kind))).join(''))}

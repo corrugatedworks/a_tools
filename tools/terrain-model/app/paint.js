@@ -1,7 +1,7 @@
 // Site Model: the looks and map colours, 3DBAG buildings, and the plan painted on the ground. The list of parts is in ../app.js.
 import './build.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, rad, segVal, MS } from './site.js';
-import { contours, nodes } from './area.js';
+import { contours, inCut, nodes } from './area.js';
 import { contourInterval, tick } from './build.js';
 import { repaint, report } from './report.js';
 import { clipSquare } from './shape.js';
@@ -205,7 +205,7 @@ export function paint(px, { trees = false, buildings = true, view = false } = {}
   };
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const sat = style === 'sat' ? satImage() : photo;
-  if (sat) { const s = sat; grid((i, j) => { const q = 4 * (j * s.n + i); return [s.rgb[q], s.rgb[q + 1], s.rgb[q + 2], s.rgb[q + 3]]; }, s.n, true); }
+  if (sat) [restOf(sat), sat].filter(Boolean).forEach(s => grid((i, j) => { const q = 4 * (j * s.n + i); return [s.rgb[q], s.rgb[q + 1], s.rgb[q + 2], s.rgb[q + 3]]; }, s.n, true));
   else if (st.cover && style !== 'wood') {
     ATLand.paintOrder(L.cover).forEach(p => poly(p, st.cover[p.cls]));
   }
@@ -271,7 +271,7 @@ function grain(g, W) {
 // model under its name: { loading, done } while it is on its way, then the picture, or { error }.
 //   cloudless: the newest quarterly mosaic, or the EOX mosaic of 2016 when it cannot be read or leaves a part of the square empty.
 const PICS = {
-  oam: { key: 'oam', name: 'An aerial picture', loading: 'Looking for an open drone or aerial image on OpenAerialMap…', read: m => ATOpen.aerial(m.site, m.half, { px: 2 * m.half <= 1000 ? 2048 : 1536 }), says: r => `Aerial image: ${r.credit}.` },
+  oam: { key: 'oam', name: 'An aerial picture', loading: 'Looking for an open drone or aerial image on OpenAerialMap…', read: m => ATOpen.aerial(m.site, m.half, { px: 2 * m.half <= 1000 ? 2048 : 1536 }), says: r => `Aerial image: ${r.credit}.${coversText(r) ? ` It covers ${coversText(r)}` : ''}` },
   satlas: { key: 'satlas', name: 'The satellite picture of 2.5 m', loading: 'Loading the Satlas 2.5 m image…', read: m => ATSentinel.satlas(m.site, m.half, { n: Math.min(2048, Math.max(512, Math.round(m.half))) }), says: () => 'This is the Satlas picture of 2023, sharpened by AI to about 2.5 m. Details that you see may not be real, so check them on site.' },
   mosaic: { key: 'cloudless', name: 'The satellite picture without clouds', loading: 'Loading the satellite picture without clouds…', read: readCloudless, says: r => r.old ? 'The newest satellite picture without clouds is not available here, so you see the one of 2016.' : `This satellite picture is joined from the clear days of ${r.months}.` },
 };
@@ -282,9 +282,20 @@ async function readCloudless(m) {
   if (!pic) throw err;
   return pic;
 }
+// The share of the area that a picture covers, from its own pixels. Where it leaves a part empty, the picture of 10 m shows.
+function shareOf(r) {
+  let all = 0, got = 0; const N = 200;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -r.half + (i + 0.5) * 2 * r.half / N, y = r.half - (j + 0.5) * 2 * r.half / N; if (!inCut(x, y)) continue;
+    all++; if (r.rgb[4 * (Math.floor((j + 0.5) * r.n / N) * r.n + Math.floor((i + 0.5) * r.n / N)) + 3]) got++;
+  }
+  return all ? got / all : 1;
+}
+const inPart = s => s !== M.s2 && s.share < 0.995, restOf = s => (inPart(s) && M.s2 && M.s2.rgb ? M.s2 : null), shareText = s => `${Math.min(99, Math.max(1, Math.round(100 * s.share)))} % of the area`;
+export const coversText = s => (!inPart(s) ? '' : `${shareText(s)}. ${restOf(s) ? `The rest is the satellite picture of 10 m${dayOf(M.s2.date || '') ? ` of ${dayOf(M.s2.date)}` : ''}.` : 'There is no picture of the rest.'}`);
 function loadPic(p) {
   const m = M, say = t => { if (M === m) $('status').textContent = t; }; say(p.loading);
-  const done = p.read(m).then(r => { m[p.key] = r; say(p.says(r)); }, e => {
+  const done = p.read(m).then(r => { if (M === m) r.share = shareOf(r); m[p.key] = r; if (M === m) say(p.says(r)); }, e => {
     const instead = m.s2 && m.s2.rgb ? 'You see the satellite picture of 10 m instead.' : 'There is no other satellite picture here.', why = (e && e.why) || 'The picture could not be loaded.';
     m[p.key] = { error: why }; say(`${why} ${instead}`); if (M === m) msg(`${p.name} could not be loaded.`, `${e && e.why ? e.why + ' ' : ''}${instead}`, { warn: 1, id: 'nopic' });
   }).then(() => { if (M === m) { repaint(); report(); glDraw(); } });
@@ -305,7 +316,7 @@ export function groundPicture() {
   const src = M ? wanted() : ''; if (!src) return null;
   const s = satImage(src), p = PICS[src], own = p && M[p.key], state = !own || own.rgb ? '' : own.loading ? 'loading' : 'failed';
   const [kind, name] = !s ? ['', state === 'loading' ? 'Satellite picture is loading' : 'No satellite picture'] : s === M.satlas ? ['satlas', 'Satellite 2.5 m'] : s === M.oam ? ['oam', 'Aerial picture'] : s === M.cloudless ? (s.old ? ['eox', 'Satellite 2016'] : ['mosaic', `Satellite, ${s.months}`]) : ['s2', 'Satellite 10 m'];
-  return { kind, name, state, facts: s ? factsOf(kind, s) : [] };
+  return { kind, name: s && inPart(s) ? `${name}, ${shareText(s)}` : name, state, facts: s ? factsOf(kind, s) : [] };
 }
 // What is known of a picture, as [label, text].
 const metres = v => (v < 1 ? `${Math.max(1, Math.round(v * 100))} cm` : `${+v.toFixed(1)} m`), dayOf = d => (/^\d{4}-\d\d-\d\d/.test(d) ? new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
@@ -315,7 +326,7 @@ function factsOf(kind, s) {
     : kind === 'oam' ? [[PLATFORM[s.platform], s.provider].filter(Boolean).join(', ') || 'OpenAerialMap', dayOf(s.date), metres(s.gsd) + (s.step > 1.5 * s.gsd ? `, shown here at ${metres(s.step)}` : '')]
     : kind === 'eox' ? ['Sentinel-2 satellites, many days joined', `${s.year}`, '10 m']
     : kind === 'mosaic' ? ['Sentinel-2 satellites, clear days joined', s.months, '10 m'] : [`Sentinel-${(/^S(2[A-D])/.exec(s.id) || [0, '2'])[1]} satellite, one day`, dayOf(s.date || ''), '10 m'];
-  return [['Source', source], ['Date', date], ['Resolution', res], ['Credit', creditOf(s)]];
+  return [['Source', source], ['Covers', coversText(s)], ['Date', date], ['Resolution', res], ['Credit', creditOf(s)]];
 }
 // For the files that hold the ground: { done, stop }, done once the wanted picture has come or failed. A server that
 // says nothing for a minute counts as failed for this file: it gets the picture on the screen, under its own name.
@@ -337,5 +348,9 @@ export function imgCredit() {
   return s ? creditOf(s) : '';
 }
 function creditOf(s) {
+  const rest = restOf(s); if (rest) return `${creditAlone(s)}, and for the rest ${creditAlone(rest)}`;
+  return creditAlone(s);
+}
+function creditAlone(s) {
   return s === M.satlas ? ATSentinel.satlasCredit : s === M.cloudless ? cloudlessCredit(s) : s === M.oam ? M.oam.credit : ATSentinel.credit + (M.s2.date ? ', ' + M.s2.date : '');
 }

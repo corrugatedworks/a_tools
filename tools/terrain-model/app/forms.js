@@ -33,6 +33,13 @@ export const heightOf = b => (ofForm(b) ? b.form.now || b.form.h : b.height || b
 export function oneEach(bs) {
   const seen = new Set(); return bs.flatMap(b => { if (!ofForm(b)) return [b]; if (seen.has(b.form)) return []; seen.add(b.form); const h = heightOf(b); return [{ ...b, outer: b.form.raw.outer, holes: b.form.raw.holes, height: h, z1: b.zm + h, lod2: null }]; });
 }
+// The buildings of the map, the only way to count them: the parts of one building (a mosque with its minarets) are one, and
+// stand here as their main body. Walls, bridges and your own drawn building are no buildings of the map.
+export function buildingsOf(bs) {
+  const by = new Map(), area = b => Math.abs(ATTerrain.signedArea(b.outer));
+  oneEach(bs.filter(b => !b.wall && !b.bridge && !b.mine)).forEach(b => { const k = b.grp || b, was = by.get(k); if (!was || (!b.spire && (was.spire || area(b) > area(was)))) by.set(k, b); });
+  return [...by.values()];
+}
 // The stage building that was taken off at a point of the ground: { gid }, or null.
 export const stageAt = (x, y) => (M && M.first ? M.first.buildings : []).find(b => b.form && b.form.kind === 'stage' && FORM.of.has(b.gid) && ATTerrain.inside([x, y], b.outer)) || null;
 

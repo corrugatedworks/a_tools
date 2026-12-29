@@ -6,12 +6,12 @@ import { decode, encode, extentOf, inCut, m2, sized, tooBig } from './area.js';
 import { build, setPin } from './build.js';
 import { ensureExtra } from './change.js';
 import { camera, controls, disposeGroup, drawRose, stopMove, touched, requestRender, scene, setDay, updateSun, useSun, VX } from './view.js';
-import { ED, fmtH } from './inspect.js';
+import { ED, fmtH, sameSite } from './inspect.js';
 import { ha, repaint, report } from './report.js';
 import { base, saveBlob } from './export.js';
 import { laserInfo } from './laser.js';
 import { scaleOptions } from './drawing.js';
-import { buildSum, filesStep, foldSums, glDraw, sizeText } from './layout.js';
+import { buildSum, filesStep, foldSums, glDraw, placeWaits, sizeText } from './layout.js';
 import { dlg, msg } from './frame.js';
 import { FORM } from './forms.js';
 
@@ -222,7 +222,7 @@ export function projectJson() {
 }
 // The link: #at=lat,lng&n=name&size=1000&mapOn=slope&…&cam=x,y,z,tx,ty,tz,zoom&pin=s2~s2w~overture~windYear
 // Without a model it ends in wait=1: it keeps the place and the settings over a reload, and Build is left to the person.
-export function linkHash(P = stateOf()) {
+export function linkHash(P = stateOf(), wait = !M) {
   const q = new URLSearchParams(), r = v => +(+v).toFixed(1);
   q.set('at', `${(+P.site.lat).toFixed(5)},${(+P.site.lng).toFixed(5)}`); if (P.site.name) q.set('n', P.site.name);
   SEGS.forEach(id => { if (P.segs[id] != null && (P.segs[id] !== DEFAULTS.segs[id] || id === 'size' || id === 'detail' || (id === 'secKind' && P.segs.view === 'section'))) q.set(id, P.segs[id]); });
@@ -232,7 +232,7 @@ export function linkHash(P = stateOf()) {
   if (P.edits && Object.keys(P.edits).length) q.set('bh', Object.entries(P.edits).map(([k, v]) => k + '-' + fmtH(+v)).join('_'));
   if (P.forms && Object.keys(P.forms).length) q.set('bf', Object.entries(P.forms).map(([k, v]) => k + '-' + v).join('_'));
   if (P.data && (P.data.s2 || P.data.s2w || P.data.overture || P.data.windYear)) q.set('pin', [P.data.s2, P.data.s2w, P.data.overture, P.data.windYear].map(v => v || '').join('~'));
-  if (!M) q.set('wait', 1);
+  if (wait) q.set('wait', 1);
   return q.toString();
 }
 const isForm = ([k, v]) => /^[0-9a-z]{9}$/.test(k) && !!v && ATForms.CODE.test(v);
@@ -321,17 +321,32 @@ $('projFile').addEventListener('change', async e => {
 });
 // The address follows the model (replaceState: no new history entry per change), so it can be copied at any time.
 let hashT = 0;
-function writeHash() { if (applying || AFTER) return; const h = '#' + linkHash(); if (h !== location.hash) history.replaceState(history.state, '', h); }
+// What the address says: the model on the screen, or the place that was chosen after it and is not built yet.
+function address() {
+  if (!placeWaits()) return linkHash();
+  const P = stateOf(); P.site = { ...site }; P.segs.size = String(SIZE); if (AREA) P.area = encode(AREA); else delete P.area;
+  delete P.data; delete P.camera; if (!sameSite(ED.site, site)) { delete P.edits; delete P.forms; }
+  return linkHash(P, true);
+}
+function writeHash() {
+  if (AFTER && !sameSite(AFTER.site, site)) AFTER = null;   // another place was chosen: the large model of the link is given up
+  if (applying || AFTER) return; const h = '#' + address(); if (h !== location.hash) history.replaceState(history.state, '', h);
+}
 export function queueHash() { clearTimeout(hashT); hashT = setTimeout(writeHash, 400); }
 ['click', 'change', 'input'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('#q')) queueHash(); }, true));
 export async function openLink(h) {
   const P = stateFromHash(h); if (!P) return false;
-  if (new URLSearchParams(h.replace(/^#/, '')).get('wait') === '1') { await applyState(P, { files: false, wait: true }); return true; }   // a place, not a model
+  const wait = new URLSearchParams(h.replace(/^#/, '')).get('wait') === '1';   // a place, not a model
+  if (wait && (M || $('build').disabled)) {   // the page opens again without the model that stands here; nothing writes the address until then
+    clearTimeout(hashT); applying = true; setTimeout(() => { applying = false; }, 3000); history.replaceState(history.state, '', h); location.reload(); return true;   // 3 s: the person can also choose to stay
+  }
+  if (wait) { await applyState(P, { files: false, wait }); return true; }
   const g = decode(P.area), big = (g ? Math.max(...extentOf(g)) : +P.segs.size) >= 3000, note = `This is the shared model of ${P.site.name || 'a site'}. The files that the sender added, such as a parcel or a plan, are not in the link.`;
   try { await applyState(P, { files: false, ask: big, note }); } catch (err) { console.error(err); $('projNote').textContent = 'The link could not be opened: ' + (err.why || err.message); }
   return true;
 }
-window.addEventListener('hashchange', () => { if (location.hash.slice(1) !== linkHash()) openLink(location.hash); });
+// The address that was opened comes from the event: a change of the camera may have written its own over it by now.
+window.addEventListener('hashchange', e => { const h = new URL(e.newURL).hash; if (h.slice(1) !== address()) { clearTimeout(hashT); openLink(h); } });
 export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch {
     const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
@@ -339,8 +354,8 @@ export async function copyText(text) {
   }
 }
 export async function copyLink() {
-  clearTimeout(hashT); writeHash();
-  const done = await copyText(location.href);
+  clearTimeout(hashT); const url = location.href.split('#')[0] + '#' + linkHash(), done = await copyText(url);   // the model on the screen, also when another place is chosen
+  if (!done) history.replaceState(history.state, '', url);
   if (done && !(OWN || UNDER || REF || PRINT.size)) saved();
   msg(done ? 'The link is copied.' : 'Copy the address in the address bar.', 'It opens the same place, size and view. The files you added are not in the link.', { ms: 9000 });
   ATools.track('terrain-model/share');

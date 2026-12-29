@@ -15,7 +15,7 @@ import { pickMode, pickOutline } from './laser.js';
 import { OWN, ownNoteText, parcelLocal } from './files.js';
 import { buildSig, buildState, builtSig, eta, layoutAfterBuild, panel, setBuiltSig } from './layout.js';
 import { ic, msg } from './frame.js';
-import { FORM, placeForms } from './forms.js';
+import { buildingsOf, FORM, placeForms } from './forms.js';
 import { placeMine } from './mine.js';
 
 // ---------- Water history (JRC Global Surface Water occurrence tiles, z13) ----------
@@ -151,7 +151,7 @@ export async function build(opts = {}) {
   M.interval = autoInterval(rep.relief);
   placeForms(); placeMine(); applyEdits();
   buildScene();
-  step('assemble', 'ok', `${buildings.length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
+  step('assemble', 'ok', `${buildingsOf(M.buildings).length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
   report(); legend(); scaleOptions(true); updateSun(); drawRose(); printNote();
   try { layoutAfterBuild(opts.stay); } catch (e) { console.error(e); }   // never leave the progress card up
   document.querySelectorAll('[data-x]').forEach(b => b.disabled = false); $('lExplode').disabled = false; $('lExplode').checked = false; $('lExpBox').hidden = true; $('xPreview').disabled = false; $('xPreview').checked = false; $('printPrevNote').hidden = true;
@@ -242,7 +242,7 @@ async function retrySteps(keys) {
   renderNote(); $('status').textContent = noteState.msg;
 }
 // What the model holds, to say what a Retry changed.
-const facts = () => ({ n: M.buildings.length, heights: new Map(M.buildings.map(b => [String(b.outer[0]), +(b.z1 - b.z0).toFixed(1)])), trees: M.trees.length, measured: M.trees.filter(t => t.measured).length,
+const facts = () => ({ n: buildingsOf(M.buildings).length, heights: new Map(M.buildings.map(b => [String(b.outer[0]), +(b.z1 - b.z0).toFixed(1)])), trees: M.trees.length, measured: M.trees.filter(t => t.measured).length,
   named: (M.heritage || []).length, roofs: M.lod2 ? M.lod2.n : 0, s2: !!M.s2, s2w: !!M.s2w, wind: !!M.wind, hist: !!M.hist, sea: !!M.bathy, cover: !!M.outlineCover, map: M.mapSrc });
 function retryText(keys, a, b) {
   const many = (n, one, more) => `${Math.abs(n).toLocaleString('en-US')} ${Math.abs(n) === 1 ? one : more}`, list = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);

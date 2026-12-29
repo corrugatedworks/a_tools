@@ -198,6 +198,15 @@ module.exports = async ({ p, satlasHits }) => {
       await fresh('mosaic', s2); row('img:mosaic').click(); await wait(150); saved = 0; png.click(); await wait(500); out.view = [saved]; come(); for (let i = 0; i < 200 && png.disabled; i++) await wait(50); out.view.push(saved);
       // Cancel leaves no file behind.
       await fresh('mosaic', s2); row('img:mosaic').click(); await wait(100); saved = 0; kmz.click(); await wait(5400); out.cancel = [!$('busyX').hidden]; $('busyX').click(); await wait(200); out.cancel.push(kmz.disabled, saved, $('busy').hidden); come(); await wait(200);
+      // A picture of a part of the area: the rest is the scene of 10 m, or nothing, and every place says so.
+      const plan0 = $('undOp').value; $('undOp').value = 0;   // the plan of an earlier check lies over the ground
+      for (const has of [s2, null]) {
+        const part = pic([0, 0, 250], { title: 'Part', credit: 'Part by Ada, CC-BY-4.0, via OpenAerialMap', provider: 'Ada', date: '2024-05-06', gsd: 0.1, n: 64, step: 1000 / 64 }); part.rgb = new Uint8ClampedArray(64 * 64 * 4); for (let q = 0; q < 64 * 64; q++) part.rgb.set([0, 0, 250, q % 64 > 31 && q >= 64 * 32 ? 255 : 0], 4 * q); O.aerial = async () => part;
+        await fresh('oam', has); row('img:oam').click(); await wait(300); kmz.click(); await wait(50); for (let i = 0; i < 200 && kmz.disabled; i++) await wait(50); await wait(150);
+        const img = await createImageBitmap(new Blob([files.find(f => /plan\.png$/.test(f.name)).data])), c = new OffscreenCanvas(img.width, img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0); const px = (x, y) => [...g.getImageData(x * img.width, y * img.height, 1, 1).data].slice(0, 3).join(), doc = files.find(f => /\.kml$/.test(f.name)).data;
+        (out.part = out.part || []).push([...look(), $('glFacts').textContent, px(0.03, 0.03), px(0.97, 0.97), (/<GroundOverlay><name>(.*?)</.exec(typeof doc === 'string' ? doc : new TextDecoder().decode(doc)) || [])[1], $('sources').textContent.match(/It covers [^.]*\./) + '']);
+      }
+      $('undOp').value = plan0;
       // None can be had: the scene of 10 m, or nothing at all.
       S.mosaic = no; S.satlas = no; O.aerial = no;
       for (const src of ['mosaic', 'satlas', 'oam']) for (const has of [s2, null]) {
@@ -209,6 +218,9 @@ module.exports = async ({ p, satlasHits }) => {
     const s2c = /Copernicus Sentinel data .*Element 84.*2026-07-01/;
     ok(agree.loading[0] === 'Satellite 10 m' && s2c.test(agree.loading[1]) && agree.waits[0] && agree.waits[1] && agree.waits[2] === 'Loading the satellite picture' && agree.came[0] === 'Satellite, April to June 2026' && agree.came[3] === 'blue' && [1, 4].every(i => /Global Mosaics, 2026 Q2/.test(agree.came[i])) && agree.view.join() === '0,1',
       `Site Model: a .kmz and a picture of the view wait for the satellite picture that is still loading, a window says so, and the file holds that picture and its credit ${JSON.stringify([agree.loading, agree.waits, agree.came, agree.view])}`);
+    const only = t => { const c = t.split(',').map(Number), k = c.indexOf(Math.max(...c)); return c.every((v, i) => (i === k ? v > 200 : v < 60)) ? k : -1; };   // which of red, green and blue a point is
+    ok(agree.part.every((f, i) => f[0] === 'Aerial picture, 25 % of the area' && /^Part by Ada/.test(f[1]) && s2c.test(f[1]) === !i && /Covers ?25 % of the area/.test(f[3]) && (i ? /There is no picture of the rest/ : /The rest is the satellite picture of 10 m of 1 July 2026/).test(f[3]) && f[6] === 'Plan (Aerial picture, 25 % of the area)' && /25 % of the area/.test(f[7])) && only(agree.part[0][4]) === 0 && only(agree.part[1][4]) < 0 && agree.part.every(f => only(f[5]) === 2),
+      `Site Model: an aerial picture of a part of the area says how much it covers, the picture of 10 m fills the rest on the screen and in the .kmz, and both are credited ${JSON.stringify(agree.part)}`);
     ok(agree.cancel.join() === 'true,false,0,true', `Site Model: that wait can be cancelled, then no file is made ${JSON.stringify(agree.cancel)}`);
     ok(agree.failed.every((f, i) => f[2] && (i % 2 ? f[0] === 'No satellite picture' && !f[1] && !f[4] && /no other satellite picture/.test(f[5]) : f[0] === 'Satellite 10 m' && s2c.test(f[1]) && f[3] === 'red' && s2c.test(f[4]) && /of 10 m instead/.test(f[5])) && /could not be loaded/.test(f[6])) && !p.errs.length,
       `Site Model: when the chosen picture cannot be had, the title, the credit and the .kmz name the picture that is shown, or none ${JSON.stringify(agree.failed)} ${p.errs}`);
