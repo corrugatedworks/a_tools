@@ -462,7 +462,9 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   gone.forEach(pg => { pg.tag = { ...pg.t, name: pg.item || pg.t.name }; });
   const of = q => { const c = mid0(q.outer), pg = gone.find(g => inside(c, g.outer)); return pg && pg.tag; };
   const list = stands.map(pg => {
-    const { outer, holes, t, a, gid } = pg, oh = osmHeight(t, defH, floorH), minH = num(t.min_height) || 0;
+    // The floors of a stadium say little about it: its stands are higher than so many storeys of a house.
+    let oh = osmHeight(pg.t, defH, floorH); if (pg.t.building === 'stadium' && oh.known && !num(pg.t.height) && kindHeight(pg.t, pg.a, pg.outer) > oh.h) oh = { h: defH, known: false };
+    const { outer, holes, t, a, gid } = pg, minH = num(t.min_height) || 0;
     // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
     const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
     let h = oh.h, est = null, landmark = null, towerH = null;

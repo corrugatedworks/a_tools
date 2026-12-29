@@ -514,7 +514,7 @@ export function landmarkKind(b) {
 const landmarkName = x => { const g = x.b.grp, own = q => (q && ((q.tags || {}).name || q.landmark)) || '', t = g => { const n = own(g); return ATLaser.canWrite(n) ? n[0].toUpperCase() + n.slice(1) : ''; }; return t(g ? g.main : x.b) || t(g && g.pieces.find(own)) || KIND[x.kind]; };
 // The height of a landmark without its details: a dome, a roof or a point becomes a flat top that keeps the volume.
 function plainHeight(b) {
-  const h = b.z1 - b.z0; if (!b.lod2 || b.zm == null || !(b.lod2.h > 0) || b.work || b.gate || b.open || ATStructures.kindOf(b.tags || {})) return h;   // (a tower or a gate keeps its height)
+  const h = b.z1 - b.z0; if (!b.lod2 || b.zm == null || !(b.lod2.h > 0) || (b.work && !b.slope) || b.gate || b.open || ATStructures.kindOf(b.tags || {})) return h;   // (a tower or a gate keeps its height)
   const v = b.lod2.tris.reduce((s, [p, q, r]) => s + ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) * (p[2] + q[2] + r[2]) / 6, 0), a = Math.abs(ATTerrain.signedArea(b.outer)) - (b.holes || []).reduce((s, r) => s + Math.abs(ATTerrain.signedArea(r)), 0), k = a > 0 ? v / a / b.lod2.h : 1;
   return k > 0.2 && k < 1 ? (b.zm - b.z0) + (b.z1 - b.zm) * k : h;
 }

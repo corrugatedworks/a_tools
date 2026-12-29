@@ -49,31 +49,108 @@ function arch(A, B, H) {
 }
 const quad = (A, B) => ccw([A[1], B[1], B[0], A[0]]);
 
+// ---------- Bodies along a line ----------
+// One closed body along a row of cross sections { l, r, c: its left, right and middle point; z: top; b: bottom; t: how thick it
+// is when it hangs in the air }. arch: with an opening between every two sections that leave room for one. A corner is
+// [x, y, z, h, cx, cy]: h, its distance below the top it hangs from, is not stretched with the ground; the middle lets a print
+// make a thin body wider.
+function sweep(secs, arch = false) {
+  const out = [], vert = (S, k, z, h) => [...S[k], z, h, ...S.c], put = (A, B, q, k) => { if (q[0] <= 0) return vert(A, k, q[1], q[2]); if (q[0] >= 1) return vert(B, k, q[1], q[2]); return [...lerp(A[k], B[k], q[0]), q[1], q[2], ...lerp(A.c, B.c, q[0])]; };
+  const end = (S, last) => { const [a, b, c, d] = [vert(S, 'l', S.b, -(S.t || 0)), vert(S, 'r', S.b, -(S.t || 0)), vert(S, 'r', S.z, 0), vert(S, 'l', S.z, 0)]; out.push(...(last ? [[c, b, a], [d, c, a]] : [[a, b, c], [a, c, d]])); };
+  for (let i = 0; i + 1 < secs.length; i++) {
+    const A = secs[i], B = secs[i + 1], L = (dist(A.l, B.l) + dist(A.r, B.r)) / 2, foot = Math.max(A.b, B.b), H = Math.min(A.z, B.z) - foot, ring = [[0, A.b, -(A.t || 0)]];
+    if (arch && H >= 2.6 && L > 2.5) {
+      const ph = clamp(0.1 * L, 0.35, 1.5) / L, a = L / 2 - ph * L, crown = H - clamp(0.1 * H, 0.8, 1.6), rise = Math.min(a, crown - 0.4), sp = foot + crown - rise, N = 8;
+      ring.push([ph, A.b, 0], [ph, sp, 0]); for (let k = 1; k < N; k++) { const t = Math.PI * (1 - k / N); ring.push([0.5 + Math.cos(t) * a / L, sp + Math.sin(t) * rise, 0]); } ring.push([1 - ph, sp, 0], [1 - ph, B.b, 0]);
+    }
+    ring.push([1, B.b, -(B.t || 0)], [1, B.z, 0], [0, A.z, 0]); const n = ring.length, of = new Map(ring.map(q => [q[0] + ',' + q[1], q]));
+    M().cap([ring.map(q => [q[0], q[1]])], 0, true).forEach(t => { const q = t.map(p => of.get(p[0] + ',' + p[1])); out.push(q.map(p => put(A, B, p, 'r')), q.map(p => put(A, B, p, 'l')).reverse()); });
+    ring.forEach((p, k) => { if (k === n - 1 || k === n - 3) return; const q = ring[(k + 1) % n]; out.push([put(A, B, q, 'r'), put(A, B, p, 'r'), put(A, B, p, 'l')], [put(A, B, q, 'r'), put(A, B, p, 'l'), put(A, B, q, 'l')]); });
+  }
+  end(secs[0], false); end(secs[secs.length - 1], true);
+  return turned(out);
+}
+// The part of a closed body on the left of the line from a to b, closed again along the cut.
+function slice(tris, a, b) {
+  const L = dist(a, b), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], D = p => { const d = (p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1]; return Math.abs(d) < 1e-5 ? 0 : d; };
+  const mix = (p, q) => { if (p[0] > q[0] || (p[0] === q[0] && (p[1] > q[1] || (p[1] === q[1] && p[2] > q[2])))) [p, q] = [q, p]; const e = D(p), t = e / (e - D(q)); return p.map((v, i) => v + (q[i] - v) * t); };
+  const out = [], key = p => [0, 1, 2].map(i => Math.round(p[i] * 1e4)).join(), E = new Map();
+  tris.forEach(t => {
+    const d = t.map(D); if (d.every(v => v <= 0)) return; if (d.every(v => v > 0)) { out.push(t); return; }
+    const P = []; t.forEach((p, i) => { const q = t[(i + 1) % 3], e = d[(i + 1) % 3]; if (d[i] >= 0) P.push([p, d[i] === 0]); if (d[i] * e < 0) P.push([mix(p, q), true]); });
+    for (let i = 1; i + 1 < P.length; i++) out.push([P[0][0], P[i][0], P[i + 1][0]]);
+    P.forEach(([p, on], i) => { const [q, too] = P[(i + 1) % P.length]; if (!on || !too) return; const k = key(p), m = key(q); if (k === m) return; if (E.has(k + '>' + m)) E.delete(k + '>' + m); else E.set(m + '>' + k, [q, p]); });
+  });
+  const from = new Map(); E.forEach(([p, q]) => { const k = key(p); (from.get(k) || from.set(k, []).get(k)).push([p, q]); });
+  from.forEach(l => { while (l.length) {
+    const loop = []; let e = l.pop(); while (e) { loop.push(e[0]); const n = from.get(key(e[1])); e = n && n.length ? n.pop() : null; } if (loop.length < 3) continue;
+    const T = loop.map(p => [(p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], p[2]]), turn = (i, j, k) => (T[j][0] - T[i][0]) * (T[k][1] - T[i][1]) - (T[j][1] - T[i][1]) * (T[k][0] - T[i][0]);
+    const all = signed(T), c = loop[0].map((_, i) => loop.reduce((s, p) => s + p[i], 0) / loop.length), C = mid(T), fan = T.every((p, i) => { const q = T[(i + 1) % T.length]; return ((p[0] - C[0]) * (q[1] - C[1]) - (p[1] - C[1]) * (q[0] - C[0])) * all > 0; });
+    if (fan) loop.forEach((p, i) => out.push([c, p, loop[(i + 1) % loop.length]]));
+    else { const ix = earcut(T.flat(), null, 2); for (let i = 0; i < ix.length; i += 3) out.push((turn(ix[i], ix[i + 1], ix[i + 2]) < 0 ? [ix[i], ix[i + 2], ix[i + 1]] : [ix[i], ix[i + 1], ix[i + 2]]).map(k => loop[k])); }
+  } });
+  return out;
+}
+const outlineOf = secs => [...secs.map(q => q.l), ...secs.map(q => q.r).reverse()];
+// Sections that say nothing new (on a straight, even stretch) left out: e, how far off the rest may be.
+function thinned(secs, e = 0.02, low = 0.02) {
+  const out = [secs[0]]; let from = 0;
+  for (let i = 2; i < secs.length; i++) {
+    const A = secs[from], B = secs[i], L = dist(A.c, B.c) || 1; let ok = true;
+    for (let k = from + 1; k < i && ok; k++) { const S = secs[k], t = dist(A.c, S.c) / L; ok = t <= 1 && ['l', 'r'].every(s => dist(S[s], lerp(A[s], B[s], t)) < Math.max(e, 0.03)) && Math.abs(A.z + (B.z - A.z) * t - S.z) < e && Math.abs(A.b + (B.b - A.b) * t - S.b) < low; }
+    if (!ok) { out.push(secs[i - 1]); from = i - 1; }
+  }
+  out.push(secs[secs.length - 1]); return out;
+}
+// Bodies cut at the edge of the model (a ring, anticlockwise) and put together: one solid for all that hang together.
+// parts: { tris, ring }; of: what the solids say.
+function whole(parts, edge, of) {
+  const kept = parts.flatMap(p => {
+    if (!edge) return [p]; const r = p.ring; if (!meet(box(r), box(edge))) return [];
+    const hits = []; edge.forEach((a, i) => { const b = edge[(i + 1) % edge.length]; if (inside(a, r) || r.some((c, k) => { const d = r[(k + 1) % r.length], s = (p, q, x) => (q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0]); return s(a, b, c) * s(a, b, d) <= 0 && s(c, d, a) * s(c, d, b) <= 0; })) hits.push([a, b]); });
+    if (!hits.length) return inside(r[0], edge) ? [p] : [];
+    const tris = hits.reduce((t, [a, b]) => slice(t, a, b), p.tris), ring = clip(r, [edge], 0).sort((a, b) => size(b) - size(a))[0]; return tris.length && ring ? [{ tris, ring }] : [];
+  });
+  if (!kept.length) return [];
+  const C = CL(), c = new C.Clipper(), tree = new C.PolyTree(); kept.forEach(p => c.AddPath(path(ccw(p.ring)), 0, true)); c.Execute(1, tree, 1, 1);
+  const shapes = tree.Childs().map(n => ({ outer: ccw(back(n.Contour())), holes: n.Childs().map(h => back(h.Contour())).filter(h => h.length > 2 && size(h) > 0.5).map(h => ccw(h).reverse()), parts: [] })).filter(s => size(s.outer) > 0.05); if (!shapes.length) return [];
+  shapes.forEach(s => { s.box = box(s.outer); });
+  kept.forEach(p => { let best = shapes[0], b = -1; if (shapes.length > 1) shapes.forEach(s => { if (!meet(s.box, box(p.ring))) return; const v = clip(p.ring, [s.outer], 0).reduce((a, r) => a + size(r), 0); if (v > b) { b = v; best = s; } }); best.parts.push(p); });
+  return shapes.filter(s => s.parts.length).map(s => {
+    const T = s.parts.flatMap(p => p.tris); let z0 = Infinity, z1 = -Infinity; T.forEach(t => t.forEach(q => { if (q[2] < z0) z0 = q[2]; if (q[2] > z1) z1 = q[2]; })); const zm = z0 - 1;
+    return { ...of, outer: s.outer, holes: s.holes, z0, zm, z1, height: z1 - z0, body: true, lod2: { h: z1 - zm, tris: T.map(t => t.map(q => [q[0], q[1], q[2] - zm, ...q.slice(3)])) } };
+  });
+}
+// A plain block as such a body.
+const post = (ring, z0, z1, hang = 0) => ({ ring: ccw(ring), tris: block([ccw(ring)], z0, z1).map(t => t.map(q => [...q, q[2] === z1 ? hang : 0])) });
+
 // ---------- Bridges ----------
 const CLEAR = { car: 5, rail: 5, canal: 5, foot: 3 }, SLOPE = { car: 0.06, rail: 0.03, foot: 0.12, canal: 0.001 }, THICK = 1.2, BAY = w => (w < 3 ? 5 : 8);
-const ARCHED = r => !/beam|truss|suspension|cable|cantilever|floating|simple/.test(r.structure || '') && !!(r.bridge === 'aqueduct' || (r.historic && !/^(no|memorial|railway)$/.test(r.historic)) || /stone|brick|masonry|granite|limestone|sandstone/.test(r.material || ''));
+const ARCHED = r => !/beam|truss|suspension|cable|cantilever|floating|simple/.test(r.structure || '') && !!(r.arches || r.bridge === 'aqueduct' || (r.historic && !/^(no|memorial|railway)$/.test(r.historic)) || /stone|brick|masonry|granite|limestone|sandstone/.test(r.material || ''));
 const hung = r => /suspension/.test(r.structure || ''), stayed = r => /suspension|cable/.test(r.structure || '');
-// Bridges as solids. Ways that meet end to end are one bridge: only its outer ends, and places where an ordinary road joins it,
+// Bridges as solids: one body for each, with a deck that slopes evenly, its piers and the ramps that lead to it. Lines that run
+// side by side at the same level (two carriageways, the footways and the tram beside them) are one deck, and what the map
+// draws as a covered path under a deck is its lower floor. Ways that meet end to end are one bridge: only its outer ends, and places where an ordinary road joins it,
 // lie on the ground, and between them it runs straight. Where a road or a railway passes under it there is room for it (5 m,
 // a path 3 m), and the roads that lead to it climb to it (6 %, a railway 3 %) on a bank. A height in the map comes first. Piers
-// where the deck is high, at the places in the map when it has them. An old or a stone bridge has arches, a suspension
-// bridge with mapped towers its cables. supports: { p, ring, h, low, pylon }; covered(p): something else carries the deck there.
-function bridges(roads, rails, ground, { supports = [], covered = () => false } = {}) {
+// where the deck is high, at the places in the map when it has them. An old or a stone bridge has arches (as many as spans says, else as its length suggests), a suspension
+// bridge with mapped towers its cables. supports: { p, ring, h, low, pylon }; covered(p): something else carries the deck there; edge: the ring the model ends at.
+function bridges(roads, rails, ground, { supports = [], covered = () => false, edge = null } = {}) {
   const out = [], cls = r => (r.rail ? 'rail' : r.canal ? 'canal' : r.car === false || /^(foot|path|cycle|bridle|steps)/.test(r.kind || '') ? 'foot' : 'car');
   const all = [...roads.map(r => ({ ...r })), ...rails.map(r => ({ ...r, width: r.width || 4, rail: true }))].filter(r => !r.tunnel && r.pts.length > 1 && !r.area).map(r => ({ ...r, cls: cls(r), layer: r.layer == null ? (r.bridge ? 1 : 0) : r.layer }));
   const key = p => Math.round(p[0] * 10) + ',' + Math.round(p[1] * 10), ends = w => [w.pts[0], w.pts[w.pts.length - 1]];
-  let ways = all.filter(r => r.bridge && long(r.pts) >= 1).map(r => ({ ...r, pts: r.pts.filter((p, i) => !i || dist(p, r.pts[i - 1]) > 0.05) })); if (!ways.length) return out;
+  let ways = all.filter(r => r.bridge && long(r.pts) >= 1).map(r => ({ ...r, pts: r.pts.filter((p, i) => !i || dist(p, r.pts[i - 1]) > 0.05) })).map(r => ({ ...r, pw: r.pts.map(() => r.width) })); if (!ways.length) return out;
   const land = all.filter(r => !r.bridge), landAt = new Map(); land.forEach(w => { w.box = box(w.pts); w.pts.forEach((p, i) => { const k = key(p); (landAt.get(k) || landAt.set(k, []).get(k)).push([w, i]); }); });
   const joins = (k, c) => (landAt.get(k) || []).some(([w]) => w.cls === c);
   // Split where another bridge meets in the middle, then join the ways that only carry on.
   const endAt = new Map(), mark = () => { endAt.clear(); ways.forEach(w => ends(w).forEach((p, e) => { const k = key(p); (endAt.get(k) || endAt.set(k, []).get(k)).push([w, e]); })); };
-  mark(); ways = ways.flatMap(w => { const res = []; let from = 0; for (let i = 1; i < w.pts.length - 1; i++) if (endAt.has(key(w.pts[i]))) { res.push({ ...w, pts: w.pts.slice(from, i + 1) }); from = i; } res.push({ ...w, pts: w.pts.slice(from) }); return res; });
+  mark(); ways = ways.flatMap(w => { const res = []; let from = 0; for (let i = 1; i < w.pts.length - 1; i++) if (endAt.has(key(w.pts[i]))) { res.push({ ...w, pts: w.pts.slice(from, i + 1), pw: w.pw.slice(from, i + 1) }); from = i; } res.push({ ...w, pts: w.pts.slice(from), pw: w.pw.slice(from) }); return res; });
   for (let again = true; again;) {
     again = false; mark();
     for (const [k, l] of endAt) {
       if (l.length !== 2 || l[0][0] === l[1][0]) continue; const [[a, ea], [b, eb]] = l;
-      if (a.gone || b.gone || a.cls !== b.cls || a.layer !== b.layer || Math.abs(a.width - b.width) > 0.6 || (a.height || 0) !== (b.height || 0) || joins(k, a.cls) || ARCHED(a) !== ARCHED(b)) continue;
-      const pa = ea ? a.pts : a.pts.slice().reverse(), pb = eb ? b.pts.slice().reverse() : b.pts; a.gone = b.gone = true; ways.push({ ...a, gone: false, pts: [...pa, ...pb.slice(1)], name: a.name || b.name, structure: a.structure || b.structure }); again = true;
+      if (a.gone || b.gone || a.cls !== b.cls || a.layer !== b.layer || (a.height || 0) !== (b.height || 0) || joins(k, a.cls) || ARCHED(a) !== ARCHED(b)) continue;
+      const way = (l, back) => (back ? l.slice().reverse() : l), pa = way(a.pts, !ea), pb = way(b.pts, eb); a.gone = b.gone = true; ways.push({ ...a, gone: false, pts: [...pa, ...pb.slice(1)], pw: [...way(a.pw, !ea), ...way(b.pw, eb).slice(1)], width: long(a.pts) > long(b.pts) ? a.width : b.width, name: a.name || b.name, spans: a.spans || b.spans, structure: a.structure || b.structure }); again = true;
     }
     ways = ways.filter(w => !w.gone);
   }
@@ -87,7 +164,7 @@ function bridges(roads, rails, ground, { supports = [], covered = () => false } 
   for (let it = 0; it < 80 && loose.length; it++) loose.forEach(k => { let s = 0, n = 0; endAt.get(k).forEach(([w, e]) => { const L = w.L || (w.L = Math.max(1, long(w.pts))); s += Z.get(key(ends(w)[1 - e])) / L; n += 1 / L; }); Z.set(k, s / n); });
   // Stations along each bridge, at most 6 m apart.
   ways.forEach(w => {
-    const st = []; let s = 0; w.pts.forEach((p, i) => { if (i) { const a = w.pts[i - 1], L = dist(a, p), n = Math.max(1, Math.ceil(L / 6)); for (let k = 1; k <= n; k++) st.push({ p: k === n ? p : lerp(a, p, k / n), s: s + L * k / n }); s += L; } else st.push({ p, s: 0 }); });
+    const st = []; let s = 0; w.pts.forEach((p, i) => { if (i) { const a = w.pts[i - 1], L = dist(a, p), n = Math.max(1, Math.ceil(L / 6)); for (let k = 1; k <= n; k++) st.push({ p: k === n ? p : lerp(a, p, k / n), s: s + L * k / n, w: w.pw[i - 1] + (w.pw[i] - w.pw[i - 1]) * k / n }); s += L; } else st.push({ p, s: 0, w: w.pw[0] }); });
     const [a, b] = ends(w).map(key), za = Z.get(a), zb = Z.get(b); w.len = s; w.st = st; w.box = box(w.pts); w.arched = ARCHED(w);
     st.forEach(q => { q.g = ground(q.p[0], q.p[1]); q.z = Math.max(za + (zb - za) * q.s / s, q.g + 0.4) + 0.3; });
     const low = Math.min(...st.map(q => q.g)), up = w.height && w.cls !== 'foot' ? low + w.height : 0, da = fixed.has(a), db = fixed.has(b);
@@ -108,12 +185,12 @@ function bridges(roads, rails, ground, { supports = [], covered = () => false } 
       if (i != null) {
         if (z < w.st[i].z - 1e-6) continue; const sl = SLOPE[w.cls];
         [i - 1, i + 1].forEach(j => { if (w.st[j]) put(w, j, z - sl * Math.abs(w.st[j].s - w.st[i].s)); });
-        if (i === 0 || i === w.st.length - 1) { const k = key(w.st[i].p); endAt.get(k).forEach(([o, e]) => put(o, e ? o.st.length - 1 : 0, z)); if (z > (lift.get(k) || [-Infinity])[0] && z > w.st[i].g + 0.9) { lift.set(k, [z, w.cls]); todo.push([z, k, null]); } }
+        if (i === 0 || i === w.st.length - 1) { const k = key(w.st[i].p); endAt.get(k).forEach(([o, e]) => put(o, e ? o.st.length - 1 : 0, z)); if (z > (lift.get(k) || [-Infinity])[0] && z > w.st[i].g + 0.9) { lift.set(k, [z, w.cls, w]); todo.push([z, k, null]); } }
       } else {
-        const [zk, c] = lift.get(w); if (z < zk - 1e-6) continue;
+        const [zk, c, o] = lift.get(w); if (z < zk - 1e-6) continue;
         (landAt.get(w) || []).forEach(([r, at]) => {
           if (r.cls !== c || under.has(r)) return; const sl = ramp(r);
-          [at - 1, at + 1].forEach(j => { const q = r.pts[j]; if (!q) return; const kq = key(q), v = z - sl * dist(q, r.pts[at]); r.ramped = true; if (v > ground(q[0], q[1]) + 0.3 && v > (lift.get(kq) || [-Infinity])[0] + 1e-6) { lift.set(kq, [v, c]); todo.push([v, kq, null]); } });
+          [at - 1, at + 1].forEach(j => { const q = r.pts[j]; if (!q) return; const kq = key(q), v = z - sl * dist(q, r.pts[at]); r.ramped = true; if (v > ground(q[0], q[1]) + 0.3 && v > (lift.get(kq) || [-Infinity])[0] + 1e-6) { lift.set(kq, [v, c, o]); todo.push([v, kq, null]); } });
         });
       }
     }
@@ -124,75 +201,118 @@ function bridges(roads, rails, ground, { supports = [], covered = () => false } 
   const level = (w, p) => { const s = onLine(p, w.pts).s, i = Math.max(1, w.st.findIndex(q => q.s >= s - 1e-6)), a = w.st[i - 1], b = w.st[i] || a; return a.z + (b.z - a.z) * (b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 0); };
   const deep = w => (w.cls === 'foot' ? 0.6 : THICK), layers = [...new Set(ways.map(w => w.layer))].sort((a, b) => a - b);
   ways.forEach(w => { w.over = land.flatMap(o => crossings(w, o).map(p => { under.add(o); return [p, o]; })); });
+  // Lines side by side at one level are one deck: the widest one leads, ext is how far the deck reaches to its right and left.
+  const line = (w, s) => { const i = Math.max(1, w.st.findIndex(q => q.s >= s - 1e-6)); return i; };
+  ways.forEach(w => { w.ext = w.st.map(q => [-Math.max(2, q.w) / 2, Math.max(2, q.w) / 2]); });
+  const lead = [], order = ways.slice().sort((a, b) => !!a.rail - !!b.rail || b.width * b.len - a.width * a.len);
+  order.forEach(w => {
+    if (w.into) return; lead.push(w); w.with = []; if (w.canal) return; let big = Math.max(...w.pw) / 2;
+    for (let more = true; more;) {
+      more = false;
+      order.forEach(v => {
+        if (v === w || v.into || v.with || v.canal || v.layer !== w.layer || (w.rail && !v.rail) || (w.arched !== v.arched && v.cls !== 'foot') || !meet(w.box, v.box, big + v.width / 2 + 5)) return;
+        const lim = v.rail ? (w.rail ? 2.5 : 0.5) : 4.5, on = v.st.map((q, j) => {
+          const o = onLine(q.p, w.pts); if (!o) return null; const a = v.st[Math.max(0, j - 1)].p, b = v.st[Math.min(v.st.length - 1, j + 1)].p, L = dist(a, b) || 1, d = (q.p[1] - o.p[1]) * o.u[0] - (q.p[0] - o.p[0]) * o.u[1], along = Math.abs((q.p[0] - o.p[0]) * o.u[0] + (q.p[1] - o.p[1]) * o.u[1]);
+          const e = w.ext[line(w, o.s)], h = Math.max(1.5, q.w) / 2; return Math.abs(((b[0] - a[0]) * o.u[1] - (b[1] - a[1]) * o.u[0]) / L) < 0.3 && along < 2 && Math.max(d - h - e[1], e[0] - d - h) <= lim ? { s: o.s, d, h } : null;
+        });
+        let a = 0, b = -1; for (let i = 0; i < on.length; i++) { if (!on[i]) continue; let k = i; while (on[k + 1]) k++; if (b < a || v.st[k].s - v.st[i].s > v.st[b].s - v.st[a].s) { a = i; b = k; } i = k; }
+        if (b <= a || v.st[b].s - v.st[a].s < Math.max(0.5 * v.len, 1)) return;
+        const run = on.slice(a, b + 1).sort((p, q) => p.s - q.s); v.into = w; v.run = [a, b]; w.with.push(v); w.name = w.name || v.name; more = true;
+        w.st.forEach((q, i) => { if (q.s < run[0].s - 3 || q.s > run[run.length - 1].s + 3) return; const k = run.findIndex(r => r.s >= q.s), R = k < 0 ? run[run.length - 1] : run[k], P = k > 0 ? run[k - 1] : R, t = R.s > P.s ? (q.s - P.s) / (R.s - P.s) : 0, d = P.d + (R.d - P.d) * t; w.ext[i] = [Math.min(w.ext[i][0], d - R.h), Math.max(w.ext[i][1], d + R.h)]; big = Math.max(big, -w.ext[i][0], w.ext[i][1]); });
+      });
+    }
+  });
+  // Covered paths under a deck, above the ground: its lower floor, with room to walk under the deck.
+  const FLOOR = 1, ROOM = 3;
+  lead.forEach(w => {
+    w.floors = w.st.map(() => []); if (w.canal) return;
+    land.filter(r => r.covered && r.cls === 'foot' && r.layer >= 1 && r.layer < w.layer && meet(r.box, w.box, 30)).forEach(r => {
+      const u = r.pts.map((p, j) => { const o = onLine(p, w.pts), a = r.pts[Math.max(0, j - 1)], b = r.pts[Math.min(r.pts.length - 1, j + 1)], L = dist(a, b) || 1; return { s: o.s, d: (p[1] - o.p[1]) * o.u[0] - (p[0] - o.p[0]) * o.u[1], par: Math.abs(((b[0] - a[0]) * o.u[1] - (b[1] - a[1]) * o.u[0]) / L) < 0.3 }; });
+      for (let j = 0; j + 1 < u.length; j++) { const [A, B] = u[j].s < u[j + 1].s ? [u[j], u[j + 1]] : [u[j + 1], u[j]]; if (!A.par || !B.par || B.s - A.s < 1) continue; w.st.forEach((q, i) => { if (q.s < A.s - 3 || q.s > B.s + 3) return; const d = A.d + (B.d - A.d) * clamp((q.s - A.s) / (B.s - A.s), 0, 1), h = r.width / 2; if (d > w.ext[i][0] - 2 && d < w.ext[i][1] + 2) w.floors[i].push([d - h, d + h]); }); }
+    });
+    w.lower = w.floors.some(f => f.length);
+  });
+  // The deck in the air: it does not dip between two high points. On a long bridge, over 600 m at a time.
+  const arched = w => { const n = w.st.length; for (let from = 0; from < w.len; from += 300) { const I = []; w.st.forEach((q, i) => { if (w.len > 1200 && (q.s < from - 6 || q.s > from + 606)) return; while (I.length > 1) { const a = w.st[I[I.length - 2]], b = w.st[I[I.length - 1]]; if ((b.z - a.z) * (q.s - a.s) <= (q.z - a.z) * (b.s - a.s) + 1e-9) I.pop(); else break; } I.push(i); });
+    for (let k = 0; k + 1 < I.length; k++) { const a = w.st[I[k]], b = w.st[I[k + 1]]; for (let i = I[k] + 1; i < I[k + 1]; i++) w.st[i].z = Math.max(w.st[i].z, a.z + (b.z - a.z) * (w.st[i].s - a.s) / (b.s - a.s)); } if (w.len <= 1200 || n < 3) break; } };
+  const even = (w, todo) => {
+    const own = (v, f) => { for (let i = v.run[0]; i <= v.run[1]; i++) f(v.st[i], i); };
+    w.with.forEach(v => own(v, q => { const s = onLine(q.p, w.pts).s, k = line(w, s), a = w.st[k - 1], b = w.st[k]; [a, b].forEach(e => { if (q.z > e.z && Math.abs(e.s - s) < 7) e.z = q.z; }); }));
+    const old = w.st.map(q => q.z); arched(w); w.st.forEach((q, i) => { if (q.z > old[i] + 1e-6 || !i || i === w.st.length - 1) todo.push([q.z, w, i]); });
+    w.with.forEach(v => own(v, (q, i) => { const z = level(w, q.p); if (z > q.z + 1e-6) { q.z = z; todo.push([z, v, i]); } }));
+  };
   layers.forEach(L => {
     const todo = [];
+    lead.forEach(w => { if (w.layer === L && w.lower) w.st.forEach((q, i) => { if (!w.floors[i].length) return; const z = q.g + FLOOR + ROOM + deep(w); if (z > q.z) { q.z = z; todo.push([z, w, i]); } }); });
     ways.filter(w => w.layer === L).forEach(w => {
       const need = w.over.map(([p, o]) => [p, ground(p[0], p[1]), o]); ways.forEach(o => { if (o.layer < L) crossings(w, o).forEach(p => need.push([p, level(o, p), o])); });
       need.forEach(([p, z, o]) => { const s = onLine(p, w.pts).s, top = z + CLEAR[o.cls] + deep(w), r = o.width / 2 + 2; let hit = false; w.st.forEach((q, i) => { if (Math.abs(q.s - s) <= r) { hit = true; if (top > q.z) { q.z = top; todo.push([top, w, i]); } } }); if (!hit) w.st.map((q, i) => [Math.abs(q.s - s), i]).sort((a, b) => a[0] - b[0]).slice(0, 2).forEach(([, i]) => { if (top > w.st[i].z) { w.st[i].z = top; todo.push([top, w, i]); } }); });
     });
     ways.forEach(w => w.st.forEach((q, i) => { if (w.layer === L && w.st.length > 2 && !w.risen) todo.push([q.z, w, i]); }));
-    spread(todo);
+    spread(todo); for (let k = 0; k < 2; k++) { const more = []; lead.forEach(w => { if (w.layer === L) even(w, more); }); spread(more); } lead.forEach(w => { if (w.layer === L) arched(w); });
   });
-  // The decks.
+  // What stands by itself: the leading lines, and the ends of the others that go on without them.
+  const top = w => (w.into ? top(w.into) : w), parts = new Map(), add = (w, p) => { const k = top(w); (parts.get(k) || parts.set(k, []).get(k)).push(p); };
+  const bodies = lead.flatMap(w => [w, ...w.with.flatMap(v => [[0, v.run[0]], [v.run[1], v.st.length - 1]].filter(([a, b]) => b > a && v.st[b].s - v.st[a].s > 2).map(([a, b]) => { const st = v.st.slice(a, b + 1).map(q => ({ ...q, s: q.s - v.st[a].s })); return { ...v, st, pts: st.map(q => q.p), len: st[st.length - 1].s, ext: v.ext.slice(a, b + 1), box: box(st.map(q => q.p)), floors: null, lower: false, tail: true }; }))]);
   const ofRoads = [], tagsOf = w => ({ name: w.name || '', bridge: 'yes' }), base = w => ({ holes: [], bridge: true, est: 'bridge', known: !!w.height, tags: tagsOf(w), landmark: '' });
-  ways.sort((a, b) => !!a.rail - !!b.rail).forEach(w => {
-    const E = edges(w.st.map(q => q.p), Math.max(2, w.width)), t = deep(w); w.decks = [];
-    const bay = BAY(w.width), H = w.st.map(q => q.z - q.g);
+  // The cells between the sections that ok allows, as closed bodies.
+  const rows = (w, secs, ok, arch) => { let run = []; const end = () => { if (run.length > 1) { const s = arch ? run : thinned(run); add(w, { tris: sweep(s, arch), ring: outlineOf(s) }); } run = []; }; secs.forEach((q, i) => { if (!run.length) run.push(q); if (i + 1 === secs.length || !ok(q, secs[i + 1])) { end(); return; } run.push(secs[i + 1]); }); };
+  bodies.sort((a, b) => !!a.rail - !!b.rail).forEach(w => {
+    const t = deep(w), E = edges(w.st.map(q => q.p), 2), H = w.st.map(q => q.z - q.g); w.decks = [];
+    const sec = (i, [r, l], z, b, t) => { const p = w.st[i].p, m = [E[i][0][0] - p[0], E[i][0][1] - p[1]], q = d => [p[0] + m[0] * d, p[1] + m[1] * d]; return { l: q(l), r: q(r), c: q((l + r) / 2), z, b, t }; };
+    const ok = (A, B) => { const ring = quad([A.l, A.r], [B.l, B.r]), m = mid(ring); if (dist(A.c, B.c) < 0.02 || covered(m)) return false; if (!w.rail) ofRoads.push(ring); else if (ofRoads.some(o => Math.abs(o[0][0] - m[0]) < 60 && Math.abs(o[0][1] - m[1]) < 60 && inside(m, o))) return false; w.decks.push(ring); return true; };
     if (w.arched && Math.max(...H) >= 3) {   // openings of one size over the whole length, cut at its corners
-      let run = 0; const cuts = [0]; w.st.forEach((q, i) => { if (!i) return; const corner = i === w.st.length - 1 || w.pts.includes(q.p); if (!corner) return; const L = q.s - run, n = Math.max(1, Math.round(L / bay)); for (let k = 1; k <= n; k++) cuts.push(run + L * k / n); run = q.s; });
-      const P = cuts.map(s => { const i = Math.max(1, w.st.findIndex(q => q.s >= s - 1e-6)), a = w.st[i - 1], b = w.st[i], u = clamp((s - a.s) / (b.s - a.s), 0, 1); return { e: [0, 1].map(k => lerp(E[i - 1][k], E[i][k], u)), z: a.z + (b.z - a.z) * u, p: lerp(a.p, b.p, u) }; });
-      for (let i = 0; i + 1 < P.length; i++) {
-        const A = P[i], B = P[i + 1], ring = quad(A.e, B.e), m = lerp(A.p, B.p, 0.5); if (dist(A.p, B.p) < 0.3 || size(ring) < 0.2 || covered(m)) continue; const g = Math.min(...ring.map(q => ground(q[0], q[1]))), z = (A.z + B.z) / 2, h = z - g;
-        if (!w.rail) ofRoads.push(ring); w.decks.push(ring);
-        const open = h >= 2.6 && dist(A.p, B.p) > 2.5; out.push({ ...base(w), outer: ring, z0: open ? g : Math.min(g, z - THICK), zm: open ? g : undefined, z1: z, height: h, ...(open ? { lod2: { tris: arch(A.e, B.e, h), h }, arch: true } : {}) });
-      }
-      return;
+      const bay = w.spans ? w.len / w.spans : BAY(w.width), cuts = [0]; let run = 0; w.st.forEach((q, i) => { if (!i || !(i === w.st.length - 1 || w.pts.includes(q.p))) return; const L = q.s - run, n = Math.max(1, Math.round(L / bay)); if (L < 0.3) return; for (let k = 1; k <= n; k++) cuts.push(run + L * k / n); run = q.s; });
+      const secs = cuts.map(s => { const i = line(w, s), a = w.st[i - 1], b = w.st[i], u = clamp((s - a.s) / (b.s - a.s), 0, 1), A = sec(i - 1, w.ext[i - 1], a.z, 0), B = sec(i, w.ext[i], b.z, 0), S = { l: lerp(A.l, B.l, u), r: lerp(A.r, B.r, u), c: lerp(A.c, B.c, u), z: a.z + (b.z - a.z) * u }; S.b = Math.min(...[S.l, S.r, S.c].map(p => ground(p[0], p[1])), S.z - THICK + 0.3) - 0.3; return S; });
+      rows(w, secs, ok, true); w.stone = true; return;
     }
-    for (let i = 0; i + 1 < w.st.length; i++) {
-      const A = w.st[i], B = w.st[i + 1], L = B.s - A.s; if (L < 0.2) continue; const u = [(B.p[0] - A.p[0]) / L * 0.05, (B.p[1] - A.p[1]) / L * 0.05], last = i + 2 === w.st.length;
-      const steps = Math.max(1, Math.ceil(Math.abs(B.z - A.z) / 0.25));
-      for (let k = 0; k < steps; k++) {
-        const at = v => [0, 1].map(e => lerp(E[i][e], E[i + 1][e], v)), a = at(k / steps), b0 = at((k + 1) / steps), b = last && k + 1 === steps ? b0 : b0.map(p => [p[0] + u[0], p[1] + u[1]]), ring = quad(a, b), m = mid(ring), z = A.z + (B.z - A.z) * (k + 0.5) / steps;
-        if (size(ring) < 0.1 || covered(m)) continue; if (!w.rail) ofRoads.push(ring); else if (ofRoads.some(o => Math.abs(o[0][0] - m[0]) < 50 && Math.abs(o[0][1] - m[1]) < 50 && inside(m, o))) continue;
-        w.decks.push(ring); out.push({ ...base(w), outer: ring, z0: z - t, z1: z, height: t });
-      }
-    }
+    rows(w, w.st.map((q, i) => sec(i, w.ext[i], q.z, q.z - t, t)), ok);
+    if (!w.lower) return;
+    // The lower floor under the paths; between a path on either side the rooms they lead to, closed up to the deck.
+    const span = w.floors.map(f => (f.length ? [Math.min(...f.map(q => q[0])), Math.max(...f.map(q => q[1]))] : null)), room = w.floors.map((f, i) => { if (!f.length) return null; const m = (span[i][0] + span[i][1]) / 2, a = Math.max(...f.filter(q => (q[0] + q[1]) / 2 < m).map(q => q[1])), b = Math.min(...f.filter(q => (q[0] + q[1]) / 2 > m).map(q => q[0])); return b - a > 4 && isFinite(b - a) ? [a, b] : null; });
+    const stretch = (list, make) => { let run = []; const end = () => { if (run.length > 1) add(w, make(run)); run = []; }; list.forEach((v, i) => { if (v) run.push(i); else end(); }); end(); };
+    stretch(span, I => { const z = Math.max(...I.map(i => w.st[i].g)) + FLOOR, s = thinned(I.map(i => sec(i, span[i], z, z - 0.6, 0.6)), 0.3); return { tris: sweep(s), ring: outlineOf(s) }; });
+    stretch(room, I => { const s = thinned(I.map(i => sec(i, room[i], w.st[i].z - t / 2, w.st[i].g - 0.3, 0)), 0.3, 0.3); return { tris: sweep(s), ring: outlineOf(s) }; });
   });
   // The banks of the roads that lead up to them.
   land.filter(r => r.ramped).forEach(r => {
-    const sl = ramp(r), E = edges(r.pts, r.width);
+    const sl = ramp(r), E = edges(r.pts, r.width), secs = []; let from = null; const end = () => { if (secs.length > 1) { const s = thinned(secs, 0.02, 0.25); add(from, { tris: sweep(s), ring: outlineOf(s) }); top(from).led = true; } secs.length = 0; };
     for (let i = 0; i + 1 < r.pts.length; i++) {
-      const [za, zb] = [r.pts[i], r.pts[i + 1]].map(p => { const v = lift.get(key(p)); return v && v[1] === r.cls ? v[0] : -Infinity; }), L = dist(r.pts[i], r.pts[i + 1]); if (L < 0.2 || (za === -Infinity && zb === -Infinity)) continue;
-      const n = Math.ceil(L / Math.max(0.8, Math.min(5, 0.25 / sl)));
-      for (let k = 0; k < n; k++) {
-        const s = L * (k + 0.5) / n, z = Math.max(za - sl * s, zb - sl * (L - s)), m = lerp(r.pts[i], r.pts[i + 1], (k + 0.5) / n); if (z < ground(m[0], m[1]) + 0.3) continue;
-        const ring = quad([0, 1].map(e => lerp(E[i][e], E[i + 1][e], k / n)), [0, 1].map(e => lerp(E[i][e], E[i + 1][e], (k + 1) / n))); if (size(ring) < 0.1) continue; const g = Math.min(...ring.map(q => ground(q[0], q[1])));
-        out.push({ ...base(r), known: false, outer: ring, z0: g - 0.2, z1: z, height: z - g, ramp: true });
-      }
+      const v = [r.pts[i], r.pts[i + 1]].map(p => { const v = lift.get(key(p)); return v && v[1] === r.cls ? v : null; }), [za, zb] = v.map(q => (q ? q[0] : -Infinity)), L = dist(r.pts[i], r.pts[i + 1]); if (L < 0.05) continue; if (za === -Infinity && zb === -Infinity) { end(); continue; }
+      const by = (v[0] && (!v[1] || za >= zb) ? v[0] : v[1])[2], S = new Set(Array.from({ length: Math.ceil(L / 5) + 1 }, (_, k) => k / Math.ceil(L / 5))); if (za > -Infinity && zb > -Infinity) S.add(clamp((za - zb + sl * L) / (2 * sl * L), 0, 1));
+      if (from && top(from) !== top(by)) end(); from = by;
+      [...S].sort((a, b) => a - b).forEach(u => {
+        const l = lerp(E[i][0], E[i + 1][0], u), q = lerp(E[i][1], E[i + 1][1], u), c = lerp(r.pts[i], r.pts[i + 1], u), g = [l, q, c].map(p => ground(p[0], p[1])), z = Math.max(za - sl * L * u, zb - sl * L * (1 - u)), up = z >= g[2] + 0.3, last = secs[secs.length - 1];
+        if (last && dist(last.c, c) < 0.02) return; if (!up && last && !last.up) secs.length = 0;
+        secs.push({ l, r: q, c, z, b: Math.min(...g, z) - 0.3, up }); if (!up && last && last.up) { end(); secs.push({ l, r: q, c, z, b: Math.min(...g, z) - 0.3, up }); }
+      });
     }
+    if (secs.some(q => q.up)) end();
   });
   // Piers: those of the map, or one about every 25 m (or as far apart as the bridge is high), beside the roads under it.
   const busy = p => land.some(o => under.has(o) && meet([p[0], p[1], p[0], p[1]], o.box, 15) && onLine(p, o.pts).d < o.width / 2 + 1.2);
-  const pier = (w, p, u, wide, thin, top) => { const g = ground(p[0], p[1]), n = [-u[1], u[0]], q = (a, b) => [p[0] + u[0] * a + n[0] * b, p[1] + u[1] * a + n[1] * b], ring = ccw([q(-thin, -wide), q(thin, -wide), q(thin, wide), q(-thin, wide)]); if (top - g < 1 || covered(p)) return; out.push({ ...base(w), known: false, outer: ring, z0: Math.min(...ring.map(c => ground(c[0], c[1]))), z1: top, height: top - g, pier: true }); };
+  const pier = (w, p, u, wide, thin, z) => { const g = ground(p[0], p[1]), n = [-u[1], u[0]], q = (a, b) => [p[0] + u[0] * a + n[0] * b, p[1] + u[1] * a + n[1] * b], ring = ccw([q(-thin, -wide), q(thin, -wide), q(thin, wide), q(-thin, wide)]); if (z - g < 1 || covered(p)) return; add(w, post(ring, Math.min(...ring.map(c => ground(c[0], c[1]))) - 0.3, z + deep(w) / 2, -deep(w) / 2)); w.piers = (w.piers || 0) + 1; };
   const used = new Set();
-  ways.forEach(w => {
-    if (w.arched && w.decks.length && Math.max(...w.st.map(q => q.z - q.g)) >= 3) { supports.forEach(s => { if (onLine(s.p, w.pts).d < w.width / 2 + 3) used.add(s); }); return; }
+  bodies.forEach(w => {
+    if (w.canal && !w.decks.length) return; if (w.stone) { supports.forEach(s => { if (onLine(s.p, w.pts).d < w.width / 2 + 3) used.add(s); }); return; }
     const mine = supports.filter(s => !s.pylon && !s.ring && onLine(s.p, w.pts).d < w.width / 2 + 3), wide = Math.min(w.width / 2 * 0.7, 4), at = s => { const i = Math.max(1, w.st.findIndex(q => q.s >= s - 1e-6)), a = w.st[i - 1], b = w.st[i], L = dist(a.p, b.p) || 1; return [lerp(a.p, b.p, clamp((s - a.s) / (b.s - a.s || 1), 0, 1)), [(b.p[0] - a.p[0]) / L, (b.p[1] - a.p[1]) / L]]; };
     if (mine.length) { mine.forEach(s => { const o = onLine(s.p, w.pts); if (used.has(s)) return; used.add(s); pier(w, o.p, o.u, wide, 0.75, level(w, s.p) - deep(w)); }); return; }
     if (stayed(w) || supports.some(s => s.ring && onLine(s.p, w.pts).d < w.width / 2 + 3)) return;
-    const hi = Math.max(...w.st.map(q => q.z - q.g)); if (hi < 6) return; const gap = Math.max(25, hi), n = Math.round(w.len / gap);
-    for (let k = 1; k < n; k++) for (const d of [0, 3, -3, 6, -6, 9, -9]) { const [p, u] = at(w.len * k / n + d); if (busy(p)) continue; if (level(w, p) - ground(p[0], p[1]) >= 5) pier(w, p, u, wide, Math.min(1.5, 0.6 + hi / 60), level(w, p) - deep(w)); break; }
+    const hi = Math.max(...w.st.map(q => q.z - q.g)); if (hi < 4.5) return; const reach = p => { const s = onLine(p, w.pts).s, i = line(w, s); return w.ext[i]; }; const gap = Math.max(25, hi), n = Math.round(w.len / gap);
+    for (let k = 1; k < n; k++) for (const d of [0, 3, -3, 6, -6, 9, -9]) { const [p, u] = at(w.len * k / n + d); if (busy(p)) continue; if (level(w, p) - ground(p[0], p[1]) >= 4 && !(w.lower && w.floors[line(w, onLine(p, w.pts).s)].length)) {   // more than one across a wide deck
+        const [r, l] = reach(p), n = Math.max(1, Math.round((l - r) / 14)), half = Math.min(4, 0.35 * (l - r) / n); for (let j = 0; j < n; j++) { const d = r + (l - r) * (j + 0.5) / n; pier(w, [p[0] - u[1] * d, p[1] + u[0] * d], u, half, Math.min(1.5, 0.6 + hi / 60), level(w, p) - deep(w)); }
+      } break; }
   });
   // Piers and towers that the map draws as areas. A height below 0 counts down from the deck.
   // An area that starts in the air is a beam between two legs: one drawn much taller than a beam would close the gate of the tower.
   supports.filter(s => s.ring && !s.built && !(s.low > 0 && s.h - s.low > 12)).forEach(s => {
-    const w = ways.map(w => [w, onLine(s.p, w.pts).d]).sort((a, b) => a[1] - b[1])[0]; if (!w || w[1] > 40 || (w[0].arched && w[1] < 3)) return;
-    const g = Math.min(...s.ring.map(q => ground(q[0], q[1]))), deck = level(w[0], s.p), top = s.h != null ? (s.low < 0 ? deck + s.h : g + s.h) : deck - deep(w[0]), z0 = s.low > 0 ? g + s.low : g; if (top - z0 < 0.5) return;
-    out.push({ ...base(w[0]), known: s.h != null, outer: ccw(s.ring), z0, z1: top, height: top - z0, pier: true });
+    const w = bodies.map(w => [w, onLine(s.p, w.pts).d]).sort((a, b) => a[1] - b[1])[0]; if (!w || w[1] > 40 || (w[0].arched && w[1] < 3)) return;
+    const g = Math.min(...s.ring.map(q => ground(q[0], q[1]))), deck = level(w[0], s.p), z1 = s.h != null ? (s.low < 0 ? deck + s.h : g + s.h) : deck - deep(w[0]), z0 = s.low > 0 ? g + s.low : g; if (z1 - z0 < 0.5) return;
+    add(w[0], post(s.ring, z0, z1)); w[0].piers = (w[0].piers || 0) + 1;
   });
   // The main cables of a suspension bridge, from tower to tower and down to its ends. Two for the whole bridge, however many decks it has.
   const nets = new Map();
-  ways.filter(hung).forEach(w => {
+  bodies.filter(hung).forEach(w => {
     const T = []; supports.filter(s => s.pylon && s.h && onLine(s.p, w.pts).d < w.width / 2 + 25).forEach(s => { const q = onLine(s.p, w.pts), g = s.low < 0 ? level(w, s.p) : Math.min(...w.st.map(x => x.g)), t = T.find(t => Math.abs(t.s - q.s) < 40); if (t) { t.z = Math.max(t.z, g + s.h); t.n++; t.p = [t.p[0] + (s.p[0] - t.p[0]) / t.n, t.p[1] + (s.p[1] - t.p[1]) / t.n]; } else T.push({ s: q.s, p: s.p, z: g + s.h, n: 1 }); });
     const near = [...nets.values()].find(n => n.T.every(t => T.some(q => dist(q.p, t.p) < 60))); if (T.length < 2) return; if (near) near.ways.push(w); else nets.set(w, { T, ways: [w] });
   });
@@ -204,16 +324,12 @@ function bridges(roads, rails, ground, { supports = [], covered = () => false } 
     t.forEach(([s, h], i) => { if (i) { const [s0, h0] = t[i - 1], low = z((s0 + s) / 2) + 3; for (let k = 1; k < 24; k++) { const x = k / 24, e = 2 * x - 1, top = x < 0.5 ? h0 : h; pts.push([s0 + (s - s0) * x, low + (top - low) * e * e]); } } pts.push([s, h]); });
     const end = Math.min(Math.max(...so), t[t.length - 1][0] + 0.45 * L), last = t[t.length - 1]; if (end - last[0] > 1) pts.push(...down(last, [end, z(end)]).slice(1), [end, z(end)]);
     [Math.min(...between), Math.max(...between)].forEach(d => {
-      const r = 0.6, at = (s, e) => [a[0] + u[0] * s - u[1] * (d + e), a[1] + u[1] * s + u[0] * (d + e)], zm = Math.min(...pts.map(p => p[1])) - 2;
-      const R = pts.map(([s, y]) => [[...at(s, -r), y - r - zm], [...at(s, r), y - r - zm], [...at(s, r), y + r - zm], [...at(s, -r), y + r - zm]]);
-      for (let i = 0; i + 1 < R.length; i++) {   // a piece for each length, so that one at the edge can be left out alone
-        const tris = [], f = R[i], l = R[i + 1], h = Math.max(pts[i][1], pts[i + 1][1]) + r - zm; if (pts[i + 1][0] - pts[i][0] < 0.1) continue;
-        for (let k = 0; k < 4; k++) { const j = (k + 1) % 4; tris.push([l[j], f[j], f[k]], [l[k], l[j], f[k]]); }
-        tris.push([f[0], f[1], f[2]], [f[0], f[2], f[3]], [l[2], l[1], l[0]], [l[3], l[2], l[0]]);
-        out.push({ ...base(W[0]), known: false, outer: ccw([at(pts[i][0], -r), at(pts[i + 1][0], -r), at(pts[i + 1][0], r), at(pts[i][0], r)]), z0: Math.min(pts[i][1], pts[i + 1][1]) - r, zm, z1: zm + h, height: 2 * r, lod2: { tris: turned(tris), h }, cable: true });
-      }
+      const at = (s, e) => [a[0] + u[0] * s - u[1] * (d + e), a[1] + u[1] * s + u[0] * (d + e)], R = pts.filter((q, i) => !i || q[0] - pts[i - 1][0] > 0.05).map(([s, y]) => ({ l: at(s, 0.6), r: at(s, -0.6), c: at(s, 0), z: y + 0.6, b: y - 0.6, t: 1.2 }));
+      if (R.length > 1) out.push(...whole([{ tris: sweep(R), ring: outlineOf(R) }], edge, { ...base(W[0]), known: false, cable: true }));
     });
   });
+  // One solid for each bridge. Ones that only touch at an end stay two.
+  parts.forEach((l, w) => out.push(...whole(l, edge, { ...base(w), ...(w.stone ? { arch: true } : {}), ...(w.led ? { ramp: true } : {}), ...(w.lower ? { lower: true } : {}), ...(w.piers ? { piers: w.piers } : {}) })));
   return out;
 }
 const turned = tris => (tris.reduce((s, [p, q, r]) => s + p[0] * (q[1] * r[2] - r[1] * q[2]) - p[1] * (q[0] * r[2] - r[0] * q[2]) + p[2] * (q[0] * r[1] - r[0] * q[1]), 0) < 0 ? tris.map(t => t.slice().reverse()) : tris);
@@ -239,12 +355,19 @@ const AQUA = /aqueduct|aquädukt|acueducto|acquedotto|aqueduto|aqueduc|akwedukt|
 // Is this an aqueduct (or an old viaduct) that stands on arches? Asked of an area.
 const isArcade = t => t.bridge === 'aqueduct' || t.historic === 'aqueduct' || t.man_made === 'aqueduct' || (/^(bridge|yes)$/.test(t.building || '') && AQUA.test(t.name || '') && !(t.amenity || t.shop || t.tourism === 'hotel' || t.office))
   || (t.building === 'bridge' && ARCHED({ ...t, structure: t['bridge:structure'] }));
-// A row of openings along a band with one level top: the level in the map (ele), else the lowest ground plus the height.
-function arcade(ring, t, ground, { h = null, known = false, est = null, name = '' } = {}) {
+// A row of openings along a band with one level top: the level in the map (ele), else the lowest ground plus the height. An end
+// that stands high above the ground goes on until the ground reaches its top, or slopes down to it, as far as free(p) allows.
+function arcade(ring, t, ground, { h = null, known = false, est = null, name = '', free = () => true } = {}) {
   const S = strip(ring); if (!S || S.w > 25) return null;
   const den = []; S.line.forEach((p, i) => { if (i) { const n = Math.ceil(dist(p, S.line[i - 1]) / 4); for (let k = 1; k <= n; k++) den.push(lerp(S.line[i - 1], p, k / n)); } else den.push(p); });
   const g = den.map(p => ground(p[0], p[1])), low = Math.min(...g), banks = Math.max(g[0], g[g.length - 1]) + 1, ele = num(t.ele), good = ele != null && ele > low + 2 && ele < low + 80;
-  const top = good ? ele : low + (h || (banks > low + 6 ? banks - low : 10)), bay = BAY(S.w), E = edges(S.line, S.w), out = [], sure = good || (known && !!h);
+  const top = good ? ele : low + (h || (banks > low + 6 ? banks - low : 10)), bay = BAY(S.w), out = [], sure = good || (known && !!h), slopes = [];
+  [0, 1].forEach(e => {
+    const P = S.line, p = e ? P[P.length - 1] : P[0], q = e ? P[P.length - 2] : P[1], L = dist(p, q) || 1, u = [(p[0] - q[0]) / L, (p[1] - q[1]) / L], H = top - ground(p[0], p[1]), at = d => [p[0] + u[0] * d, p[1] + u[1] * d]; if (H < 2.5) return;
+    let room = 0, meets = 0; const far = Math.max(40, 2 * H); for (let d = 2; d <= far && free(at(d)); d += 2) { room = d; if (ground(...at(d)) >= top - 0.5) { meets = d; break; } }
+    if (meets) { if (e) P.push(at(meets)); else P.unshift(at(meets)); } else if (room >= 3) slopes.push([p, at(Math.min(room, clamp(H, 3, 15)))]);
+  });
+  const E = edges(S.line, S.w);
   for (let i = 0; i + 1 < S.line.length; i++) {
     const n = Math.max(1, Math.round(dist(S.line[i], S.line[i + 1]) / bay));
     for (let k = 0; k < n; k++) {
@@ -253,6 +376,11 @@ function arcade(ring, t, ground, { h = null, known = false, est = null, name = '
       out.push({ outer: r, holes: [], z0, zm: z0, z1: top, height: H, known: sure, est: sure ? null : est || 'type rule', wall: true, work: 'aqueduct', tags: { name: name || t.name || '', historic: 'aqueduct' }, landmark: name || t.name || '', ...(open ? { lod2: { tris: arch(A, B, H), h: H } } : {}) });
     }
   }
+  slopes.forEach(l => {
+    const [A, B] = edges(l, S.w), r = quad(A, B), z0 = Math.min(...r.map(p => ground(p[0], p[1]))), H = top - z0, low = Math.max(0.2, ground(...l[1]) - z0 + 0.1); if (!out.length || H < 1) return;
+    const tris = sweep([{ l: A[0], r: A[1], c: l[0], z: H, b: 0 }, { l: B[0], r: B[1], c: l[1], z: Math.min(low, H), b: 0 }]).map(t => t.map(q => q.slice(0, 3)));
+    out.push({ ...out[0], outer: r, z0, zm: z0, z1: top, height: H, lod2: { tris, h: H }, slope: true });
+  });
   return out.length ? out : null;
 }
 

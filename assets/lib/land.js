@@ -201,7 +201,7 @@ function revetted(all, edges, res) {
 }
 
 // What the map says about a bridge, for ATStructures.bridges.
-const spanOf = t => (t.bridge && t.bridge !== 'no' ? { span: t.bridge, layer: num(t.layer), height: tall(t.height), structure: t['bridge:structure'] || '', historic: t.historic || '', material: t.material || t['bridge:material'] || '' } : num(t.layer) ? { layer: num(t.layer) } : {});
+const spanOf = t => (t.bridge && t.bridge !== 'no' ? { span: t.bridge, layer: num(t.layer), height: tall(t.height), structure: t['bridge:structure'] || '', historic: t.historic || '', material: t.material || t['bridge:material'] || '', ...(/^Q\d+$/.test(t.wikidata || '') ? { wd: t.wikidata } : {}) } : num(t.layer) ? { layer: num(t.layer) } : {});
 // A pier or a tower of a bridge. built: it is a building in the map, which is drawn as one.
 function supportOf(el, t, P, near, out) {
   const it = { h: tall(t.height), low: num(t.min_height) || 0, pylon: /pylon|tower/.test(t['bridge:support']) || tall(t.height) > 60, built: !!(t.building || t['building:part']) };
@@ -252,7 +252,7 @@ function parse(j, o, half) {
     if (t.highway && el.geometry) {
       const pts = el.geometry.map(P); if (!near(pts) || pts.length < 2) return;
       const k = t.highway, lanes = num(t.lanes), w = num(t.width) || (lanes && CAR.test(k) ? lanes * 3.25 + 1 : ROAD_W[k] || 3);
-      out.roads.push({ pts, kind: k, width: Math.min(40, w), car: CAR.test(k), bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no', name: t.name || '', area: t.area === 'yes', ...spanOf(t) });
+      out.roads.push({ pts, kind: k, width: Math.min(40, w), car: CAR.test(k), bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no', name: t.name || '', area: t.area === 'yes', ...(t.covered === 'yes' ? { covered: true } : {}), ...spanOf(t) });
       return;
     }
     // Metro lines under the ground: their own layer (not drawn as rails, not part of any model solid).

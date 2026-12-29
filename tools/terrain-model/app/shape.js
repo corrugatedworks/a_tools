@@ -1,7 +1,7 @@
 // Site Model: the loaded data turned into the model: the layers, the shaped ground, the buildings, the analysis and the
 // trees. Nothing here touches the page, so that it runs beside it, in a worker (work.js), and a large area does not hold
 // the page up. Needs the libraries of ../../../assets/lib, Clipper and earcut. The list of parts is in ../app.js.
-import { cells, cutLine, cutPolys, inCut, lowHigh, many, nodes, setCut, wholeIn } from './area.js';
+import { cells, CUT, cutLine, cutPolys, inCut, lowHigh, many, nodes, setCut, wholeIn } from './area.js';
 
 const tick = () => new Promise(r => setTimeout(r, 0));
 // jo, OV, S2, W, BA, WD, CH, LB: the answers of the sources (null when one is missing); G and SRF: the GHSL answers as
@@ -72,11 +72,15 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
   // overlaps another or a mapped building. A piece with a shape of its own that crosses the edge becomes a plain one there.
   const trim = bs => cut(bs.filter(b => !b.cable || wholly(b)).map(b => (b.lod2 && !wholly(b) ? { ...b, lod2: null } : b)));
-  const arcades = want.b ? bands.flatMap(b => SX.arcade(b.outer, b.tags, gAt, { h: b.z1 - b.zm, known: b.known, est: b.est === 'wikidata' ? 'wikidata' : null, name: b.landmark || b.tags.name || '' }) || []).concat((lay.arcades || []).flatMap(a => SX.arcade(a.ring, a.tags, gAt, { h: parseFloat(a.tags.height) || null, known: true }) || [])) : [];
+  // (The levels of an aqueduct are rows of arches and say nothing about its height.) What stands at its ends stops it.
+  const tiers = b => b.known && !parseFloat(b.tags.height), stop = bands.map(b => b.outer).concat((lay.arcades || []).map(a => a.ring)), free = p => !buildings.some(b => Math.abs(b.outer[0][0] - p[0]) < 200 && Math.abs(b.outer[0][1] - p[1]) < 200 && ATFabric.inside(p, b.outer)) && !stop.some(r => ATFabric.inside(p, r)) && !lay.roads.some(r => !r.tunnel && !r.bridge && r.car && r.pts.some(q => Math.abs(q[0] - p[0]) < 300 && Math.abs(q[1] - p[1]) < 300) && SX.onLine(p, r.pts).d < r.width / 2 + 1);
+  const arcades = want.b ? bands.flatMap(b => SX.arcade(b.outer, b.tags, gAt, { free, h: tiers(b) ? null : b.z1 - b.zm, known: b.known && !tiers(b), est: b.est === 'wikidata' ? 'wikidata' : null, name: b.landmark || b.tags.name || '' }) || []).concat((lay.arcades || []).flatMap(a => SX.arcade(a.ring, a.tags, gAt, { free, h: parseFloat(a.tags.height) || null, known: true }) || [])) : [];
   if (want.b) { SX.towers([], buildings, gAt); SX.canopies(buildings); }
   const ports = want.b ? SX.gates(lay.gates || [], buildings, lay.walls || [], lay.roads, gAt) : [];
   const walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, [...buildings, ...arcades, ...ports])) : [];
-  const under = arcades.map(b => b.outer), decks = trim(SX.bridges([...lay.roads, ...(lay.spans || [])], lay.rails, gAt, { supports: lay.supports || [], covered: p => under.some(r => Math.abs(r[0][0] - p[0]) < 40 && Math.abs(r[0][1] - p[1]) < 40 && ATFabric.inside(p, r)) }));
+  // What Wikidata knows of a bridge that the map names an item for: that it is an old one of stone, and how many arches it has.
+  const known = new Map((WD || []).filter(w => w.arches).map(w => [w.id, w])); if (known.size) [...lay.roads, ...lay.rails, ...(lay.spans || [])].forEach(r => { const w = r.bridge && known.get(r.wd); if (w) { r.arches = true; if (w.spans) r.spans = w.spans; } });
+  const under = arcades.map(b => b.outer), edge = CUT || [[-half, -half], [half, -half], [half, half], [-half, half]], decks = SX.bridges([...lay.roads, ...(lay.spans || [])], lay.rails, gAt, { supports: lay.supports || [], covered: p => under.some(r => Math.abs(r[0][0] - p[0]) < 40 && Math.abs(r[0][1] - p[1]) < 40 && ATFabric.inside(p, r)), edge });
   const works2 = want.b ? trim([...arcades, ...ports, ...SX.towers(lay.uprights || [], buildings, gAt), ...SX.dams(lay.dams || [], lay.water, gAt, T0.res)]) : [];
   // The walls inside old sites, on the part of them that is in the model.
   const inModel = pts => { const res = []; let run = []; ATTerrain.densify(pts, 2).forEach(p => { if (Math.abs(p[0]) < half - 0.5 && Math.abs(p[1]) < half - 0.5 && inCut(p[0], p[1])) run.push(p); else { if (run.length > 1) res.push(run); run = []; } }); if (run.length > 1) res.push(run); return res; };

@@ -84,6 +84,12 @@ export function printBuildings(M, { mm, vx, Z, ground, floor }) {
   const piece = b => {
     const l = ATModel.levels(b, vx), P = p => [p[0] * mm, p[1] * mm], top = zOf(l.top); let foot = zOf(l.foot), mid = zOf(l.mid), rings = [b.outer, ...(b.holes || [])].map(r => r.map(P)), move = null, thick = false;
     foot = b.lift != null ? foot - 0.1 : b.up ? foot - 0.3 : b.bridge ? Math.min(foot, top - THIN) : Math.max(floor, foot - SINK);
+    // A bridge: a deck that is too thin or too narrow to print grows down and to both sides.
+    if (b.body) {
+      const base = zOf(b.zm * vx), wide = (x, c, r) => c + (x - c) * r; let grown = false;
+      const tris = b.lod2.tris.map(q => q.map(([x, y, dz, h, cx, cy]) => { const d = cx == null ? 0 : 2 * Math.hypot(x - cx, y - cy) * mm, r = d > 1e-6 && d < THIN ? THIN / d : 1, low = h < 0 && -h * mm < THIN ? -THIN : h * mm; if (r > 1) grown = true; return [wide(x, cx, r) * mm, wide(y, cy, r) * mm, base + (dz - h) * vx * mm + low]; }));
+      return { b, rings, foot, top, thick: grown, tris, flat: () => tris, plain: false };
+    }
     const t = thicker(rings, top - foot, inRow(b)); if (t) { thick = true; if (t.move) { move = t.move; rings = rings.map(r => r.map(move)); } else rings = t.rings; }
     const flat = () => block(rings, foot, Math.max(top, foot + 0.2));
     let tris = null;
@@ -100,7 +106,7 @@ export function printBuildings(M, { mm, vx, Z, ground, floor }) {
       let whole = all(S.flat()), cs = whole.decompose(); cs.forEach(keep);
       // A solid that nothing carries goes down to the ground.
       const add = [], of = c => ps.filter((p, i) => S[i].some(s => { const x = keep(s.intersect(c)); return x.volume() > 1e-6; }));
-      if (cs.length > 1 || ps.some(p => p.b.up || p.b.bridge)) cs.forEach(c => { if (stands(c)) return; of(c).forEach(p => { const low = Math.max(floor, Math.min(...p.rings[0].map(q => ground(q[0], q[1]))) - 0.4); if (low < p.foot) add.push(...extruded(p.rings, low, p.foot + 0.1, bin)); }); });
+      if (cs.length > 1 || ps.some(p => p.b.up || p.b.bridge)) cs.forEach(c => { if (stands(c)) return; of(c).forEach(p => { if (p.b.body) { let q = null; p.tris.forEach(t => t.forEach(v => { if (!q || v[2] - ground(v[0], v[1]) < q[2] - ground(q[0], q[1])) q = v; })); const lo = Math.max(floor, ground(q[0], q[1]) - 0.4); if (lo < q[2]) add.push(...solidsOf(box(q, q, THIN, lo, q[2] + 0.1), bin)); return; } const low = Math.max(floor, Math.min(...p.rings[0].map(q => ground(q[0], q[1]))) - 0.4); if (low < p.foot) add.push(...extruded(p.rings, low, p.foot + 0.1, bin)); }); });
       if (add.length) { whole = all([whole, ...add]); cs = whole.decompose(); cs.forEach(keep); }
       // Solids that stand side by side (a minaret a few metres from its mosque, two wings cut off by the edge of the model) are tied by a bar hidden in the ground.
       if (cs.length > 1 && !ps[0].b.bridge) {

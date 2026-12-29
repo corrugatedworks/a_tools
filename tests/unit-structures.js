@@ -8,22 +8,30 @@ const mid = b => [0, 1].map(k => b.outer.reduce((s, p) => s + p[k], 0) / b.outer
 // Bridges.
 {
   const over = { pts: [[0, 0], [30, 0]], width: 8, bridge: true, car: true, layer: 1 }, a = { pts: [[-200, 0], [0, 0]], width: 8, car: true }, b = { pts: [[30, 0], [230, 0]], width: 8, car: true }, below = { pts: [[15, -100], [15, 100]], width: 10, car: true };
-  const l = S.bridges([a, over, b, below], [], flat), deck = l.filter(q => !q.pier && !q.ramp), ramp = l.filter(q => q.ramp), under = Math.min(...deck.filter(q => Math.abs(mid(q)[0] - 15) < 5).map(q => q.z1)) - 1.2;
-  const tops = l.filter(q => !q.pier).map(q => [mid(q)[0], q.z1]).sort((x, y) => x[0] - y[0]), steep = Math.max(...tops.slice(1).map((t, i) => Math.abs(t[1] - tops[i][1]) / Math.max(1, t[0] - tops[i][0])));
-  ok(under >= 4.9 && under < 7 && ramp.length > 10 && steep < 0.15 && shut(l), `bridges: on flat ground a deck leaves ${under.toFixed(1)} m for the road below, and the roads that lead up to it climb (${ramp.length} pieces, no step)`);
-  ok(!l.filter(q => q.pier).some(q => q.outer.some(p => Math.abs(p[0] - 15) < 5)), 'bridges: no pier stands on the road below');
-  const free = S.bridges([over], [], flat); ok(free.length > 0 && Math.max(...free.map(q => q.z1)) < 1, 'bridges: with nothing below, the deck stays on the ground');
-  const deep = S.bridges([{ pts: [[0, 0], [160, 0]], width: 10, bridge: true, car: true }], [], x => (x < 5 || x > 155 ? 40 : 0)), piers = deep.filter(q => q.pier);
-  ok(piers.length >= 2 && piers.every(q => q.z0 < 1 && q.z1 > 30), `bridges: ${piers.length} piers carry a deck 40 m over a valley, from the ground to the deck`);
-  const old = S.bridges([{ pts: [[0, 0], [60, 0]], width: 6, bridge: true, car: true, span: 'yes', historic: 'bridge' }], [], x => (x < 3 || x > 57 ? 12 : 0)), bays = old.filter(q => q.arch);
-  ok(bays.length >= 5 && shut(old) && sane(bays), `bridges: an old bridge stands on ${bays.length} arches, each a closed solid`);
+  const real = b => b.lod2.tris.map(t => t.map(q => [q[0], q[1], q[2] + b.zm])), tops = (b, x, y = 0) => real(b).filter(t => { const s = (p, q) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]), e = [s(t[0], t[1]), s(t[1], t[2]), s(t[2], t[0])]; return e.every(v => v > 1e-9) || e.every(v => v < -1e-9); }).map(([p, q, r]) => { const n = [(q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])]; return p[2] - (n[0] * (x - p[0]) + n[1] * (y - p[1])) / n[2]; }).sort((a, b) => a - b), top = (b, x, y) => tops(b, x, y).pop();
+  const l = S.bridges([a, over, b, below], [], flat), under = tops(l[0], 15.3, 0.7)[0], xs = Array.from({ length: 200 }, (_, i) => -95 + i * 1.1).map(x => top(l[0], x, 0.7) || 0), steep = Math.max(...xs.slice(1).map((z, i) => Math.abs(z - xs[i]) / 1.1));
+  ok(l.length === 1 && l[0].ramp && shut(l) && sane(l) && under >= 4.9 && under < 7 && steep < 0.35, `bridges: on flat ground one closed body leaves ${under.toFixed(1)} m for the road below, with the ramps that lead up to it and no step`);
+  const free = S.bridges([over], [], flat); ok(free.length === 1 && free[0].z1 < 1, 'bridges: with nothing below, the deck stays on the ground');
+  const valley = x => (x < 5 || x > 155 ? 40 : 0), way = { pts: [[0, 0], [160, 0]], width: 10, bridge: true, car: true }, deep = S.bridges([way], [], valley);
+  ok(deep.length === 1 && deep[0].piers >= 2 && deep[0].z0 < 1 && top(deep[0], 80, 1) > 40, `bridges: ${deep[0].piers} piers carry a deck 40 m over a valley, from the ground to the deck, in the same body`);
+  const walk = { pts: [[2, 7.5], [158, 7.5]], width: 2, kind: 'footway', car: false, bridge: true }, bump = x => valley(x) + (Math.abs(x - 80) < 30 ? 3 : 0), two = S.bridges([way, walk], [], bump);
+  ok(two.length === 1 && Math.abs(top(two[0], 80, 0) - top(two[0], 80, 7.5)) < 0.01 && top(two[0], 80, 5.8) > 40, 'bridges: a footway drawn beside a bridge is part of its deck, at the same level and with no gap');
+  const cut = S.bridges([way], [], valley, { edge: box(-50, -50, 100, 3) }); ok(cut.length === 1 && shut(cut) && cut[0].outer.every(p => p[0] < 100.01 && p[1] < 3.01) && real(cut[0]).flat().every(p => p[0] < 100.01 && p[1] < 3.01), 'bridges: at the edge of the model the body is cut and closed');
+  const paths = [-6, 6].map(y => ({ pts: [[20, y], [80, y]], width: 3, kind: 'footway', car: false, layer: 1, covered: true })), low = S.bridges([{ ...way, pts: [[0, 0], [200, 0]], width: 16, layer: 2 }, ...paths], [], flat), at = tops(low[0], 50, 6);
+  ok(low.length === 1 && low[0].lower && shut(low) && at.length === 4 && at[2] - at[1] >= 2.95 && tops(low[0], 150, 6).length === 2, `bridges: covered paths under a deck are its lower floor, with ${(at[2] - at[1]).toFixed(1)} m to walk`);
+  const old = S.bridges([{ pts: [[0, 0], [60, 0]], width: 6, bridge: true, car: true, span: 'yes', historic: 'bridge' }], [], x => (x < 3 || x > 57 ? 12 : 0));
+  ok(old.length === 1 && old[0].arch && shut(old) && sane(old) && tops(old[0], 30.3, 1).length === 2 && tops(old[0], 26, 1)[0] > 5, 'bridges: an old bridge stands on arches, all in one closed body');
+  const twelve = S.bridges([{ pts: [[0, 0], [240, 0]], width: 7, bridge: true, car: true, arches: true, spans: 12 }], [], x => (x < 3 || x > 237 ? 12 : 0)), mids = Array.from({ length: 12 }, (_, i) => 20 * i + 10.3);
+  ok(twelve.length === 1 && twelve[0].arch && shut(twelve) && mids.every((x, i) => tops(twelve[0], x, 1)[0] > 5 && (!i || tops(twelve[0], 20 * i + 0.3, 1)[0] < 1)), 'bridges: the number of arches that Wikidata gives is drawn, twelve on 240 m');
+  const old2 = ctx.window.ATData.oldArches; ok(old2({ kinds: 'bridge', style: 'Ottoman architecture' }) && old2({ kinds: 'arch bridge', material: 'stone' }) && old2({ kinds: 'bridge', year: 1560 }) && !old2({ kinds: 'bridge' }) && !old2({ kinds: 'arch bridge', year: 1932, material: 'steel' }) && !old2({ kinds: 'suspension bridge', material: 'stone' }) && !old2({ kinds: 'mosque', style: 'Ottoman architecture' }) && !old2({ kinds: 'bridge', style: 'neo-Gothic architecture' }), 'bridges: stone, an old style or an early year in Wikidata mean arches, steel, a suspension bridge or a new style do not');
   const pylons = [[100, 8], [100, -8], [500, 8], [500, -8]].map(p => ({ p, h: 120, low: 0, pylon: true })), sus = S.bridges([{ pts: [[0, 0], [600, 0]], width: 20, bridge: true, car: true, structure: 'suspension' }], [], x => (x < 20 || x > 580 ? 50 : 0), { supports: pylons }), cable = sus.filter(q => q.cable);
-  ok(cable.length > 10 && shut(cable) && Math.max(...cable.map(q => q.z1)) > 110, `bridges: a suspension bridge gets its cables from the towers on the map (${cable.length} pieces)`);
+  ok(cable.length === 2 && shut(cable) && Math.max(...cable.map(q => q.z1)) > 110, 'bridges: a suspension bridge gets its two cables from the towers on the map');
 }
 
 // Aqueducts, gates, dams.
 {
-  const ring = box(0, 0, 100, 5), l = S.arcade(ring, { historic: 'aqueduct' }, x => x * 0.05, { h: 20, known: true }), top = l.map(b => b.z1);
+  const ring = box(0, 0, 100, 5), l = S.arcade(ring, { historic: 'aqueduct' }, x => x * 0.05, { h: 20, known: true }), top = l.map(b => b.z1), hill = S.arcade(ring, { historic: 'aqueduct' }, x => (x < 0 ? -x : x > 100 ? x - 100 : 0), { h: 10, known: true });
+  ok(l.filter(b => b.slope).length === 2 && hill.every(b => !b.slope) && Math.min(...hill.flatMap(b => b.outer.map(p => p[0]))) < -9 && shut(hill), 'aqueducts: an end in the air slopes down to the ground, and one before a hill goes on into it');
   ok(l.length > 8 && l.every(b => b.wall && b.work === 'aqueduct') && Math.max(...top) - Math.min(...top) < 0.01 && l.some(b => b.lod2) && shut(l), `aqueducts: ${l.length} arches with one level top on a slope`);
   ok(S.strip(ring) && near(S.strip(ring).w, 5, 0.6) && !S.strip(box(0, 0, 30, 25)), 'a long narrow outline has a middle line, a wide one has none');
   const road = { pts: [[0, -30], [0, 30]], width: 5, car: true }, vol = t => t.reduce((s, [p, q, r]) => s + (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6, 0);

@@ -50,7 +50,7 @@ function factsOf(b, p) {
   const t = b.tags || {}, f = [], add = x => { if (x) f.push(x); };
   if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} parts, so its height cannot be changed`);
   formFacts(b).forEach(add);
-  if (b.work === 'aqueduct') add('The map does not say how many arches there are, so their number is an estimate');
+  if (b.work === 'aqueduct') add('The map does not describe the arches, so their number, their span and their height are estimates');
   if (b.gate || b.work === 'gate') add('The opening is an estimate, made from the road that runs through the gate');
   if (b.open) add('The posts are an estimate, as the map shows only the roof');
   if (b.kind || (b.spire && ATStructures.kindOf(t))) add('It is drawn in the usual shape of its kind');

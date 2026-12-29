@@ -14,10 +14,10 @@ module.exports = async browser => {
   osm.elements.push({ type: 'node', id: 880013, lat: LL([-180, 60]).lat, lon: LL([-180, 60]).lon, tags: { man_made: 'water_tower', name: 'Test Tower' } });
   const p = await open(), wait = ms => p.waitForTimeout(ms); await p.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.querySelector('#detail [data-v="201"]').click(); TM.build(); }); await wait(200); await built(p);
   const a = await p.evaluate(() => {
-    const B = TM.M.buildings, g = b => ATTerrain.at(TM.M.T, ...[0, 1].map(k => b.outer.reduce((s, q) => s + q[k], 0) / b.outer.length)), deck = B.filter(b => b.bridge && !b.pier && !b.ramp);
+    const B = TM.M.buildings, g = b => ATTerrain.at(TM.M.T, ...[0, 1].map(k => b.outer.reduce((s, q) => s + q[k], 0) / b.outer.length)), deck = B.filter(b => b.bridge);
     return { shut: B.every(b => !b.lod2 || ATFabric.closedSolid(b.lod2.tris)), up: deck.length ? Math.max(...deck.map(b => b.z1 - g(b))) : 0, ramps: B.filter(b => b.ramp).length, aq: B.filter(b => b.work === 'aqueduct').length, gate: B.filter(b => b.gate && b.lod2).length, site: B.filter(b => b.site).length, tower: B.filter(b => b.spire === 'water tower').length, stad: B.filter(b => (b.tags || {}).name === 'Test Stadium').map(b => !!b.lod2).join() };
   });
-  ok(a.shut && a.up > 5 && a.ramps > 5 && a.aq > 5 && a.gate === 1 && a.site === 1 && a.tower === 1 && a.stad === 'false' && !errs.length, `Site Model structures: the bridge leaves room for the road below (${a.up.toFixed(1)} m) with ${a.ramps} pieces of ramp, ${a.aq} arches, a gate, a water tower, the wall inside the old site only; the stadium stays plain ${errs.join(' ')}`);
+  ok(a.shut && a.up > 5 && a.ramps === 1 && a.aq > 5 && a.gate === 1 && a.site === 1 && a.tower === 1 && a.stad === 'false' && !errs.length, `Site Model structures: the bridge leaves room for the road below (${a.up.toFixed(1)} m) and is one body with its ramps, ${a.aq} arches, a gate, a water tower, the wall inside the old site only; the stadium stays plain ${errs.join(' ')}`);
 
   // The roof of the stadium, on its card.
   await p.evaluate(() => { TM.job('explore'); TM.setView('plan'); }); await wait(1200);
