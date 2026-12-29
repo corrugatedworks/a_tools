@@ -40,7 +40,8 @@ module.exports = async browser => {
     const u = p.url(), sm = async () => { await p.goto(u.replace(/urban-map.*/, 'terrain-model/index.html')); await p.waitForFunction(() => window.TM && TM.setArea, null, { timeout: 20000 }).catch(() => {}); return p.evaluate(() => window.TM ? TM.area : 'no page'); };
     const code = await p.evaluate(() => ATools.getArea()), poly = await p.evaluate(() => { ATools.setArea('p-200,-200;250,-200;0,300'); const a = ATools.getArea(), s = ATools.getSite(); ATools.setSite({ ...s, lat: s.lat + 0.01 }); const b = ATools.getArea(); ATools.setSite(s); return [a, b, ATools.getArea()]; });
     ok(code === 'c1000' && poly[0] && !poly[1] && poly[2] === poly[0], `Area: kept for the other tools, a polygon only for its own place (${code}, ${JSON.stringify(poly)})`);
-    await p.goto(u); const back = await p.evaluate(() => AREA); ok(back.t === 'poly' && back.p.length === 3, `Area: the Urban Analysis starts with the area that was kept (${JSON.stringify(back)})`);
+    // The browser writes localStorage a moment after the page does; a page that opens in the same instant can still find it empty.
+    await p.waitForTimeout(500); await p.goto(u); const back = await p.evaluate(() => AREA), kept = await p.evaluate(() => [localStorage.getItem('atools.area'), localStorage.getItem('atools.site')]); ok(back.t === 'poly' && back.p.length === 3, `Area: the Urban Analysis starts with the area that was kept (${JSON.stringify(back)})${back.t === 'poly' ? '' : ' storage: ' + JSON.stringify(kept)}`);
     await p.context().close();
   }
 
