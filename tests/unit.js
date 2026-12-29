@@ -13,6 +13,7 @@
 //   unit-writers.js    cover classes, GeoTIFF, .dxf, packing of laser sheets, .glb, .dae, .3mf, .ifc, Overture
 //                      tiles, drawing sheets, parcels
 //   unit-landmarks.js  castles, walls and bridges, landmarks by rule, mosques, churches
+//   unit-structures.js  bridges, aqueducts, gates, dams, towers of a kind, open roofs, walls of old sites, stadiums
 //   unit-forms.js      estimated forms: churches, hipped roofs, courtyards, stage buildings, monuments, plain walls
 require('./unit-mesh.js');
 require('./unit-terrain.js');
@@ -22,4 +23,5 @@ require('./unit-heights.js');
 require('./unit-sources.js');
 require('./unit-writers.js');
 require('./unit-landmarks.js');
+require('./unit-structures.js');
 require('./unit-forms.js');

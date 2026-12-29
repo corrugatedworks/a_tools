@@ -128,6 +128,19 @@ function estimate(t, a, id, g, defH, floorH = 3, bin = null) {
   if (/^(house|bungalow|detached|semidetached_house)$/.test(t.building || '')) fl = Math.min(fl, 2);
   return fl * floorH;
 }
+// The usual height of a building of a kind that a satellite average says nothing about, or null. Tanks, chimneys and
+// cooling towers go with their diameter, a stadium with the length of its outline. a: the area, ring: the outline.
+function kindHeight(t, a, ring = null) {
+  const B = t.building || '', M = t.man_made || '', is = (...k) => k.includes(B) || k.includes(M), d = 2 * Math.sqrt(a / Math.PI), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  if (is('lighthouse')) return 22; if (is('water_tower')) return 32; if (is('wind_turbine')) return 80; if (is('windmill')) return 11;
+  if (is('chimney')) return a > 0 ? Math.round(clamp(12 * d, 10, 180)) : 30;
+  if (is('cooling_tower')) return a > 0 ? Math.round(clamp(1.3 * d, 8, 180)) : 80;
+  if (is('storage_tank', 'gasometer')) return a > 0 ? Math.round(clamp(0.9 * d, 3, 12)) : 9;
+  if (is('silo')) return 14; if (B === 'greenhouse') return 4; if (is('bunker', 'bunker_silo')) return 3; if (B === 'houseboat') return 4; if (B === 'hangar') return a < 400 ? 6 : 10;
+  if (B === 'grandstand' && a < 200) return 3; if (B === 'roof' && a >= 150) return 4.5;
+  if (B === 'stadium' && ring) { const o = obb(ring); return o ? Math.round(clamp(0.12 * 2 * Math.max(o.hl, o.hw), 10, 35)) : null; }
+  return null;
+}
 // Floors a GHS-BUILT-C height band allows: ≤3 m one, 3–6 m one or two, 6–15 m two to five (3 m floors)…
 function band(bin, floorH = 3) {
   const lo = Math.max(1, Math.ceil(bin.lo / floorH - 0.05)), hi = bin.hi === Infinity ? Infinity : Math.max(lo, Math.floor(bin.hi / floorH + 0.05));
@@ -155,7 +168,7 @@ async function fetchMasses(site, R, { roads = false } = {}) {
 // height (P2048), else a rule for its kind: castles and fortresses 14 m, mosques and churches from the span of the
 // hall (a dome rises with it), clock towers 18 m, towers 20 m, tombs and baths 7 m. Shared by every tool.
 const LANDMARK = [
-  [/castle|fortress|fort\b|citadel|kale/i, () => 14], [/clock tower|saat kulesi/i, () => 18], [/lighthouse|fener/i, () => 16], [/water tower|su terazisi/i, () => 14], [/tower|kule/i, () => 20],
+  [/castle|fortress|fort\b|citadel|kale/i, () => 14], [/clock tower|saat kulesi/i, () => 18], [/lighthouse|fener/i, () => 22], [/water tower/i, () => 32], [/su terazisi/i, () => 14], [/tower|kule/i, () => 20],
   [/mosque|cami|mescit/i, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/cathedral|basilica|church|kilise|chapel|synagogue|monastery/i, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
   [/türbe|tomb|mausoleum|bath|hammam|hamam|kiosk|köşk|fountain|çeşme/i, () => 7], [/madrasa|medrese|caravanserai|han\b|inn/i, () => 9], [/theatre|opera|palace|saray/i, a => Math.min(24, Math.max(12, 6 + Math.sqrt(a) * 0.25))]];
 const landmarkRule = (w, a) => { const r = LANDMARK.find(([re]) => re.test(w.kind + ' ' + w.name)); return r ? r[1](a) : null; };
@@ -468,7 +481,8 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (!w && pg.lm) { h = ah || defH; est = ah ? 'landmark rule' : 'default'; landmark = t.name || null; }
       else if (w && (pg.towers || pg.holds) && w.height) { h = pg.complex && !pg.domeWide ? 9 : (areaHeight(t.building || '', pg.bodyA || a) || defH); est = 'landmark rule'; landmark = w.name || t.name || null; towerH = w.height; }
       else if (pg.body) { h = areaHeight('church', pg.bodyA); est = 'landmark rule'; landmark = (w && w.name) || t.name || null; }
-      else if (w) { h = w.height || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name || t.name || null; }
+      else if (w) { h = w.height || kindHeight(t, a, outer) || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name || t.name || null; }
+      else if (kindHeight(t, a, outer)) { h = kindHeight(t, a, outer); est = 'type rule'; if (/^(lighthouse|water_tower|windmill)$/.test(t.man_made || '') || t.building === 'stadium') landmark = t.name || null; }
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
@@ -853,5 +867,5 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
   return { n, guessed: g };
 }
 
-window.ATFabric = { joinRings, topRole, topHeights, starCentre, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, closedSolid, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { joinRings, topRole, topHeights, starCentre, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, closedSolid, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, kindHeight, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

@@ -263,8 +263,9 @@ function apart(raw, pcs, min, one = 0) {
 // What is chosen by hand, as short text (the link and the project keep it): x: as the map has it; h: the hipped roof where it
 // is not drawn by itself; a, b, c: a church tower
 // (one in front, a pair in front, one over the middle); m, f: a dome in the middle or at the front, with its width in metres.
-const CODE = /^[xh]?[abc]?(?:[mf]\d{0,2})?$/;
-const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2}))?$/.exec(s || '') || []; return { plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || '', wide: +q[4] || 0 }; };
+// r: a stadium with its stands and a roof over them.
+const CODE = /^(?:r|[xh]?[abc]?(?:[mf]\d{0,2})?)$/;
+const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2}))?$/.exec(s || '') || []; return { ring: s === 'r', plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || '', wide: +q[4] || 0 }; };
 const CHURCH = /^(church|cathedral|basilica|chapel)$/, HALL = /^(castle|palace|manor|mansion|monastery)$/, INN = /(^|\s)(han|hanı|kervansaray\S*|medrese\S*|caravanserai)$/i, COURT = /^(caravanserai|madrasah?|madrasa|medrese)$/;
 const whole = m => !!(m.gid && !m.part && !m.wall && !m.bridge && !m.ruin && !m.court && !m.body && !m.split && !m.up && m.zr == null && !m.lod2 && !(m.tags || {})['roof:shape'] && !(m.holes || []).length);
 // sites: the grounds of castles, whose buildings are the castle's.
@@ -277,6 +278,8 @@ function kindOf(m, sites = []) {
   return HALL.test(B) || HALL.test(t.historic || '') || (!/^(mosque|temple|synagogue|roof|greenhouse)$/.test(B) && sites.some(s => F().inside(mid(m.outer), s))) ? 'hall' : null;
 }
 // A dome can be set by hand on a building that is more than a house: a named, listed or public one.
+// A stadium whose outline leaves its field open can have a roof over the stands.
+const bowl = m => { const t = m.tags || {}, S = window.ATStructures; return !!S && t.building === 'stadium' && !m.part && !m.ruin && !m.wall && !m.lod2 && (m.holes || []).length > 0 && !!m.gid && !!S.stadium(m.outer, m.holes, m.z1 - m.zm); };
 const domeable = m => { const t = m.tags || {}; return whole(m) && size(m.outer) >= 150 && !!(t.name || t.historic || t.wikidata || t.heritage || t.tourism || t.amenity); };
 // The front of a building: the middle of the long side that is nearest to a street (roads: lines of points).
 function front(m, r, roads) {
@@ -298,6 +301,8 @@ function shaped(o, m) {
 // the building as the map has it, code: what was chosen, h: its height without tower and dome }.
 function build(m, kind, code = '', { roads = [], roofs = true, hips = true } = {}) {
   const form = { kind, raw: m, code, h: m.z1 - m.zm, hips }, o = choice(code), on = drawn(form), H = form.h, out = [], piece = (s, role) => ({ ...m, outer: s.outer, z1: m.zm + s.h, height: s.h, lod2: { tris: s.tris, h: s.h }, form, role });
+  if (o.ring) { const s = bowl(m) && window.ATStructures.stadium(m.outer, m.holes, H); if (!s) return null; form.kind = 'bowl'; return [{ ...m, form, role: 'bowl', lod2: { tris: s.tris, h: H }, solid: s.solid }]; }
+  if (kind === 'bowl') return [m];
   if (kind === 'stage') return on ? [{ ...m, form }] : [];
   const B = F().obb(m.outer), R = Math.max(1, Math.min(B.hw, (o.wide || Math.round(Math.min(12, 0.6 * B.hw))) / 2));
   if (on && roofs && kind === 'church') {
@@ -328,7 +333,8 @@ function apply(ms, { sites = [], roads = [], roofs = true, hips = true, may = ()
 }
 // What the card of a building offers: { kind, code, tower, dome, estimate }, or null.
 function offers(b) {
-  const raw = b.form ? b.form.raw : b, k = b.form ? b.form.kind : null; if (!b.form && !domeable(b)) return null;
+  const raw = b.form ? b.form.raw : b, k = b.form ? b.form.kind : null; if (k === 'bowl' || (!b.form && bowl(b))) return { kind: null, ring: true, code: b.form ? b.form.code : '', estimate: false, tower: false, dome: false };
+  if (!b.form && !domeable(b)) return null;
   return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church' && !(raw.tops || []).some(q => q.role === 'tower'), dome: k !== 'stage' && k !== 'yard' && !(raw.tops || []).some(q => q.role === 'dome') && size(raw.outer) >= 60 };
 }
 
