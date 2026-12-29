@@ -23,11 +23,19 @@ const ROAD_W = { motorway: 14, trunk: 12, primary: 10, secondary: 8.5, tertiary:
 const CAR = /^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|pedestrian|busway|road)(_link)?$/;
 const WATERWAY = { river: [15, 2.5], canal: [10, 2], stream: [3, 1], ditch: [1.5, 0.6], drain: [1.5, 0.6], tidal_channel: [6, 1] };
 const num = v => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? n : null; };
+const tall = v => { const n = num(v); return n > 0 ? n : null; };   // (a height of 0 or less is a mistake in the map)
 
 // Two Overpass queries run side by side: buildings, and everything else. Smaller queries get through busy servers
 // more often, and one failing still leaves the other.
 // Antique theatres are tagged in many ways.
 const THEATRE = ['["historic"~"^(theatre|amphitheatre)$"]', '["archaeological_site"~"^(theatre|amphitheatre)$"]', '["ruins"~"^(theatre|odeon)$"]', '["theatre:type"="amphi"]'];
+// Works that stand by themselves, mostly without a building tag: aqueducts, town gates, dams, the piers and pylons of bridges,
+// lighthouses, water towers, chimneys and the like (see ATStructures).
+const WORKS = `way["bridge"="aqueduct"]["highway"!~"."];relation["bridge"="aqueduct"]["type"="multipolygon"];way["historic"="aqueduct"];relation["historic"="aqueduct"]["type"="multipolygon"];way["man_made"="aqueduct"];
+     node["historic"="city_gate"];way["historic"~"^(city_gate|triumphal_arch)$"][!"building"];way["waterway"="dam"];relation["waterway"="dam"]["type"="multipolygon"];
+     node["bridge:support"];way["bridge:support"];node["generator:source"="wind"];node["man_made"~"^(lighthouse|water_tower|chimney|windmill|cooling_tower)$"];way["man_made"~"^(lighthouse|water_tower|chimney|windmill|cooling_tower|silo|storage_tank|gasometer)$"][!"building"];`;
+// The walls of old sites, forts and castles: only near one, as most of the millions of walls on the map are garden walls.
+const SITE_WALLS = `(way["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"];relation["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"]["type"="multipolygon"];)->.s; way["barrier"~"^(wall|retaining_wall)$"](around.s:300); out geom;`;
 // Walls, towers and bridges: also asked on their own when the main answer came from a stand-in without them.
 // With them the earthworks: banks, ditches and moats, the grounds of forts and old sites, and antique theatres.
 const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];way["barrier"="wall"]["wall"="castle_wall"];
@@ -37,7 +45,8 @@ const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywal
      way["water"="moat"];relation["water"="moat"]["type"="multipolygon"];
      way["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"];relation["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"]["type"="multipolygon"];
      way["military"="fort"];relation["military"="fort"]["type"="multipolygon"];
-     ${THEATRE.map(f => `way${f};relation${f}["type"="multipolygon"];`).join('')})->.f; .f out geom;`;
+     ${WORKS}
+     ${THEATRE.map(f => `way${f};relation${f}["type"="multipolygon"];`).join('')})->.f; .f out geom; ${SITE_WALLS}`;
 const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} way["highway"]["bridge"~"^(yes|viaduct|aqueduct)$"]; out geom;`;
 function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
@@ -191,37 +200,66 @@ function revetted(all, edges, res) {
   return walls.filter(w => { const d = ATTerrain.densify(w.pts, 6); return d.filter(by).length > d.length / 2; }).length > walls.length / 2;
 }
 
+// What the map says about a bridge, for ATStructures.bridges.
+const spanOf = t => (t.bridge && t.bridge !== 'no' ? { span: t.bridge, layer: num(t.layer), height: tall(t.height), structure: t['bridge:structure'] || '', historic: t.historic || '', material: t.material || t['bridge:material'] || '', ...(/^Q\d+$/.test(t.wikidata || '') ? { wd: t.wikidata } : {}) } : num(t.layer) ? { layer: num(t.layer) } : {});
+// A pier or a tower of a bridge. built: it is a building in the map, which is drawn as one.
+function supportOf(el, t, P, near, out) {
+  const it = { h: tall(t.height), low: num(t.min_height) || 0, pylon: /pylon|tower/.test(t['bridge:support']) || tall(t.height) > 60, built: !!(t.building || t['building:part']) };
+  if (el.type === 'node') { const p = P({ lat: el.lat, lng: el.lon, lon: el.lon }); if (near([p])) out.supports.push({ ...it, p }); return; }
+  polygons(el, P).forEach(g => { if (near(g.outer)) out.supports.push({ ...it, ring: g.outer, p: [0, 1].map(k => g.outer.reduce((s, q) => s + q[k], 0) / g.outer.length) }); });
+}
+// Aqueducts, town gates, dams, lighthouses, water towers and the like, and the walls that may belong to an old site. True
+// when the element is nothing else.
+function workOf(el, t, P, near, out) {
+  const S = window.ATStructures; if (!S) return false;
+  const node = el.type === 'node', p = node ? P({ lat: el.lat, lng: el.lon, lon: el.lon }) : null, name = t.name || '', areas = () => polygons(el, P).filter(g => near(g.outer) && Math.abs(area(g.outer)) > 1), g = el.geometry, shut = !node && (el.type !== 'way' || (g && g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon)), gone = /^(razed|demolished)$/.test(t.historic || '');
+  if (node && !near([p])) return false; if (gone) return false;
+  if (!node && !t.highway && !t.railway && S.isArcade(t)) {
+    if (shut) { areas().forEach(a => out.arcades.push({ ring: a.outer, tags: t })); return true; }
+    if (t.bridge && t.bridge !== 'no' && g) { const pts = g.map(P); if (near(pts)) out.spans.push({ pts, kind: 'canal', canal: true, width: num(t.width) || (WATERWAY[t.waterway] ? 6 : 3), bridge: true, tunnel: false, name, ...spanOf(t) }); return true; }
+    return t.historic === 'aqueduct';   // a line without a bridge is the course, mostly under the ground
+  }
+  if (S.isGate(t) && !t.highway && (node || shut)) { if (node) out.gates.push({ p, h: tall(t.height), name }); else areas().forEach(a => out.gates.push({ ring: a.outer, p, h: tall(t.height), name })); return true; }
+  if (t.waterway === 'dam') { if (shut) areas().forEach(a => out.dams.push({ ring: a.outer, name })); return true; }
+  const k = t.power !== 'generator' || node ? S.kindOf(t) : null;
+  if (k && !/^(ruins|demolished|razed)$/.test(t.ruins || '')) { const it = { kind: k, h: tall(t.height) || num(t['height:hub']), name }; if (node) out.uprights.push({ ...it, p, r: num(t.diameter) && num(t.diameter) < 80 && k !== 'wind turbine' ? num(t.diameter) / 2 : null }); else if (shut) areas().forEach(a => out.uprights.push({ ...it, ring: a.outer })); return true; }
+  if (/^(wall|retaining_wall)$/.test(t.barrier || '') && el.type === 'way' && g && !wallKind(t)) { const pts = g.map(P); if (near(pts)) out.siteWalls.push({ pts, h: tall(t.height), w: num(t.width) && num(t.width) < 6 ? num(t.width) : null, retaining: t.barrier === 'retaining_wall', name }); return true; }
+  return false;
+}
+
 // Overpass JSON → layers. half: half-size of the square (to keep only what touches it).
 function parse(j, o, half) {
-  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], towers: [], spires: [], monuments: [], metro: [], earth: { scarps: [], ditches: [], sites: [], theatres: [], edges: [] } };
+  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], siteWalls: [], towers: [], spans: [], supports: [], arcades: [], gates: [], dams: [], uprights: [], spires: [], monuments: [], metro: [], earth: { scarps: [], ditches: [], sites: [], theatres: [], edges: [] } };
   const near = pts => pts.some(([x, y]) => Math.abs(x) <= half + 50 && Math.abs(y) <= half + 50);
   j.elements.forEach(el => {
     const t = el.tags || {};
     if (el.type !== 'node') earthOf(el, t, P, near, out.earth);
+    if (t['bridge:support'] && t['bridge:support'] !== 'no') supportOf(el, t, P, near, out);
     if (t.building || t['building:part']) return;   // buildings and their parts go through ATFabric.masses
     // Castle and city walls (a castle whose outline is tagged as a wall stays a wall), and defensive towers.
     const wk = el.type === 'way' && el.geometry ? wallKind(t) : null;
-    if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: num(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!num(t.height), name: t.name || '', area: t.area === 'yes' }); return; }
+    if (wk) { const pts = el.geometry.map(P); if (near(pts)) out.walls.push({ pts, closed: pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5, kind: wk, h: tall(t.height) || WALL[wk][0], w: num(t.width) || WALL[wk][1], known: !!tall(t.height), name: t.name || '', area: t.area === 'yes' }); return; }
+    if (workOf(el, t, P, near, out)) return;
     // Minarets and bell towers (nodes, mostly without a height), and monuments.
-    if (el.type === 'node' && /^(minaret|bell_tower|campanile)$/.test(t['tower:type'] || '')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.spires.push({ p, kind: t['tower:type'] === 'minaret' ? 'minaret' : 'bell tower', h: num(t.height), name: t.name || '' }); return; }
+    if (el.type === 'node' && /^(minaret|bell_tower|campanile)$/.test(t['tower:type'] || '')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.spires.push({ p, kind: t['tower:type'] === 'minaret' ? 'minaret' : 'bell tower', h: tall(t.height), name: t.name || '' }); return; }
     if (el.type === 'node' && /^(monument|memorial)$/.test(t.historic || '') && !t.building) {
-      const p = L.xy(el.lat, el.lon), big = /^(obelisk|statue|monument|column|war_memorial|stele|sculpture)$/.test(t.memorial || t.monument || '') || /^(obelisk|column)$/.test(t.man_made || '') || t.historic === 'monument' || !!num(t.height);
-      if (big && Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.monuments.push({ p, h: num(t.height), kind: t.memorial || t.monument || t.historic, form: window.ATForms ? ATForms.monumentKind(t) : null, name: t.name || '' });
+      const p = L.xy(el.lat, el.lon), big = /^(obelisk|statue|monument|column|war_memorial|stele|sculpture)$/.test(t.memorial || t.monument || '') || /^(obelisk|column)$/.test(t.man_made || '') || t.historic === 'monument' || !!tall(t.height);
+      if (big && Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.monuments.push({ p, h: tall(t.height), kind: t.memorial || t.monument || t.historic, form: window.ATForms ? ATForms.monumentKind(t) : null, name: t.name || '' });
       return;
     }
-    if (el.type === 'node' && (t['tower:type'] === 'defensive' || t.historic === 'tower')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.towers.push({ p, h: num(t.height) || 14, r: (num(t.diameter) || 9) / 2, name: t.name || '' }); return; }
-    if (el.type === 'node') { if (t.natural === 'tree') { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.trees.push({ p, h: num(t.height), crown: num(t.diameter_crown), leaf: t.leaf_type, src: 'osm' }); } return; }
+    if (el.type === 'node' && (t['tower:type'] === 'defensive' || t.historic === 'tower')) { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.towers.push({ p, h: tall(t.height) || 14, r: (num(t.diameter) || 9) / 2, name: t.name || '' }); return; }
+    if (el.type === 'node') { if (t.natural === 'tree') { const p = L.xy(el.lat, el.lon); if (Math.abs(p[0]) <= half && Math.abs(p[1]) <= half) out.trees.push({ p, h: tall(t.height), crown: num(t.diameter_crown), leaf: t.leaf_type, src: 'osm' }); } return; }
     if (t.highway && el.geometry) {
       const pts = el.geometry.map(P); if (!near(pts) || pts.length < 2) return;
       const k = t.highway, lanes = num(t.lanes), w = num(t.width) || (lanes && CAR.test(k) ? lanes * 3.25 + 1 : ROAD_W[k] || 3);
-      out.roads.push({ pts, kind: k, width: Math.min(40, w), car: CAR.test(k), bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no', name: t.name || '', area: t.area === 'yes' });
+      out.roads.push({ pts, kind: k, width: Math.min(40, w), car: CAR.test(k), bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no', name: t.name || '', area: t.area === 'yes', ...(t.covered === 'yes' ? { covered: true } : {}), ...spanOf(t) });
       return;
     }
     // Metro lines under the ground: their own layer (not drawn as rails, not part of any model solid).
     if (t.railway === 'subway' && el.geometry && ((t.tunnel && t.tunnel !== 'no') || num(t.layer) < 0)) { const pts = el.geometry.map(P); if (near(pts)) out.metro.push({ pts, name: t.name || '', ref: t.ref || '', line: t.ref || t.name || '', layer: num(t.layer) }); return; }
-    if (t.railway && el.geometry) { const pts = el.geometry.map(P); if (near(pts)) out.rails.push({ pts, kind: t.railway, bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no' }); return; }
+    if (t.railway && el.geometry) { const pts = el.geometry.map(P); if (near(pts)) out.rails.push({ pts, kind: t.railway, bridge: !!t.bridge && t.bridge !== 'no', tunnel: !!t.tunnel && t.tunnel !== 'no', name: t['bridge:name'] || t.name || '', ...spanOf(t) }); return; }
     if (t.natural === 'coastline' && el.geometry) { out.coast.push(el.geometry.map(P)); return; }
-    if (t.natural === 'tree_row' && el.geometry) { const pts = el.geometry.map(P); if (near(pts)) out.rows.push({ pts, h: num(t.height), leaf: t.leaf_type }); return; }
+    if (t.natural === 'tree_row' && el.geometry) { const pts = el.geometry.map(P); if (near(pts)) out.rows.push({ pts, h: tall(t.height), leaf: t.leaf_type }); return; }
     if (WATERWAY[t.waterway] && el.type === 'way' && el.geometry) {
       const pts = el.geometry.map(P); if (!near(pts)) return;
       const [w, d] = WATERWAY[t.waterway];
@@ -237,6 +275,8 @@ function parse(j, o, half) {
       else out.cover.push({ ...pg, cls, leaf: t.leaf_type });
     });
   });
+  // Only the walls that lie inside an old site: any other wall is one of a garden.
+  const old = out.earth.sites.filter(s => !s.castle).map(s => s.outer); out.siteWalls = out.siteWalls.filter(w => { const m = w.pts[w.pts.length >> 1]; return old.some(r => inside(m, r)); });
   out.sea = out.coast.length ? ATFabric.seaRings(out.coast, half) : [];
   return out;
 }
@@ -540,30 +580,6 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
   });
   return out;
 }
-// Bridge decks: a bridge spans straight from where it leaves the ground to where it lands, never dipping under the
-// banks; cut into pieces of at most 6 m, each a 1.2 m slab at the deck level of its middle. A railway has a deck of 4 m of
-// its own, but not where it runs on the deck of a road.
-function bridgeSolids(roads, ground, rails = []) {
-  const out = [], ofRoads = [];
-  [...roads, ...rails.map(r => ({ ...r, width: 4, rail: true }))].filter(r => r.bridge && !r.tunnel).forEach(r => {
-    const P = r.pts, cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
-    const Lt = cum[cum.length - 1]; if (Lt < 1) return;
-    const zA = ground(P[0][0], P[0][1]), zB = ground(P[P.length - 1][0], P[P.length - 1][1]), hw = Math.max(1, r.width / 2);
-    for (let i = 0; i + 1 < P.length; i++) {
-      const a = P[i], b = P[i + 1], L0 = cum[i + 1] - cum[i]; if (L0 < 0.2) continue;
-      const ux = (b[0] - a[0]) / L0, uy = (b[1] - a[1]) / L0, nx = -uy, ny = ux, n = Math.max(1, Math.ceil(L0 / 6));
-      for (let k = 0; k < n; k++) {
-        const s0 = L0 * k / n, s1 = L0 * (k + 1) / n + (k === n - 1 ? 0 : 0.05), sm = cum[i] + (s0 + s1) / 2, p = s => [a[0] + ux * s, a[1] + uy * s];
-        const A = p(s0), B = p(s1), m = p((s0 + s1) / 2), deck = Math.max(zA + (zB - zA) * sm / Lt, ground(m[0], m[1]) + 0.4) + 0.3;
-        let ring = [[A[0] - nx * hw, A[1] - ny * hw], [B[0] - nx * hw, B[1] - ny * hw], [B[0] + nx * hw, B[1] + ny * hw], [A[0] + nx * hw, A[1] + ny * hw]];
-        if (area(ring) < 0) ring = ring.reverse();
-        if (!r.rail) ofRoads.push(ring); else if (ofRoads.some(o => Math.abs(o[0][0] - m[0]) < 50 && Math.abs(o[0][1] - m[1]) < 50 && inside(m, o))) continue;
-        out.push({ outer: ring, holes: [], z0: deck - 1.2, z1: deck, height: 1.2, known: true, est: 'bridge', bridge: true, tags: { name: r.name, bridge: 'yes' } });
-      }
-    }
-  });
-  return out;
-}
 
-window.ATLand = { revetted, coverOf, wallSolids, spireSolids, bridgeSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { revetted, coverOf, wallSolids, spireSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

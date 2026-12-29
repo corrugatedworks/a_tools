@@ -178,7 +178,7 @@ const wikidataChecks = (async () => {
   // The box query alone (no ids in the map data): one retry after a failure, then it is cached for the next call and in localStorage.
   sparql = 0; sparqlFail = 1; urls = []; const site3 = { lat: 41.6778, lng: 26.5559 };
   r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
-  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && r[0].kind === 'hammam' && !/OPTIONAL|P1435|P2048/.test(decodeURIComponent(urls.find(u => /query\.wikidata/.test(u)))) && !r.partial && Object.keys(store).some(k => /^atools\.wd2\./.test(k)), `the SPARQL box query lists only items and points (no joins, which time out), is retried once (${sparql} calls), the entity API names them (Box Hamam, 14 m, a hammam) and the answer is kept in localStorage`);
+  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && r[0].kind === 'hammam' && !/OPTIONAL|P1435|P2048/.test(decodeURIComponent(urls.find(u => /query\.wikidata/.test(u)))) && !r.partial && Object.keys(store).some(k => /^atools\.wd3\./.test(k)), `the SPARQL box query lists only items and points (no joins, which time out), is retried once (${sparql} calls), the entity API names them (Box Hamam, 14 m, a hammam) and the answer is kept in localStorage`);
   const n0 = urls.length; r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
   ok(urls.length === n0 && r.length === 1, 'the same site again does not ask Wikidata again');
   // The geosearch answers: the SPARQL service is not asked at all.

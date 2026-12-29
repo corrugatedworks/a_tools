@@ -178,9 +178,11 @@ export function mapColor(kind) {
 }
 
 // The roof-shape triangles of a LoD2 building at the heights given (foot of the walls, ground at the middle); an edited
-// height stretches the shape.
-export function lodTris(b, low, base) {
+// height stretches the shape. A bridge is one body over uneven ground: all of it is stretched with the ground (vx), but not how
+// far a corner is under the deck it hangs from.
+export function lodTris(b, low, base, vx = 1) {
   const k = (b.z1 - b.zm) / b.lod2.h;
+  if (b.body) return b.lod2.tris.map(t => t.map(([x, y, dz, h]) => [x, y, base + (dz - h) * vx + h]));
   return b.lod2.tris.map(t => t.map(([x, y, dz]) => [x, y, dz < 0.05 ? low : base + dz * k]));
 }
 

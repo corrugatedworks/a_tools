@@ -139,7 +139,7 @@ export const footOf = (b, sink) => (b.lift != null ? b.lift : -sink);
 export function levelsOf(b, vx) { const l = ATModel.levels(b, vx), z = M.zRef * vx; return { foot: l.foot - z - (b.lift != null ? 0 : 0.3), top: l.top - z, mid: l.mid - z }; }
 export function buildingTris(b, vx) {
   const { foot, top, mid } = levelsOf(b, vx), rings = [b.outer, ...b.holes];
-  if (b.lod2) return lodTris(b, foot, mid);
+  if (b.lod2) return lodTris(b, foot, mid, vx);
   return [...ATModel.walls(rings, foot, top), ...ATModel.cap(rings, top, true), ...(b.up ? ATModel.cap(rings, foot, false) : [])];
 }
 // The triangles of a plain block as buildingTris gives them, kept as x, y and whether a corner is at the top (1) or the

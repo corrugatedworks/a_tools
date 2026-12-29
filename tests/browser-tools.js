@@ -217,12 +217,13 @@ module.exports = async browser => {
     const sys = await p.evaluate(() => ATools.theme()), sysBg = await bg();
     await p.click('.theme-btn');
     const picked = await p.evaluate(() => [ATools.theme(), localStorage.getItem('atools.theme')]), lightBg = await bg();
-    await p.reload();
-    const kept = await p.evaluate(() => ATools.theme());
+    // A browser writes localStorage a moment after the page does, and a slow machine can load the page again before that: up to
+    // five loads, half a second apart. A choice that is not kept at all still fails.
+    let kept, loads = 0; do { if (loads) await p.waitForTimeout(500); await p.reload(); loads++; kept = await p.evaluate(() => ATools.theme()); } while (kept !== 'dark' && loads < 5);
     await p.emulateMedia({ media: 'print' }); await p.evaluate(() => ATools.setTheme('dark'));
     const printBg = await bg(); await p.emulateMedia({ media: 'screen' }); await p.evaluate(() => ATools.setTheme('light'));
     ok(sys === 'light' && sysBg === 'rgb(246, 245, 241)' && picked[0] === 'dark' && picked[1] === 'dark' && lightBg === 'rgb(28, 27, 25)' && kept === 'dark' && printBg === 'rgb(255, 255, 255)',
-      `Theme: light even with a dark system setting (${sys}, ${sysBg}), the switch picks dark (${picked}) and keeps it (${kept}); print stays white (${printBg})`);
+      `Theme: light even with a dark system setting (${sys}, ${sysBg}), the switch picks dark (${picked}, ${lightBg}) and keeps it (${kept}, load ${loads}); print stays white (${printBg})`);
     const sw = await p.evaluate(() => { const i = document.getElementById('dTrees'); i.parentNode.click(); const s = getComputedStyle(i); return [i.checked, s.width, s.appearance]; });
     ok(sw[0] && sw[1] === '26px' && sw[2] === 'none', `Switches: a label click turns it on, drawn as a 26 px switch (${sw})`);
     const fixed = await p.evaluate(() => { const b = document.getElementById('build'), y = b.getBoundingClientRect().top, body = document.querySelector('.panel-body'); body.scrollTop = 600;

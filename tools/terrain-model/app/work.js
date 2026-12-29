@@ -18,7 +18,7 @@ self.ATools = { async fetchJson(url, opts = {}, ms = 30000) {
   } finally { clearTimeout(timer); }
 } };
 const start = libs => {
-  importScripts(...libs, ...['fabric', 'forms', 'ghsl', 'model', 'utm', 'cog', 'terrain', 'land', 'sentinel', 'landcover', 'opendata', 'pmtiles', 'overture', 'export3d', 'gisfiles', 'canopy', 'laser'].map(f => `../../../assets/lib/${f}.js`));
+  importScripts(...libs, ...['fabric', 'forms', 'ghsl', 'model', 'utm', 'cog', 'terrain', 'structures', 'land', 'sentinel', 'landcover', 'opendata', 'pmtiles', 'overture', 'export3d', 'gisfiles', 'canopy', 'laser'].map(f => `../../../assets/lib/${f}.js`));
   return import('./jobs.js');
 };
 self.onmessage = async e => {

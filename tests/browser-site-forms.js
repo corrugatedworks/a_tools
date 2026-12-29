@@ -5,7 +5,7 @@ const { LL, box, ok, place } = require('./browser-shared.js');
 
 module.exports = async browser => {
   const { ctx, errs, open, built, osm } = await place(browser), way = (id, tags, geometry) => osm.elements.push({ type: 'way', id, tags, geometry });
-  const C = LL([0, 0]); osm.elements = osm.elements.filter(e => !(e.geometry && e.tags && e.tags.building) || e.geometry.every(g => Math.hypot((g.lat - C.lat) * 111000, (g.lon - C.lon) * 84000) > 150));
+  const C = LL([0, 0]); osm.elements = osm.elements.filter(e => !(e.tags && e.tags.building) || [e, ...(e.members || [])].every(m => (m.geometry || []).every(g => Math.hypot((g.lat - C.lat) * 111000, (g.lon - C.lon) * 84000) > 150)));   // the blocks with a courtyard too: a monument inside a house is left out
   way(870001, { building: 'church', name: 'Saint George' }, box(-70, -9, -30, 9)); way(870002, { building: 'caravanserai', name: 'Test Han' }, box(10, -20, 60, 20)); way(870003, { building: 'palace', name: 'Test Palace' }, box(-60, 40, -10, 75));
   osm.elements.push({ type: 'node', id: 870004, lat: LL([0, -60]).lat, lon: LL([0, -60]).lon, tags: { historic: 'monument', name: 'Test Rider', artwork_type: 'statue', statue: 'equestrian' } });
   const p = await open(), wait = ms => p.waitForTimeout(ms); await p.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.querySelector('#detail [data-v="201"]').click(); TM.build(); }); await wait(200); await built(p);

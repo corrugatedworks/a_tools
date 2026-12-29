@@ -71,7 +71,7 @@ module.exports = async browser => {
   {
     const r = await p.evaluate(async () => {
       const $ = id => document.getElementById(id), W = ms => new Promise(q => setTimeout(q, ms)), out = {}, b = TM.M.buildings.find(TM.editable), O = URL.createObjectURL; let size = 0; URL.createObjectURL = x => { size = x.size; return O.call(URL, x); };
-      document.querySelector('[data-job="export"]').click(); out.plain = $('expNote').hidden; TM.setHeight(b, 33); await W(50); out.note = $('expNote').hidden ? '' : $('expNote').textContent; TM.resetEdits();
+      document.querySelector('[data-job="export"]').click(); out.plain = $('expNote').hidden; out.own = b.height; TM.setHeight(b, out.own + 7); await W(50); out.note = $('expNote').hidden ? '' : $('expNote').textContent; TM.resetEdits();
       document.querySelector('[data-prog="other"]').click(); for (const k of ['obj', 'glb', 'dae', 'dxf']) { document.querySelector(`[data-fmt="other"] [data-v="${k}"]`).click(); await W(50); const x = document.querySelector(`[data-x="${k}"]`); out[k] = [$('dlMb').textContent, $('dlGo').textContent.includes('.' + k)]; x.click(); while (x.disabled) await W(50); out[k].push(+(size / 1e6).toFixed(2)); }
       TM.setProg('plan'); await W(50); const t = () => $('planNote').textContent; out.plan = [t()]; for (const v of ['A4', 'A1']) { document.querySelector(`[data-for="pPaper"] [data-v="${v}"]`).click(); await W(50); out.plan.push(t()); } document.querySelector('[data-for="pPaper"] [data-v="A2"]').click(); URL.createObjectURL = O; TM.setProg(null); document.querySelector('[data-job="explore"]').click(); return out;
     });

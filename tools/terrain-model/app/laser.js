@@ -350,11 +350,11 @@ function* laserSteps() {
       flush();
     });
   }));
-  // Your parcel boundary, scored on the plates it crosses.
-  if (M.parcel) M.parcel.rings.forEach(r => {
+  // Your parcel boundary, scored on the plates it crosses, and the walls of old sites: they are too thin and too many to be cut.
+  [...(M.parcel ? M.parcel.rings.map(r => [...r, r[0]]) : []), ...(p.make === 'print' ? [] : siteLines(p))].forEach(r => {
     let run = [], k0 = -1;
     const flush = () => { if (run.length > 1) { const pc = pieceAt(k0, run[run.length >> 1]); if (pc) pc.lines.push(run); } run = []; };
-    ATTerrain.densify([...r, r[0]], Math.max(M.T.step, 2)).forEach(q => { if (Math.abs(q[0]) > half || Math.abs(q[1]) > half) { flush(); return; } const k = plateAt(ATTerrain.at(LT, q[0], q[1])), m = mmPt(q); if (k !== k0) { if (run.length) run.push(m); flush(); k0 = k; } run.push(m); });
+    ATTerrain.densify(r, Math.max(M.T.step, 2)).forEach(q => { if (Math.abs(q[0]) > half || Math.abs(q[1]) > half) { flush(); return; } const k = plateAt(ATTerrain.at(LT, q[0], q[1])), m = mmPt(q); if (k !== k0) { if (run.length) run.push(m); flush(); k0 = k; } run.push(m); });
     flush();
   });
   // The water: a hatch of straight lines parallel to the frame, scored on the plates whose tops are the sea, a lake or a
@@ -452,6 +452,12 @@ export function laserBlocks(quick = false) {   // quick: only what is known now;
   return list;
 }
 let LEFT = {};   // how many are left out because they are thin, by switch
+// The walls inside old sites and the low walls of ruins are scored on the plates and are no parts of their own.
+const scoredOnly = b => !!(b.site || b.ruin);
+function siteLines(p) {
+  const min = 1.5 / p.mm, ruins = M.buildings.filter(b => b.ruin && !(p.make === 'mixed' && printed(b))).map(b => [...b.outer, b.outer[0]]);
+  return [...(M.lay.siteWalls || []).map(l => l.pts), ...(M.lay.ruins || []).map(l => l.pts), ...ruins].filter(r => { let s = 0; for (let i = 1; i < r.length; i++) s += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); return s >= min; });
+}
 const THIN = [['lThinB', false, 'A building', 'buildings'], ['lThinW', true, 'A castle wall or tower', 'castle walls and towers']];
 function rawBlocks(p) {
   const half = M.half, all = p.make === 'print', toPrint = b => all || (p.make === 'mixed' && printed(b)), cache = M.slim && M.slim.mm === p.mm ? M.slim : (M.slim = { mm: p.mm, of: new WeakMap(), yards: new WeakMap() });
@@ -459,7 +465,7 @@ function rawBlocks(p) {
   // Courtyards, where the wings around them are wide enough to be cut at this scale.
   const yards = (b, ring) => { if (!(b.holes || []).length || b.wall) return []; let v = cache.yards.get(b); if (!v || v.n !== b.holes) cache.yards.set(b, v = { n: b.holes, l: ATLaser.courtyards(ring, b.holes.map(r => simplify(r, 0.3)), GAP_MM / p.mm, YARD_MM / p.mm) }); return v.l; };
   // Walls that are printed keep their pieces; the laser gets them simplified (wallBlocks), and minarets and monuments as they stand.
-  const solids = M.buildings.filter(b => !b.bridge && !b.merlon && (!b.wall || b.spire || toPrint(b))).concat(all ? [] : wallBlocks(p).filter(b => !toPrint(b)));
+  const solids = M.buildings.filter(b => !b.bridge && !b.merlon && (!scoredOnly(b) || toPrint(b)) && (!b.wall || b.spire || toPrint(b))).concat(all ? [] : wallBlocks(p).filter(b => !toPrint(b)));
   const cut = all ? solids : besides(solids, p, toPrint);
   let list = cut.map(b => { const ring = simplify(b.outer, 0.3), holes = yards(b, ring), c = ATTerrain.interiorPoint(ring) || ring[0], kind = landmarkKind(b), print = toPrint(b); return { b, ring, holes, c, kind, print, z0: b.z0, h: kind && !print ? plainHeight(b) : b.z1 - b.z0, areaMm: (Math.abs(ATTerrain.signedArea(ring)) - holes.reduce((a, r) => a + Math.abs(ATTerrain.signedArea(r)), 0)) * p.mm * p.mm, high: parseFloat((b.tags || {}).min_height) > 0 }; })
     .filter(x => x.areaMm > 1.5 || (x.b.wall && x.print));
@@ -499,7 +505,7 @@ const KIND = { CASTLE_WALLS: 'Castle walls', CASTLES: 'Castle', MOSQUES: 'Mosque
 export function landmarkKind(b) {
   const g = b.grp && b.grp.main || b; if (g._kind !== undefined) return g._kind;
   const t = { ...g.whole, ...g.tags }, B = t.building || '', H = t.historic || '', R = t.religion || '', is = (re, ...v) => v.some(x => re.test(x || '')), pcs = b.grp ? b.grp.pieces : [b];
-  const kind = g.spire === 'minaret' || is(/^mosque$/, B) || R === 'muslim' ? 'MOSQUES' : g.spire === 'bell tower' || is(/^(church|cathedral|chapel|monastery|basilica|abbey)$/, B, H) || R === 'christian' ? 'CHURCHES'
+  const kind = g.work === 'dam' ? '' : g.work ? 'MONUMENTS' : g.spire && ATStructures.kindOf(t) ? 'TOWERS' : g.spire === 'minaret' || is(/^mosque$/, B) || R === 'muslim' ? 'MOSQUES' : g.spire === 'bell tower' || is(/^(church|cathedral|chapel|monastery|basilica|abbey)$/, B, H) || R === 'christian' ? 'CHURCHES'
     : is(/^(temple|synagogue|shrine|pagoda|religious)$/, B, H) || t.amenity === 'place_of_worship' ? 'TEMPLES' : g.spire ? 'MONUMENTS' : g.wall ? (pcs.every(q => (q.tags || {}).historic === 'tower') ? 'TOWERS' : 'CASTLE_WALLS')
     : is(/^(castle|fort|fortress|palace|citadel)$/, B, H) ? 'CASTLES' : is(/^(tower|lighthouse|bell_tower|clock|campanile)$/, B, H, t.man_made) || (t['tower:type'] && t.man_made) || is(/^tower$/, t['building:part']) ? 'TOWERS'
     : is(/^(monument|memorial|pyramid|tomb|mausoleum|obelisk|triumphal_arch|city_gate|archaeological_site|aqueduct)$/, B, H) ? 'MONUMENTS' : '';
@@ -508,7 +514,7 @@ export function landmarkKind(b) {
 const landmarkName = x => { const g = x.b.grp, own = q => (q && ((q.tags || {}).name || q.landmark)) || '', t = g => { const n = own(g); return ATLaser.canWrite(n) ? n[0].toUpperCase() + n.slice(1) : ''; }; return t(g ? g.main : x.b) || t(g && g.pieces.find(own)) || KIND[x.kind]; };
 // The height of a landmark without its details: a dome, a roof or a point becomes a flat top that keeps the volume.
 function plainHeight(b) {
-  const h = b.z1 - b.z0; if (!b.lod2 || b.zm == null || !(b.lod2.h > 0)) return h;
+  const h = b.z1 - b.z0; if (!b.lod2 || b.zm == null || !(b.lod2.h > 0) || (b.work && !b.slope) || b.gate || b.open || ATStructures.kindOf(b.tags || {})) return h;   // (a tower or a gate keeps its height)
   const v = b.lod2.tris.reduce((s, [p, q, r]) => s + ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) * (p[2] + q[2] + r[2]) / 6, 0), a = Math.abs(ATTerrain.signedArea(b.outer)) - (b.holes || []).reduce((s, r) => s + Math.abs(ATTerrain.signedArea(r)), 0), k = a > 0 ? v / a / b.lod2.h : 1;
   return k > 0.2 && k < 1 ? (b.zm - b.z0) + (b.z1 - b.zm) * k : h;
 }
@@ -519,7 +525,7 @@ function plainHeight(b) {
 const PART = 120, SHORT = 12;
 function wallBlocks(p) {
   const key = [p.stepM, p.mm, ...(M.groups || []).length ? [] : ['none'], M.buildings.length].join(); if (M.wallBlocks && M.wallBlocks.key === key) return M.wallBlocks.list;
-  const by = new Map(), list = []; M.buildings.forEach(b => { if (b.wall && !b.spire && !b.merlon) { const g = b.grp || b; (by.get(g) || by.set(g, []).get(g)).push(b); } });
+  const by = new Map(), list = []; M.buildings.forEach(b => { if (b.wall && !b.spire && !b.merlon && !b.site) { const g = b.grp || b; (by.get(g) || by.set(g, []).get(g)).push(b); } });
   const T = laserT(), base = Math.floor(T.min / p.stepM) * p.stepM, A = b => Math.abs(ATTerrain.signedArea(b.outer)), isTower = b => (b.tags || {}).historic === 'tower';
   const box = l => l.reduce((m, b) => b.outer.reduce((a, q) => [Math.min(a[0], q[0]), Math.min(a[1], q[1]), Math.max(a[2], q[0]), Math.max(a[3], q[1])], m), [Infinity, Infinity, -Infinity, -Infinity]), long = l => { const b = box(l); return Math.max(b[2] - b[0], b[3] - b[1]) * p.mm; };
   const touch = (a, b) => { const e = 0.06, s = box([a]), t = box([b]); if (s[0] > t[2] + e || t[0] > s[2] + e || s[1] > t[3] + e || t[1] > s[3] + e) return false; return ATLaser.merge([a.outer, b.outer], 0.03).length === 1; };
