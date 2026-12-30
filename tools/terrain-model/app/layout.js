@@ -274,8 +274,11 @@ for (const id of ['glList', 'sunMaps']) $(id).addEventListener('click', e => { c
 all('#style button').forEach(b => b.addEventListener('click', () => { if (b.dataset.v !== 'sat') lastStyle = b.dataset.v; setTimeout(glDraw); }));
 export function foldSums() {
   const n = [PARCEL, OWN, REF, UNDER].filter(Boolean).length; $('gFilesS').textContent = n ? n + ' added' : '';
+  // Each line says what is set inside, never a word such as "standard" that could be read as one of the choices.
   const off = (box, ids) => all(ids, $(box)).some(i => i.type === 'checkbox' ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
-  $('gDataS').textContent = off('gData', 'input') ? 'changed' : 'everything'; const other = off('gAdv', 'input') || segVal('detail') !== '801' || $('osmBusy').value !== 'standin'; $('gAdvS').textContent = [segVal('ground') === 'bare' && 'bare ground', other && 'changed'].filter(Boolean).join(', ') || 'standard';
+  const load = all('.rw', $('gData')).filter(l => !l.hidden), out = load.filter(l => !l.querySelector('input').checked);
+  $('gDataS').textContent = !out.length ? 'everything' : out.length === 1 ? 'without ' + out[0].querySelector('span').textContent.toLowerCase() : out.length === load.length ? 'only the ground' : `${load.length - out.length} of ${load.length}`;
+  const other = off('gAdv', 'input') || $('osmBusy').value !== 'standin'; $('gAdvS').textContent = [document.querySelector('#detail .on').textContent, segVal('ground') === 'bare' && 'bare ground', other && 'other changes'].filter(Boolean).join(', ');
 }
 // On the closed parts of the export pages: what is set in them.
 onSync(() => {

@@ -40,6 +40,7 @@ function mount({ map, zoom = 15, free = () => true, onChange = () => {} }) {
     catch { tell(`The search did not answer. Try again in a minute, or ${touch ? 'tap' : 'click'} the map.`); }
     go.disabled = false;
   };
+  ATools.suggest(q, s => { found([]); if (touch) q.blur(); take(s, true); });
   q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } });
   q.addEventListener('input', () => { list.hidden = true; });
   map.on('click', e => {

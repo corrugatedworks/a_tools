@@ -30,7 +30,7 @@ const S = [
     probe: { url: 'https://overturemaps-extras-us-west-2.s3.amazonaws.com/?list-type=2&prefix=tiles/&delimiter=/' } },
   { id: 'nominatim', name: 'Nominatim (place search)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Kad%C4%B1k%C3%B6y' } },
-  { id: 'photon', name: 'Photon (place search stand-in, komoot)', licence: 'ODbL', credit: 'Place search by Photon (komoot), © OpenStreetMap contributors', tools: ['all'],
+  { id: 'photon', name: 'Photon (place suggestions and search stand-in, komoot)', licence: 'ODbL', credit: 'Place search by Photon (komoot), © OpenStreetMap contributors', tools: ['all'],
     probe: { url: 'https://photon.komoot.io/api/?limit=1&q=Kad%C4%B1k%C3%B6y' } },
   { id: 'osm-tiles', name: 'OpenStreetMap standard tiles', licence: 'ODbL · OSMF tile policy', tools: ['all'],
     probe: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', tile: 12, cors: false } },

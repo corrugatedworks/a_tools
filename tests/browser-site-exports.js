@@ -144,7 +144,7 @@ module.exports = async ({ p, satlasHits }) => {
       row('img:s2').click(); document.getElementById('glOver').checked = false; await wait(200);
       out.after = [document.querySelector('#style button.on').dataset.v, !!document.getElementById('legend') && document.getElementById('legend').isConnected, !!document.getElementById('slrBox'), /null|undefined/.test(document.getElementById('panel').textContent)];
       cat('terrain'); row('').click(); await wait(100);
-      const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, c.zoomToCursor]; out.shadowMap = TM.sun.shadow.map && TM.sun.shadow.map.width;
+      const c = TM.controls; out.mouse = [c.mouseButtons.RIGHT, !c.enableZoom]; out.shadowMap = TM.sun.shadow.map && TM.sun.shadow.map.width;
       ATools.setTheme('dark'); await wait(100); out.dark = getComputedStyle(document.querySelector('#stage')).backgroundColor;
       ATools.setTheme('light'); await wait(100); out.light = getComputedStyle(document.querySelector('#stage')).backgroundColor;
       return out;

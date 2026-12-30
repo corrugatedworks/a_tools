@@ -189,7 +189,7 @@ function editUi() {
   const h = heightOf(SEL), m = $('beM'), f = $('beF'); if (!m) return;
   if (document.activeElement !== m) m.value = fmtH(h);
   if (document.activeElement !== f) f.value = Math.max(1, Math.round(h / floorH()));
-  $('beUndo').hidden = !did.length; $('beReset').hidden = !SEL.edited; $('bback').hidden = !did.length && !SEL.edited;
+  const last = did[did.length - 1], none = !last || last[2]; $('beUndo').hidden = none; $('beReset').hidden = !SEL.edited; $('bback').hidden = none && !SEL.edited;
 }
 export function select(b, p = null) {
   SEL = b || null; SEL_P = b ? p : null;
@@ -249,12 +249,12 @@ function reform() {
 function redraw() { const el = $('bform'), c = $('vInfo'); if (!el || PIN) return; el.innerHTML = formFields(SEL); if (!phone()) c.style.top = Math.max(8, Math.min(stage.clientHeight - c.offsetHeight - 80, parseFloat(c.style.top) || 8)) + 'px'; }
 export function setForm(gid, code) {
   const was = state(); if (code) FORM.of.set(gid, code); else FORM.of.delete(gid); if (JSON.stringify(was) === JSON.stringify(state())) return;
-  reform(); edited(); stepped(was);
+  reform(); edited(); stepped(was, null, true);
 }
-function stepped(was, b) {
+function stepped(was, b, choice) {
   const now = state(); if (JSON.stringify(was) === JSON.stringify(now)) return;
   const back = list => () => { putAll(list); if (b && SEL !== b) { const c = M.buildings.find(x => x.gid === b.gid); if (c) msg(`${titleOf(c)} is ${m1(heightOf(c))} m high again.`, '', { ic: 'undo', id: 'height' }); } };
-  step(back(was), back(now)); editUi(); syncSoon();
+  step(back(was), back(now), choice); editUi(); syncSoon();
 }
 export function setHeight(b, h, push = true, floors = 0) {   // push: a step of its own; false while the arrow is dragged
   if (!editable(b) || !Number.isFinite(h)) return;

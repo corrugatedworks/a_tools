@@ -183,6 +183,7 @@ $('go').onclick = async () => {
   try { const s = await ATools.geocode(q); if (!s) { showFound([]); return msg('This place was not found.', 'Check the spelling, or click the map.', { warn: 1 }); } setSite(s); showFound(s.all || []); fitMap(); }
   catch { msg('The search did not answer.', 'Try again in a minute, or click the map.', { warn: 1 }); }
 };
+ATools.suggest($('q'), s => { showFound([]); if (phone()) { $('q').blur(); sheet(false); } setSite(s); fitMap(); });
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 $('q').addEventListener('input', () => { $('found').hidden = true; typed = true; hint(); });
 

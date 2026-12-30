@@ -29,14 +29,16 @@ function redraw() {
 let searching = !CHOSEN;
 function placeUi() { $('placeNow').textContent = site.name || ATSheet.coords(site.lat, site.lng); $('search').hidden = !searching; $('change').hidden = searching; }
 $('change').onclick = () => { searching = true; placeUi(); $('q').focus(); };
+function takePlace(s) { site = named = { lat: s.lat, lng: s.lng, name: s.name }; ATools.setSite(s); keepArea(); searching = false; $('q').value = ''; placeUi(); showArea(true); }
 $('go').onclick = async () => {
   const q = $('q').value.trim(); if (!q) return; $('status').textContent = '';
   const at = ATools.parseCoords(q); if (at && at.error) { $('status').textContent = at.error; return; }
   try {
     const s = at || await ATools.geocode(q); if (!s) { $('status').textContent = 'This place was not found. Try another name, or ' + TAP[1] + ' the map.'; return; }
-    site = named = { lat: s.lat, lng: s.lng, name: s.name }; ATools.setSite(s); keepArea(); searching = false; $('q').value = ''; placeUi(); showArea(true);
+    takePlace(s);
   } catch { $('status').textContent = `The search did not work. ${TAP[0]} the map instead.`; }
 };
+ATools.suggest($('q'), s => { $('status').textContent = ''; takePlace(s); });
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
 
 // ---------- Sheets ----------

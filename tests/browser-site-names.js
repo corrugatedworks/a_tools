@@ -9,6 +9,7 @@ module.exports = async browser => {
   osm.elements = osm.elements.filter(e => !(e.geometry && e.tags && e.tags.building));
   way(870001, { name: 'Deneme Kütüphanesi', 'name:en': 'Test Library', wikipedia: 'tr:Deneme Kütüphanesi' }, box(-60, -20, -20, 20));
   way(870002, { name: 'Yalnız Yerel' }, box(20, -20, 60, 20)); way(870003, { name: 'Çarşı', int_name: 'Bazaar', wikidata: 'Q99999999' }, box(-60, 60, -20, 100));
+  osm.elements.push({ type: 'relation', id: 870004, tags: { type: 'multipolygon', building: 'stadium', name: 'Halka', height: '24' }, members: [{ type: 'way', ref: 1, role: 'outer', geometry: box(10, 60, 180, 190) }, { type: 'way', ref: 2, role: 'inner', geometry: box(45, 92, 145, 158) }] });
   const p = await open(), wait = ms => p.waitForTimeout(ms);
 
   // The window of a build: a strip while the page behind can be used, and the whole window again.
@@ -30,6 +31,11 @@ module.exports = async browser => {
   const files = await p.evaluate(() => JSON.parse(TM.geoJson()).features.map(f => f.properties.name).filter(Boolean).join('|'));
   ok(/Test Library \/ Deneme Kütüphanesi/.test(files) && /Bazaar \/ Çarşı/.test(files), 'Site Model names: the files have both names too');
 
+  // A choice on the card shows what is chosen and takes itself back, so no Undo button comes with it; a new height has one.
+  await p.keyboard.press('Escape'); await at(25, 125); const undo = () => p.evaluate(() => { const u = document.getElementById('beUndo'); return !!u && u.getClientRects().length > 0; });
+  const u0 = await undo(); await p.selectOption('#bfShape', 'r'); const u1 = await undo(); await p.selectOption('#bfShape', ''); const u2 = await undo(); await p.fill('#beM', '30'); await p.press('#beM', 'Enter'); const u3 = await undo(); await p.evaluate(() => { TM.undo(); TM.undo(); TM.undo(); });
+  ok(!u0 && !u1 && !u2 && u3, `Site Model card: the roof of a stadium is switched on and off without an Undo button, a new height has one (${[u0, u1, u2, u3]})`);
+
   // A level view: a step of the wheel moves the camera and does not turn it, wherever the mouse is.
   await p.keyboard.press('Escape'); await p.evaluate(() => TM.setView('axo')); await wait(1200);
   const cv = await p.evaluate(() => { const r = TM.renderer.domElement.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }), pt = (x, y) => [cv[0] + cv[2] * x, cv[1] + cv[3] * y];
@@ -48,12 +54,43 @@ module.exports = async browser => {
   }
   await p.click('#jobs [data-job="explore"]'); await wait(300); const still = await p.evaluate(() => !document.getElementById('app').classList.contains('shut'));
   ok(!bad.length && still, `Site Model on a phone: View, Report and Export open the panel each time and leave the model in sight ${JSON.stringify(bad)}`);
+
+  // The closed parts of the Place page say what is set inside; the note on the map lies at the lower left and covers nothing.
+  const sum = () => p.evaluate(() => ['gDataS', 'gAdvS'].map(i => document.getElementById(i).textContent)), sums = [], hits = [];
+  for (const [width, height] of [[375, 740], [740, 375], [1366, 900]]) {
+    await p.setViewportSize({ width, height }); await p.evaluate(() => TM.job('place')); await wait(500);
+    const m = await p.evaluate(() => { const q = [...document.querySelectorAll('#pick .at-auto, #pick .leaflet-control-scale, #pick .leaflet-control-zoom, #pick .leaflet-control-attribution, #mapBar, #backModel')].filter(e => e.getClientRects().length), n = q.find(e => e.matches('.at-auto')), r = n.getBoundingClientRect(), g = document.getElementById('stage').getBoundingClientRect();
+      return { left: Math.round(r.left - g.left), inside: r.right <= g.right && r.bottom <= g.bottom, on: q.filter(e => { const x = e.getBoundingClientRect(); return e !== n && Math.min(x.right, r.right) - Math.max(x.left, r.left) > 1 && Math.min(x.bottom, r.bottom) - Math.max(x.top, r.top) > 1; }).length }; });
+    if (m.left || !m.inside || m.on) hits.push([width, m]);
+  }
+  ok(!hits.length, `Site Model: the note on the map lies at its lower left and covers no button, on a phone, on its side and on a wide screen ${JSON.stringify(hits)}`);
+  const click = s => p.evaluate(s => document.querySelector(s).click(), s);
+  await click('#detail [data-v="801"]'); sums.push(await sum()); await click('#dBathy'); await click('#detail [data-v="401"]'); await click('#ground [data-v="bare"]'); sums.push(await sum()); await click('#rPads'); await click('#dTrees'); await click('#dHist'); sums.push(await sum());
+  ok(sums[0].join('|') === 'without ground under the sea|Fine' && sums[1].join('|') === 'everything|Standard, bare ground' && /^\d+ of \d+\|Standard, bare ground, other changes$/.test(sums[2].join('|')), `Site Model: the lines of “What to load” and “Advanced settings” say what is set ${JSON.stringify(sums)}`);
   await ctx.close();
 
   // The place search: a province and a city with one name, in the answers of both services.
   const h = await page(browser, 'index.html'), rows = { nominatim: [{ name: 'Sinop', addresstype: 'province', lat: '41.6', lon: '34.9', display_name: 'Sinop, Türkiye', boundingbox: ['41.2', '42.1', '34.2', '35.5'] }, { name: 'Sinop', addresstype: 'city', lat: '42.0266', lon: '35.1512', display_name: 'Sinop, Sinop Merkez, Sinop, Türkiye', boundingbox: ['41.9', '42.1', '35.0', '35.2'] }],
-    photon: { features: [{ geometry: { coordinates: [34.9, 41.6] }, properties: { name: 'Sinop', osm_value: 'administrative', type: 'state', extent: [34.2, 42.1, 35.5, 41.2] } }, { geometry: { coordinates: [35.1512, 42.0266] }, properties: { name: 'Sinop', osm_value: 'city', type: 'city', state: 'Sinop', extent: [35.0, 42.1, 35.2, 41.9] } }] } };
+    photon: { features: [{ geometry: { coordinates: [34.9, 41.6] }, properties: { name: 'Sinop', osm_value: 'administrative', type: 'state', country: 'Türkiye', extent: [34.2, 42.1, 35.5, 41.2] } }, { geometry: { coordinates: [35.1512, 42.0266] }, properties: { name: 'Sinop', osm_value: 'city', type: 'city', state: 'Sinop', country: 'Türkiye', extent: [35.0, 42.1, 35.2, 41.9] } }, { geometry: { coordinates: [35.14, 42.024] }, properties: { name: 'Sinop Kalesi', osm_value: 'castle', type: 'house', city: 'Sinop', country: 'Türkiye' } }] } };
   let down = false; await h.route(/nominatim\.openstreetmap\.org/, r => (down ? r.fulfill({ status: 403, body: '' }) : json(r, rows.nominatim))); await h.route(/photon\.komoot\.io/, r => json(r, rows.photon));
   const find = () => h.evaluate(() => ATools.geocode('Sinop').then(x => [x.lat, x.lng, x.name])), n = await find(); down = true; await h.reload(); const f = await find();
-  ok(n[0] === 42.0266 && f[0] === 42.0266, `Place search: the city of Sinop comes before the province, from both services ${JSON.stringify([n, f])}`); await h.context().close();
+  ok(n[0] === 42.0266 && f[0] === 42.0266, `Place search: the city of Sinop comes before the province, from both services ${JSON.stringify([n, f])}`);
+  await h.context().close();
+
+  // Suggestions while a place is typed: from Photon only, after a pause, by keys and by touch, on three pages.
+  for (const [name, tool, width] of [['Climate', 'climate', 1366], ['Urban Analysis', 'urban-map', 1366], ['Site Model', 'terrain-model', 1366], ['Site Model on a phone', 'terrain-model', 375]]) {
+    const own = tool === 'terrain-model' && await place(browser), s = own ? await own.open() : await page(browser, `tools/${tool}/index.html`, { osm: null }); let nom = 0, pho = 0, dead = false;
+    await s.route(/nominatim\.openstreetmap\.org/, r => { nom++; return json(r, rows.nominatim); }); await s.route(/photon\.komoot\.io/, r => { pho++; return dead ? r.abort() : json(r, rows.photon); });
+    await s.setViewportSize({ width, height: 740 }); await s.waitForTimeout(500); await s.evaluate(() => { const d = document.getElementById('dlg'); if (d && d.open) d.close(); const c = document.getElementById('change'); if (c && !c.hidden) c.click(); });
+    const box = s.locator('#q'), see = () => s.evaluate(() => { const e = document.querySelector('.at-suggest'), r = e.getBoundingClientRect(), o = [...e.querySelectorAll('[role=option]')]; return { on: !e.hidden, rows: o.map(x => x.innerText.replace(/\n/g, ' | ')), sel: o.findIndex(x => x.getAttribute('aria-selected') === 'true'), fits: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, front: !e.hidden && e.contains(document.elementFromPoint(r.left + 20, r.top + 15)) }; }), site = () => s.evaluate(() => ATools.getSite().lat);
+    const type = async t => { await box.fill(''); await box.pressSequentially(t, { delay: 30 }); await s.waitForTimeout(550); };
+    await box.click(); await type('Si'); const few = pho; await type('41.2, 29.1'); const num = pho; await type('Sinop'); const a = await see(), once = pho;
+    if (process.env.SHOT) await s.screenshot({ path: process.env.SHOT.replace('.png', `-${tool}-${width}.png`) });
+    await box.press('Escape'); const b = await see(); await type('Sinop'); await box.press('ArrowDown'); await box.press('ArrowDown'); const c = await see(); await box.press('ArrowUp'); await box.press('Enter'); await s.waitForTimeout(300); const k = [await site(), (await see()).on, nom];
+    await s.evaluate(() => { const c = document.getElementById('change'); if (c && !c.hidden) c.click(); }); await box.click(); await type('Sinop'); await s.locator('.at-suggest [role=option]').nth(1).click(); await s.waitForTimeout(300); const t = [await site(), (await see()).on];
+    await s.evaluate(() => { const c = document.getElementById('change'); if (c && !c.hidden) c.click(); }); dead = true; await box.click(); await type('Sinop'); const d = await see(), quiet = nom; await box.press('Enter'); await s.waitForTimeout(500); const e = [await site(), nom];
+    ok(!few && !num && once === 1 && a.on && a.fits && a.front && a.rows.length === 2 && a.rows[0] === 'Sinop | Türkiye' && a.rows[1] === 'Sinop Kalesi | Sinop, Türkiye' && a.sel === -1 && !b.on && c.sel === 1 && k[0] === 42.0266 && !k[1] && t[0] === 42.024 && !t[1] && !quiet && !d.on && e[0] === 42.0266 && e[1] === 1,
+      `Place suggestions, ${name}: from three letters on, one request to Photon after a pause and none to Nominatim, the city first, by the keys and by a tap, Escape closes, without Photon Enter still searches ${JSON.stringify({ few, num, once, a, b: b.on, c: c.sel, k, t, quiet, d: d.on, e })}`);
+    await (own ? own.ctx : s.context()).close();
+  }
 };

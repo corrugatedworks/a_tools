@@ -425,7 +425,14 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 .leaflet-popup:has(.pl-move) .leaflet-popup-content { margin: 28px 12px 12px; }
 .link-btn { height: 30px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); font: 400 12px var(--mono); cursor: pointer; flex: none; white-space: nowrap; }
 .link-btn:hover { background: var(--surface-2); color: var(--ink); }
-@media print { .link-btn, .pl-found { display: none !important; } }
+.at-suggest { position: fixed; z-index: 2000; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 6px 20px rgba(0,0,0,.18); font: 500 13px var(--font); }
+.at-suggest[hidden] { display: none; }
+.at-suggest [role=option] { display: grid; gap: 1px; padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.at-suggest [role=option]:hover, .at-suggest [role=option].on { background: var(--surface-2); }
+.at-suggest small { font-weight: 400; color: var(--ink-2); }
+.at-suggest > small { display: block; padding: 6px 10px; font-size: 11px; }
+@media (max-width: 820px), (pointer: coarse) { .at-suggest [role=option] { min-height: 44px; align-content: center; } }
+@media print { .at-suggest, .link-btn, .pl-found { display: none !important; } }
 
 /* ---------- A phone: everything that is touched is 44 px high, and the text of a box is 16 px (or iOS zooms in) ---------- */
 @media (max-width: 820px) {
