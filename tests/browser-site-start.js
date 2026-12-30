@@ -88,6 +88,29 @@ module.exports = async browser => {
       return { n: r.frame.length, bad, far, near, half: (Math.max(...xs) - Math.min(...xs)) / 2 }; });
     ok(f.n > 500 && !f.bad && Math.abs(f.far - f.half) < 0.2 && f.near > f.far * 0.7, `Site Model 3D print of a round area: the frame is a closed ring (${f.near.toFixed(1)} to ${f.far.toFixed(1)} mm from the middle, ${f.n} triangles)`);
   }
+  // 12c2. Nothing of the print stands out over the side of the block: thin huts on the edge, which are made thicker, and trees
+  // whose crowns would reach over it; a crumb of green is not made. The .3mf is one object. The other files stay inside too.
+  {
+    const e = await p.evaluate(async () => {
+      await TM.joinReady(); const M = TM.M, L = M.lay, was = [M.buildings, M.groups, M.trees, L.cover, L.roads], h = M.half, sq = (x, y, w, d) => [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
+      const cut = TM.cut, R = cut ? Math.min(...cut.map((a, i) => { const b = cut[(i + 1) % cut.length]; return Math.hypot((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); })) : h, mm = 1000 / 20000;
+      const hut = outer => ({ outer, holes: [], tags: { building: 'yes' }, z0: ATTerrain.at(M.T, ...outer[0]), z1: ATTerrain.at(M.T, ...outer[0]) + 12 });
+      M.buildings = [hut(sq(R - 3, -20, 2.9, 40)), hut(sq(-R + 0.1, 40, 3, 3).map(q => (cut ? [q[0] + 12, q[1]] : q))), hut(sq(0, 0, 30, 30))]; M.groups = M.buildings.map((_, i) => [i]);
+      M.trees = [{ x: R - 4, y: -60, r: 12, h: 15, kind: 'broad' }, { x: 60, y: 60, r: 12, h: 15, kind: 'broad' }];
+      L.cover = [{ cls: 'park', outer: sq(-60, -60, 14, 14), holes: [] }, { cls: 'park', outer: sq(-150, -150, 60, 60), holes: [] }]; L.roads = [{ pts: [[R - 1, cut ? -8 : -R / 3], [R - 1, cut ? 8 : R / 3]], width: 12, kind: 'primary', car: true }];
+      const over = q => (cut ? (ATTerrain.inside(q, cut) ? 0 : Math.min(...cut.map((a, i) => { const b = cut[(i + 1) % cut.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy); }))) : Math.max(Math.abs(q[0]), Math.abs(q[1])) - h);
+      const most = l => l.reduce((m, q) => Math.max(m, over(q)), -Infinity), out = { round: !!cut };
+      const o = { ...TM.printOpts(), scale: 20000, vx: 1, frame: false, trees: true }, size = [];
+      for (const stl of [false, true]) { const pp = TM.printParts(20000, { ...o, stl }); size.push(...TM.printBodies(pp).filter(b => b.shells.length).map(b => [b.name, +(most(b.shells.flat(2).map(q => [q[0] / mm, q[1] / mm])) * mm).toFixed(3)]));
+        if (!stl) { out.huts = pp.buildings.length; out.trees = [pp.trees.length > 0, pp.treesLeft]; out.widths = pp.buildings.map(b => +Math.min(...[0, 1].map(k => { const v = b.flat().map(q => q[k]); return Math.max(...v) - Math.min(...v); })).toFixed(2)); out.crumb = pp.green.flat().filter(q => q[0] / mm > -70 && q[0] / mm < -40).length; out.green = pp.green.length;
+          const E = new Map(), k = q => q.map(v => Math.round(v * 1e4)).join(); let open = 0; for (const s of [pp.ground, pp.green, ...pp.buildings]) { E.clear(); s.forEach(t => t.forEach((a, i) => { const e = k(a) + '|' + k(t[(i + 1) % 3]); E.set(e, (E.get(e) || 0) + 1); })); E.forEach((n, e) => { const [a, b] = e.split('|'); if (a !== b && (E.get(b + '|' + a) || 0) !== n) open++; }); } out.open = open; } }
+      out.over = size; const mod = new TextDecoder().decode((await ATGis.unzip(await TM.print3mf(20000, o))).find(f => /\.model$/.test(f.name)).data); out.items = (mod.match(/<item /g) || []).length; out.parts = (mod.match(/<component /g) || []).length;
+      out.edges = +most(TM.exportScene().lines.filter(l => /^Roads/.test(l.layer)).flatMap(l => l.pts)).toFixed(3);
+      [M.buildings, M.groups, M.trees, L.cover, L.roads] = was; return out;
+    });
+    ok(e.round === true && e.huts === 3 && e.widths.every(w => w >= 0.75) && e.over.length >= 6 && e.over.every(([, v]) => v < 0.1) && e.over.filter(([n]) => n !== 'Ground').every(([, v]) => v < 0.02) && e.trees[0] && e.trees[1] === 1 && e.green > 0 && !e.crumb && !e.open && e.items === 1 && e.parts >= 4 && e.edges < 0.01,
+      `Site Model 3D print of a round area: nothing stands out over the edge, no crumbs of green, one object in the .3mf ${JSON.stringify(e)}`);
+  }
   // 12d. This view as a picture and as a vector file; Send hands the file over where the browser lets it, and downloads it
   // with a note where it does not.
   {

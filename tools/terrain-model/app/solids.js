@@ -177,6 +177,8 @@ function printFrame(B, ez, zb, o, L, ring = null) {
 }
 // The grooves in the water of the print: straight lines parallel to the frame, sized for a 0.4 mm nozzle (millimetres).
 const GROOVE = { w: 0.6, d: 0.4, sp: 2.5 };
+// The smallest patch of water, wood or green that is made as a part of its own, in square millimetres.
+const SPECK = 1;
 // Trees in the print: none whose crown would be under this width (mm), and at most so many.
 export const TREE_MIN = 0.8, TREE_MAX = 20000;
 // Trees for the files: above max, the ones placed by rule are thinned evenly; mapped ones stay.
@@ -320,11 +322,28 @@ export function printParts(scale, o) {
   const GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
   const cover = ATLand.paintOrder(lay.cover || []).map(pg => ({ ...PG(pg), c: C[pg.cls] })), cls = new Uint8Array(N);
   cover.forEach(pg => scanPolys([pg], xs, ys, (k, i0, i1) => cls.fill(pg.c, k * nx + i0, k * nx + i1))); patch(cover, (q, pg) => { cls[q] = pg ? pg.c : 0; });
-  const printable = o.trees ? M.trees.filter(t => Math.abs(t.x) < half && Math.abs(t.y) < half && 2 * t.r * mm >= TREE_MIN) : [];
+  // A tree whose crown (or trunk) would reach over the side of the block is left out.
+  const roomFor = t => { const r = Math.max(t.r * mm, TREE_MIN * 0.71), x = t.x * mm, y = t.y * mm; return x - r >= BX[0] && x + r <= BX[1] && y - r >= BX[2] && y + r <= BX[3] && (!cut || (ATTerrain.inside([x, y], cut.ring) && cut.ring.every((a, n) => { const b = cut.ring[(n + 1) % cut.ring.length]; return segDist(x, y, a[0], a[1], b[0], b[1]) >= r; }))); };
+  const printable = o.trees ? M.trees.filter(t => 2 * t.r * mm >= TREE_MIN && roomFor(t)) : [];
   const mass = !printable.length && cls.includes(C.wood), covDist = edgeDist(cover, E, B, skip);
   const hs = M.trees.map(t => t.h).filter(h => h > 0).sort((a, b) => a - b), woodH = Math.min(3, Math.max(0.6, (hs.length ? hs[hs.length >> 1] : 12) * mm));
   if (mass) fields.push({ kind: 'wood', ...area(cover, q => cls[q] === C.wood, covDist) });
   if (cover.length) fields.push({ kind: 'green', ...area(cover, q => GREEN.has(cls[q]) && !(mass && cls[q] === C.wood), covDist) });
+  // A patch of water, wood or green smaller than SPECK is left to the ground around it: it would be a loose crumb of its
+  // colour. Patches are looked at as they are seen, so what a road or a shore cuts off counts on its own; the points
+  // under that road go too, or a sliver would be left along it.
+  fields.forEach((f, k) => {
+    if (f.kind === 'road') return;
+    const seen = q => f.ins[q] && (!cut || cut.ins[q]) && !fields.some((g, n) => n < k && g.ins[q]), done = new Uint8Array(N), gone = new Set();
+    const beside = [-nx - 1, -nx, -1, 1, nx, nx + 1], next = (q, fn) => { const i = q % nx; beside.forEach(d => { const r = q + d; if (r >= 0 && r < N && Math.abs(r % nx - i) <= 1) fn(r); }); };   // along the sides of the triangles
+    for (let s = 0; s < N; s++) { if (done[s] || !seen(s)) continue;
+      const l = [s]; let m2 = 0; done[s] = 1;
+      for (let n = 0; n < l.length; n++) { const j = (l[n] / nx) | 0; m2 += dx * (ys[Math.min(ny - 1, j + 1)] - ys[Math.max(0, j - 1)]) / 2; next(l[n], r => { if (!done[r] && seen(r)) { done[r] = 1; l.push(r); } }); }
+      if (m2 < SPECK) l.forEach(q => { gone.add(q); next(q, r => { if (f.ins[r] && !seen(r)) gone.add(r); }); });
+    }
+    if (!gone.size) return;
+    const was = f.val; f.val = q => (gone.has(q) ? Math.abs(was(q)) : was(q)); gone.forEach(q => { was(q); }); gone.forEach(q => { f.ins[q] = 0; });
+  });
   // Grooves on the open water (not on a loaded sea floor), at nodes whose four neighbours are water too.
   for (let k = fields.length - 1; k >= 0; k--) if (!fields[k].ins.includes(1)) fields.splice(k, 1);
   const F = fields.length, GR = F, EDGE = 15, wet = o.water ? dw : 0, W = fields.findIndex(f => f.kind === 'water'), deep = new Uint8Array(N);
@@ -399,8 +418,9 @@ export function printParts(scale, o) {
   };
   for (let k = 0; k + 1 < ny; k++) for (let i = 0; i + 1 < nx; i++) { const a = k * nx + i, b = a + 1, c = a + nx + 1, d = a + nx; tri(a, b, c); tri(a, c, d); }
   if (cut) footOf(rim).forEach(t => tris.push(t.map(([x, y]) => [x, y, zb])));
+  const ringIn = cut && cut.ring.map(p => p.map(v => Math.max(-S, Math.min(S, v))));   // the drawn outline, back on the edge of the square
   // The buildings, each one closed solid, a little into the ground (deeper than a road recess or the water).
-  const bl = printBuildings(M, { mm, vx, Z, floor: zb + 0.3, ground: (x, y) => Z(ATTerrain.at(T, x / mm, y / mm)) - 1 }), shells = bl.shells; let top = bl.top;
+  const bl = printBuildings(M, { mm, vx, Z, floor: zb + 0.3, ground: (x, y) => Z(ATTerrain.at(T, x / mm, y / mm)) - 1, edge: { box: BX, ring: ringIn } }), shells = bl.shells; let top = bl.top;
   const body = k => (bodyOf.has(k) ? bodyOf.get(k).tris : []), kindAt = kd => fields.findIndex(f => f.kind === kd);
   const water = W >= 0 ? body(W) : [], green = body(kindAt('green')), woods = body(kindAt('wood'));
   for (const t of tris) for (const p of t) top = Math.max(top, p[2]);
@@ -420,7 +440,7 @@ export function printParts(scale, o) {
   // The frame: a rim around the block, 1 mm over its highest edge, with its lettering.
   let frame = [], text = [], fw = 0, fs = 0, ft = 0, frameCut = false;
   if (o.frame) {
-    const L = frameLayout(BX[1] - BX[0], o), fr = printFrame(BX, edgeTop + 1, zb, o, L, cut && cut.ring.map(p => p.map(v => Math.max(-S, Math.min(S, v)))));
+    const L = frameLayout(BX[1] - BX[0], o), fr = printFrame(BX, edgeTop + 1, zb, o, L, ringIn);
     ({ fw, fs, ft } = L); frame = fr.frame; text = fr.text; frameCut = fr.cut; top = Math.max(top, fr.top);
   }
   return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart }, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };

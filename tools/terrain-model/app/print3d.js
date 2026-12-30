@@ -85,7 +85,7 @@ export async function printPreview() {
     parts.print = gr; world.add(gr);
     const f = v => Math.round(v).toLocaleString('en-US'), names = bodies.map(b => b.name.toLowerCase());
     $('printPrevNote').textContent = `This is how the print will look. It is ${f(pp.size[0])} × ${f(pp.size[1])} × ${f(pp.size[2])} mm at 1:${f(pp.scale)}, with ${f(new Set(M.buildings.map(b => b.grp || b)).size)} buildings`
-      + `${pp.trees ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${o.stl ? '' : ` Its parts are ${names.join(', ')}.`}${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, or are more than a print can hold.` : ''}${cutIn && !o.stl && pp.text ? ' The letters look empty here. In the .3mf file a dark part fills them.' : ''}${fitNote(pp.fit)}`;
+      + `${pp.trees ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${o.stl ? '' : ` Its parts are ${names.join(', ')}.`}${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, would reach over the edge of the print, or are more than a print can hold.` : ''}${cutIn && !o.stl && pp.text ? ' The letters look empty here. In the .3mf file a dark part fills them.' : ''}${fitNote(pp.fit)}`;
   }
   requestRender();
 }

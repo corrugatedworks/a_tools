@@ -419,13 +419,17 @@ async function write3mf(objects, { title = 'a_tools model' } = {}) {
     o.shells.forEach(tris => { const w = weld(tris); for (let i = 0; i < w.pos.length; i += 3) vs.push(`<vertex x="${num(w.pos[i])}" y="${num(w.pos[i + 1])}" z="${num(w.pos[i + 2])}"/>`); for (let i = 0; i < w.idx.length; i += 3) ts.push(`<triangle v1="${w.idx[i] + base}" v2="${w.idx[i + 1] + base}" v3="${w.idx[i + 2] + base}"/>`); base += w.pos.length / 3; });
     return ts.length ? `<object id="${k + 2}" type="model" name="${xmlEsc(o.name)}" pid="1" pindex="${k}"><mesh><vertices>${vs.join('')}</vertices><triangles>${ts.join('')}</triangles></mesh></object>` : '';
   });
+  // All bodies are parts of one object, the only one that is placed: a program for printers then keeps them where they
+  // belong, and does not take a small body (a short stream) for a model in inches and make it larger.
+  const all = objects.length + 2, parts = body.map((b, k) => b ? `<component objectid="${k + 2}"/>` : '').join('');
   const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
 <metadata name="Title">${xmlEsc(title)}</metadata><metadata name="Application">a_tools Site Model</metadata>
 <resources><basematerials id="1">${objects.map(o => `<base name="${xmlEsc(o.name)}" displaycolor="${hex(o.color)}"/>`).join('')}</basematerials>
-${body.join('\n')}
+${body.filter(Boolean).join('\n')}
+${parts ? `<object id="${all}" type="model" name="${xmlEsc(title)}"><components>${parts}</components></object>` : ''}
 </resources>
-<build>${body.map((b, k) => b ? `<item objectid="${k + 2}"/>` : '').join('')}</build>
+<build>${parts ? `<item objectid="${all}"/>` : ''}</build>
 </model>
 `;
   return window.ATGis.zip([

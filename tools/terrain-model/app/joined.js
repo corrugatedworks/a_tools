@@ -67,7 +67,9 @@ function trisOf(s) {
 // lowest the printed ground can be at a point given in millimetres; vx: how much the ground is stretched; floor: the
 // lowest a solid may reach. → { shells: closed solids, one for each building; thick: buildings with a piece made thicker;
 // left: the ones that could not be made; apart: the ones still in several solids; top }
-export function printBuildings(M, { mm, vx, Z, ground, floor }) {
+// edge: the sides of the print { box: [west, east, south, north], ring: the outline of a drawn area or null }; a piece at the
+// edge that was made thicker is moved in or cut there, so that nothing stands out over the side of the block.
+export function printBuildings(M, { mm, vx, Z, ground, floor, edge }) {
   const out = { shells: [], thick: 0, left: 0, apart: 0, top: -Infinity }, SINK = 1.2, zOf = v => Z(0) + v * mm;   // v: a height in metres whose ground is stretched already
   const inGroup = new Set(), thin = b => !b.cable, groups = (M.groups || M.buildings.map((_, i) => [i])).map(g => g.map(k => { inGroup.add(k); return M.buildings[k]; }).filter(b => b && thin(b)));   // (the cable of a bridge is too thin to print)
   M.buildings.forEach((b, k) => { if (!inGroup.has(k) && thin(b)) groups.push([b]); });
@@ -92,12 +94,24 @@ export function printBuildings(M, { mm, vx, Z, ground, floor }) {
       return { b, rings, foot, top, thick: grown, tris, flat: () => tris, plain: false };
     }
     const t = thicker(rings, top - foot, inRow(b)); if (t) { thick = true; if (t.move) { move = t.move; rings = rings.map(r => r.map(move)); } else rings = t.rings; }
+    if (t) { const d = inwards(rings[0]); if (d) { const was = move; rings = rings.map(r => r.map(d)); if (was) move = p => d(was(p)); } }
     const flat = () => block(rings, foot, Math.max(top, foot + 0.2));
     let tris = null;
     if (b.lod2 && !(t && t.rings)) { const k = (b.z1 - b.zm) / b.lod2.h * mm; tris = (b.solid || b.lod2.tris).map(q => q.map(([x, y, dz]) => { const p = move ? move(P([x, y])) : P([x, y]); return [p[0], p[1], dz < 0.05 ? foot : mid + dz * k]; })); }
     return { b, rings, foot, top, thick, tris: tris || flat(), flat, plain: !tris };
   };
-  const done = (tris, ps) => { out.shells.push(tris); if (ps.some(p => p.thick)) out.thick++; tris.forEach(t => t.forEach(p => { if (p[2] > out.top) out.top = p[2]; })); };
+  // Moves a piece that was made thicker back behind the sides of the box (null: it is inside).
+  const [bw, be, bs, bn] = edge.box, inwards = r => { const over = (k, lo, hi) => { const v = r.map(p => p[k]); return Math.max(0, lo - Math.min(...v)) - Math.max(0, Math.max(...v) - hi); }, x = over(0, bw, be), y = over(1, bs, bn); return x || y ? p => [p[0] + x, p[1] + y] : null; };
+  const OVER = 0.002, outside = p => p[0] < bw - OVER || p[0] > be + OVER || p[1] < bs - OVER || p[1] > bn + OVER || (edge.ring && !ATTerrain.inside(p, edge.ring) && !edge.ring.some((a, i) => { const b = edge.ring[(i + 1) % edge.ring.length], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) <= 5 * OVER; }));
+  // Cuts a closed solid at the edge of the print.
+  const trimmed = tris => {
+    if (!tris.some(t => t.some(outside))) return tris;
+    if (lib) { const bin = []; try {
+      const S = solidsOf(tris, bin), one = S.length > 1 ? lib.Manifold.union(S) : S[0], b = one.boundingBox(), [wall] = extruded([edge.ring || [[bw, bs], [be, bs], [be, bn], [bw, bn]]], b.min[2] - 1, b.max[2] + 1, bin), cut = one.intersect(wall); bin.push(one, cut); return trisOf(cut);
+    } catch (e) { console.warn(e); } finally { new Set(bin).forEach(s => s.delete()); } }
+    return tris.map(t => t.map(([x, y, z]) => [Math.max(bw, Math.min(be, x)), Math.max(bs, Math.min(bn, y)), z]));
+  };
+  const done = (whole, ps) => { const tris = trimmed(whole); if (!tris.length) return; out.shells.push(tris); if (ps.some(p => p.thick)) out.thick++; tris.forEach(t => t.forEach(p => { if (p[2] > out.top) out.top = p[2]; })); };
   const stands = s => { const m = s.getMesh(), P = m.vertProperties, n = m.numProp; for (let i = 0; i < P.length; i += n) if (P[i + 2] < ground(P[i], P[i + 1]) - 0.05) return true; return false; };
   // One solid of all the pieces.
   const join = ps => {
