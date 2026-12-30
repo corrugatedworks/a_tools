@@ -246,7 +246,10 @@ function reform() {
   if (!placeForms()) return; const id = SEL && SEL.gid; if (placeMine()) againTrees(); if (!SEL) return;
   const b = M.buildings.find(x => x.gid === id && selectable(x)); if (!b) return select(null); SEL = pieceOf(b); redraw();
 }
-function redraw() { const el = $('bform'), c = $('vInfo'); if (!el || PIN) return; el.innerHTML = formFields(SEL); if (!phone()) c.style.top = Math.max(8, Math.min(stage.clientHeight - c.offsetHeight - 80, parseFloat(c.style.top) || 8)) + 'px'; }
+function redraw() { const el = $('bform'), c = $('vInfo'); if (!el || PIN) return; el.innerHTML = formFields(SEL); keepOff(c); }
+// The card never lies over the view bar, also when it grows while it is open (its height is limited in the stylesheet).
+function keepOff(c) { if (!phone() && !PIN && !c.hidden) c.style.top = Math.max(8, Math.min(stage.clientHeight - c.offsetHeight - 80, parseFloat(c.style.top) || 8)) + 'px'; }
+new ResizeObserver(() => keepOff($('vInfo'))).observe($('vInfo'));
 export function setForm(gid, code) {
   const was = state(); if (code) FORM.of.set(gid, code); else FORM.of.delete(gid); if (JSON.stringify(was) === JSON.stringify(state())) return;
   reform(); edited(); stepped(was, null, true);

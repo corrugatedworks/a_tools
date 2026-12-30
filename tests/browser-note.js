@@ -8,7 +8,7 @@ module.exports = async browser => {
   browser.newContext = browser.firstVisit;   // nothing closes the note here
   const bad = [];
   const look = () => { const n = document.querySelector('.at-note').getBoundingClientRect(), app = document.getElementById('app');
-    return { line: [...document.querySelectorAll('.at-auto')].some(e => e.offsetParent && e.textContent === 'Automatically built from open data, may contain errors.'), foot: Math.round(n.bottom - innerHeight),
+    return { line: [...document.querySelectorAll('.at-auto')].some(e => e.offsetParent && e.textContent === 'Open data, may contain errors. Non-commercial use only. Terms'), foot: Math.round(n.bottom - innerHeight),
       room: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--at-note-h')) === Math.round(n.height), over: app ? Math.round(app.getBoundingClientRect().bottom - n.top) : 0, wide: document.documentElement.scrollWidth > innerWidth }; };
   const site = await place(browser);
   for (const t of ['terrain-model', 'urban-map', 'climate', 'zoning', 'site-sheet', 'precedents']) for (const [width, height] of [[1366, 900], [375, 740]]) {
@@ -19,7 +19,7 @@ module.exports = async browser => {
     await p.evaluate(() => { const d = document.getElementById('dlg'); if (d && d.open) d.close(); });
     const a = await p.evaluate(look);
     const says = await p.evaluate(() => { const n = document.querySelector('.at-note'), x = n.querySelector('.at-note-x').getBoundingClientRect(), s = n.querySelector('.at-note-x svg').getBoundingClientRect(), l = n.querySelector('a[href$="sources.html#terms"]');
-      return /before relying on (it|them) for professional or academic work\./.test(n.textContent) && n.textContent.includes('Free for non-commercial use only. Commercial use is not allowed.') && !!l && Math.abs(x.left + x.right - s.left - s.right) < 1.5 && Math.abs(x.top + x.bottom - s.top - s.bottom) < 1.5; });
+      return n.innerText.trim() === 'Built automatically from open data and can be wrong. Check it before professional or academic work. Non-commercial use only. Terms · Feedback' && !!l && Math.abs(x.left + x.right - s.left - s.right) < 1.5 && Math.abs(x.top + x.bottom - s.top - s.bottom) < 1.5; });
     await p.click('.at-note-fb'); const fb = await p.evaluate(() => { const d = document.getElementById('atFeedback'), on = !!d && d.open; if (on) d.close(); return on; });
     await p.click('.at-note-x'); await p.reload(); await p.waitForTimeout(600);
     const gone = await p.evaluate(() => !document.querySelector('.at-note') && !(parseFloat(document.documentElement.style.getPropertyValue('--at-note-h')) > 0));

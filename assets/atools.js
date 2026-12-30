@@ -443,7 +443,7 @@
     }).addTo(map);
     L.control.scale({ metric: true, imperial: false, maxWidth: 160 }).addTo(map);
     if (!document.querySelector('.tool > .panel')) {   // no panel to say it in: at the lower left of the map, across from its credit
-      const Auto = L.Control.extend({ onAdd: () => autoLine('div') });
+      const Auto = L.Control.extend({ onAdd: () => { const e = autoLine('div'); L.DomEvent.disableClickPropagation(e); return e; } });
       map.addControl(new Auto({ position: 'bottomleft' }));
     }
     // A small map in the tool panel opens full size over the drawing area: at the start (opts.start) and from its ⤢ button.
@@ -545,25 +545,20 @@
   // The tools draw what open data says, and it can be wrong. Every tool says so in one line on the screen, and at the
   // first visit in a note at the foot of the window, until it is closed. Nothing is added to files or drawings.
   // The hub and the sources page (main.hub) show no such data.
-  const AUTO = 'Automatically built from open data, may contain errors.', KEYNOTE = 'atools.autoNote', NOTED = '2';   // (raised when the note says something new, so that it is shown once more)
-  const FREE = 'Free for non-commercial use only. Commercial use is not allowed.', terms = () => `<a href="${ROOT}sources.html#terms">Terms</a>`;
+  // The same words in every tool: a note at the first visit, and one line that stays. The rest is in the terms (sources.html).
+  const AUTO = 'Open data, may contain errors. Non-commercial use only.', KEYNOTE = 'atools.autoNote', NOTED = '2';   // (raised when the note says something new, so that it is shown once more)
+  const terms = () => `<a href="${ROOT}sources.html#terms" target="_blank" rel="noopener">Terms</a>`;
   const isTool = () => !document.querySelector('main.hub');
-  const autoLine = tag => { const el = document.createElement(tag); el.className = 'at-auto'; el.textContent = AUTO; return el; };
+  const autoLine = tag => { const el = document.createElement(tag); el.className = 'at-auto'; el.innerHTML = `${AUTO} ${terms()}`; return el; };
   function addAutoNote() {
     if (!isTool()) return;
     // It stands at the foot of the tool's panel, under the credit where there is one. In the Site Model, while the map is
     // shown, it is beside the credit of the map instead (see baseMap).
     const host = document.querySelector('.tool > .panel > .action-bar') || document.querySelector('.tool > .panel') || document.getElementById('panel');
-    if (host && !host.querySelector('.at-auto')) {
-      host.appendChild(autoLine('p'));
-      const free = document.createElement('p'); free.className = 'at-free'; free.innerHTML = `${FREE} ${terms()}`; host.appendChild(free);
-    }
+    if (host && !host.querySelector('.at-auto')) host.appendChild(autoLine('p'));
     try { if (localStorage.getItem(KEYNOTE) === NOTED) return; } catch {}
     const note = document.createElement('aside'); note.className = 'at-note'; note.setAttribute('aria-label', 'About the data');
-    // The Site Model's note has the warning of its "About this model" (app/report.js).
-    const short = document.getElementById('aboutModel') ? 'This model is built automatically from open data. Buildings, heights and terrain can be missing or wrong. Check it against a survey or official records before relying on it for professional or academic work.'
-      : 'The results shown here are generated automatically from open data and may be incomplete or inaccurate. Check them against official records before relying on them for professional or academic work.';
-    note.innerHTML = `<p>${short} <button type="button" class="at-note-fb">Found an error? Send feedback</button><br><b>${FREE}</b> ${terms()}</p><button type="button" class="at-note-x" aria-label="Close this note"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;
+    note.innerHTML = `<p>Built automatically from open data and can be wrong. Check it before professional or academic work. Non-commercial use only. ${terms()} · <button type="button" class="at-note-fb">Feedback</button></p><button type="button" class="at-note-x" aria-label="Close this note"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;
     document.body.appendChild(note);
     // The page gives the note its own room (--at-note-h), so it never lies over a control.
     const room = h => { document.documentElement.style.setProperty('--at-note-h', h + 'px'); window.dispatchEvent(new Event('resize')); };

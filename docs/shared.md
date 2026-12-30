@@ -39,7 +39,7 @@ Data: map tiles © OpenStreetMap contributors (openstreetmap.org standard tiles,
 `assets/atools.js` has a small `CONFIG` block at the top:
 
 - `feedbackKey`: a [Web3Forms](https://web3forms.com) access key. Feedback from the **Feedback** button arrives by e-mail. Left empty, the button opens a prefilled GitHub issue instead. The form has a hidden field (`botcheck`) that people never fill; when it is filled, nothing is sent.
-- Built from open data: every tool says "Automatically built from open data, may contain errors." on the screen, and shows a note with a feedback link at the first visit until it is closed (`localStorage` key `atools.autoNote`). The Site Model's "About this model" has the longer warning. Nothing is added to files or drawings.
+- Built from open data: every tool says "Open data, may contain errors. Non-commercial use only." with a link to the terms on the screen, and shows a note with a feedback link at the first visit until it is closed (`localStorage` key `atools.autoNote`). The Site Model's "About this model" has the longer warning. Nothing is added to files or drawings.
 - `goatcounter`: a [GoatCounter](https://www.goatcounter.com) site code for a cookie-free visit and download counter. Left empty, nothing is counted.
 
 Both keys are public by design: they can only send, not read.

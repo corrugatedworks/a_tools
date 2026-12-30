@@ -36,6 +36,12 @@ module.exports = async browser => {
   const u0 = await undo(); await p.selectOption('#bfShape', 'r'); const u1 = await undo(); await p.selectOption('#bfShape', ''); const u2 = await undo(); await p.fill('#beM', '30'); await p.press('#beM', 'Enter'); const u3 = await undo(); await p.evaluate(() => { TM.undo(); TM.undo(); TM.undo(); });
   ok(!u0 && !u1 && !u2 && u3, `Site Model card: the roof of a stadium is switched on and off without an Undo button, a new height has one (${[u0, u1, u2, u3]})`);
 
+  // The card stays off the view bar, also when it grows and in a low window.
+  const over = []; for (const height of [900, 560]) { await p.setViewportSize({ width: 1366, height }); await wait(300); await p.evaluate(() => TM.setView('plan')); await wait(900); await at(-40, -15); for (const more of [0, 300]) { await p.evaluate(h => { document.querySelector('#vInfo .facts').style.paddingBottom = h + 'px'; }, more); await wait(200);
+    over.push(await p.evaluate(() => Math.round(document.getElementById('bar').getBoundingClientRect().top - document.getElementById('vInfo').getBoundingClientRect().bottom))); } }
+  await p.setViewportSize({ width: 1366, height: 900 }); await wait(300);
+  ok(over.every(d => d >= 0), `Site Model card: it leaves the view bar free, also when it grows and in a low window (${over.join(', ')} px between them)`);
+
   // A level view: a step of the wheel moves the camera and does not turn it, wherever the mouse is.
   await p.keyboard.press('Escape'); await p.evaluate(() => TM.setView('axo')); await wait(1200);
   const cv = await p.evaluate(() => { const r = TM.renderer.domElement.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }), pt = (x, y) => [cv[0] + cv[2] * x, cv[1] + cv[3] * y];
