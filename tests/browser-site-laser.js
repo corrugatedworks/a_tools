@@ -27,9 +27,11 @@ module.exports = async browser => {
       let bad = 0, most = 0, sum = 0; L.blocks.forEach(x => { const top = (L.base + (x.plate + 1) * L.stepM - TM.M.zRef) * vx, u = at.get(x.ring[0].map(v => Math.fround(v).toFixed(2)).join()) || []; most = Math.max(most, x.layers); sum += x.layers; if (!u.some(([z, v]) => Math.abs(z - top - x.layers * sheet) < 0.01 && Math.abs(v - x.layers) < 1e-3)) bad++; });
       return { n: L.blocks.length, bad, most, sum, map: o.every(q => !!q.material.map) };
     });
-    const ready = async () => { await p.waitForTimeout(400); await until(() => document.getElementById('lWait').hidden && TM.parts.plates); await p.waitForTimeout(300); };
-    const a = await look(); await set('lBThick', 4); await ready(); const b = await look(); await set('lBThick', 2); await set('lScale', 2000); await ready(); const c = await look(), said = await p.evaluate(() => TM.about('laser'));
-    await set('lMake', 'wood'); await ready(); const w = await look(); await set('lMake', 'layers'); await set('lScale', 1000); await ready();
+    // One change at a time, until the view has new plates: on a busy computer the old ones stay for a while, and the window
+    // that says so comes later still.
+    const change = async (id, v) => { const was = await p.evaluate(() => TM.parts.plates.uuid); await set(id, v); if (!await until(u => TM.parts.plates && TM.parts.plates.uuid !== u && document.getElementById('lWait').hidden, was, 60000)) ok(false, `Site Model laser: no new plates in the view after ${id} = ${v}`); };
+    const a = await look(); await change('lBThick', 4); const b = await look(); await change('lBThick', 2); await change('lScale', 2000); const c = await look(), said = await p.evaluate(() => TM.about('laser'));
+    await change('lMake', 'wood'); const w = await look(); await change('lMake', 'layers'); await change('lScale', 1000);
     ok(a.n > 0 && ![a, b, c].some(q => q.bad || !q.map) && b.sum < a.sum && c.sum < a.sum && a.most > 2 && w.none, `Site Model laser: the view shows the buildings in their sheets, fewer of thicker material and at a smaller scale ${JSON.stringify([a, b, c, w])}`);
     ok(/One sheet of 2 mm is 4\.0 m of height at this scale/.test(said), 'Site Model laser: the page says how much height one sheet stands for');
   }
