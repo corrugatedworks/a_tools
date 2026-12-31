@@ -19,13 +19,13 @@ module.exports = async browser => {
     ok(a && a.n > 10 && off && on, `Site Model laser: the fine lines on the water are drawn on the plates in the view (${JSON.stringify(a)}) and follow their switch`);
   }
   // 13f. Buildings cut in layers show every sheet: as tall as their sheets together, with one step of the picture on the walls
-  // for each. Thicker material and a smaller scale give fewer. A wood block is one piece and has no sheets.
+  // for each: a line, and no change of colour. Thicker material and a smaller scale give fewer. A wood block is one piece and has no sheets.
   {
     const look = () => p.evaluate(() => {
       const L = TM.made().L, o = TM.parts.plates.children.filter(q => q.name === 'building layers'), bt = +document.getElementById('lBThick').value, sheet = bt / 1000 * +document.getElementById('lScale').value, vx = +document.getElementById('vx').value; if (!o.length) return { none: true };
-      const at = new Map(); o.forEach(q => { const P = q.geometry.attributes.position, V = q.geometry.attributes.uv; for (let i = 0; i < P.count; i++) { const k = `${P.getX(i).toFixed(2)},${P.getY(i).toFixed(2)}`, u = at.get(k) || at.set(k, []).get(k); u.push([P.getZ(i), V.getY(i) * 2]); } });
+      const at = new Map(); o.forEach(q => { const P = q.geometry.attributes.position, V = q.geometry.attributes.uv; for (let i = 0; i < P.count; i++) { const k = `${P.getX(i).toFixed(2)},${P.getY(i).toFixed(2)}`, u = at.get(k) || at.set(k, []).get(k); u.push([P.getZ(i), V.getY(i)]); } });
       let bad = 0, most = 0, sum = 0; L.blocks.forEach(x => { const top = (L.base + (x.plate + 1) * L.stepM - TM.M.zRef) * vx, u = at.get(x.ring[0].map(v => Math.fround(v).toFixed(2)).join()) || []; most = Math.max(most, x.layers); sum += x.layers; if (!u.some(([z, v]) => Math.abs(z - top - x.layers * sheet) < 0.01 && Math.abs(v - x.layers) < 1e-3)) bad++; });
-      return { n: L.blocks.length, bad, most, sum, map: o.every(q => !!q.material.map) };
+      return { n: L.blocks.length, bad, most, sum, map: o.every(q => { const d = q.material.map && [...q.material.map.image.data].filter((_, i) => i % 4 === 0); return !!d && d[0] < 200 && d.slice(1).every(v => v === 255); }) };
     });
     // One change at a time, until the view has new plates: on a busy computer the old ones stay for a while, and the window
     // that says so comes later still.

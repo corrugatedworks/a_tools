@@ -26,7 +26,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-site-explore.js` | Site Model, the Explore page: light, styles, layers, contour lines, the card of a building, Undo, measuring; the Report page |
 | `browser-site-controls.js` | Site Model, controls no other part uses: what to load, shaping the ground, mouse and keyboard, section, paper, .kml |
 | `browser-site-making.js` | Site Model, where something is made: 3D print, laser cutter, plan and section to scale, the Linework look |
-| `browser-site-start.js` | Site Model, the first load, landmarks and thin buildings on the laser page, a round area and its print frame, sending a file |
+| `browser-site-start.js` | Site Model, the first load, landmarks and thin buildings on the laser page, buildings to 3D print on the bed, the numbers on the preview, a round area and its print frame, sending a file |
 | `browser-site-laser.js` | Site Model, the laser page in use: water lines in the view, many thin plates, the wait with Cancel; another place after a model |
 | `browser-walk.js` | Urban Analysis, the Walking sheet: the network, the slope, the places, the rule for Türkiye, the files |
 | `browser-growth.js` | Urban Analysis, the Growth sheet: the years from the colours, the outlines, the numbers, the files, a server that fails |

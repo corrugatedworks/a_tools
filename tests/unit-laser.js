@@ -40,6 +40,15 @@ const laserChecks = (async () => {
   const vw = dxfOpening(dx);
   ok(vw.ok && near(vw.hi[0], sheetX[0] + 100 + 30 + 100, 0.01), `laser DXF opens in plan on the whole drawing: extents ${vw.lo.map(v => v.toFixed(0))} to ${vw.hi.map(v => v.toFixed(0))}, view ${vw.h.toFixed(0)} mm high`);
   ok(credit.length >= 20 && LZ.strokeText('Kadıköy', 0, 0, 4).length === LZ.strokeText('kadikoy', 0, 0, 4).length && LZ.strokeText('ş', 0, 0, 4).length === 2, `single-stroke credit (${credit.length} strokes) and Turkish letters folded`);
+  // The bed of a 3D printer: pieces far apart on the model come side by side on the smallest bed that holds them, turned
+  // straight, whole, on the bed and at least 2 mm apart; more than one bed can hold go on several, a larger one on its own.
+  { const rot = (r, a) => r.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]), at = (r, x, y) => r.map(q => [q[0] + x, q[1] + y]), rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
+    const wall = [[0, 0], [90, 0], [90, 60], [88, 60], [88, 2], [0, 2]], P = [wall, ...Array.from({ length: 40 }, (_, i) => rect(5 + i % 7, 4 + i % 5))].map((r, i) => ({ outer: at(rot(r, i * 0.37), 40 * (i % 9), 60 * (i % 7)), holes: [], id: i }));
+    const lay = (p, it) => rot(p.outer, it.a).map(q => [q[0] + it.dx, q[1] + it.dy]), far = (a, b) => { let m = Infinity; for (const [A, B] of [[a, b], [b, a]]) A.forEach(q => B.forEach((s, i) => { const e = B[(i + 1) % B.length], dx = e[0] - s[0], dy = e[1] - s[1], t = Math.max(0, Math.min(1, ((q[0] - s[0]) * dx + (q[1] - s[1]) * dy) / (dx * dx + dy * dy))); m = Math.min(m, Math.hypot(q[0] - s[0] - t * dx, q[1] - s[1] - t * dy)); })); return m; };
+    const look = B => { let gap = Infinity, on = true; B.forEach(b => { const R = b.items.map(it => lay(it.p, it)); on = on && R.every(r => r.every(q => q[0] > 1 && q[1] > 1 && q[0] < b.W - 1 && q[1] < b.H - 1)); R.forEach((r, i) => R.slice(i + 1).forEach(s => { gap = Math.min(gap, far(r, s)); })); }); return { gap, on, n: new Set(B.flatMap(b => b.items.map(it => it.p))).size }; };
+    const one = LZ.beds(P), o = look(one), many = LZ.beds([...P, ...Array.from({ length: 30 }, () => ({ outer: rect(80, 50), holes: [] }))]), m = look(many), big = LZ.beds([{ outer: rect(300, 20), holes: [] }, ...P.slice(0, 5)]), g = look(big);
+    ok(one.length === 1 && one[0].W <= 100 && o.on && o.gap >= 2 && o.n === 41 && many.length === 3 && many[0].W === 256 && m.on && m.gap >= 2 && m.n === 71 && big.length === 2 && big.filter(b => b.over).length === 1 && g.on && g.n === 6 && !LZ.beds([]).length,
+      `the bed of a 3D printer: 41 pieces from 360 x 420 mm on one bed of ${one[0].W} mm, ${o.gap.toFixed(1)} mm apart; 71 on ${many.length} of ${many[0].W} mm, ${m.gap.toFixed(1)} mm apart; one of 300 mm on a bed of its own`); }
   // Streets one plate down on the cone (plates at 10, 20, 30, 40 m: radii 320, 240, 160, 80) with a 20 m street
   // through the middle: on each plate the street is cut away where the next plate does not cover it; the top plate
   // falls in two; the base keeps it; a hollow plate keeps a rim under the next one.
