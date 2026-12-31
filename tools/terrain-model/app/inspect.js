@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: a click in the view: what is there, measuring, building heights by hand. The list of parts is in ../app.js.
 import './labels.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
@@ -10,6 +11,7 @@ import { againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, dispose
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
 import { houseOf, nameAt, spotOf } from './labels.js';
+import { linkOf, nameHtml, nameOf, namesOf } from './names.js';
 import { mapValues } from './geodata.js';
 import { pickMode, pickOutline, togglePrint } from './laser.js';
 import { isOwn, queueHash } from './files.js';
@@ -39,11 +41,10 @@ function mapAt(kind, x, y) {   // the shown map's value under a point, as text
 }
 const KINDS = { ruins: 'Ruin', mosque: 'Mosque', church: 'Church', chapel: 'Chapel', cathedral: 'Cathedral', synagogue: 'Synagogue', temple: 'Temple', monastery: 'Monastery', castle: 'Castle', palace: 'Palace', tower: 'Tower', school: 'School', kindergarten: 'Kindergarten', university: 'University', college: 'College', library: 'Library', hospital: 'Hospital', clinic: 'Clinic', hotel: 'Hotel', guest_house: 'Guest house', hostel: 'Hostel', house: 'House', detached: 'House', residential: 'House', semidetached_house: 'House', terrace: 'Row of houses', apartments: 'Apartment building', dormitory: 'Dormitory', commercial: 'Shops or offices', office: 'Offices', retail: 'Shops', supermarket: 'Supermarket', marketplace: 'Market', museum: 'Museum', gallery: 'Gallery', theatre: 'Theatre', cinema: 'Cinema', place_of_worship: 'Place of worship', restaurant: 'Restaurant', cafe: 'Café', bank: 'Bank', townhall: 'Town hall', courthouse: 'Courthouse', police: 'Police station', fire_station: 'Fire station', post_office: 'Post office', pharmacy: 'Pharmacy', minaret: 'Minaret', public: 'Public building', government: 'Government building', train_station: 'Train station', industrial: 'Industrial building', warehouse: 'Warehouse', garage: 'Garage', garages: 'Garages', parking: 'Car park', greenhouse: 'Greenhouse', farm: 'Farm building', barn: 'Barn', hangar: 'Hangar', stadium: 'Stadium', sports_centre: 'Sports centre', roof: 'Roof without walls', lighthouse: 'Lighthouse', water_tower: 'Water tower', chimney: 'Chimney', windmill: 'Windmill', cooling_tower: 'Cooling tower', silo: 'Silo', storage_tank: 'Storage tank', gasometer: 'Gas holder', bunker: 'Bunker', houseboat: 'Houseboat', grandstand: 'Grandstand', city_gate: 'City gate', triumphal_arch: 'Triumphal arch', ruins: 'Ruin' };
 const ROOFS = { gabled: 'Pitched roof', hipped: 'Hipped roof', 'half-hipped': 'Half-hipped roof', pyramidal: 'Pyramid roof', skillion: 'Roof with one slope', dome: 'Dome', onion: 'Onion dome', cone: 'Cone roof', conical: 'Cone roof', round: 'Round roof', gambrel: 'Gambrel roof', mansard: 'Mansard roof', saltbox: 'Saltbox roof' };
-const mainOf = b => b.grp && b.grp.main !== b ? b.grp.main : null;   // a piece with no name of its own takes its building's
-export const nameOf = b => { const t = b.tags || {}, m = mainOf(b); return b.landmark || (b.whole && b.whole.name) || t.name || (m && (m.landmark || (m.whole && m.whole.name) || (m.tags || {}).name)) || ''; };
+const mainOf = b => b.grp && b.grp.main !== b ? b.grp.main : null;
 const SPIRES = { minaret: 'Minaret', 'bell tower': 'Bell tower', monument: 'Monument' }, WORKS = { aqueduct: 'Aqueduct', gate: 'City gate', dam: 'Dam' };
 const kindOf = b => { const t = { ...(b.whole || (mainOf(b) || {}).whole), ...b.tags }; return b.work ? WORKS[b.work] : b.spire ? SPIRES[b.spire] || KINDS[(b.tags || {}).man_made] || (b.spire === 'wind turbine' ? 'Wind turbine' : 'Tower') : b.wall ? (t.historic === 'tower' ? 'Tower' : 'Wall') : b.bridge ? 'Bridge' : ['tourism', 'amenity', 'historic', 'man_made', 'shop', 'office', 'building'].map(k => KINDS[t[k]]).find(Boolean) || 'Building'; };
-const titleOf = b => nameOf(b) || kindOf(b);
+const titleOf = b => nameOf(b) || kindOf(b), titleHtml = b => nameHtml(namesOf(b)) || escH(kindOf(b));
 const m1 = v => (+v).toFixed(1).replace(/\.0$/, '');
 // What is known about a building, as short lines for its card.
 function factsOf(b, p) {
@@ -137,7 +138,7 @@ stage.addEventListener('pointerup', e => {
   clickT = setTimeout(() => {
     const b = pieceOf(at), open_ = noteOpen() || !!SEL;
     if (selectable(b)) return b === SEL ? select(null) : open(b, p, e);
-    select(null); if (open_) return; if (!b) pin(p); note(p, b ? `<b>${escH(titleOf(b))}</b><br>${m1(heightOf(b))} m high` : infoAt(p), true);
+    select(null); if (open_) return; if (!b) pin(p); note(p, b ? `<b>${titleHtml(b)}</b><br>${m1(heightOf(b))} m high` : infoAt(p), true);
   }, 260);
 });
 function open(b, p, e) { if (!selectable(b)) return; select(b, p); card(cardHtml(b, p), e); editUi(); }
@@ -176,10 +177,10 @@ export function applyEdits() {   // edited buildings take their height, the othe
 export const editedCount = () => M ? new Set(M.buildings.filter(b => b.edited).map(b => b.gid)).size : 0;   // by id: an outline mapped twice is one building
 const step1 = (id, l, name, a, b, k, unit) => `<div class="fld"><span>${l}</span><span class="step"><button type="button" data-dh="${-k}" aria-label="${a}" data-notip>−</button><input class="num" id="${id}" type="number" ${id === 'beM' ? 'min="1" max="400" step="0.1" inputmode="decimal"' : 'min="1" max="130" step="1" inputmode="numeric"'} aria-label="${name}"><button type="button" data-dh="${k}" aria-label="${b}" data-notip>+</button><i>${unit}</i></span></div>`;
 function cardHtml(b, p) {
-  const t = escH(titleOf(b)), own = editable(pieceOf(b)), h = heightOf(b);
+  const t = titleHtml(b), link = b.mine ? null : linkOf(b), own = editable(pieceOf(b)), h = heightOf(b);
   return (phone() ? `<button type="button" class="back" data-be="close" aria-label="Close this building" data-notip>${ic('back')}<span>${t}</span></button>` : `<div class="t"><h3>${t}</h3><button type="button" class="ib" data-be="close" aria-label="Close" data-notip>${ic('x')}</button></div>`) + `<p class="soft">${kindLine(b)}${own ? '' : `, ${m1(h)} m high`}</p>` +
     (own ? step1('beM', 'Height', 'Height', 'One metre lower', 'One metre higher', 1, 'm') + step1('beF', 'Floors', 'Floors', 'One floor less', 'One floor more', floorH(), '') : '') + `<div id="bform">${formFields(b)}</div>` + (own ? `<div id="bback" hidden><button type="button" class="btn qt" id="beUndo">${ic('undo')}Undo</button><button type="button" class="btn qt" id="beReset">${ic('reset')}Reset height</button></div>` : '') + (b.mine ? '<button type="button" class="link" id="beOff">Take it off the model</button>' : '') +
-    `<p class="soft" id="bsrc">${heightSource(b)}</p><ul class="facts">${factsOf(b, p)}</ul>`;
+    `<p class="soft" id="bsrc">${heightSource(b)}</p><ul class="facts">${factsOf(b, p)}</ul>` + (link ? `<a class="btn qt wide" id="beLink" href="${escH(link.url)}" target="_blank" rel="noopener">${link.text}</a>` : '');
 }
 // The card follows the selected building (a field being typed in keeps its text).
 function editUi() {
@@ -188,7 +189,7 @@ function editUi() {
   const h = heightOf(SEL), m = $('beM'), f = $('beF'); if (!m) return;
   if (document.activeElement !== m) m.value = fmtH(h);
   if (document.activeElement !== f) f.value = Math.max(1, Math.round(h / floorH()));
-  $('beUndo').hidden = !did.length; $('beReset').hidden = !SEL.edited; $('bback').hidden = !did.length && !SEL.edited;
+  const last = did[did.length - 1], none = !last || last[2]; $('beUndo').hidden = none; $('beReset').hidden = !SEL.edited; $('bback').hidden = none && !SEL.edited;
 }
 export function select(b, p = null) {
   SEL = b || null; SEL_P = b ? p : null;
@@ -245,15 +246,18 @@ function reform() {
   if (!placeForms()) return; const id = SEL && SEL.gid; if (placeMine()) againTrees(); if (!SEL) return;
   const b = M.buildings.find(x => x.gid === id && selectable(x)); if (!b) return select(null); SEL = pieceOf(b); redraw();
 }
-function redraw() { const el = $('bform'), c = $('vInfo'); if (!el || PIN) return; el.innerHTML = formFields(SEL); if (!phone()) c.style.top = Math.max(8, Math.min(stage.clientHeight - c.offsetHeight - 80, parseFloat(c.style.top) || 8)) + 'px'; }
+function redraw() { const el = $('bform'), c = $('vInfo'); if (!el || PIN) return; el.innerHTML = formFields(SEL); keepOff(c); }
+// The card never lies over the view bar, also when it grows while it is open (its height is limited in the stylesheet).
+function keepOff(c) { if (!phone() && !PIN && !c.hidden) c.style.top = Math.max(8, Math.min(stage.clientHeight - c.offsetHeight - 80, parseFloat(c.style.top) || 8)) + 'px'; }
+new ResizeObserver(() => keepOff($('vInfo'))).observe($('vInfo'));
 export function setForm(gid, code) {
   const was = state(); if (code) FORM.of.set(gid, code); else FORM.of.delete(gid); if (JSON.stringify(was) === JSON.stringify(state())) return;
-  reform(); edited(); stepped(was);
+  reform(); edited(); stepped(was, null, true);
 }
-function stepped(was, b) {
+function stepped(was, b, choice) {
   const now = state(); if (JSON.stringify(was) === JSON.stringify(now)) return;
   const back = list => () => { putAll(list); if (b && SEL !== b) { const c = M.buildings.find(x => x.gid === b.gid); if (c) msg(`${titleOf(c)} is ${m1(heightOf(c))} m high again.`, '', { ic: 'undo', id: 'height' }); } };
-  step(back(was), back(now)); editUi(); syncSoon();
+  step(back(was), back(now), choice); editUi(); syncSoon();
 }
 export function setHeight(b, h, push = true, floors = 0) {   // push: a step of its own; false while the arrow is dragged
   if (!editable(b) || !Number.isFinite(h)) return;

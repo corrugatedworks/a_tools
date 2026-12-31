@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools GHSL built-height reader: average net building height (ANBH, metres, 2018, about 90 m cells)
 // from the JRC Global Human Settlement Layer, read straight from its cloud-optimised GeoTIFF with range requests.
 // Licence CC BY 4.0: credit "GHS-BUILT-H R2023A, European Commission JRC". No API key, CORS open.

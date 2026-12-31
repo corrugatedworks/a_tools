@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, the sheet "Sun before and after": the hours worked out against a sun ray and a box by hand,
 // the sheet with and without your building, the day, the link, the old address of Sun Study. The list is in browser.js.
 const { kx0, ky0, lat0, lng0, ok, place } = require('./browser-shared.js');

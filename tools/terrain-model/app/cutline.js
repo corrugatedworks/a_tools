@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: where the model is cut open: from west to east, from north to south, or along a line that the person drew.
 // The view (inspect.js) and the section drawn to scale (sectiondraw.js) take the cut from here. The list of parts is in ../app.js.
 import { CUT, cutLine, extents } from './area.js';

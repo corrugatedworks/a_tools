@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: hands long work to a worker (work.js) and gives its result, so that the page never stands still. Where a
 // worker cannot run (a page opened from the disk) the same work is done in the page. The list of parts is in ../app.js.
 let libs = null, idle = [], rest = 0;   // up to three workers wait for the next work; after a while without any they are let go, with their memory

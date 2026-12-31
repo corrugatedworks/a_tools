@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the looks and map colours, 3DBAG buildings, and the plan painted on the ground. The list of parts is in ../app.js.
 import './build.js';   // first, so that the parts run in the order of ../app.js
 import { $, M, rad, segVal, MS } from './site.js';

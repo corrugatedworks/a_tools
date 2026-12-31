@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the kinds of work that can run beside the page (work.js). Each takes its arguments and tell(), which says how
 // far it is, and gives plain data. The list of parts is in ../app.js.
 import { setCut } from './area.js';

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Board: the maps of the Urban Analysis, the sun and weather charts, and the drawings kept from the other tools, on one sheet.
 const $ = id => document.getElementById(id);
 const { r1, MONTH_NAMES } = ATClimate;

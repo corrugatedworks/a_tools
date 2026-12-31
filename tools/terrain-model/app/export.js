@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the scene written to the 3D files, and the download buttons. The list of parts is in ../app.js.
 import './report.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
@@ -10,7 +11,8 @@ import { contours, CUT, cutMesh, many, nodes } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { gridMap, isDark, lcRamp, lodTris, MAPS, pictureReady } from './paint.js';
 import { camera, domeAt, footOf, parts, renderer, requestRender, scene, stage, sunAt, sunDate, widen } from './view.js';
-import { paintNames, viewNames } from './labels.js';
+import { houseOf, paintNames, viewNames } from './labels.js';
+import { nameOf, namesAt, plainName } from './names.js';
 import { fmtH } from './inspect.js';
 import { buildingGroups, clipToSquare, wallShell } from './shape.js';
 export { buildingGroups, clipSquare, clipToSquare, groupBuildings, wallShell } from './shape.js';
@@ -24,7 +26,7 @@ import { blockCsv, blockStl, LASER_TYPE, laserPack } from './laser.js';
 import { sunDayText, sunning, sunReady } from './sunplan.js';
 
 // ---------- Export scene ----------
-const wallName = b => b.landmark || (b.work === 'gate' ? 'city gate' : b.work) || (b.tags.historic === 'tower' ? 'tower' : 'wall');
+const wallName = b => nameOf(b) || (b.work === 'gate' ? 'city gate' : b.work) || (b.tags.historic === 'tower' ? 'tower' : 'wall');
 export const pieceOf = b => (b && b.grp ? b.grp.main : b);   // what a click on a piece selects
 // The ground as a mesh within tol metres of the grid, cut to a drawn area.
 export function groundMesh(tol) { const T = M.T, G = ATExport.gridMesh(T.z, T.n, T.step, M.half, tol); if (!CUT) return G; const { pos, idx } = cutMesh(G); return { pos, idx }; }
@@ -100,7 +102,7 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   // Your parcel boundary.
   if (M.parcel) M.parcel.rings.forEach(r => X.lines.push({ layer: layer('Site::Parcel', [200, 85, 61]), pts: drape(r.closed ? [...r, r[0]] : r, 0.3), closed: false, name: M.parcel.name }));
   // Place names as named points.
-  (M.places || []).forEach(pl => X.points.push({ layer: layer('Labels', [70, 66, 58]), p: [pl.x, pl.y, flat ? 0 : ground(pl.x, pl.y)], name: pl.name }));
+  (M.places || []).forEach(pl => X.points.push({ layer: layer('Labels', [70, 66, 58]), p: [pl.x, pl.y, flat ? 0 : ground(pl.x, pl.y)], name: plainName(namesAt(pl, houseOf(pl))) }));
   // Roads and rails (centre lines and edges).
   M.lay.roads.filter(r => !r.tunnel).forEach(r => clipLine(r.pts, half).forEach(pts => {
     const L = r.car ? layer('Roads', [120, 120, 120]) : layer('Roads::Paths', [160, 160, 160]);
@@ -116,11 +118,11 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const single = (b, k) => {
     const bl = b.mine ? layer('Buildings::My building', [217, 134, 112]) : bl0;
     if (nurbs && !b.body) {   // (a bridge is no extrusion: it stays a mesh)
-      X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 + footOf(b, 0.3), z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? wallName(b) : `${(b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
+      X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 + footOf(b, 0.3), z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? wallName(b) : `${nameOf(b) || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
     const tris = btris(b); if (!tris) return;
     if (many && !b.wall && !b.bridge && !b.mine) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }
-    const { pos: p, idx: ix } = flatMesh(tris), nm = (b.tags && b.tags.name) || b.landmark || 'building ' + (k + 1);
-    if (b.bridge) { X.meshes.push({ name: `bridge${b.tags && b.tags.name ? ' ' + b.tags.name : ''}`, layer: brl(), pos: p, idx: ix }); return; }
+    const { pos: p, idx: ix } = flatMesh(tris), nm = nameOf(b) || 'building ' + (k + 1);
+    if (b.bridge) { X.meshes.push({ name: `bridge${nameOf(b) ? ' ' + nameOf(b) : ''}`, layer: brl(), pos: p, idx: ix }); return; }
     if (b.wall) { X.meshes.push({ name: `${wallName(b)} · ${Math.round(b.height)} m`, layer: wl(), pos: p, idx: ix, props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2) } }); return; }
     X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.bag && b.lod2 ? ' · roof 3DBAG' : b.roof ? ` · roof ${b.roof.shape}${b.roof.guessed ? ' (guessed)' : ''}` : ''}`, layer: bl, pos: p, idx: ix,
       props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: b.mine ? 'yours' : b.known ? 'osm' : b.est || 'default', edited: !!b.edited, ...(b.use ? { use: b.use } : {}) } });
@@ -133,9 +135,9 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     const one = wallShell(bs, b => b.z0 - 0.3, b => b.z1);   // walls and towers: one closed surface, no faces inside
     if (one) one.forEach(t => tris.push(t)); else bs.forEach(b => { const t = btris(b); if (t) for (const tr of t) tris.push(tr); });
     if (!tris.length) return;
-    const area = b => Math.abs(ATTerrain.signedArea(b.outer)), named = bs.filter(b => (b.tags && b.tags.name) || b.landmark).sort((a, b) => !a.wall - !b.wall || area(b) - area(a));
+    const area = b => Math.abs(ATTerrain.signedArea(b.outer)), named = bs.filter(b => nameOf(b)).sort((a, b) => !a.wall - !b.wall || area(b) - area(a));
     const main = named.find(b => !b.wall) || named[0], z0 = Math.min(...bs.map(b => b.z0)), z1 = Math.max(...bs.map(b => b.z1)), walls = bs.every(b => b.wall);
-    const nm = main ? (main.tags && main.tags.name) || main.landmark : walls ? wallName(bs[0]) : 'building ' + (g[0] + 1);
+    const nm = main ? nameOf(main) : walls ? wallName(bs[0]) : 'building ' + (g[0] + 1);
     X.meshes.push({ name: `${nm} · ${fmtH(z1 - z0)} m · ${bs.length} pieces${bs.some(b => b.edited) ? ' (edited)' : ''}`, layer: walls ? wl() : bl0, ...flatMesh(tris),
       props: { height: +(z1 - z0).toFixed(2), base: +z0.toFixed(2), pieces: bs.length, edited: bs.some(b => b.edited) } });
   });

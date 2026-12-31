@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools shared helpers: the site (location) that every tool shares, plus small utilities.
 (function () {
   const KEY = 'atools.site';
@@ -308,22 +309,39 @@
       .sort((a, b) => (b.lat === hit.lat && b.lng === hit.lng) - (a.lat === hit.lat && a.lng === hit.lng)).filter(r => { const k = r.name + '|' + r.detail; return !seen.has(k) && seen.add(k); });
     return Object.defineProperty(hit, 'all', { value: all });
   }
+  // A province, a state or a small country often has the name of its city, and its middle is open country. The city is then
+  // the place that is meant: the largest settlement of that name inside the region comes first. A name of the city may end
+  // in the Turkish word for the centre of a province or for its municipality. rows: { name, kind, box: [w, s, e, n], lat, lng }.
+  const REGION = /^(country|state|province|region|county|state_district|district|department|prefecture)$/, TOWNS = ['city', 'municipality', 'town', 'borough', 'village'];
+  const plainPlace = s => String(s || '').toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/\s+(merkez|belediyesi)$/, '').trim();
+  function cityFirst(rows, q) {
+    const a = rows[0]; if (!a || !REGION.test(a.kind) || !a.box) return rows;
+    const names = [a.name, String(q).split(',')[0]].map(plainPlace), rank = r => TOWNS.indexOf(r.kind);
+    const c = rows.filter(r => rank(r) >= 0 && names.includes(plainPlace(r.name)) && r.lng >= a.box[0] && r.lat >= a.box[1] && r.lng <= a.box[2] && r.lat <= a.box[3]).reduce((m, r) => (m && rank(m) <= rank(r) ? m : r), null);
+    return c ? [c, ...rows.filter(r => r !== c)] : rows;
+  }
+  // (Nominatim refuses a program that does not say who it is, with 403; a page on the web is let through by its address.)
   async function nominatim(q) {
-    const j = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=6&q=' + encodeURIComponent(q), {}, 15000);
+    const j = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=10&q=' + encodeURIComponent(q), {}, 15000);
     if (!j[0]) return null;
     const w = r => r.display_name.split(',').map(x => x.trim());
-    return found({ lat: +j[0].lat, lng: +j[0].lon, name: w(j[0]).slice(0, 2).join(', '), by: 'nominatim' }, j.map(r => [+r.lat, +r.lon, w(r)]));
+    const rows = cityFirst(j.map(r => ({ name: r.name || w(r)[0], kind: r.addresstype || r.type || '', box: r.boundingbox && [2, 0, 3, 1].map(i => +r.boundingbox[i]), lat: +r.lat, lng: +r.lon, w: w(r) })), q);
+    return found({ lat: rows[0].lat, lng: rows[0].lng, name: rows[0].w.slice(0, 2).filter((x, i, a) => a.indexOf(x) === i).join(', '), by: 'nominatim' }, rows.map(r => [r.lat, r.lng, r.w]));
   }
+  async function photonRows(q, opts = {}) {
+    const j = await fetchJson('https://photon.komoot.io/api/?limit=10&q=' + encodeURIComponent(q), opts, 12000), all = ((j && j.features) || []).filter(f => f.geometry);
+    return cityFirst(all.map(f => { const p = f.properties || {}, e = p.extent; return { f, name: p.name, kind: (p.osm_value === 'administrative' ? p.type : p.osm_value) || '', box: e && [e[0], Math.min(e[1], e[3]), e[2], Math.max(e[1], e[3])], lng: +f.geometry.coordinates[0], lat: +f.geometry.coordinates[1] }; }), q).map(r => r.f);
+  }
+  const photonHit = g => { const r = g.properties || {}; return [+g.geometry.coordinates[1], +g.geometry.coordinates[0], [r.name, r.district, r.city || r.county, r.state, r.country].filter(Boolean)]; };
   async function photon(q) {
-    const j = await fetchJson('https://photon.komoot.io/api/?limit=5&q=' + encodeURIComponent(q), {}, 12000), fs = ((j && j.features) || []).filter(f => f.geometry);
-    if (!fs.length) return null;
+    const fs = await photonRows(q); if (!fs.length) return null;
     // Photon does not rank places by size: when the first answer is a settlement, take the largest settlement of
     // that name ("Kadıköy": the Istanbul district, not a village of that name). Other answers (a castle) stay first.
     const RANK = ['city', 'town', 'borough', 'suburb', 'quarter', 'neighbourhood', 'village', 'hamlet'], rk = f => { const i = RANK.indexOf((f.properties || {}).osm_value); return i < 0 ? 99 : i; };
     const f = rk(fs[0]) === 99 ? fs[0] : fs.filter(g => rk(g) < 99 && (g.properties || {}).name === fs[0].properties.name).reduce((a, g) => rk(g) < rk(a) ? g : a);
     const p = f.properties || {}, [lng, lat] = f.geometry.coordinates;
     const name = [p.name, p.district, p.city || p.county, p.state].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 2).join(', ');
-    return found({ lat: +lat, lng: +lng, name: name || q, by: 'photon' }, fs.map(g => { const r = g.properties || {}; return [+g.geometry.coordinates[1], +g.geometry.coordinates[0], [r.name || q, r.district, r.city || r.county, r.state, r.country].filter(Boolean)]; }));
+    return found({ lat: +lat, lng: +lng, name: name || q, by: 'photon' }, fs.map(g => { const h = photonHit(g); if (!(g.properties || {}).name) h[2].unshift(q); return h; }));
   }
   // The first of the promises to give a place; null when all give none; throws when all fail.
   const firstHit = ps => new Promise((res, rej) => {
@@ -345,6 +363,57 @@
     if (hit && hit.by === 'photon')
       toast(first === null ? 'This place was found with a second search service, Photon (OpenStreetMap data).' : 'The place search (Nominatim) is busy, so this place was found with Photon (OpenStreetMap data).', 7000);
     return hit;
+  }
+
+  // Suggestions under a search box while a place is typed. They come from Photon alone: the rules of Nominatim forbid asking it
+  // while somebody types. A request goes out after a short pause, from three letters on, and stops the one before it. When
+  // Photon does not answer, no list comes, and Enter searches as it always does.
+  // suggest(input, pick): pick({ lat, lng, name }) is called with the place that was chosen (its name also goes into the box).
+  // Call it before the page listens to the keys of the box itself. The list lies over the page, below the box or above it,
+  // wherever there is more room (on a phone the keyboard takes the lower half).
+  const SUGGEST_WAIT = 300, SUGGEST_FROM = 3;
+  let suggestN = 0;
+  function suggest(input, pick) {
+    const id = 'atSuggest' + (++suggestN), el = document.createElement('div'), list = document.createElement('div'), credit = document.createElement('small');
+    el.className = 'at-suggest'; el.hidden = true; list.id = id; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Suggested places');
+    credit.textContent = 'Suggestions from Photon, © OpenStreetMap contributors'; el.append(list, credit); document.body.append(el);
+    for (const [k, v] of Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': id, autocomplete: 'off' })) input.setAttribute(k, v);
+    let rows = [], at = -1, timer = 0, ctl = null;
+    const mark = i => {
+      at = i; [...list.children].forEach((o, k) => { o.classList.toggle('on', k === i); o.setAttribute('aria-selected', k === i); });
+      if (i < 0) input.removeAttribute('aria-activedescendant'); else { input.setAttribute('aria-activedescendant', list.children[i].id); list.children[i].scrollIntoView({ block: 'nearest' }); }
+    };
+    const close = () => { clearTimeout(timer); if (ctl) ctl.abort(); ctl = null; el.hidden = true; input.setAttribute('aria-expanded', 'false'); mark(-1); };
+    const put = () => {
+      if (el.hidden) return; const r = (input.closest('.in, .row') || input).getBoundingClientRect(), v = window.visualViewport, top = v ? v.offsetTop : 0, end = top + (v ? v.height : innerHeight);
+      const below = end - r.bottom - 12, above = r.top - top - 12, up = below < 240 && above > below;
+      Object.assign(el.style, { left: r.left + 'px', width: r.width + 'px', maxHeight: Math.max(96, Math.min(360, up ? above : below)) + 'px', top: up ? 'auto' : r.bottom + 4 + 'px', bottom: up ? innerHeight - r.top + 4 + 'px' : 'auto' });
+    };
+    const choose = i => { const f = rows[i]; if (!f) return; close(); input.value = f.name; pick({ lat: f.lat, lng: f.lng, name: f.full }); };
+    const show = all => {
+      rows = all; list.textContent = '';
+      rows.forEach((f, i) => { const o = document.createElement('div'); o.id = `${id}-${i}`; o.setAttribute('role', 'option'); o.append(Object.assign(document.createElement('span'), { textContent: f.name }), Object.assign(document.createElement('small'), { textContent: f.detail })); o.onclick = () => choose(i); list.append(o); });
+      el.hidden = !rows.length; input.setAttribute('aria-expanded', String(!el.hidden)); mark(-1); el.scrollTop = 0; put();
+    };
+    input.addEventListener('input', e => {
+      const q = input.value.trim(); clearTimeout(timer); if (ctl) ctl.abort(); ctl = null;
+      if ([...q].length < SUGGEST_FROM || parseCoords(q) || /^[-+\d.,;°\s]+$/.test(q)) return close();
+      timer = setTimeout(async () => {
+        const mine = ctl = new AbortController();
+        try { const fs = (await photonRows(q, { signal: mine.signal })).filter(g => (g.properties || {}).name); if (ctl === mine && document.activeElement === input) show(fs.length ? found({}, fs.map(photonHit)).all.slice(0, 6) : []); }
+        catch { if (ctl === mine) close(); }
+      }, SUGGEST_WAIT);
+    });
+    input.addEventListener('keydown', e => {
+      if (e.isComposing) return; const open = !el.hidden, stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+      if (e.key === 'Enter') { if (open && at >= 0) { stop(); choose(at); } else close(); }
+      else if (open && e.key === 'Escape') { stop(); close(); }
+      else if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { stop(); const n = rows.length + 1; mark((at + 1 + (e.key === 'ArrowDown' ? 1 : n - 1)) % n - 1); }
+    });
+    el.addEventListener('mousedown', e => e.preventDefault());   // the box keeps the keyboard until a place is chosen
+    input.addEventListener('blur', close);
+    window.addEventListener('scroll', e => { if (e.target !== el) put(); }, true); window.addEventListener('resize', put);
+    if (window.visualViewport) for (const n of ['resize', 'scroll']) visualViewport.addEventListener(n, put);
   }
 
   function download(name, text, type) {
@@ -373,9 +442,9 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     L.control.scale({ metric: true, imperial: false, maxWidth: 160 }).addTo(map);
-    if (!document.querySelector('.tool > .panel')) {   // no panel to say it in: beside the credit of the map
-      const Auto = L.Control.extend({ onAdd: () => autoLine('div') });
-      map.addControl(new Auto({ position: 'bottomright' }));
+    if (!document.querySelector('.tool > .panel')) {   // no panel to say it in: at the lower left of the map, across from its credit
+      const Auto = L.Control.extend({ onAdd: () => { const e = autoLine('div'); L.DomEvent.disableClickPropagation(e); return e; } });
+      map.addControl(new Auto({ position: 'bottomleft' }));
     }
     // A small map in the tool panel opens full size over the drawing area: at the start (opts.start) and from its ⤢ button.
     const box = map.getContainer();
@@ -476,21 +545,20 @@
   // The tools draw what open data says, and it can be wrong. Every tool says so in one line on the screen, and at the
   // first visit in a note at the foot of the window, until it is closed. Nothing is added to files or drawings.
   // The hub and the sources page (main.hub) show no such data.
-  const AUTO = 'Automatically built from open data, may contain errors.', KEYNOTE = 'atools.autoNote';
+  // The same words in every tool: a note at the first visit, and one line that stays. The rest is in the terms (sources.html).
+  const AUTO = 'Open data, may contain errors. Non-commercial use only.', KEYNOTE = 'atools.autoNote', NOTED = '2';   // (raised when the note says something new, so that it is shown once more)
+  const terms = () => `<a href="${ROOT}sources.html#terms" target="_blank" rel="noopener">Terms</a>`;
   const isTool = () => !document.querySelector('main.hub');
-  const autoLine = tag => { const el = document.createElement(tag); el.className = 'at-auto'; el.textContent = AUTO; return el; };
+  const autoLine = tag => { const el = document.createElement(tag); el.className = 'at-auto'; el.innerHTML = `${AUTO} ${terms()}`; return el; };
   function addAutoNote() {
     if (!isTool()) return;
     // It stands at the foot of the tool's panel, under the credit where there is one. In the Site Model, while the map is
     // shown, it is beside the credit of the map instead (see baseMap).
     const host = document.querySelector('.tool > .panel > .action-bar') || document.querySelector('.tool > .panel') || document.getElementById('panel');
     if (host && !host.querySelector('.at-auto')) host.appendChild(autoLine('p'));
-    try { if (localStorage.getItem(KEYNOTE)) return; } catch {}
+    try { if (localStorage.getItem(KEYNOTE) === NOTED) return; } catch {}
     const note = document.createElement('aside'); note.className = 'at-note'; note.setAttribute('aria-label', 'About the data');
-    // The Site Model's note has the first two sentences of the warning in its "About this model" (app/report.js).
-    const short = document.getElementById('aboutModel') ? 'This model is built automatically from open data. Buildings, heights and terrain can be missing or wrong.'
-      : 'The results shown here are generated automatically from open data and may be incomplete or inaccurate. Please verify them before relying on them.';
-    note.innerHTML = '<p>' + short + ' <button type="button" class="at-note-fb">Found an error? Send feedback</button></p><button type="button" class="at-note-x" aria-label="Close this note">×</button>';
+    note.innerHTML = `<p>Built automatically from open data and can be wrong. Check it before professional or academic work. Non-commercial use only. ${terms()} · <button type="button" class="at-note-fb">Feedback</button></p><button type="button" class="at-note-x" aria-label="Close this note"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;
     document.body.appendChild(note);
     // The page gives the note its own room (--at-note-h), so it never lies over a control.
     const room = h => { document.documentElement.style.setProperty('--at-note-h', h + 'px'); window.dispatchEvent(new Event('resize')); };
@@ -498,7 +566,7 @@
     note.querySelector('.at-note-fb').onclick = feedbackDialog;
     note.querySelector('.at-note-x').onclick = () => {
       size.disconnect(); note.remove(); room(0);
-      try { localStorage.setItem(KEYNOTE, '1'); } catch {}
+      try { localStorage.setItem(KEYNOTE, NOTED); } catch {}
     };
   }
 
@@ -653,7 +721,7 @@
     return el._rc;
   }
 
-  window.ATools = { CREDIT, getSite, setSite, getArea, setArea, link, inLink, getParcel, setParcel, showSite, geocode, parseCoords, download, downloadSvg, copyLink, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
+  window.ATools = { CREDIT, getSite, setSite, getArea, setArea, link, inLink, getParcel, setParcel, showSite, geocode, suggest, parseCoords, download, downloadSvg, copyLink, baseMap, fetchJson, overpass, overpassBudget: budget, MAX_HALF, MAX_DRAWN, clampHalf, overpassServers: OVERPASS, errorText, slug, feedback: feedbackDialog, track, chmProxy, toast, busyWhile, dataLayer,
     theme, setTheme, stepDone, foldSummary, resultsCard, panelStrip };
   // A window over the whole page while long work runs, as in the Site Model: nothing else can be pressed until it ends. It comes
   // after a moment, or at once (now) for work that holds the page up. The work gets { tell(share done), stop(fn) }: with stop

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools axonometric drawing of building masses (painter's algorithm, SVG).
 // Used by tools/context-3d and tools/site-sheet.
 (function () {

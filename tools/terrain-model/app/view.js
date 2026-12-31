@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the 3D scene, the sun, the views, the mouse and the view cube. The list of parts is in ../app.js.
 import './paint.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
@@ -34,12 +35,12 @@ const persp = new THREE.PerspectiveCamera(32, 1, 1, 100000), ortho = new THREE.O
 persp.up.set(0, 0, 1); ortho.up.set(0, 0, 1);
 export let camera = persp;
 export let controls = newControls();
-// Mouse: left-drag orbits (around the point under the cursor, below), Shift+drag or the middle button pans, the wheel
-// zooms to the cursor. The right button does nothing: in Opera, right-hold + drag is a mouse gesture (back, reload).
+// Mouse: left-drag orbits (around the point under the cursor), Shift+drag or the middle button pans, the wheel zooms to the
+// cursor; all three are done below. OrbitControls keeps the target and the limits. The right button does nothing: in Opera, right-hold + drag is a mouse gesture (back, reload).
 function newControls() {
   const c = new OrbitControls(camera, renderer.domElement);
   c.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
-  c.zoomToCursor = true; c.enableDamping = false; c.maxPolarAngle = Math.PI * 0.497;
+  c.enableZoom = false; c.enableDamping = false; c.maxPolarAngle = Math.PI * 0.497;
   let held = false; c.addEventListener('start', () => { stopMove(); held = true; }); c.addEventListener('end', () => { held = false; }); c.addEventListener('change', () => { if (held) touched(); });   // a click alone does not count as turning
   c.addEventListener('change', () => { requestRender(); if (M) queueHash(); });   // the shared link follows the camera
   return c;
@@ -50,7 +51,7 @@ export const world = new THREE.Group(); scene.add(world);
 export const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let need = true;
 export const requestRender = () => { need = true; };
-function loop() { requestAnimationFrame(loop); if (mv) glide(); if (fling) coast(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); while (worn.length > 60) worn.shift().dispose(); if (M) { drawNames(); drawCube(); isoName(); } placeArrow(); }
+function loop() { requestAnimationFrame(loop); if (mv) glide(); if (fling) coast(); if (nearer) comeNearer(); if (!need) return; need = false; sizeMarks(); renderer.render(scene, camera); while (worn.length > 60) worn.shift().dispose(); if (M) { drawNames(); drawCube(); isoName(); } placeArrow(); }
 // The button says Iso while the view is isometric (the same angle to all three axes); once it is turned it is only parallel.
 function isoName() { const b = document.querySelector('#view [data-v="iso"]'), d = dirNow(), t = segVal('view') === 'iso' && Math.max(Math.abs(Math.abs(d.x) - Math.abs(d.y)), Math.abs(Math.abs(d.x) - d.z)) > 0.01 ? 'Parallel' : 'Iso'; if (b.textContent !== t) b.textContent = t; }
 requestAnimationFrame(loop);   // (not at once: the parts after this one are still loading)
@@ -91,7 +92,7 @@ export function buildScene() {
   parts.ground.receiveShadow = true; parts.ground.castShadow = true; world.add(parts.ground);
   // Plinth: walls along the four edges and a bottom.
   parts.base = new THREE.Mesh(plinthGeometry(), new THREE.MeshStandardMaterial());
-  parts.base.receiveShadow = true; world.add(parts.base);
+  world.add(parts.base);   // no shadows on its sides: they cannot be seen there and would cost time in every frame
   // Buildings.
   parts.buildings = new THREE.Mesh(buildingGeometry(), new THREE.MeshStandardMaterial());
   parts.buildings.castShadow = parts.buildings.receiveShadow = true; parts.buildings.visible = $('sBuild').checked; world.add(parts.buildings);
@@ -463,8 +464,9 @@ function frame() {
 export let dirty = false;
 export const touched = () => { dirty = true; };
 let mv = null, fling = null;   // the move that is running, and the turn a finger left running
-export const stopMove = () => { mv = null; fling = null; };
-export function go(pos, tgt, zoom = camera.zoom, ms = 550) { fling = null; mv = { a: camera.position.clone(), b: pos, c: controls.target.clone(), d: tgt, z0: camera.zoom, z1: zoom, t: performance.now(), ms }; if (!ms) glide(); requestRender(); }
+let nearer = null;   // what is left of a zoom of the wheel: { p, left }
+export const stopMove = () => { mv = null; fling = null; nearer = null; };
+export function go(pos, tgt, zoom = camera.zoom, ms = 550) { fling = null; nearer = null; mv = { a: camera.position.clone(), b: pos, c: controls.target.clone(), d: tgt, z0: camera.zoom, z1: zoom, t: performance.now(), ms }; if (!ms) glide(); requestRender(); }
 function glide() {
   const m = mv, k = m.ms ? Math.min(1, (performance.now() - m.t) / m.ms) : 1, e = 1 - Math.pow(1 - k, 3), da = m.a.clone().sub(m.c), db = m.b.clone().sub(m.d), t = m.c.clone().lerp(m.d, e), sa = da.length(), sb = db.length();
   camera.position.copy(t).addScaledVector(k < 1 ? da.normalize().lerp(db.normalize(), e).normalize() : db.normalize(), sa + (sb - sa) * e); camera.zoom = m.z0 + (m.z1 - m.z0) * e; camera.updateProjectionMatrix();
@@ -568,10 +570,13 @@ function turnAbout(p, axis, ang) {
   const q = new THREE.Quaternion().setFromAxisAngle(axis, ang);
   camera.position.sub(p).applyQuaternion(q).add(p); controls.target.sub(p).applyQuaternion(q).add(p);
 }
-// Turns about pivot by a drag of dx, dy pixels; the view never goes under the ground.
-function orbit(pivot, dx, dy) {
-  const k = 2 * Math.PI / (renderer.domElement.clientHeight || 600);
-  touched(); turnAbout(pivot, Z, -dx * k);
+// Turns about pivot by a drag of dx, dy pixels; the view never goes under the ground. The mouse turns 0.35 degrees a pixel
+// round and 0.25 up or down (a quarter turn is all there is that way), the same in every window; a finger goes by the
+// height of the view, which on a phone is small.
+const MOUSE = [0.35 * rad, 0.25 * rad];
+function orbit(pivot, dx, dy, by2 = null) {
+  const f = 2 * Math.PI / (renderer.domElement.clientHeight || 600), [kx, k] = by2 || [f, f];
+  touched(); turnAbout(pivot, Z, -dx * kx);
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setZ(0).normalize(), now = camera.position.clone().sub(controls.target).angleTo(Z);
   const by = Math.max(Math.min(0.03, now), Math.min(Math.max(Math.PI * 0.497, now), now - dy * k)) - now;   // to the limit, not past it
   if (right.lengthSq() > 0.5 && by) turnAbout(pivot, right, by);
@@ -579,11 +584,13 @@ function orbit(pivot, dx, dy) {
 }
 // Left-drag: orbit around the ground or roof under the cursor (OrbitControls alone turns around the middle of the square).
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (!M || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.pointerType === 'touch' || segVal('view') === 'plan') return;
+  if (!M || e.button > 1 || e.pointerType === 'touch') return;
   e.stopImmediatePropagation(); e.preventDefault(); stopMove();
-  const el = renderer.domElement, pivot = hitAt(e) || controls.target.clone();
+  // Shift or the middle button moves the view, and so does a plain drag in the plan: the point that was taken stays under
+  // the cursor. Beside the model the view turns about what is in its middle.
+  const el = renderer.domElement, moves = e.button === 1 || e.shiftKey || e.ctrlKey || e.metaKey || !controls.enableRotate, pivot = moves ? atScreen(e.clientX, e.clientY) : hitAt(e) || midPoint();
   let x0 = e.clientX, y0 = e.clientY; el.setPointerCapture(e.pointerId);
-  const move = ev => { const dx = ev.clientX - x0, dy = ev.clientY - y0; x0 = ev.clientX; y0 = ev.clientY; orbit(pivot, dx, dy); };
+  const move = ev => { const dx = ev.clientX - x0, dy = ev.clientY - y0; x0 = ev.clientX; y0 = ev.clientY; if (moves) slide(pivot, dx, dy); else orbit(pivot, dx, dy, MOUSE); };
   const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
   el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }, { capture: true });
@@ -597,17 +604,24 @@ const atScreen = (x, y) => {   // the point of the model under the screen, or le
   const n = camera.getWorldDirection(new THREE.Vector3()), t = controls.target.clone().sub(ray.ray.origin).dot(n) / ray.ray.direction.dot(n);
   return ray.ray.at(t, new THREE.Vector3());
 };
+const midPoint = () => { const r = renderer.domElement.getBoundingClientRect(); return hitAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }) || controls.target.clone(); };
 const moveView = off => { camera.position.add(off); controls.target.add(off); };
 function pan(p, dx, dy) {
   const h = renderer.domElement.clientHeight || 600, m = camera.matrixWorld;
-  const s = camera.isPerspectiveCamera ? 2 * camera.position.distanceTo(p) * Math.tan(camera.fov * rad / 2) / h : (camera.top - camera.bottom) / camera.zoom / h;
+  const s = camera.isPerspectiveCamera ? 2 * Math.max(1, depthOf(p)) * Math.tan(camera.fov * rad / 2) / h : (camera.top - camera.bottom) / camera.zoom / h;
   const right = new THREE.Vector3().setFromMatrixColumn(m, 0), flat = camera.getWorldDirection(new THREE.Vector3()).negate().angleTo(Z), level = !controls.screenSpacePanning && flat < 1.3;
   const upv = level ? Z.clone().cross(right).normalize() : new THREE.Vector3().setFromMatrixColumn(m, 1);   // along the ground, but in a plan and a section as on the screen
   moveView(right.multiplyScalar(-dx * s).add(upv.multiplyScalar(dy * s / (level ? Math.max(0.35, Math.cos(flat)) : 1))));
 }
+function slide(p, dx, dy) { touched(); pan(p, dx, dy); camera.lookAt(controls.target); controls.update(); requestRender(); }
+const depthOf = p => p.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3()));
+// Zooms by k and keeps p where it is on the screen. The camera and its target move together, so the view never turns. (In
+// perspective the target is first brought as far away as p, straight ahead: the limits are then those of the place that is
+// zoomed to, not of an older one.)
 function zoomAt(p, k) {
   if (camera.isPerspectiveCamera) {
-    const d = camera.position.distanceTo(controls.target), to = Math.max(M.half * 0.08, Math.min(M.half * 12, d / k)); k = d / to;
+    const d = Math.max(1, depthOf(p)), to = Math.max(Math.min(d, M.half * 0.04), Math.min(Math.max(d, M.half * 12), d / k)); k = d / to;
+    controls.target.copy(camera.position).addScaledVector(camera.getWorldDirection(new THREE.Vector3()), d);
     camera.position.sub(p).divideScalar(k).add(p); controls.target.sub(p).divideScalar(k).add(p);
   } else {
     const was = camera.zoom; camera.zoom = Math.max(was * Math.min(1, k), Math.min(was * k, 60)); k = camera.zoom / was; camera.updateProjectionMatrix();
@@ -635,7 +649,7 @@ renderer.domElement.addEventListener('pointermove', e => {
   const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
   if (two || !travel) return;   // the finger left after a pinch does nothing
   if (!travel.on) { if (Math.hypot(e.clientX - travel.x, e.clientY - travel.y) < 8) return; travel.on = true; }
-  if (controls.enableRotate) { orbit(pivot, dx, dy); trail.push({ t: e.timeStamp, dx, dy }); } else { touched(); pan(pivot, dx, dy); camera.lookAt(controls.target); controls.update(); requestRender(); }
+  if (controls.enableRotate) { orbit(pivot, dx, dy); trail.push({ t: e.timeStamp, dx, dy }); } else { slide(pivot, dx, dy); }
 }, { capture: true });
 for (const n of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(n, e => {
   if (!fingers.delete(e.pointerId) || fingers.size || two || n === 'pointercancel' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -652,14 +666,28 @@ for (const n of ['gesturestart', 'gesturechange']) stage.addEventListener(n, e =
 // Double-click: glide to the point and come a little closer.
 renderer.domElement.addEventListener('dblclick', e => {
   const p = hitAt(e); if (!p) return; touched();
-  go(p.clone().add(camera.position.clone().sub(controls.target).multiplyScalar(camera.isPerspectiveCamera ? 0.6 : 1)), p, camera.isPerspectiveCamera ? camera.zoom : camera.zoom * 1.6, 320);
+  const back = camera.position.clone().sub(controls.target); if (camera.isPerspectiveCamera) back.setLength(0.6 * Math.max(1, depthOf(p)));
+  go(p.clone().add(back), p, camera.isPerspectiveCamera ? camera.zoom : camera.zoom * 1.6, 320);
 });
 stage.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // no scroll cursor on the middle button
+// One notch of a wheel goes a sixth nearer or away, over a tenth of a second, and more notches add up; a pinch follows the
+// fingers. The point under the cursor stays there. Over the sky, it is the point level with the middle of the view.
+function wheelZoom(e, pinch) {
+  const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1), by = pinch ? -px * 0.01 : -Math.max(-3, Math.min(3, px / 100)) * 0.17; if (!by) return;
+  const had = nearer; stopMove(); touched(); const p = had && Math.hypot(e.clientX - had.x, e.clientY - had.y) < 4 ? had.p : atScreen(e.clientX, e.clientY);
+  nearer = { p, x: e.clientX, y: e.clientY, left: (had ? had.left : 0) + by, t: performance.now(), now: pinch || matchMedia('(prefers-reduced-motion: reduce)').matches }; requestRender();
+}
+function comeNearer() {
+  const z = nearer, t = performance.now(), part = z.now || Math.abs(z.left) < 0.002 ? z.left : z.left * (1 - Math.exp(-Math.min(50, t - z.t) / 45)); z.t = t; z.left -= part;
+  camera.updateMatrixWorld(); zoomAt(z.p, Math.exp(part)); controls.update(); requestRender(); queueHash(); if (!z.left) nearer = null;
+}
 // A trackpad scrolls in small steps (and sideways), a mouse wheel in notches: two fingers pan, the wheel zooms.
 // A pinch comes as a wheel with Ctrl and zooms.
 renderer.domElement.addEventListener('wheel', e => {
-  if (!M || e.ctrlKey || e.deltaMode !== 0 || !(e.deltaX !== 0 || Math.abs(e.deltaY) < 40)) return;
-  e.preventDefault(); e.stopImmediatePropagation(); stopMove(); touched();
+  if (!M) return; e.preventDefault(); e.stopImmediatePropagation();
+  const notch = e.deltaMode !== 0 || (e.deltaX === 0 && (Math.abs(e.deltaY) >= 40 || (!!e.wheelDeltaY && e.wheelDeltaY % 120 === 0)));   // (on an enlarged screen a notch counts fewer pixels)
+  if (e.ctrlKey || notch) return wheelZoom(e, e.ctrlKey && !notch);
+  stopMove(); touched();
   const el = renderer.domElement, d = camera.position.distanceTo(controls.target);
   const s = camera.isPerspectiveCamera ? 2 * d * Math.tan(camera.fov * rad / 2) / el.clientHeight : (camera.top - camera.bottom) / camera.zoom / el.clientHeight;
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), upv = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // The window of the first visit: the place the map shows, what to look at there, a photograph. It opens once, and never
 // for a returning visitor or a shared link (FIRST in site.js); nothing is built before "Try this place".
 import './layout.js';   // first, so that the parts run in the order of ../app.js

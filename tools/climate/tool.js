@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 const $ = id => document.getElementById(id);
 const { MONTH_NAMES, chartTemp, chartHeat, chartComfort, chartRainSun, r1 } = ATClimate;
 let data = null, shown = null, windSeason = 'year', run = 0;

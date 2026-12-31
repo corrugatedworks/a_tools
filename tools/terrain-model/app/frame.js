@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the page itself, apart from the model: icons, messages and windows, buttons that stand for a list or a
 // slider, the panel's edge and its grip, tooltips. It knows nothing of the other parts. The list of parts is in ../app.js.
 import { TIPS } from './tips.js';
@@ -145,7 +146,9 @@ export function tipFor(e) {   // [element, text] for what is under the pointer
 
 // ---------- Undo and redo: every step says how to take it back and how to do it again ----------
 export const did = [], undone = [];
-export const step = (undo, redo) => { did.push([undo, redo]); undone.length = 0; };
+// choice: made with a control that shows what is chosen and takes it back itself (a list, a switch), so that no Undo button is
+// offered beside it. Ctrl+Z takes it back too.
+export const step = (undo, redo, choice = false) => { did.push([undo, redo, choice]); undone.length = 0; };
 export const undo = () => { const a = did.pop(); if (a) { undone.push(a); a[0](); syncSoon(); } };
 export const redo = () => { const a = undone.pop(); if (a) { did.push(a); a[1](); syncSoon(); } };
 export const forget = () => { did.length = undone.length = 0; };

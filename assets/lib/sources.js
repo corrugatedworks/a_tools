@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools data source registry: every outside address the tools read from, in one list.
 // Read by the nightly check (tests/sources-check.js, .github/workflows/sources.yml), which asks each one from the site's
 // origin, as a browser would, and opens an issue when one stops answering or stops sending CORS headers.
@@ -29,7 +30,7 @@ const S = [
     probe: { url: 'https://overturemaps-extras-us-west-2.s3.amazonaws.com/?list-type=2&prefix=tiles/&delimiter=/' } },
   { id: 'nominatim', name: 'Nominatim (place search)', licence: 'ODbL', tools: ['all'],
     probe: { url: 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Kad%C4%B1k%C3%B6y' } },
-  { id: 'photon', name: 'Photon (place search stand-in, komoot)', licence: 'ODbL', credit: 'Place search by Photon (komoot), © OpenStreetMap contributors', tools: ['all'],
+  { id: 'photon', name: 'Photon (place suggestions and search stand-in, komoot)', licence: 'ODbL', credit: 'Place search by Photon (komoot), © OpenStreetMap contributors', tools: ['all'],
     probe: { url: 'https://photon.komoot.io/api/?limit=1&q=Kad%C4%B1k%C3%B6y' } },
   { id: 'osm-tiles', name: 'OpenStreetMap standard tiles', licence: 'ODbL · OSMF tile policy', tools: ['all'],
     probe: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', tile: 12, cors: false } },

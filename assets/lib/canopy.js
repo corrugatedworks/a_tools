@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools tree heights from the Meta / WRI Global Canopy Height v2 (1 m, CC BY 4.0; tiles of zoom-10 web-mercator
 // quadkeys, 8-bit metres, cloud-optimised GeoTIFFs). Meta's own bucket sends no CORS header; an open copy with CORS and
 // range requests on Source Cooperative (ATCanopy.MIRROR, same file names) is read by default, or the owner's proxy

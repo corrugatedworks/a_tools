@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the drawn map as lines, for over the satellite picture where the place is chosen: buildings, roads, railways,
 // water, parks and names, hollow or with a light fill, so that the picture stays in sight. Read from the vector tiles of
 // OpenFreeMap (OpenStreetMap data, no key) and drawn on one canvas between the picture and the outline of the area.

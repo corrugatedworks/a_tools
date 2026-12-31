@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools ground hazards around a site: earthquakes since 1900 (USGS catalogue) and active faults (GEM Global
 // Active Faults). ATHazards.quakes(site, km) → [{ mag, year, km, place, x, y }]; ATHazards.faults(site, km) →
 // [{ name, slip, rate, km, lines: [[[x, y]]] }] nearest first (x, y in km east and north of the site);

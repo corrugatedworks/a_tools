@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools 3D model library: triangle meshes for buildings, domes, minarets and a printable ground slab,
 // and writers for OBJ, DXF (3DFACE + polylines + points) and binary STL. Units are metres, Z up, north +Y.
 // Needs earcut (https://cdn.jsdelivr.net/npm/earcut@2.2.4) for roofs and floors.

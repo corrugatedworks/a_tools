@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools open data for the Site Model, all read live in the browser:
 // - ATOpen.bathymetry(site, half, n): sea floor on the model's node grid (row 0 south). EMODnet Bathymetry DTM
 //   (~115 m, European seas, CC BY 4.0) through its WCS when the browser may read it, else the AWS Terrain Tiles at

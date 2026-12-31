@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, the estimated shapes of historic buildings: a church, a caravanserai, a palace and a monument
 // that the map gives only as an outline or a point; the choices on their card (tower, dome, plain), Undo, the height, the
 // project file, the link, the 3D files, the report. The list is in browser.js.

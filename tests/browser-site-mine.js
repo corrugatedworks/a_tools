@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, your own building: its outline drawn on the model, its height, what it takes the place of,
 // the drawings, the files, the link, Undo; the mass that Zoning sends. The list is in browser.js.
 const { LL, ok, place } = require('./browser-shared.js');

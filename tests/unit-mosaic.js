@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: the quarterly cloudless Sentinel-2 mosaic (ATSentinel.mosaic) against a made-up server: which quarter, which
 // tile names, several tiles joined, empty pixels filled from the quarter before.
 const { fs, ok, path, root, vm } = require('./unit-shared.js');

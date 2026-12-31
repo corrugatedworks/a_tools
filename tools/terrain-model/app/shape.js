@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the loaded data turned into the model: the layers, the shaped ground, the buildings, the analysis and the
 // trees. Nothing here touches the page, so that it runs beside it, in a worker (work.js), and a large area does not hold
 // the page up. Needs the libraries of ../../../assets/lib, Clipper and earcut. The list of parts is in ../app.js.
@@ -187,7 +188,7 @@ function placeList(OV, WD, o, half) {
   const Lc = ATUtm.local(o), out = [], gap = Math.max(70, half / 6), most = half <= 500 ? 24 : 18;
   const add = p => { if (out.length >= most || Math.abs(p.x) > half * 0.97 || Math.abs(p.y) > half * 0.97) return; if (out.some(q => Math.hypot(q.x - p.x, q.y - p.y) < gap || q.name === p.name)) return; out.push(p); };
   (WD || []).slice().sort((a, b) => b.listed - a.listed || (b.height || 0) - (a.height || 0)).forEach(h => add({ name: h.name, kind: h.kind, x: h.x, y: h.y, src: 'wikidata', id: h.id, listed: h.listed, tier: 1 }));
-  ((OV && OV.places) || []).slice().sort((a, b) => b.rank - a.rank || b.conf - a.conf).forEach(p => { if (NOT_A_PLACE.test(p.name)) return; const [x, y] = Lc.xy(p.lat, p.lon); add({ name: p.name, kind: p.kind, x, y, src: 'overture', tier: p.rank >= 3 ? 2 : 3 }); });
+  ((OV && OV.places) || []).slice().sort((a, b) => b.rank - a.rank || b.conf - a.conf).forEach(p => { if (NOT_A_PLACE.test(p.name)) return; const [x, y] = Lc.xy(p.lat, p.lon); add({ name: p.name, en: p.en, kind: p.kind, x, y, src: 'overture', tier: p.rank >= 3 ? 2 : 3 }); });
   return out;
 }
 // Sudden jumps in the ground eased for the model: first the shore of a flat sea (a bank about two grid steps wide,

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools site-model writers: Rhino .3dm (rhino3dm.js, loaded on first use), DXF R12 with layers, polyface meshes
 // and tree blocks, OBJ with groups, GeoTIFF (float32, EPSG:4326), and laser-cut plate sheets (SVG / DXF).
 // Scene X = {

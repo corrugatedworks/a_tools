@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools site context for the Site Model report: residents around the site (GHS-POP, ghsl.js).
 // ATContext.load(model, inside, done) puts { square, near } into model.people, or { square: null } when the source did not answer,
 // and calls done; model is { site, half }, inside(x, y) says what lies in a drawn area. It never blocks the report.

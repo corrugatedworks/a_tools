@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the laser plates and sheets, and the buildings picked for 3D printing. The list of parts is in ../app.js.
 import './viewdraw.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
@@ -6,6 +7,7 @@ import { CUT, extents, spans } from './area.js';
 import { buildingTris, disposeGroup, parts, requestRender, VX, world } from './view.js';
 import { ABOUT, clearMsg, dlg, msg, phone, put, result, say, step, syncSoon } from './frame.js';
 import { pickLayer, select } from './inspect.js';
+import { nameOf, namesOf, plainName } from './names.js';
 import { beside as outside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { base, clipLine, offsetLine, wallShell } from './export.js';
@@ -511,7 +513,8 @@ export function landmarkKind(b) {
     : is(/^(monument|memorial|pyramid|tomb|mausoleum|obelisk|triumphal_arch|city_gate|archaeological_site|aqueduct)$/, B, H) ? 'MONUMENTS' : '';
   return (g._kind = kind);
 }
-const landmarkName = x => { const g = x.b.grp, own = q => (q && ((q.tags || {}).name || q.landmark)) || '', t = g => { const n = own(g); return ATLaser.canWrite(n) ? n[0].toUpperCase() + n.slice(1) : ''; }; return t(g ? g.main : x.b) || t(g && g.pieces.find(own)) || KIND[x.kind]; };
+const landmarkName = x => { const g = x.b.grp, own = q => (q ? nameOf(q) : ''), up = n => (n ? n[0].toUpperCase() + n.slice(1) : ''), t = g => { if (!g) return ''; const n = namesOf(g), can = s => (s && ATLaser.canWrite(s) ? s : ''); return up(plainName({ en: can(n.en), local: can(n.local) })); };   // (only what the letters of the laser can write)
+  return t(g ? g.main : x.b) || t(g && g.pieces.find(own)) || KIND[x.kind]; };
 // The height of a landmark without its details: a dome, a roof or a point becomes a flat top that keeps the volume.
 function plainHeight(b) {
   const h = b.z1 - b.z0; if (!b.lod2 || b.zm == null || !(b.lod2.h > 0) || (b.work && !b.slope) || b.gate || b.open || ATStructures.kindOf(b.tags || {})) return h;   // (a tower or a gate keeps its height)
@@ -562,7 +565,8 @@ function nameMarks(blocks, top) {
   const names = M.laserNames = [], by = new Map(), size = xs => xs.reduce((a, x) => a + x.areaMm, 0);
   landmarksIn(blocks).forEach(xs => { const n = landmarkName(xs[0]), was = by.get(n); if (!was || size(xs) > size(was)) by.set(n, xs); });
   by.forEach((xs, text) => {
-    const big = xs.reduce((a, x) => (x.areaMm > a.areaMm ? x : a)); names.push({ name: text, tier: text === KIND[xs[0].kind] ? 3 : 2, at: [big.c[0], big.c[1], top(big) + big.h], box: [...frameOf(xs, 0), Math.min(...xs.map(top)), Math.max(...xs.map(x => top(x) + x.h))] });
+    const n = namesOf((xs[0].b.grp || {}).main || xs[0].b), it = n.local && text.endsWith(n.local) ? n.local.length : 0;
+    const big = xs.reduce((a, x) => (x.areaMm > a.areaMm ? x : a)); names.push({ name: text, it, tier: text === KIND[xs[0].kind] ? 3 : 2, at: [big.c[0], big.c[1], top(big) + big.h], box: [...frameOf(xs, 0), Math.min(...xs.map(top)), Math.max(...xs.map(x => top(x) + x.h))] });
   });
 }
 // The pieces of the laser-cut buildings (blocks), each footprint as many times as it has layers. Every piece carries

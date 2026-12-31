@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools Sentinel-2 reader: clear scenes over a site (Copernicus Sentinel-2 L2A, 10 m), read straight from the
 // open COGs on AWS (Element 84 Earth Search; no key, CORS open). Earth Search holds L2A from November 2016 on.
 // ATSentinel.load(site, half, opts) → { id, date, cloud, siteCloud, n, step, half, scl, rgb, b: { red, nir, green,

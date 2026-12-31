@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: the growth of the settlement around the area. World Settlement Footprint Evolution (DLR, CC BY 4.0) gives for
 // squares of about 30 m the year, from 1985 to 2015, in which a satellite first saw a settlement there. Loaded when the sheet is
 // opened, because it reaches further than the area.

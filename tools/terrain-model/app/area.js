@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the area that is built when it is not a plain square: a circle, a polygon or a rectangle. The data is loaded
 // for the square around it, then everything in the model is cut to its outline. The list of parts is in ../app.js.
 // A shape is { t: 'circle', r }, { t: 'rect', w, h } or { t: 'poly', p: [[x, y], …] }, in metres around the site.

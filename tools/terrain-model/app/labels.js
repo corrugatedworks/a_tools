@@ -1,9 +1,11 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: place names in the view and the plan. The list of parts is in ../app.js.
-import './view.js';   // first, so that the parts run in the order of ../app.js
+import './names.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, M, segVal } from './site.js';
 import { isDark } from './paint.js';
 import { SEL } from './inspect.js';
+import { namesAt } from './names.js';
 import { JOB, laserOn, printOn } from './layout.js';
 import { camera, clip, namesCv, parts, renderer, requestRender, stage, VX } from './view.js';
 
@@ -13,7 +15,7 @@ import { camera, clip, namesCv, parts, renderer, requestRender, stage, VX } from
 // in the list. They keep their size on the screen whatever the zoom, and only places inside the area are named.
 export const NAME = { fs: 13, w: 600, lh: 1.15, max: 128 };
 export const NAME_COLOR = { light: ['#0f4d54', '#ffffff', '#000000'], dark: ['#a5dcde', '#1b1c1e', '#ffffff'], house: '#8cc2c3' };
-const nameFont = (s = 1) => `${NAME.w} ${(NAME.fs * s).toFixed(2)}px "Public Sans", Inter, system-ui, "Segoe UI", sans-serif`;
+const nameFont = (s = 1, it = false) => `${it ? 'italic ' : ''}${NAME.w} ${(NAME.fs * s).toFixed(2)}px "Public Sans", Inter, system-ui, "Segoe UI", sans-serif`;
 // Names written all in capitals are set in sentence case; very long ones are cut.
 function nameText(n, most = 34) {
   let t = String(n || '').replace(/\s*\([^)]*\)\s*$/, '').trim().replace(/\s+/g, ' ');   // "Aya Efimia Kilisesi (İstanbul)"
@@ -23,8 +25,8 @@ function nameText(n, most = 34) {
 const measureG = document.createElement('canvas').getContext('2d');
 const wide = t => { measureG.font = nameFont(); return measureG.measureText(t).width; };
 // One line, or two or three of about the same length.
-function wrap(text) {
-  const total = wide(text), words = text.split(' '), n = Math.min(3, words.length, Math.ceil(total / NAME.max)); if (n < 2) return [text];
+function wrap(text, most = 3) {
+  const total = wide(text), words = text.split(' '), n = Math.min(most, words.length, Math.ceil(total / NAME.max)); if (n < 2) return [text];
   const rows = [], aim = total / n; let row = '';
   words.forEach((w, i) => { const next = row ? row + ' ' + w : w; if (row && rows.length < n - 1 && wide(next) > aim + wide(w) / 2) { rows.push(row); row = w; } else row = next; }); rows.push(row); return rows;
 }
@@ -43,31 +45,36 @@ export function spotOf(p) {
   const b = houseOf(p); if (!b) return [p.x, p.y, ATTerrain.at(M.T, p.x, p.y), 0];
   const c = b._mid || (b._mid = ATTerrain.interiorPoint(b.outer) || b.outer[0]), q = piecesOf(b).reduce((a, x) => (x.z1 > a.z1 ? x : a), b), g = q.zr == null ? q.z0 : q.zr; return [c[0], c[1], g, q.z1 - g];
 }
+// The lines of a name: the English one, then the local one in italics (its: which lines are).
+function rowsOf(p) {
+  if (p._rows) return p._rows; const n = namesAt(p, houseOf(p)), a = nameText(n.en), b = nameText(n.local), two = a && b, A = a ? wrap(two ? a + ' /' : a, two ? 2 : 3) : [], B = b ? wrap(b, two ? 2 : 3) : [];
+  return (p._rows = { rows: [...A, ...B], its: [...A.map(() => false), ...B.map(() => true)], text: [a, b].filter(Boolean).join(' / ') });
+}
 // Lay out names at anchor points (screen units, y down). items: [{ p, sx, sy }]; s: units per screen pixel. Each name
 // stands above its point or under it (its last place first, so that they do not jump while the view turns); one that
-// fits nowhere is left out. first: this place comes before all others. Returns [{ p, rows, text, t, x, y, x0, y0, x1, y1 }],
+// fits nowhere is left out. first: this place comes before all others. Returns [{ p, rows, its, text, t, x, y, x0, y0, x1, y1 }],
 // x: the middle of the lines, y: the top of the first.
 export function layoutNames(items, { W, H, s = 1, most = 24, x0 = 0, y0 = 0, blocked = [], first = null }) {
   const out = [], hits = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
   const order = items.map((it, i) => ({ ...it, i, t: it.p.tier || 3 })).sort((a, b) => (b.p === first) - (a.p === first) || a.t - b.t || a.i - b.i);
   for (const it of order) {
     if (out.length >= most) break;
-    const text = nameText(it.p.name); if (!text) continue;
-    const rows = it.p._rows || (it.p._rows = wrap(text)), w = Math.max(...rows.map(wide)) * s, h = rows.length * NAME.fs * NAME.lh * s;
+    const { rows, text, its } = rowsOf(it.p); if (!text) continue;
+    const w = Math.max(...rows.map(wide)) * s, h = rows.length * NAME.fs * NAME.lh * s;
     for (const under of it.p._side ? [1, 0] : [0, 1]) {
       const y = under ? it.sy + 7 * s : it.sy - h - 2 * s, b = { x0: it.sx - w / 2 - 4 * s, x1: it.sx + w / 2 + 4 * s, y0: y - s, y1: y + h + s };
       if (b.x0 < x0 || b.y0 < y0 || b.x1 > x0 + W || b.y1 > y0 + H) continue;
       if (it.p !== first && blocked.some(o => hits(o, b)) || out.some(o => hits(o, b))) continue;
-      out.push({ p: it.p, rows, text, t: it.t, x: it.sx, y, ...b }); it.p._side = under; break;
+      out.push({ p: it.p, rows, its, text, t: it.t, x: it.sx, y, ...b }); it.p._side = under; break;
     }
   }
   return out;
 }
 // Draw laid-out names on a 2D canvas (s: canvas pixels per screen pixel; hot: the place under the pointer or selected).
 export function paintNames(g, placed, s, dark, hot = null) {
-  const c = NAME_COLOR[dark ? 'dark' : 'light']; g.save(); g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = nameFont(s);
+  const c = NAME_COLOR[dark ? 'dark' : 'light']; g.save(); g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'center';
   placed.forEach(n => n.rows.forEach((t, i) => {
-    const y = n.y + (i + 0.5) * NAME.fs * NAME.lh * s; g.strokeStyle = c[1]; g.globalAlpha = 0.9; g.lineWidth = 3.4 * s; g.strokeText(t, n.x, y); g.globalAlpha = 1; g.fillStyle = hot && hot(n.p) ? c[2] : c[0]; g.fillText(t, n.x, y);
+    const y = n.y + (i + 0.5) * NAME.fs * NAME.lh * s; g.font = nameFont(s, n.its[i]); g.strokeStyle = c[1]; g.globalAlpha = 0.9; g.lineWidth = 3.4 * s; g.strokeText(t, n.x, y); g.globalAlpha = 1; g.fillStyle = hot && hot(n.p) ? c[2] : c[0]; g.fillText(t, n.x, y);
   }));
   g.restore();
 }
@@ -110,10 +117,15 @@ function layoutTags(items, { W, H, mid, blocked, most }) {
   }
   return out;
 }
+// The text in a box, its local name in italics (p.it: how many letters at the end).
+function tagText(g, t) {
+  const k = t.p.it && t.text === t.p.name ? t.text.length - t.p.it : t.text.length, a = t.text.slice(0, k), b = t.text.slice(k); if (!b) return g.fillText(a, t.x, t.y + 1);
+  g.save(); g.textAlign = 'left'; const w = g.measureText(a).width; g.font = nameFont(1, true); const x = t.x - (w + g.measureText(b).width) / 2; g.fillText(b, x + w, t.y + 1); g.font = nameFont(); g.fillText(a, x, t.y + 1); g.restore();
+}
 function paintTags(g, tags) {
   const ink = '#1c1b19', dot = (t, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(t.at[0], t.at[1], r, 0, 7); g.fill(); }; g.save(); g.lineJoin = g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = nameFont();
   for (const [c, lw] of [['#ffffff', 3.6], [ink, 1.3]]) tags.forEach(t => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(...t.at); g.lineTo(t.x, t.y); g.stroke(); dot(t, lw > 2 ? 4.6 : 3.4, c); });
-  tags.forEach(t => { const x = t.x - t.w / 2, y = t.y - TAG.h / 2; g.beginPath(); g.roundRect(x, y, t.w, TAG.h, 6); g.fillStyle = '#ffffff'; g.fill(); g.strokeStyle = ink; g.lineWidth = 1.2; g.stroke(); g.fillStyle = ink; g.fillText(t.text, t.x, t.y + 1); });
+  tags.forEach(t => { const x = t.x - t.w / 2, y = t.y - TAG.h / 2; g.beginPath(); g.roundRect(x, y, t.w, TAG.h, 6); g.fillStyle = '#ffffff'; g.fill(); g.strokeStyle = ink; g.lineWidth = 1.2; g.stroke(); g.fillStyle = ink; tagText(g, t); });
   g.restore();
 }
 const isHot = p => p === hover || !!(SEL && houseOf(p) && (houseOf(p) === SEL || houseOf(p).grp && houseOf(p).grp === SEL.grp));

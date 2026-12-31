@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Urban Analysis: the styles, the map of a sheet as named layers, the legend, and the sheets. Everything is drawn in mm.
 const RISO = { y: '#ffe800', b: '#0078bf', p: '#ff48b0' }, INK = '#1b1b19';
 // A fill is a list of [colour, opacity]; '@…' is a hatch. Atlas is the white drawing of the Site Model's plans: white ground and

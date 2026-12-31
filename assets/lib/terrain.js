@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools terrain library: an elevation grid for a square site from open terrain tiles, refined for a site model
 // (bicubic surface, carved stream beds, road benches, building pads), plus contours, closed plates for laser cutting,
 // slope, aspect, hillshade, flow accumulation, streams and wetness.

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Urban Analysis. The list of parts is in browser.js.
 const { box, F, LL, ok, page, path, runBtn } = require('./browser-shared.js');
 

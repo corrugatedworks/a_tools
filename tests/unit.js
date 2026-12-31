@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks for shared libraries (no browser). Run: node tests/unit.js
 // One file per topic, run in this order (a part may use what an earlier part made):
 //   unit-shared.js     loads the libraries of assets/lib into one context (ctx), ok(), near() and the count of

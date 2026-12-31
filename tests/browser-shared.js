@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: the mocked network, page() and runBtn(), ok() and the count of failures. The list of parts is in browser.js.
 // Needs Playwright with Chromium, plus leaflet and earcut from npm (see tests/package.json).
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');

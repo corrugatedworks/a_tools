@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Test fixture: a made-up 10 m GHSL file (BigTIFF, Mollweide, 512 × 512 deflate tiles, 8 bits, every tile the same), read by
 // range requests like the real ones (used by unit.js and browser.js). raw is the 512 × 512 tile.
 // → { range(a, b) → Buffer of those bytes }

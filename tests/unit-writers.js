@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: cover classes, GeoTIFF, .dxf, packing of laser sheets, .glb, .dae, .3mf, .ifc, Overture tiles, drawing sheets, parcels. The list of parts is in unit.js.
 const { ctx, EX, fs, GIS, LD, LZ, M, near, ok, OV, path, PM, root, TR, vm } = require('./unit-shared.js');
 const { dxfOpening } = require('./unit-laser.js');

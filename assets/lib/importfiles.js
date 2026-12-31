@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools files from the user, read in the browser (nothing is uploaded):
 // - ATImport.boundary(file, site) → { name, rings: [[[lat, lng]]] } from KML, KMZ, GeoJSON or DXF. DXF coordinates
 //   are read as degrees (when they look like longitude and latitude), as UTM in the site's zone (when they are

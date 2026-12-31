@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, own builds: heights by hand, tree heights, the Netherlands, trees off sports grounds,
 // banks of an old fort. The list of parts is in browser.js.
 const { EARCUT, F, fs, json, kx0, lat0, LEAF, LL, lng0, ok, page, path, place } = require('./browser-shared.js');

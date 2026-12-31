@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the solids of the 3D print, and its files, from the parts of the model alone. Nothing here touches the page,
 // so that it also runs beside it, in a worker (jobs.js); print3d.js is the page's side. The list of parts is in ../app.js.
 import { CUT, extents } from './area.js';

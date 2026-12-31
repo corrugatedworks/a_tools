@@ -425,7 +425,14 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 .leaflet-popup:has(.pl-move) .leaflet-popup-content { margin: 28px 12px 12px; }
 .link-btn { height: 30px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); font: 400 12px var(--mono); cursor: pointer; flex: none; white-space: nowrap; }
 .link-btn:hover { background: var(--surface-2); color: var(--ink); }
-@media print { .link-btn, .pl-found { display: none !important; } }
+.at-suggest { position: fixed; z-index: 2000; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 6px 20px rgba(0,0,0,.18); font: 500 13px var(--font); }
+.at-suggest[hidden] { display: none; }
+.at-suggest [role=option] { display: grid; gap: 1px; padding: 7px 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.at-suggest [role=option]:hover, .at-suggest [role=option].on { background: var(--surface-2); }
+.at-suggest small { font-weight: 400; color: var(--ink-2); }
+.at-suggest > small { display: block; padding: 6px 10px; font-size: 11px; }
+@media (max-width: 820px), (pointer: coarse) { .at-suggest [role=option] { min-height: 44px; align-content: center; } }
+@media print { .at-suggest, .link-btn, .pl-found { display: none !important; } }
 
 /* ---------- A phone: everything that is touched is 44 px high, and the text of a box is 16 px (or iOS zooms in) ---------- */
 @media (max-width: 820px) {
@@ -440,15 +447,18 @@ dialog.fb::backdrop { background: rgba(27,27,25,.35); }
 }
 @media (max-width: 520px) { .topbar { gap: 6px; padding: 0 12px; } .topbar .crumb { white-space: normal; line-height: 1.2; min-width: 0; } .link-btn { padding: 0 6px; } .topbar .fb-open { padding: 0 6px; } }
 
-/* "Automatically built from open data": the line on the screen, and the note of the first visit (assets/atools.js). */
+/* "Open data, may contain errors": the line on the screen, and the note of the first visit (assets/atools.js). */
 body { padding-bottom: var(--at-note-h, 0px); }
 p.at-auto { margin: 8px 0 0; text-align: center; font-size: 11px; line-height: 1.35; color: var(--muted); }
 .panel .action-bar p.at-auto { margin: -4px 0 0; }
+.at-auto a { color: inherit; }
 .at-note { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2500; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)) 16px;
   background: var(--surface); border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; }
 .at-note p { margin: 0; }
 .at-note button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .at-note .at-note-fb { padding: 0; font-weight: 600; text-decoration: underline; }
-.at-note .at-note-x { flex: none; width: 36px; height: 36px; font-size: 20px; line-height: 1; border-radius: 8px; }
+.at-note a { color: inherit; font-weight: 600; }
+.at-note .at-note-x { flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 8px; }
+.at-note .at-note-x svg { display: block; }
 .at-note .at-note-x:hover { background: var(--surface-2); }
 @media print { .at-note, .at-auto { display: none !important; } body { padding-bottom: 0; } }

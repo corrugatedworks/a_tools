@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools laser files: plate sheets as vector layers (Cut, Score, Numbers) and writers for SVG, DXF, LightBurn
 // (.lbrn2) and a vector PDF for Trotec / Epilog print drivers. Numbers are drawn with a single-stroke font, so they
 // engrave as lines and need no font on the laser computer.

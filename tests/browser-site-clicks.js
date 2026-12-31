@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, what a click means: the walls of a building, a slim tower next to the pointer, your own building
 // drawn from the plan view and taken off in its card, the mark at a point; no road on the ground under a bridge; the cut
 // through a building of several pieces is one outline. The list is in browser.js.

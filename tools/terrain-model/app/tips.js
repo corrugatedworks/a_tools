@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: what each option does, in one sentence. The key is the text on the option, or "Group|Option" where the
 // same word means two things. Shown by frame.js. The list of parts is in ../app.js.
 export const TIPS = {

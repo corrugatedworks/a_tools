@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Precedents, the data: buildings of Wikidata around a place or in the whole world, historic buildings of OpenStreetMap, and
 // the Wikipedia articles that speak of an architectural competition. Everything ends in one list of items:
 // { id: 'Q…' or 'way/…', name, lat, lng, architects, year, yearKind, type, style, country, lists, awards, comp, gone, file, links, kinds }

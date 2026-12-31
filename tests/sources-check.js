@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Nightly data source check: asks every source in assets/lib/sources.js for a small answer from the site's origin, as
 // a browser would, and checks the status and the CORS header. Needs network; not part of `npm test`.
 // Run: node tests/sources-check.js [--report report.md] [--only id,id]

@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools parcels: a real plot outline (from a file, the map, or the shared site) and what zoning leaves of it.
 // The parcel is shared by every tool (ATools.getParcel / setParcel: { name, rings: [[[lat, lng]]] }).
 // ATParcel.local(parcel, o) → the first closed ring in local metres around o, counter-clockwise, open (no repeat).

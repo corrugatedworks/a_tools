@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools structures: what stands on a site and is not a house. Bridges with their ramps, piers, arches and cables,
 // aqueducts, town gates, thin dams, towers of known kinds (lighthouse, water tower, chimney …), open roofs on posts, and the
 // walls inside old sites. Local metres. A solid is { outer, holes, z0, zm, z1, height, known, est, tags, lod2 } as in

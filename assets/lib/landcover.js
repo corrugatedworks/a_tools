@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools land cover: nine classes on the Sentinel-2 10 m grid, by rule (not a trained model), from the summer and
 // winter scenes (NDVI, NDWI, NDBI, NDMI, scene classification), the terrain (slope, wetness) and the mapped
 // OpenStreetMap / Overture layers (buildings, roads, water, woods, fields).

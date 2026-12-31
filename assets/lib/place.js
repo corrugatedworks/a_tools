@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // The place in the panel of a tool: its name and coordinates, a search with a list of what was found, and the map. One part
 // for every tool, so that they all work alike (the Site Model and the Urban Analysis have the same on their first page).
 // A tap on the map does not move the place by itself: it asks first, because one finger on a map is easily one too many.
@@ -39,6 +40,7 @@ function mount({ map, zoom = 15, free = () => true, onChange = () => {} }) {
     catch { tell(`The search did not answer. Try again in a minute, or ${touch ? 'tap' : 'click'} the map.`); }
     go.disabled = false;
   };
+  ATools.suggest(q, s => { found([]); if (touch) q.blur(); take(s, true); });
   q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } });
   q.addEventListener('input', () => { list.hidden = true; });
   map.on('click', e => {

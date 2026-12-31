@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: Site Model, the first load (which place the map shows, the grey name in the search box), landmarks and
 // thin buildings on the laser page, a round area and its print frame, and sending a file with another app. The list is in browser.js.
 const { fs, LL, box, F, ok, place } = require('./browser-shared.js');

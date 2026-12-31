@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: loads the data and builds the model; sources that did not answer; coverage of the building outlines. The list of parts is in ../app.js.
 import './site.js';   // first, so that the parts run in the order of ../app.js
 import { $, AREA, DETAIL, M, picking, prog, progress, segVal, setM, site, SIZE, step, stepNote } from './site.js';
@@ -147,7 +148,7 @@ export async function build(opts = {}) {
   const { T, Tx, Tn, A, rep, lay, buildings, trees } = R, j = R.mapped; setCut(area, half);
   if (!sameSite(ED.site, o)) { ED.h.clear(); FORM.of.clear(); forgetLine(); }
   ED.site = { lat: o.lat, lng: o.lng };
-  setM({ site: o, half, area: CUT ? area : null, T, Tx, eased: R.eased, works: R.works, T0: Tn, sea: R.seaMask, A, rep, cache: {}, lay, buildings, trees, cover: ATLand.coverOf(R.cover), outlineCover: R.outlineCover, s2: S2, s2w: W, lc: R.lc, extra: {}, landmarks: R.landmarks, chm: CH, chmNote: R.chmNote, lod2: R.lod2, roofs: R.roofN, forms: R.forms, hist: H, ghsl: G, bathy: R.bathy, places: R.places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], worldcover: OV ? OV.landCover : [], osmTime: R.osmTime, from: R.from, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo), groups: R.groups });
+  setM({ site: o, half, area: CUT ? area : null, T, Tx, eased: R.eased, works: R.works, T0: Tn, sea: R.seaMask, A, rep, cache: {}, lay, buildings, trees, cover: ATLand.coverOf(R.cover), outlineCover: R.outlineCover, s2: S2, s2w: W, lc: R.lc, extra: {}, landmarks: R.landmarks, chm: CH, chmNote: R.chmNote, lod2: R.lod2, roofs: R.roofN, forms: R.forms, hist: H, ghsl: G, bathy: R.bathy, places: R.places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], standIn: !!(jo && jo.fallback), worldcover: OV ? OV.landCover : [], osmTime: R.osmTime, from: R.from, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo), groups: R.groups });
   M.interval = autoInterval(rep.relief);
   placeForms(); placeMine(); applyEdits();
   buildScene();

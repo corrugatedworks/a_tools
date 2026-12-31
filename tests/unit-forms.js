@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: the estimated forms of historic buildings (assets/lib/forms.js): churches, hipped roofs, courtyards, stage
 // buildings, monuments, plain castle walls, and what is chosen by hand. The list of parts is in unit.js.
 const { ctx, F, LD, ok, near } = require('./unit-shared.js');

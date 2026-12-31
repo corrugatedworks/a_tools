@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser regression checks with all network calls mocked. Run: node tests/browser.js
 // Needs Playwright with Chromium, plus leaflet and earcut from npm (see tests/package.json).
 // One file per topic, run in this order:
@@ -23,6 +24,8 @@
 //   browser-site-mine.js     Site Model, your own building, drawn or sent by Zoning
 //   browser-site-forms.js    Site Model, the estimated shapes of churches, inns, palaces and monuments, and their card
 //   browser-site-structures.js  Site Model, bridges, aqueducts, gates, towers, walls of old sites, the roof of a stadium
+//   browser-site-names.js   Site Model, names of buildings and the link on the card, the window of a build as a strip, the
+//                            wheel in a level view, the panel on a phone; the city before its province in the search
 //   browser-site-sun.js      Site Model, the sheet with the sun before and after your building
 //   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
 //   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
@@ -42,7 +45,7 @@ const { chromium, failed } = require('./browser-shared.js');
   // check (browser-note.js) starts as at a first visit.
   const fresh = browser.newContext.bind(browser);
   browser.firstVisit = fresh;
-  browser.newContext = async o => { const c = await fresh(o); await c.addInitScript(() => { try { localStorage.setItem('atools.autoNote', '1'); } catch {} }); return c; };
+  browser.newContext = async o => { const c = await fresh(o); await c.addInitScript(() => { try { localStorage.setItem('atools.autoNote', '2'); } catch {} }); return c; };
   await require('./browser-tools.js')(browser);
   await require('./browser-place.js')(browser);
   await require('./browser-drawings.js')(browser);
@@ -59,6 +62,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-mine.js')(browser);
   await require('./browser-site-forms.js')(browser);
   await require('./browser-site-structures.js')(browser);
+  await require('./browser-site-names.js')(browser);
   await require('./browser-site-sun.js')(browser);
   await require('./browser-site-making.js')(browser);
   await require('./browser-site-start.js')(browser);

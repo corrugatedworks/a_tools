@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the laser plates worked out beside the page, so that the page can be used and the work can be stopped
 // meanwhile. A classic worker: the same two libraries as the page, and Clipper from an address made by the page, which has
 // checked it. In: { clip, data }; out: { at } (share done), then { plates }, { error } or { broken } (it cannot run here).

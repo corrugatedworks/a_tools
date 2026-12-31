@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: what changed between two years, and the fires: which satellite scenes are compared, the fires on record,
 // the two pictures side by side under a slider, and the sheet with the figures. The list of parts is in ../app.js.
 // The maps themselves are painted like the others (paint.js), from M.extra.change and M.extra.burn.

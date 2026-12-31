@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // a_tools land library for site models: one OpenStreetMap download of roads, rails, water, land cover and trees,
 // multipolygons assembled from their member ways, a land-cover raster, and tree positions from OSM features and
 // (optionally) Sentinel-2 vegetation. All geometry in local metres around the site (ATUtm.local).

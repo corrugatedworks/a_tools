@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: builds a 3D site model from open data and exports it. See ../../README.md for data sources.
 //
 // The code is in app/, one file per topic. The parts run as one program, in this order:
@@ -55,6 +56,7 @@ import './app/paint.js';
 import './app/change.js';
 import './app/view.js';
 import './app/cube.js';
+import './app/names.js';
 import './app/labels.js';
 import './app/inspect.js';
 import './app/report.js';

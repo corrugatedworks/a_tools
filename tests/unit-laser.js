@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Unit checks: how a DXF opens, laser files, sheets and boundary files. The list of parts is in unit.js.
 const { GIS, IM, LZ, near, ok, TR, U } = require('./unit-shared.js');
 const { T1 } = require('./unit-terrain.js');

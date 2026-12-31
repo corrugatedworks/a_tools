@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // The places of the first visit: name, where the map stands, what to look at (facts from the page in src) and a photograph
 // (../places/<id>.jpg, 640 × 400, cropped and made smaller from the file at Wikimedia Commons; a CC BY-SA picture stays
 // under its licence). To add a place: a line here, its picture in the folder, and its credit.

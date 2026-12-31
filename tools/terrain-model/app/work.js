@@ -1,3 +1,4 @@
+// a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: long work done beside the page, so that the page never stands still: a classic worker with the same libraries
 // as the page. Clipper and earcut come from addresses made by the page, which has checked them (beside.js). In: { libs,
 // job, args }; out: { tell } (how far it is), then { ok }, { error, why } or { broken } (it cannot run here).
