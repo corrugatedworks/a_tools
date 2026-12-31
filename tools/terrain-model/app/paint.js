@@ -1,6 +1,7 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: the looks and map colours, 3DBAG buildings, and the plan painted on the ground. The list of parts is in ../app.js.
 import './build.js';   // first, so that the parts run in the order of ../app.js
+import { asBlocks } from './ready.js';
 import { $, M, rad, segVal, MS } from './site.js';
 import { contours, inCut, nodes } from './area.js';
 import { contourInterval, tick } from './build.js';
@@ -126,7 +127,7 @@ export function wcGrid() {
 }
 // Sun and wind maps on a surface model (ground, buildings, tree crowns), per season; the sun ones are traced in the
 // background the first time they are asked for.
-function swSurface() { return M.sw.S || (M.sw.S = ATSunWind.surface({ T: M.T, buildings: M.buildings, trees: M.trees, n: Math.min(200, Math.ceil(MS() / 5)) })); }
+function swSurface() { return M.sw.S || (M.sw.S = ATSunWind.surface({ T: M.T, buildings: asBlocks(), trees: M.trees, n: Math.min(200, Math.ceil(MS() / 5)) })); }
 function swMap(kind) {
   const season = $('season').value, key = kind + ':' + season;
   if (M.sw[key]) return M.sw[key];
@@ -184,7 +185,8 @@ export function mapColor(kind) {
 export function lodTris(b, low, base, vx = 1) {
   const k = (b.z1 - b.zm) / b.lod2.h;
   if (b.body) return b.lod2.tris.map(t => t.map(([x, y, dz, h]) => [x, y, base + (dz - h) * vx + h]));
-  return b.lod2.tris.map(t => t.map(([x, y, dz]) => [x, y, dz < 0.05 ? low : base + dz * k]));
+  const z = dz => (dz < 0.05 ? low : base + dz * k), p = b.lod2.pos; if (p) return Array.from({ length: p.length / 9 }, (_, i) => [0, 3, 6].map(c => [p[9 * i + c], p[9 * i + c + 1], z(p[9 * i + c + 2])]));   // (a ready-made model: its corners one after the other)
+  return b.lod2.tris.map(t => t.map(([x, y, dz]) => [x, y, z(dz)]));
 }
 
 // ---------- Plan painting (texture for the 3D ground and the .kmz) ----------

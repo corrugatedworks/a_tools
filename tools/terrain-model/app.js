@@ -20,6 +20,8 @@
 //   cube.js     the view cube (faces, edges, corners)
 //   labels.js   place names in the view and on the plan sheet
 //   inspect.js  click: what is there; Measure; building heights by hand
+//   readyview.js the ready-made 3D models on the page: the marks, the note, the list; ready.js finds, loads and places
+//               them, readymesh.js reads their shape
 //   report.js   look controls, legend, report and data quality
 //   export.js   scene for the 3D files (.3dm, .dxf, .glb, .ifc…), the download buttons
 //   print3d.js  3D print: frame and lettering, trees, water and road recesses, .stl and .3mf, print preview
@@ -48,6 +50,7 @@ import './app/frame.js';
 import './app/area.js';
 import './app/cutline.js';
 import './app/mine.js';
+import './app/ready.js';
 import './app/forms.js';
 import './app/sunplan.js';
 import './app/site.js';
@@ -59,6 +62,7 @@ import './app/cube.js';
 import './app/names.js';
 import './app/labels.js';
 import './app/inspect.js';
+import './app/readyview.js';
 import './app/report.js';
 import './app/export.js';
 import './app/print3d.js';

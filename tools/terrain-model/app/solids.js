@@ -450,11 +450,11 @@ export function printParts(scale, o) {
     const L = frameLayout(BX[1] - BX[0], o), fr = printFrame(BX, edgeTop + 1, zb, o, L, ringIn);
     ({ fw, fs, ft } = L); frame = fr.frame; text = fr.text; frameCut = fr.cut; top = Math.max(top, fr.top);
   }
-  return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart }, water, green, woods, trees, treesLeft, few: o.trees && plan.few ? { wide: plan.wide, all: plan.all, woods: woods.length > 0 } : null, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
+  return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart, anew: bl.anew }, water, green, woods, trees, treesLeft, few: o.trees && plan.few ? { wide: plan.wide, all: plan.all, woods: woods.length > 0 } : null, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
 }
 export function printStl(scale, o) {
   const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);
-  return ATModel.stl({ parts: [{ tris: pp.ground }, ...one(pp.woods), ...pp.buildings.map(tris => ({ tris })), ...pp.trees.map(tris => ({ tris })), ...one(pp.frame), ...pp.text.map(tris => ({ tris }))], head: `a_tools Site Model, millimetres at 1:${Math.round(pp.scale)}, Z up` });
+  return ATModel.stl({ parts: [{ tris: pp.ground }, ...one(pp.woods), ...pp.buildings.map(tris => ({ tris })), ...pp.trees.map(tris => ({ tris })), ...one(pp.frame), ...pp.text.map(tris => ({ tris }))], head: `a_tools Site Model, ${M.shortCredit ? 'mm' : 'millimetres'} at 1:${Math.round(pp.scale)}, Z up${M.shortCredit || ''}` });
 }
 // The bodies of the .3mf, each one filament colour (also the colours of the print preview).
 export function printBodies(pp) {
@@ -465,7 +465,7 @@ export function printBodies(pp) {
 }
 export function print3mf(scale, o) {
   const pp = printParts(scale || o.scale, o);
-  return ATExport.write3mf(printBodies(pp), { title: `${M.site.name || 'Site'} 1:${Math.round(pp.scale)}` });
+  return ATExport.write3mf(printBodies(pp), { title: `${M.site.name || 'Site'} 1:${Math.round(pp.scale)}`, credit: M.credit });
 }
 // The print for the view: the bodies as plain numbers, the size, and what the note under the view says.
 export function printView(o) {

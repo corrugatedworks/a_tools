@@ -12,7 +12,7 @@ const base = b => { const { grp, h0, z10, edited, form, ...m } = b; return m.roo
 // Puts the chosen forms into the model; placeMine() has to follow. Gives whether anything is another one now.
 export function placeForms() {
   if (!M) return false; const sig = JSON.stringify([...FORM.of]); if (M.formSig === sig || (!M.first && !FORM.of.size)) return false;
-  if (M.before) { M.trees = M.before.trees; M.before = null; }
+  const B = M.unready || M.before; if (B) { M.trees = B.trees; M.before = M.unready = null; }   // (your building and the ready-made models are placed again after this)
   const F = M.first || (M.first = { buildings: M.buildings, groups: M.groups || M.buildings.map((_, i) => [i]) }), roads = (M.lay.roads || []).map(r => r.pts), list = [], seen = new Set();
   M.groups = F.groups.map(g => {
     const pcs = g.flatMap(i => {
@@ -50,7 +50,7 @@ const SHAPE = { church: ['Nave, estimated', 'Plain block'], hall: ['Hipped roof,
 const domeOf = b => { const d = (b.grp ? b.grp.pieces : [b]).find(p => p.role === 'dome'); if (!d) return 0; const x = d.outer.map(p => p[0]); return Math.round(Math.max(...x) - Math.min(...x)); };
 const aboutOf = b => { const id = (b.tags || {}).wikidata; return (id && (M.heritage || []).find(h => h.id === id)) || null; };   // what Wikidata says of the item that the map names
 export function formFields(b) {
-  const o = !b.mine && ATForms.offers(plain(b), aboutOf(b)); if (!o) return ''; const c = ATForms.choice(o.code), tower = o.tower && !c.plain && (b.grp ? b.grp.pieces : [b]).some(p => p.role === 'nave');
+  const o = !b.mine && !b.model && ATForms.offers(plain(b), aboutOf(b)); if (!o) return ''; const c = ATForms.choice(o.code), tower = o.tower && !c.plain && (b.grp ? b.grp.pieces : [b]).some(p => p.role === 'nave');
   const by = o.kind === 'hall' && !b.form.hips ? ['h', ''] : ['', 'x'], on = o.kind && ATForms.drawn(b.form);   // what turns the shape on and off
   if (o.ring) return pick('bfShape', 'Roof', c.ring ? 'r' : '', [['', 'No roof'], ['r', 'Over the stands']]);
   return (o.kind ? pick('bfShape', 'Shape', by[on ? 0 : 1], [[by[0], SHAPE[o.kind][0]], [by[1], SHAPE[o.kind][1]]]) : '') +

@@ -34,6 +34,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-site-structures.js` | Site Model: bridges, aqueducts, gates, walls of old sites, the roof of a stadium on its card, Undo, link, files, laser, print, report |
 | `browser-site-names.js` | Site Model: the names of a building (English / local) and the link on its card, the window of a build as a strip, the wheel in a level view, the panel on a phone, no Undo beside a choice, the lines of the closed settings, the note on the map; place search: the city before its province, suggestions while typing |
 | `browser-site-clicks.js` | Site Model: what a click means (walls, slim towers, your own building), its mark, the ground under bridges, the cut of a dome |
+| `browser-site-ready.js` | Site Model: ready-made 3D models of single buildings, the marks and the note, "Add all" and its limits, the place of a model, the credits in every file, closed solids in the print, Undo, link |
 | `browser-note.js` | the line and the first-visit note about automatically built data, on every tool, wide and on a phone |
 | `browser-place.js` | What the tools share: the place, the area, the link, a phone; estimated uses |
 | `browser-late.js` | OpenStreetMap busy, Precedents |

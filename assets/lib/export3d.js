@@ -412,7 +412,7 @@ ${geo.join('\n')}
 }
 
 // ---------- 3MF (3D print): millimetres; objects: [{ name, color: [r, g, b], shells: [tris] }], each shell closed ----------
-async function write3mf(objects, { title = 'a_tools model' } = {}) {
+async function write3mf(objects, { title = 'a_tools model', credit = '' } = {}) {
   const num = v => (+v.toFixed(4)).toString(), hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase() + 'FF';
   const body = objects.map((o, k) => {
     const vs = [], ts = []; let base = 0;
@@ -424,7 +424,7 @@ async function write3mf(objects, { title = 'a_tools model' } = {}) {
   const all = objects.length + 2, parts = body.map((b, k) => b ? `<component objectid="${k + 2}"/>` : '').join('');
   const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
-<metadata name="Title">${xmlEsc(title)}</metadata><metadata name="Application">a_tools Site Model</metadata>
+<metadata name="Title">${xmlEsc(title)}</metadata><metadata name="Application">a_tools Site Model</metadata>${credit ? `<metadata name="Copyright">${xmlEsc(credit)}</metadata>` : ''}
 <resources><basematerials id="1">${objects.map(o => `<base name="${xmlEsc(o.name)}" displaycolor="${hex(o.color)}"/>`).join('')}</basematerials>
 ${body.filter(Boolean).join('\n')}
 ${parts ? `<object id="${all}" type="model" name="${xmlEsc(title)}"><components>${parts}</components></object>` : ''}

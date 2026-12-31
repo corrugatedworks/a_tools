@@ -22,7 +22,10 @@ import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lc
 import { printPlan, sheetPng, sheetSvg, sourceText } from './drawing.js';
 import { sectionDxf } from './sectiondraw.js';
 import { viewSvg } from './viewdraw.js';
-import { blockCsv, printBeds, LASER_TYPE, laserPack } from './laser.js';
+import { blockCsv, printBeds, printsModels, LASER_TYPE, laserPack } from './laser.js';
+import { joinReady } from './joined.js';
+import { creditOf, SITE } from './ready.js';
+import { sayCredit } from './readyview.js';
 import { sunDayText, sunning, sunReady } from './sunplan.js';
 
 // ---------- Export scene ----------
@@ -40,7 +43,7 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     P, place, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
   // Where the file sits on the map, for the writers that keep coordinates near 0, 0 (glTF, Collada, IFC) and Rhino's
   // location: the UTM point of the site, the CRS, and true north in file coordinates (grid north differs from it).
-  X.site = { lat: M.site.lat, lng: M.site.lng }; X.title = M.site.name || 'Site'; X.credit = '(c) OpenStreetMap contributors; ' + T.src;
+  X.site = { lat: M.site.lat, lng: M.site.lng }; X.title = M.site.name || 'Site'; X.credit = '(c) OpenStreetMap contributors; ' + T.src + (M.credit ? '; ' + M.credit : '');
   if (utm) {
     const u0 = ATUtm.toUtm(M.site.lat, M.site.lng, zone, south), g = Lc.ll(0, 100), u1 = ATUtm.toUtm(g.lat, g.lng, zone, south), d = Math.hypot(u1.e - u0.e, u1.n - u0.n);
     X.origin = [u0.e, u0.n]; X.crs = 'EPSG:' + ATUtm.epsg({ zone, south }); X.crsName = `WGS 84 / UTM zone ${zone}${south ? 'S' : 'N'}`; X.zone = zone + (south ? 'S' : 'N'); X.north = [(u1.e - u0.e) / d, (u1.n - u0.n) / d];
@@ -127,9 +130,14 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     X.meshes.push({ name: `${nm} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : b.known || b.bag ? '' : ' (estimated)'}${b.bag && b.lod2 ? ' · roof 3DBAG' : b.roof ? ` · roof ${b.roof.shape}${b.roof.guessed ? ' (guessed)' : ''}` : ''}`, layer: bl, pos: p, idx: ix,
       props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: b.mine ? 'yours' : b.known ? 'osm' : b.est || 'default', edited: !!b.edited, ...(b.use ? { use: b.use } : {}) } });
   };
-  if (nurbs || many) M.buildings.forEach(single);
+  // A ready-made 3D model is one mesh on a layer of its own, also in Rhino, with its author and licence in its name.
+  const ready = b => {
+    if (b.grp.main !== b) return; const q = b.model, tris = b.grp.pieces.flatMap(p => lodTris(p, p.z0 - 0.3, p.zm));
+    X.meshes.push({ name: `${nameOf(b) || q.title} · ${fmtH(b.z1 - b.z0)} m · 3D model ${creditOf(q)}`, layer: layer('Buildings::Ready-made models', [205, 195, 225]), ...flatMesh(tris), props: { height: +(b.z1 - b.z0).toFixed(2), base: +b.z0.toFixed(2), source: '3dmr.eu', model: `${SITE}/model/${q.id}`, author: q.author, licence: q.licence } });
+  };
+  if (nurbs || many) M.buildings.forEach((b, k) => (b.model ? ready(b) : single(b, k)));
   else (M.groups || buildingGroups(M.buildings)).forEach(g => {
-    if (g.length === 1) return single(M.buildings[g[0]], g[0]);
+    if (M.buildings[g[0]].model) return ready(M.buildings[g[0]]); if (g.length === 1) return single(M.buildings[g[0]], g[0]);
     // Several pieces: named after the largest named one (a building before a wall piece), its height from the lowest base to the highest top.
     const bs = g.map(k => M.buildings[k]), tris = [];
     const one = wallShell(bs, b => b.z0 - 0.3, b => b.z1);   // walls and towers: one closed surface, no faces inside
@@ -222,7 +230,7 @@ async function write(kind, btn, b) {
     const sunny = sunning() && ['svg', 'pdf', 'pngsheet', 'board'].includes(kind); if (sunny) await wait(sunReady(b.tell)); else if (OUTLINES.includes(kind)) await wait(outlinesReady());
     if (SCENE.includes(kind)) { const { P, ...X } = exportScene({ nurbs: kind === '3dm' && $('xGeom').value === 'nurbs' }), f = await wait(beside('write', [kind, X, base() + '.' + kind], () => {}, JOBS.write)); saveBlob(base() + '.' + kind, f, f.type); }
     if ((kind === 'stl' || kind === '3mf') && $('xFrame').checked) await printFont().catch(e => msg(`${e.message}.`, 'The frame is written without its lettering.', { warn: 1 }));
-    if (kind === 'stl' || kind === '3mf') { const o = printOpts(), f = await wait(printBeside(kind, o)); saveBlob(base() + `-${printName(o)}.${kind}`, f, f.type); }
+    if (kind === 'stl' || kind === '3mf') { const o = printOpts(), f = await wait(printBeside(kind, o)); saveBlob(base() + `-${printName(o)}.${kind}`, f, f.type); if (kind === 'stl') sayCredit(); }
     const cut = $('pWhat').value === 'section';
     if (kind === 'svg') saveBlob(base() + (sunny ? '-sun.svg' : cut ? '-section.svg' : '-plan.svg'), sheetSvg(), 'image/svg+xml');
     if (kind === 'dxfcut') saveBlob(base() + '-section.dxf', sectionDxf(), 'application/dxf');
@@ -251,7 +259,8 @@ async function write(kind, btn, b) {
       if (F.length === 1) saveBlob(F[0].name, F[0].data, LASER_TYPE[lx]);
       else saveBlob(base() + `-laser-1to${$('lScale').value}-${lx}.zip`, await ATGis.zip(F), 'application/zip');
     }
-    if (kind === 'bstl') { const F = printBeds().files; if (F.length === 1) saveBlob(F[0].name, F[0].data, 'model/stl'); else saveBlob(base() + `-buildings-to-print-1to${$('lScale').value}.zip`, await ATGis.zip(F.map(f => ({ name: f.name, data: new Uint8Array(f.data) }))), 'application/zip'); }
+    if (kind === 'bstl') { if (M.models && M.models.length) await joinReady().catch(() => {}); const F = printBeds().files; if (F.length === 1) saveBlob(F[0].name, F[0].data, 'model/stl'); else saveBlob(base() + `-buildings-to-print-1to${$('lScale').value}.zip`, await ATGis.zip(F.map(f => ({ name: f.name, data: new Uint8Array(f.data) }))), 'application/zip'); }
+    if ((kind === 'bstl' || lx) && printsModels()) sayCredit();
     if (kind === 'bcsv') saveBlob(base() + `-buildings-1to${$('lScale').value}.csv`, blockCsv(), 'text/csv');
 }
 document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => download(b.dataset.x, b)));

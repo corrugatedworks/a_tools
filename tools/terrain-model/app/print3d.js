@@ -10,6 +10,7 @@ import { JOBS } from './jobs.js';
 import { disposeGroup, edgeLook, finish, heavy, parts, requestRender, VX, world } from './view.js';
 import * as S from './solids.js';
 import { joinReady } from './joined.js';
+import { shortCredit } from './ready.js';
 import { fontAgain, frameLayout, pfontFail, pfontWait, PFONT, printFont, treePlan, use } from './solids.js';
 export { printBodies, printFont, thinTrees } from './solids.js';
 export { joinReady } from './joined.js';
@@ -30,10 +31,10 @@ export const printName = o => o.fit ? `${o.fit}mm` : `1to${Math.round(o.scale)}`
 // The solids and the files made here, in the page.
 const withVx = o => (o.vx ? o : { ...o, vx: printVx() });
 export const printParts = (scale, o = printOpts()) => { use(M); return S.printParts(scale, withVx(o)); };
-export const printStl = (scale, o = printOpts()) => { use(M); return S.printStl(scale, withVx(o)); };
+export const printStl = (scale, o = printOpts()) => { M.shortCredit = shortCredit(); use(M); return S.printStl(scale, withVx(o)); };
 export const print3mf = (scale, o = printOpts()) => { use(M); return S.print3mf(scale, withVx(o)); };
 // The same beside the page: kind 'stl' or '3mf' (a file), or 'view' (the preview). → { done, stop }
-export const printBeside = (kind, o) => beside('print', [kind, o, { T: M.T, half: M.half, area: M.area, site: M.site, lay: M.lay, sea: M.sea, bathy: M.bathy, trees: M.trees, buildings: M.buildings, groups: M.groups }], () => {}, JOBS.print);
+export const printBeside = (kind, o) => beside('print', [kind, o, { T: M.T, half: M.half, area: M.area, site: M.site, lay: M.lay, sea: M.sea, bathy: M.bathy, trees: M.trees, buildings: M.buildings, groups: M.groups, credit: M.credit, shortCredit: shortCredit() }], () => {}, JOBS.print);
 // The size of the print and what to look out for, by the download button (without building the meshes).
 export function printNote() {
   const el = $('printNote'); if (!el) return;
@@ -92,10 +93,11 @@ export async function printPreview() {
   requestRender();
 }
 // What was changed or left out in the buildings of the print (fit, from printBuildings).
-function fitNote({ thick, left, apart }) {
+function fitNote({ thick, left, apart, anew }) {
   const n = v => v.toLocaleString('en-US'), s = (v, one, many) => (v ? ` ${v === 1 ? one : many.replace('#', n(v))}` : '');
   return s(thick, 'One building has parts that were made thicker, because they are too thin to print at this scale.', '# buildings have parts that were made thicker, because they are too thin to print at this scale.')
-    + s(apart, 'One building is still in several pieces.', '# buildings are still in several pieces.') + s(left, 'One building or a part of it is left out, because its outline on the map is broken.', '# buildings or parts of them are left out, because their outlines on the map are broken.');
+    + s(apart, 'One building is still in several pieces.', '# buildings are still in several pieces.') + s(left, 'One building or a part of it is left out, because its outline on the map is broken.', '# buildings or parts of them are left out, because their outlines on the map are broken.')
+    + s(anew, 'One ready-made 3D model has open or very thin parts. They were closed for the print, so small details can look a little thicker and rounder.', '# ready-made 3D models have open or very thin parts. They were closed for the print, so small details can look a little thicker and rounder.');
 }
 let prevT = null; const prevLater = () => { if (!$('xPreview').checked) return; clearTimeout(prevT); prevT = setTimeout(() => { if ($('xPreview').checked) printPreview(); }, 150); };
 $('xPreview').addEventListener('change', printPreview);

@@ -5,6 +5,7 @@ import { setCut } from './area.js';
 import { classOutlines, coverOutlines, creases, groundLines, groundOutlines, placer, riseOutlines } from './outlines.js';
 import { shape } from './shape.js';
 import { joinReady } from './joined.js';
+import { readyWork } from './readymesh.js';
 import { sunWork } from './sunwork.js';
 import { print3mf, printFont, printStl, printView, use } from './solids.js';
 
@@ -39,6 +40,7 @@ export const JOBS = {
     return kind === 'view' ? printView(o) : file(kind === 'stl' ? printStl(o.scale, o) : await print3mf(o.scale, o), kind);
   },
   sun: (o, tell) => sunWork(o, tell),   // the sheet "Sun before and after" (sunplan.js)
+  ready: (buf, around) => readyWork(buf, around),   // a ready-made 3D model of a building (ready.js)
   laser: (step, args, tell) => LASER[step](...args, tell),
   edges: (pos, T, rings, vx, zRef) => { const soft = []; return { solid: creases(pos, 25, soft), soft: Float32Array.from(soft), foot: groundLines(T, rings, vx, zRef) }; }
 };

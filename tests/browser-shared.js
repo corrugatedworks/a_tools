@@ -83,6 +83,7 @@ async function place(browser, view = { width: 1366, height: 900 }) {
     if (u.includes('/terrarium/')) return r.fulfill({ path: DEM, contentType: 'image/png' });
     if (u.includes('nominatim.openstreetmap.org')) return json(r, [['Moda', 40.98, 29.02, 'Moda, Caferağa Mahallesi, Kadıköy, İstanbul, 34710, Türkiye'], ['Moda', 40.21, 28.9, 'Moda, Nilüfer, Bursa, Türkiye'], ['Moda', 40.21, 28.9, 'Moda, Nilüfer, Bursa, Türkiye']].map(([, lat, lon, display_name]) => ({ lat: String(lat), lon: String(lon), display_name })));
     if (/overpass|interpreter/.test(u)) return json(r, osm);
+    if (u.startsWith('https://3dmr.eu/api/search')) return json(r, []);   // no ready-made 3D models; browser-site-ready.js has some
     if (u.includes('archive-api.open-meteo')) return json(r, F.meteo(2025));
     return r.abort();
   });

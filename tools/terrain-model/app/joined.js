@@ -3,6 +3,7 @@
 // become one closed solid with nothing inside it, and whatever is thinner than a printer can make is made thicker. Nothing
 // here touches the page: it runs beside it too (jobs.js). The list of parts is in ../app.js.
 import { wallShell } from './shape.js';
+import { filled, shellsOf } from './readymesh.js';
 
 // Manifold (https://github.com/elalish/manifold, Apache-2.0) joins the solids. Its script and its WebAssembly come from
 // jsDelivr when the first print is made, and are checked by their SHA-384.
@@ -50,6 +51,23 @@ function solidsOf(tris, bin) {
     const s = new lib.Manifold(new lib.Mesh({ numProp: 3, vertProperties: Float32Array.from(P), triVerts: ix })); bin.push(s); return s;
   });
 }
+// A ready-made 3D model as solids, in millimetres. Each of its shells that is closed stays exactly as it is, also one whose
+// faces look inwards or are there twice. What is not closed, or is thinner than 0.1 mm, is made anew from a fine grid (filled).
+// low: the height of the ground. What lies under it goes, and from there down to foot is the foundation, a block under the
+// whole outline (rings). → { S: the solids, anew: whether something had to be made anew }
+export function modelSolids(tris, rings, foot, low, bin) {
+  const floor = low - 0.2;
+  const keep = s => { bin.push(s); return s; }, solid = (P, I) => keep(new lib.Manifold(new lib.Mesh({ numProp: 3, vertProperties: P, triVerts: I }))), S = [], rest = [];
+  shellsOf(tris).forEach(h => { if (2 * h.v / h.a >= 0.1) try { S.push(...solidsOf(h.tris, bin)); return; } catch (e) { /* made anew */ } rest.push(...h.tris); });
+  if (rest.length) { const g = filled(rest, rings, low), w = keep(solid(g.P, g.I).simplify(g.c / 4)); if (!w.isEmpty()) S.push(w); }
+  S.push(...extruded(rings, foot, low, bin)); return { S: S.map(s => (s.boundingBox().min[2] < floor ? keep(s.trimByPlane([0, 0, 1], floor)) : s)).filter(s => !s.isEmpty()), anew: rest.length > 0 };
+}
+// The same as one closed piece with a flat foot at height 0, for the laser page. pos: the corners in metres, at(p): a point in
+// millimetres, k: millimetres in a metre, up: the height of its ground. null: it cannot be made.
+export function modelOnFoot(pos, rings, at, k, up) {
+  if (!lib) return null; const bin = [], tris = []; for (let i = 0; i < pos.length; i += 9) tris.push([0, 3, 6].map(c => [...at([pos[i + c], pos[i + c + 1]]), up + pos[i + c + 2] * k]));
+  try { const { S } = modelSolids(tris, rings, 0, Math.max(0.3, up + 0.05), bin), one = S.length > 1 ? lib.Manifold.union(S) : S[0], cs = one.decompose(); bin.push(one, ...cs); return trisOf(cs.reduce((a, c) => (c.volume() > a.volume() ? c : a))); } catch (e) { console.warn(e); return null; } finally { new Set(bin).forEach(s => s.delete()); }
+}
 // A block over any outline, also one that touches or crosses itself (the triangles of block are not closed there).
 function extruded(rings, z0, z1, bin) {
   const c = new lib.CrossSection(rings, 'EvenOdd'), e = lib.Manifold.extrude(c, z1 - z0), s = e.translate([0, 0, z0]); bin.push(c, e, s); return [s];
@@ -66,11 +84,12 @@ function trisOf(s) {
 // The buildings of the model M in millimetres. Z(z): the height in the print of a height z of the ground; ground(x, y): the
 // lowest the printed ground can be at a point given in millimetres; vx: how much the ground is stretched; floor: the
 // lowest a solid may reach. → { shells: closed solids, one for each building; thick: buildings with a piece made thicker;
-// left: the ones that could not be made; apart: the ones still in several solids; top }
+// left: the ones that could not be made; apart: the ones still in several solids; anew: ready-made models with open
+// or thin parts that were made anew; top }
 // edge: the sides of the print { box: [west, east, south, north], ring: the outline of a drawn area or null }; a piece at the
 // edge that was made thicker is moved in or cut there, so that nothing stands out over the side of the block.
 export function printBuildings(M, { mm, vx, Z, ground, floor, edge }) {
-  const out = { shells: [], thick: 0, left: 0, apart: 0, top: -Infinity }, SINK = 1.2, zOf = v => Z(0) + v * mm;   // v: a height in metres whose ground is stretched already
+  const out = { shells: [], thick: 0, left: 0, apart: 0, anew: 0, top: -Infinity }, SINK = 1.2, zOf = v => Z(0) + v * mm;   // v: a height in metres whose ground is stretched already
   const inGroup = new Set(), thin = b => !b.cable, groups = (M.groups || M.buildings.map((_, i) => [i])).map(g => g.map(k => { inGroup.add(k); return M.buildings[k]; }).filter(b => b && thin(b)));   // (the cable of a bridge is too thin to print)
   M.buildings.forEach((b, k) => { if (!inGroup.has(k) && thin(b)) groups.push([b]); });
   // Bridge decks that follow each other are one piece of work.
@@ -92,6 +111,10 @@ export function printBuildings(M, { mm, vx, Z, ground, floor, edge }) {
       const base = zOf(b.zm * vx), wide = (x, c, r) => c + (x - c) * r; let grown = false;
       const tris = b.lod2.tris.map(q => q.map(([x, y, dz, h, cx, cy]) => { const d = cx == null ? 0 : 2 * Math.hypot(x - cx, y - cy) * mm, r = d > 1e-6 && d < THIN ? THIN / d : 1, low = h < 0 && -h * mm < THIN ? -THIN : h * mm; if (r > 1) grown = true; return [wide(x, cx, r) * mm, wide(y, cy, r) * mm, base + (dz - h) * vx * mm + low]; }));
       return { b, rings, foot, top, thick: grown, tris, flat: () => tris, plain: false };
+    }
+    if (b.model) {   // a ready-made 3D model: its own solids; without the library a plain block of its mean height
+      const mean = mid + b.lod2.mean * mm, tris = []; for (let i = 0, q = b.lod2.pos; i < q.length; i += 9) tris.push([0, 3, 6].map(c => [q[i + c] * mm, q[i + c + 1] * mm, mid + q[i + c + 2] * mm])); const flat = () => block(rings, foot, mean);
+      return { b, rings, foot, top: mean, thick: false, tris: lib ? tris : flat(), flat, plain: false, solids: l => { const r = modelSolids(l.flatMap(p => p.tris), l.flatMap(p => p.rings), foot, mid + 0.05, l.bin); if (r.anew) out.anew++; return r.S; } };
     }
     const t = thicker(rings, top - foot, inRow(b)); if (t) { thick = true; if (t.move) { move = t.move; rings = rings.map(r => r.map(move)); } else rings = t.rings; }
     if (t) { const d = inwards(rings[0]); if (d) { const was = move; rings = rings.map(r => r.map(d)); if (was) move = p => d(was(p)); } }
@@ -117,11 +140,13 @@ export function printBuildings(M, { mm, vx, Z, ground, floor, edge }) {
   const join = ps => {
     const bin = [], keep = s => { bin.push(s); return s; }, all = l => (l.length > 1 ? keep(lib.Manifold.union(l)) : l[0]);
     try {
-      const S = ps.map(p => { for (const t of [() => solidsOf(p.tris, bin), () => solidsOf(p.flat(), bin)]) try { return t(); } catch (e) { /* not closed: the simpler one */ } return extruded(p.rings, p.foot, Math.max(p.top, p.foot + 0.2), bin); });
+      const own = !!ps[0].solids, S = own ? [ps[0].solids(Object.assign(ps.slice(), { bin }))] : ps.map(p => { for (const t of [() => solidsOf(p.tris, bin), () => solidsOf(p.flat(), bin)]) try { return t(); } catch (e) { /* not closed: the simpler one */ } return extruded(p.rings, p.foot, Math.max(p.top, p.foot + 0.2), bin); });
       let whole = all(S.flat()), cs = whole.decompose(); cs.forEach(keep);
       // A solid that nothing carries goes down to the ground.
       const add = [], of = c => ps.filter((p, i) => S[i].some(s => { const x = keep(s.intersect(c)); return x.volume() > 1e-6; }));
-      if (cs.length > 1 || ps.some(p => p.b.up || p.b.bridge)) cs.forEach(c => { if (stands(c)) return; of(c).forEach(p => { if (p.b.body) { let q = null; p.tris.forEach(t => t.forEach(v => { if (!q || v[2] - ground(v[0], v[1]) < q[2] - ground(q[0], q[1])) q = v; })); const lo = Math.max(floor, ground(q[0], q[1]) - 0.4); if (lo < q[2]) add.push(...solidsOf(box(q, q, THIN, lo, q[2] + 0.1), bin)); return; } const low = Math.max(floor, Math.min(...p.rings[0].map(q => ground(q[0], q[1]))) - 0.4); if (low < p.foot) add.push(...extruded(p.rings, low, p.foot + 0.1, bin)); }); });
+      if (cs.length > 1 || ps.some(p => p.b.up || p.b.bridge)) cs.forEach(c => { if (stands(c)) return;
+        if (own) { const m = c.getMesh(), P = m.vertProperties, n = m.numProp; let q = null; if (c.volume() < 0.2) return; for (let i = 0; i < P.length; i += n) if (!q || P[i + 2] < q[2]) q = [P[i], P[i + 1], P[i + 2]]; add.push(...solidsOf(box(q, q, THIN, ps[0].foot, q[2] + 0.1), bin)); return; }   // (a crumb goes, a larger part gets a post under it)
+        of(c).forEach(p => { if (p.b.body) { let q = null; p.tris.forEach(t => t.forEach(v => { if (!q || v[2] - ground(v[0], v[1]) < q[2] - ground(q[0], q[1])) q = v; })); const lo = Math.max(floor, ground(q[0], q[1]) - 0.4); if (lo < q[2]) add.push(...solidsOf(box(q, q, THIN, lo, q[2] + 0.1), bin)); return; } const low = Math.max(floor, Math.min(...p.rings[0].map(q => ground(q[0], q[1]))) - 0.4); if (low < p.foot) add.push(...extruded(p.rings, low, p.foot + 0.1, bin)); }); });
       if (add.length) { whole = all([whole, ...add]); cs = whole.decompose(); cs.forEach(keep); }
       // Solids that stand side by side (a minaret a few metres from its mosque, two wings cut off by the edge of the model) are tied by a bar hidden in the ground.
       if (cs.length > 1 && !ps[0].b.bridge) {
@@ -134,7 +159,7 @@ export function printBuildings(M, { mm, vx, Z, ground, floor, edge }) {
         }
         if (bars.length) { whole = all([whole, ...bars]); cs = whole.decompose(); cs.forEach(keep); }
       }
-      return cs.filter(c => c.volume() > 0.01 || cs.length === 1).map(trisOf).filter(t => t.length);   // not the slivers under a fifth of a millimetre that rounding leaves
+      return cs.filter(c => c.volume() > (own ? 0.2 : 0.01) || cs.length === 1).map(trisOf).filter(t => t.length);   // not the slivers under a fifth of a millimetre that rounding leaves
     } finally { new Set(bin).forEach(s => s.delete()); }
   };
   const make = g => {

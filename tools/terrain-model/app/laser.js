@@ -12,6 +12,8 @@ import { beside as outside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { base, clipLine, offsetLine, wallShell } from './export.js';
 import { ofForm } from './forms.js';
+import { asBlocks } from './ready.js';
+import { joinReady, modelOnFoot } from './joined.js';
 import { dropPrintPreview, modelShow } from './print3d.js';
 import { scaleOptions } from './drawing.js';
 import { barUi, laserOn } from './layout.js';
@@ -110,7 +112,7 @@ ABOUT.laser = () => [...LONG, 'There is one file for each material.', 'Red lines
 // changes in between.
 const L_IDS = ['lScale', 'lThick', 'lVx', 'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH', 'lHollow', 'lRim', 'lRoad', 'lBld', 'lSea', 'lSeaOn', 'lHatch', 'lNest', 'lBTurn', 'lSheet', 'lSheetW', 'lSheetH', 'lNum', 'lThinB', 'lThinW'];
 var MADE = null;
-const laserSig = () => JSON.stringify([+M.built, M.formSig, M.buildings.reduce((a, b) => a + b.z1 - b.z0, 0), !!M.parcel, $('mine').value, [...PRINT], L_IDS.map(id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; })]);
+const laserSig = () => JSON.stringify([+M.built, M.formSig, M.buildings.reduce((a, b) => a + b.z1 - b.z0, 0), !!M.parcel, $('mine').value, $('ready').value, (M.models || []).length, [...PRINT], L_IDS.map(id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; })]);
 const isMade = () => !!MADE && MADE.sig === laserSig();
 export const made = () => (isMade() ? MADE : keepMade(laserSig(), laser()));
 function keepMade(sig, L) {
@@ -254,7 +256,7 @@ const hollowShape = p => { const h = HOLLOW[$('lRim').value] || HOLLOW.standard,
 // (ATLaser.seatPlates), streets cut one plate down, hollows under the next plate.
 // stacked: before the hollows (for the preview); seat: the plate each building stands on; open: the openings cut for the
 // buildings on each plate.
-const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, underMode(), laserT() === M.T, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, M.formSig, ...(p.make === 'mixed' ? [...PRINT].sort() : [])].join();
+const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, underMode(), laserT() === M.T, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, $('ready').value, (M.models || []).length, M.formSig, ...(p.make === 'mixed' ? [...PRINT].sort() : [])].join();
 const platesThere = p => (M.plates && M.plates.key === platesKey(p) ? M.plates : null);
 function platesGeo(p) {
   const there = platesThere(p); if (there) return there;
@@ -518,7 +520,7 @@ function rawBlocks(p) {
   // Courtyards, where the wings around them are wide enough to be cut at this scale.
   const yards = (b, ring) => { if (!(b.holes || []).length || b.wall) return []; let v = cache.yards.get(b); if (!v || v.n !== b.holes) cache.yards.set(b, v = { n: b.holes, l: ATLaser.courtyards(ring, b.holes.map(r => simplify(r, DETAIL_MM / p.mm)), GAP_MM / p.mm, YARD_MM / p.mm) }); return v.l; };
   // Walls that are printed keep their pieces; the laser gets them simplified (wallBlocks), and minarets and monuments as they stand.
-  const solids = M.buildings.filter(b => !b.bridge && !b.merlon && (!scoredOnly(b) || toPrint(b)) && (!b.wall || b.spire || toPrint(b))).concat(all ? [] : wallBlocks(p).filter(b => !toPrint(b)));
+  const solids = asBlocks(M.buildings, toPrint).filter(b => !b.bridge && !b.merlon && (!scoredOnly(b) || toPrint(b)) && (!b.wall || b.spire || toPrint(b))).concat(all ? [] : wallBlocks(p).filter(b => !toPrint(b)));
   const cut = all ? solids : besides(solids, p, toPrint);
   let list = cut.map(b => { const ring = simplify(b.outer, DETAIL_MM / p.mm), holes = yards(b, ring), c = ATTerrain.interiorPoint(ring) || ring[0], kind = landmarkKind(b), print = toPrint(b); return { b, ring, holes, c, kind, print, z0: b.z0, h: kind && !print ? plainHeight(b) : b.z1 - b.z0, areaMm: (Math.abs(ATTerrain.signedArea(ring)) - holes.reduce((a, r) => a + Math.abs(ATTerrain.signedArea(r)), 0)) * p.mm * p.mm, high: parseFloat((b.tags || {}).min_height) > 0 }; })
     .filter(x => x.areaMm > 1.5 || (x.b.wall && x.print));
@@ -715,7 +717,8 @@ function printPieces(p, bl) {
   const put = (xs, tris, R) => { if (tris.length) out.push({ xs: xs.filter(x => !x.mute), outer: R.outer.map(mmPt), holes: R.holes.map(h => h.map(mmPt)), tris: tris.map(mm) }); };
   const sets = printSets(bl), all = new Map(); sets.forEach(({ xs }) => { const g = xs[0].b.grp; if (g) all.set(g, [...(all.get(g) || []), ...xs]); });
   sets.forEach(({ xs, R }) => {
-    const g = xs[0].b.grp; if (!xs[0].b.wall || !g) { put(xs, solid(xs), R[0]); return; }
+    const g = xs[0].b.grp, q = xs[0].b.model && xs[0].b.lod2, own = q && modelOnFoot(q.pos, [R[0].outer, ...R[0].holes].map(r => r.map(mmPt)), mmPt, p.mm, xs[0].cutMm - q.h * p.mm); if (own) { out.push({ xs: xs.filter(x => !x.mute), outer: R[0].outer.map(mmPt), holes: R[0].holes.map(h => h.map(mmPt)), tris: own }); return; }
+    if (!xs[0].b.wall || !g) { put(xs, solid(xs), R[0]); return; }
     const l = all.get(g), near = b => l.find(x => x.b === b) || l.find(x => x.b.z0 === b.z0 && x.b.z1 - b.z0 === b.lift && ATTerrain.inside(b.outer[0], x.b.outer)) || l.reduce((a, x) => (Math.hypot(x.c[0] - b.outer[0][0], x.c[1] - b.outer[0][1]) < Math.hypot(a.c[0] - b.outer[0][0], a.c[1] - b.outer[0][1]) ? x : a));
     const hosts = new Map((g.pieces || []).map(b => [b, near(b)]).filter(([, x]) => xs.includes(x))), hi = b => hosts.get(b).cutMm + (b.merlon ? (b.z1 - b.z0 - b.lift) * p.mm : 0);
     const s = wallShell([...hosts.keys()], () => 0, hi); if (s) { put(xs, s, R[0]); return; }
@@ -726,6 +729,7 @@ function printPieces(p, bl) {
 }
 // The same side by side on the bed of the printer, as an .stl for every bed, and a plan of the beds with the numbers of the
 // buildings (preview, for the writers of ATLaser): off their places on the model, only the number says which is which.
+export const printsModels = () => laserBlocks().some(x => x.print && x.b.model);
 export function printBeds() {
   const p = laserParams(), bl = laserBlocks().filter(x => x.print);
   if (!bl.length) throw Object.assign(new Error('none'), { why: p.make === 'mixed' ? 'No building is picked for 3D printing yet: press Choose the buildings, then click them.' : 'There are no buildings big enough at this scale.' });
@@ -773,7 +777,7 @@ export function packList() {
 export async function laserPack(ext, onProgress) {
   const F = await laserFiles(ext, onProgress), p = laserParams(), bl = p.make === 'off' ? [] : rawBlocks(p), nm = `${base()}-buildings`, enc = new TextEncoder();
   if (bl.some(x => x.print)) {
-    const v = printBeds(), big = v.beds.filter(b => b.over).length, n = v.beds.length; F.push(...v.files.map(f => ({ name: f.name, data: new Uint8Array(f.data) })), await planFile(v.preview, ext));
+    if (M.models && M.models.length) await joinReady().catch(() => {}); const v = printBeds(), big = v.beds.filter(b => b.over).length, n = v.beds.length; F.push(...v.files.map(f => ({ name: f.name, data: new Uint8Array(f.data) })), await planFile(v.preview, ext));
     if (big) msg(big === 1 ? 'One building is too large for most 3D printers.' : `${big} buildings are too large for most 3D printers.`, 'Most printers hold 256 mm. Choose a smaller scale, or cut it in the program of your printer.', { warn: 1, id: 'beds', ms: 12000 });
     else if (n > 1) msg(`The buildings to 3D print need ${n} prints.`, `Each .stl fills one print bed of ${v.beds[0].W} × ${v.beds[0].H} mm.`, { ic: 'info', id: 'beds', ms: 12000 });
   }

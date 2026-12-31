@@ -16,6 +16,8 @@ import { mapValues } from './geodata.js';
 import { pickMode, pickOutline, togglePrint } from './laser.js';
 import { isOwn, queueHash } from './files.js';
 import { inCut, mineHeight, mineIn, mineOf, mineText, placeMine, squareTo } from './mine.js';
+import { placeReady } from './ready.js';
+import { marksAgain, offerFor } from './readyview.js';
 import { FORM, formCode, formFacts, formFields, heightOf, ofForm, placeForms, stageAt } from './forms.js';
 import { crosses } from './area.js';
 import { GL_ROWS, JOB, laserOn } from './layout.js';
@@ -52,7 +54,8 @@ const m1 = v => (+v).toFixed(1).replace(/\.0$/, '');
 // What is known about a building, as short lines for its card.
 function factsOf(b, p) {
   const top = highest(b), t = b.whole ? { ...b.tags, 'building:levels': b.whole['building:levels'], start_date: b.whole.start_date || b.tags.start_date } : b.tags || {}, f = [], add = x => { if (x) f.push(x); };
-  if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} parts, so its height cannot be changed`);
+  if (b.model) { add(`The shape is a ready-made 3D model by ${b.model.author} from 3dmr.eu, ${b.model.licence}`); add(b.model.moved >= 0.8 ? `It was moved by ${m1(b.model.moved)} m, onto the outline of the map` : b.model.fit < 0.5 ? 'It does not match a building of the map well, so please check its place' : ''); }
+  else if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} parts, so its height cannot be changed`);
   formFacts(b).forEach(add);
   if (b.work === 'aqueduct') add('The map does not describe the arches, so their number, their span and their height are estimates');
   if (b.gate || b.work === 'gate') add('The opening is an estimate, made from the road that runs through the gate');
@@ -75,7 +78,7 @@ export function infoAt(p) {   // p: a point in the model (z scaled by the exagge
   const s = Math.tan(M.A.slope[k] * rad), as = M.A.aspect[k], g = ATTerrain.at(M.T, x, y), mv = mapAt($('mapOn').value, x, y), wet = M.sea && M.sea[k];
   return (wet ? `<b>The sea</b>${g < -0.5 ? `<br>About ${m1(-g)} m deep` : ''}` : `<b>Ground, ${g.toFixed(1)} m above the sea</b><br>Slope ${Math.round(s * 100)} % (${M.A.slope[k].toFixed(0)}°)${as >= 0 && s >= 0.03 ? ', facing ' + compass8(as) : ''}`) + (mv ? '<br>' + escH(mv) : '') + (stageAt(x, y) ? `<br><button type="button" class="link" data-stage="${stageAt(x, y).gid}">Draw the stage building again</button>` : '');
 }
-const heightSource = b => b.mine ? (b.mine === 'z' ? 'The height comes from Zoning. This is only a first check, so always check the zoning certificate.' : 'You gave this height.') : b.edited ? `You changed this height. It was ${m1(firstH(b) || 0)} m.` : b.est === '3dbag' ? `The height${b.lod2 ? ' and the roof shape' : ''} come${b.lod2 ? '' : 's'} from 3DBAG, measured from the air${b.bag.year ? ' in ' + b.bag.year : ''}.` : b.known ? (isOwn(b) ? 'The height comes from your file.' : 'The height comes from OpenStreetMap.') : b.est === 'wikidata' ? 'The height comes from Wikidata.' : b.est === 'landmark rule' ? 'The height is a guess, from the kind of landmark.' : b.est === 'stage rule' ? 'The height is a guess, from the height of the seats or, for a ruin, a usual one.' : b.est === 'ruin rule' ? 'The map gives no height for this ruin, so its walls are drawn 2 m high as an estimate.' : b.est === 'site wall rule' ? 'The map gives no height for this wall. Walls of old sites are drawn 2 m high, and retaining walls 1.5 m, as an estimate.' : b.est === 'dam rule' ? 'The top of the dam is an estimate, 4 m above the lake.' : b.est === 'type rule' && b.work === 'gate' ? 'The height is a guess, a little more than that of the wall.' : b.est === 'ghsl' ? 'The height is an estimate from satellite data, an average over 90 m.' : b.est === 'ghsl-c' ? `The height is an estimate from satellite data (${b.band}).` : 'The height is a guess, from the kind of building.';
+const heightSource = b => b.model ? 'The height comes from the ready-made 3D model.' : b.mine ? (b.mine === 'z' ? 'The height comes from Zoning. This is only a first check, so always check the zoning certificate.' : 'You gave this height.') : b.edited ? `You changed this height. It was ${m1(firstH(b) || 0)} m.` : b.est === '3dbag' ? `The height${b.lod2 ? ' and the roof shape' : ''} come${b.lod2 ? '' : 's'} from 3DBAG, measured from the air${b.bag.year ? ' in ' + b.bag.year : ''}.` : b.known ? (isOwn(b) ? 'The height comes from your file.' : 'The height comes from OpenStreetMap.') : b.est === 'wikidata' ? 'The height comes from Wikidata.' : b.est === 'landmark rule' ? 'The height is a guess, from the kind of landmark.' : b.est === 'stage rule' ? 'The height is a guess, from the height of the seats or, for a ruin, a usual one.' : b.est === 'ruin rule' ? 'The map gives no height for this ruin, so its walls are drawn 2 m high as an estimate.' : b.est === 'site wall rule' ? 'The map gives no height for this wall. Walls of old sites are drawn 2 m high, and retaining walls 1.5 m, as an estimate.' : b.est === 'dam rule' ? 'The top of the dam is an estimate, 4 m above the lake.' : b.est === 'type rule' && b.work === 'gate' ? 'The height is a guess, a little more than that of the wall.' : b.est === 'ghsl' ? 'The height is an estimate from satellite data, an average over 90 m.' : b.est === 'ghsl-c' ? `The height is an estimate from satellite data (${b.band}).` : 'The height is a guess, from the kind of building.';
 export const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // A mark at a point: 5 pixels in radius on the screen, however near the view is.
 function pin(p, col = 0xc8553d) {
@@ -162,7 +165,7 @@ export let SEL = null, SEL_P = null;
 export const selectable = b => !!(b && b.gid && !b.wall && !b.bridge);
 const multiPiece = b => !!(b && b.grp && b.grp.pieces.length > 1 && !(ofForm(b) && b.grp.pieces.every(p => p.form === b.form)));   // (the pieces of an estimated form change together)
 const firstH = b => (ofForm(b) ? b.form.h : b.h0);
-export const editable = b => selectable(b) && !multiPiece(b);
+export const editable = b => selectable(b) && !b.model && !multiPiece(b);
 export const sameSite = (a, b) => !!(a && b) && Math.hypot((a.lat - b.lat) * ATUtm.mpd(a.lat)[1], (a.lng - b.lng) * ATUtm.mpd(a.lat)[0]) < 50;
 const floorH = () => +$('bFloorH').value || 3;
 export const fmtH = h => String(+h.toFixed(1));
@@ -182,7 +185,7 @@ const step1 = (id, l, name, a, b, k, unit) => `<div class="fld"><span>${l}</span
 function cardHtml(b, p) {
   const t = titleHtml(b), link = b.mine ? null : linkOf(b), own = editable(pieceOf(b)), h = heightOf(highest(b));
   return (phone() ? `<button type="button" class="back" data-be="close" aria-label="Close this building" data-notip>${ic('back')}<span>${t}</span></button>` : `<div class="t"><h3>${t}</h3><button type="button" class="ib" data-be="close" aria-label="Close" data-notip>${ic('x')}</button></div>`) + `<p class="soft">${kindLine(b)}${own ? '' : `, ${m1(h)} m high`}</p>` +
-    (own ? step1('beM', 'Height', 'Height', 'One metre lower', 'One metre higher', 1, 'm') + step1('beF', 'Floors', 'Floors', 'One floor less', 'One floor more', floorH(), '') : '') + `<div id="bform">${formFields(b)}</div>` + (own ? `<div id="bback" hidden><button type="button" class="btn qt" id="beUndo">${ic('undo')}Undo</button><button type="button" class="btn qt" id="beReset">${ic('reset')}Reset height</button></div>` : '') + (b.mine ? '<button type="button" class="link" id="beOff">Take it off the model</button>' : '') +
+    (own ? step1('beM', 'Height', 'Height', 'One metre lower', 'One metre higher', 1, 'm') + step1('beF', 'Floors', 'Floors', 'One floor less', 'One floor more', floorH(), '') : '') + `<div id="bform">${formFields(b)}</div>` + (own ? `<div id="bback" hidden><button type="button" class="btn qt" id="beUndo">${ic('undo')}Undo</button><button type="button" class="btn qt" id="beReset">${ic('reset')}Reset height</button></div>` : '') + (b.mine ? '<button type="button" class="link" id="beOff">Take it off the model</button>' : '') + offerFor(b) +
     `<p class="soft" id="bsrc">${heightSource(highest(b))}</p><ul class="facts">${factsOf(b, p)}</ul>` + (link ? `<a class="btn qt wide" id="beLink" href="${escH(link.url)}" target="_blank" rel="noopener">${link.text}</a>` : '');
 }
 // The card follows the selected building (a field being typed in keeps its text).
@@ -231,7 +234,7 @@ export function placeArrow() {
 function edited(light = false) {
   if (!M) return;
   applyEdits(); if (light) mineLook();
-  if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); edges(); if (!light) nameHouses(); }
+  if (!light) marksAgain(); if (parts.buildings) { const g = parts.buildings.geometry; parts.buildings.geometry = buildingGeometry(); g.dispose(); edges(); if (!light) nameHouses(); }
   selOutline();
   if (!light) {
     M.sw = {};   // the sun and wind maps see the new heights
@@ -242,11 +245,11 @@ function edited(light = false) {
   editUi(); requestRender();
 }
 // Every change of a height is one step that Undo takes back, whatever is selected by then.
-const state = () => ({ h: [...ED.h], f: [...FORM.of], mine: $('mine').value });
-const putAll = s => { ED.h = new Map(s.h); FORM.of = new Map(s.f); reform(); if ($('mine').value !== s.mine) { select(null); $('mine').value = s.mine; if (placeMine()) againTrees(); } edited(); };
+const state = () => ({ h: [...ED.h], f: [...FORM.of], mine: $('mine').value, ready: $('ready').value });
+const putAll = s => { ED.h = new Map(s.h); FORM.of = new Map(s.f); reform(); if ($('ready').value !== s.ready) { select(null); $('ready').value = s.ready; readyAgain(); } if ($('mine').value !== s.mine) { select(null); $('mine').value = s.mine; if (placeMine()) againTrees(); } edited(); };
 // After another choice of a form: the buildings with it; the card stays open on the same one.
 function reform() {
-  if (!placeForms()) return; const id = SEL && SEL.gid; if (placeMine()) againTrees(); if (!SEL) return;
+  const was = M && M.trees; if (!placeForms()) return; const id = SEL && SEL.gid; placeReady(); placeMine(); if (M.trees !== was) againTrees(); if (!SEL) return;
   const b = M.buildings.find(x => x.gid === id && selectable(x)); if (!b) return select(null); SEL = pieceOf(b); redraw();
 }
 function redraw() { const el = $('bform'), c = $('vInfo'); if (!el || PIN) return; el.innerHTML = formFields(SEL); keepOff(c); }
@@ -379,4 +382,9 @@ function closeOutline() {
   open(b, new THREE.Vector3(c[0], c[1], 0), { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); if (!phone()) $('beM').select();
 }
 // Your building anew, or none (''): one step that Undo takes back.
+// The ready-made 3D models that stand in the model (ready.js), by their numbers; the ones that are not loaded yet follow.
+function readyAgain() { const was = M.trees; placeReady(); placeMine(); if (M.trees !== was) againTrees(); }
+export function setReady(ids, push = true) {
+  const was = state(), v = ids.join('-'); if (push && was.ready === v) return; select(null); $('ready').value = v; readyAgain(); edited(); if (push) stepped(was); syncSoon();
+}
 export function setMine(v) { const was = state(); if (was.mine === v) return; select(null); $('mine').value = v; if (placeMine()) againTrees(); edited(); stepped(was); $('mine').dispatchEvent(new Event('change', { bubbles: true })); syncSoon(); }

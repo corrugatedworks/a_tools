@@ -8,6 +8,7 @@ import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { MAPS } from './paint.js';
 import { MINE_COLOR, footprint, mineIn, mineOf } from './mine.js';
+import { asBlocks } from './ready.js';
 import { DIR8 } from './view.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -16,7 +17,7 @@ const h1 = v => (Math.round(v * 10) / 10).toFixed(1), n0 = v => Math.round(v).to
 export const sunning = () => $('pWhat').value === 'sun' && !!M, sunDayText = () => DAY[$('sunOn').value];
 const LEAST = 2;   // hours: what the guide for daylight asks for a garden on 21 March
 let SUN = null, GETTING = null, WEATHER = null;
-const sunKey = () => JSON.stringify([+M.built, M.formSig, $('mine').value, $('sunOn').value, M.buildings.reduce((a, b) => a + b.z1, 0), M.buildings.length]);
+const sunKey = () => JSON.stringify([+M.built, M.formSig, $('mine').value, $('ready').value, $('sunOn').value, M.buildings.reduce((a, b) => a + b.z1, 0), M.buildings.length]);
 export const sunNow = () => (SUN && SUN.key === sunKey() ? SUN : null);
 
 // The area: your building with room around it for its shadow, within the model; without one the whole
@@ -50,9 +51,9 @@ async function weather(Y) {
 export function sunReady(tell = () => {}) {
   const key = sunKey(); if (sunNow()) return { done: Promise.resolve(SUN), stop() {} }; if (GETTING && GETTING.key === key) return GETTING; if (GETTING) GETTING.stop();
   const own = mineIn(), G = around(), plain = b => ({ outer: b.outer, holes: b.holes, z0: b.z0, z1: b.z1, mine: !!b.mine }), [w, e, s, n] = G.area, far = b => { const p = b.outer[0]; return p[0] < w - 260 || p[0] > e + 260 || p[1] < s - 260 || p[1] > n + 260; }, list = l => l.filter(b => !b.bridge && !far(b)).map(plain);
-  const now = own.length ? M.before.buildings : M.buildings, Y = new Date().getFullYear(), [mo, d] = $('sunOn').value.split('-').map(Number), min = 10, suns = ATSunWind.positions(M.site.lat, M.site.lng, { Y, M: mo, D: d }, M.site.lng / 15, min).map(p => ({ alt: p.alt, az: p.az }));
+  const now = asBlocks(own.length ? M.before.buildings : M.buildings), Y = new Date().getFullYear(), [mo, d] = $('sunOn').value.split('-').map(Number), min = 10, suns = ATSunWind.positions(M.site.lat, M.site.lng, { Y, M: mo, D: d }, M.site.lng / 15, min).map(p => ({ alt: p.alt, az: p.az }));
   const nx = Math.round((e - w) / G.cell), ny = Math.round((n - s) / G.cell), mask = CUT ? Uint8Array.from({ length: nx * ny }, (_, q) => inCut(w + (q % nx + 0.5) * G.cell, n - (Math.floor(q / nx) + 0.5) * G.cell)) : null;
-  let off = false, job = null; const after = own.length ? list(M.buildings) : null, m = M;
+  let off = false, job = null; const after = own.length ? list(asBlocks()) : null, m = M;
   const run = async () => {
     let W = null, why = ''; if (own.length) { try { W = await weather(Y - 1); } catch (x) { why = 'The weather of last year could not be loaded, so the energy on the walls is not given.'; } } if (off) throw Object.assign(new Error('stopped'), { stopped: true });
     const o = { T: { n: m.T.n, half: m.T.half, step: m.T.step, z: m.T.z }, area: G.area, cell: G.cell, mask, now: list(now), after, own: own.map(plain), suns, dt: min / 60, opens: openSpaces(G.area, own).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer))).slice(0, own.length ? undefined : 40), least: LEAST, year: own.length ? { suns: yearSuns(Y - 1), ...(W ? { B: W[0], D: W[1], G: W[2] } : {}) } : null };

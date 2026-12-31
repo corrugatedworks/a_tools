@@ -1,6 +1,6 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: look controls, the legend and the report. The list of parts is in ../app.js.
-import './inspect.js';   // first, so that the parts run in the order of ../app.js
+import './readyview.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';

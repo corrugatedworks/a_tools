@@ -17,6 +17,7 @@ import { PARCEL, UNDER } from './files.js';
 import { many, planLeftOut, sectionNeeds, sectionSize, sectionSvg, sideRoom } from './sectiondraw.js';
 import { PROG } from './layout.js';
 import { MINE_COLOR, mineIn } from './mine.js';
+import { asBlocks } from './ready.js';
 import { sunDayText, sunLimit, sunning, sunNow, sunReady, sunSvg } from './sunplan.js';
 
 // ---------- Plan drawing to scale ----------
@@ -186,9 +187,9 @@ export function planParts(at, mm, st, keep = () => true) {
       rs.filter(r => !r.car).map(r => line(r.pts, st.roadEdge, 0.12, 'stroke-dasharray="0.8 0.5"')).join('') + L.rails.filter(r => !r.tunnel && keep(r.pts)).map(r => line(r.pts, '#4a4945', 0.2, 'stroke-dasharray="2 1"')).join(''),
     trees: () => M.trees.filter(t => (t.kind !== 'shrub' || t.r * mm > 0.3) && keep([[t.x, t.y]])).map(t => { const q = at([t.x, t.y]); return planTree(t, q[0], q[1], Math.max(0.2, t.r * mm)); }).join(''),
     // Shadows on the ground, of the buildings and, round, of the trees.
-    shadows: light => { const l = M.buildings.filter(b => keep(b.outer)), f = [-light[0] / light[2], -light[1] / light[2]]; return `<path d="${unite(l.flatMap(b => castBy(b.outer, b.z1 - b.z0, light))).map(dp).join('')}" fill-rule="evenodd"/>` + `<g fill-opacity="${usual(mm) < 1.2 ? 0.16 : 0.45}">${M.trees.filter(t => t.kind !== 'shrub' && t.r * mm > 0.4 && keep([[t.x, t.y]])).map(t => { const q = at([t.x + f[0] * t.h * 0.3, t.y + f[1] * t.h * 0.3]); return `<circle cx="${q[0].toFixed(2)}" cy="${q[1].toFixed(2)}" r="${(t.r * mm * 0.95).toFixed(2)}"/>`; }).join('')}</g>`; },
-    onRoofs: light => `<path d="${roofShadows(M.buildings.filter(b => keep(b.outer)), light).map(dp).join('')}" fill-rule="evenodd"/>`,
-    buildings: () => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${b.bridge ? ' stroke-width="0.06"' : b.mine ? ` fill="${MINE_COLOR}"` : ''}/>` + (b.lod2 ? creases([...buildingTris(b, VX())], m => m[2] > 0.02).map(l => `<path d="${d(l)}" stroke-width="0.08"/>`).join('') : '')).join('') };
+    shadows: light => { const l = asBlocks().filter(b => keep(b.outer)), f = [-light[0] / light[2], -light[1] / light[2]]; return `<path d="${unite(l.flatMap(b => castBy(b.outer, b.z1 - b.z0, light))).map(dp).join('')}" fill-rule="evenodd"/>` + `<g fill-opacity="${usual(mm) < 1.2 ? 0.16 : 0.45}">${M.trees.filter(t => t.kind !== 'shrub' && t.r * mm > 0.4 && keep([[t.x, t.y]])).map(t => { const q = at([t.x + f[0] * t.h * 0.3, t.y + f[1] * t.h * 0.3]); return `<circle cx="${q[0].toFixed(2)}" cy="${q[1].toFixed(2)}" r="${(t.r * mm * 0.95).toFixed(2)}"/>`; }).join('')}</g>`; },
+    onRoofs: light => `<path d="${roofShadows(asBlocks().filter(b => keep(b.outer)), light).map(dp).join('')}" fill-rule="evenodd"/>`,
+    buildings: () => M.buildings.filter(b => keep(b.outer)).map(b => `<path d="${dp(b)}" fill-rule="evenodd"${b.bridge ? ' stroke-width="0.06"' : b.mine ? ` fill="${MINE_COLOR}"` : ''}/>` + (b.lod2 && !(b.model && b.model.tris > 20000) ? creases([...buildingTris(b, VX())], m => m[2] > 0.02).map(l => `<path d="${d(l)}" stroke-width="0.08"/>`).join('') : '')).join('') };
 }
 export const roofAttrs = (st, mm) => `fill="${st.house}" stroke="${INK}" stroke-width="${mm >= 1.9 ? 0.3 : mm >= 0.9 ? 0.24 : mm >= 0.45 ? 0.17 : mm >= 0.19 ? 0.11 : 0.06}" stroke-linejoin="round"`, SHADE = 'fill="#3a3933" fill-opacity="0.34"', fifth = ci => z => Math.abs(z / (ci * 5) - Math.round(z / (ci * 5))) < 1e-6;
 export function planSvg() {
