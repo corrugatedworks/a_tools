@@ -45,10 +45,13 @@ const mainOf = b => b.grp && b.grp.main !== b ? b.grp.main : null;
 const SPIRES = { minaret: 'Minaret', 'bell tower': 'Bell tower', monument: 'Monument' }, WORKS = { aqueduct: 'Aqueduct', gate: 'City gate', dam: 'Dam' };
 const kindOf = b => { const t = { ...(b.whole || (mainOf(b) || {}).whole), ...b.tags }; return b.work ? WORKS[b.work] : b.spire ? SPIRES[b.spire] || KINDS[(b.tags || {}).man_made] || (b.spire === 'wind turbine' ? 'Wind turbine' : 'Tower') : b.wall ? (t.historic === 'tower' ? 'Tower' : 'Wall') : b.bridge ? 'Bridge' : ['tourism', 'amenity', 'historic', 'man_made', 'shop', 'office', 'building'].map(k => KINDS[t[k]]).find(Boolean) || 'Building'; };
 const titleOf = b => nameOf(b) || kindOf(b), titleHtml = b => nameHtml(namesOf(b)) || escH(kindOf(b));
+// A building that the map draws by its parts alone is as high as its highest one, not as its widest one (the foot of a tower):
+// that part, else the building itself. Minarets and bell towers do not count.
+const highest = b => (!b.whole || ofForm(b) || !b.grp ? b : b.grp.pieces.filter(p => p.whole && !p.spire && !/^(minaret|bell_tower|campanile)$/.test(p.tags['tower:type'] || p.tags['building:part'] || '')).reduce((a, p) => (p.z1 > a.z1 ? p : a), b));
 const m1 = v => (+v).toFixed(1).replace(/\.0$/, '');
 // What is known about a building, as short lines for its card.
 function factsOf(b, p) {
-  const t = b.tags || {}, f = [], add = x => { if (x) f.push(x); };
+  const top = highest(b), t = b.whole ? { ...b.tags, 'building:levels': b.whole['building:levels'], start_date: b.whole.start_date || b.tags.start_date } : b.tags || {}, f = [], add = x => { if (x) f.push(x); };
   if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} parts, so its height cannot be changed`);
   formFacts(b).forEach(add);
   if (b.work === 'aqueduct') add('The map does not describe the arches, so their number, their span and their height are estimates');
@@ -60,7 +63,7 @@ function factsOf(b, p) {
   if (b.use && kindOf(b) === 'Building') add(b.use === 'residential' ? 'Mostly homes, from satellite data' : 'Mostly not homes, from satellite data');
   if (t.start_date) add('Built in ' + t.start_date);
   if (isOwn(b)) add('The outline is from your file'); else if (t['overture:source'] && !/openstreetmap/i.test(t['overture:source'])) add('The outline was traced from a satellite picture');
-  add(`The ground is ${m1(ATTerrain.at(M.T, p.x, p.y))} m and the roof ${m1(ofForm(b) ? b.zm + heightOf(b) : b.z1)} m above the sea`);
+  add(`The ground is ${m1(ATTerrain.at(M.T, p.x, p.y))} m and the roof ${m1(ofForm(b) ? b.zm + heightOf(b) : top.z1)} m above the sea`);
   add(mapAt($('mapOn').value, p.x, p.y));
   return f.map(x => `<li>${escH(x)}</li>`).join('');
 }
@@ -138,7 +141,7 @@ stage.addEventListener('pointerup', e => {
   clickT = setTimeout(() => {
     const b = pieceOf(at), open_ = noteOpen() || !!SEL;
     if (selectable(b)) return b === SEL ? select(null) : open(b, p, e);
-    select(null); if (open_) return; if (!b) pin(p); note(p, b ? `<b>${titleHtml(b)}</b><br>${m1(heightOf(b))} m high` : infoAt(p), true);
+    select(null); if (open_) return; if (!b) pin(p); note(p, b ? `<b>${titleHtml(b)}</b><br>${m1(heightOf(highest(b)))} m high` : infoAt(p), true);
   }, 260);
 });
 function open(b, p, e) { if (!selectable(b)) return; select(b, p); card(cardHtml(b, p), e); editUi(); }
@@ -177,15 +180,15 @@ export function applyEdits() {   // edited buildings take their height, the othe
 export const editedCount = () => M ? new Set(M.buildings.filter(b => b.edited).map(b => b.gid)).size : 0;   // by id: an outline mapped twice is one building
 const step1 = (id, l, name, a, b, k, unit) => `<div class="fld"><span>${l}</span><span class="step"><button type="button" data-dh="${-k}" aria-label="${a}" data-notip>−</button><input class="num" id="${id}" type="number" ${id === 'beM' ? 'min="1" max="400" step="0.1" inputmode="decimal"' : 'min="1" max="130" step="1" inputmode="numeric"'} aria-label="${name}"><button type="button" data-dh="${k}" aria-label="${b}" data-notip>+</button><i>${unit}</i></span></div>`;
 function cardHtml(b, p) {
-  const t = titleHtml(b), link = b.mine ? null : linkOf(b), own = editable(pieceOf(b)), h = heightOf(b);
+  const t = titleHtml(b), link = b.mine ? null : linkOf(b), own = editable(pieceOf(b)), h = heightOf(highest(b));
   return (phone() ? `<button type="button" class="back" data-be="close" aria-label="Close this building" data-notip>${ic('back')}<span>${t}</span></button>` : `<div class="t"><h3>${t}</h3><button type="button" class="ib" data-be="close" aria-label="Close" data-notip>${ic('x')}</button></div>`) + `<p class="soft">${kindLine(b)}${own ? '' : `, ${m1(h)} m high`}</p>` +
     (own ? step1('beM', 'Height', 'Height', 'One metre lower', 'One metre higher', 1, 'm') + step1('beF', 'Floors', 'Floors', 'One floor less', 'One floor more', floorH(), '') : '') + `<div id="bform">${formFields(b)}</div>` + (own ? `<div id="bback" hidden><button type="button" class="btn qt" id="beUndo">${ic('undo')}Undo</button><button type="button" class="btn qt" id="beReset">${ic('reset')}Reset height</button></div>` : '') + (b.mine ? '<button type="button" class="link" id="beOff">Take it off the model</button>' : '') +
-    `<p class="soft" id="bsrc">${heightSource(b)}</p><ul class="facts">${factsOf(b, p)}</ul>` + (link ? `<a class="btn qt wide" id="beLink" href="${escH(link.url)}" target="_blank" rel="noopener">${link.text}</a>` : '');
+    `<p class="soft" id="bsrc">${heightSource(highest(b))}</p><ul class="facts">${factsOf(b, p)}</ul>` + (link ? `<a class="btn qt wide" id="beLink" href="${escH(link.url)}" target="_blank" rel="noopener">${link.text}</a>` : '');
 }
 // The card follows the selected building (a field being typed in keeps its text).
 function editUi() {
   const el = $('vInfo'); if (el.hidden || !SEL || PIN) return;
-  $('bsrc').textContent = heightSource(SEL); if (SEL_P) el.querySelector('.facts').innerHTML = factsOf(SEL, SEL_P);
+  $('bsrc').textContent = heightSource(highest(SEL)); if (SEL_P) el.querySelector('.facts').innerHTML = factsOf(SEL, SEL_P);
   const h = heightOf(SEL), m = $('beM'), f = $('beF'); if (!m) return;
   if (document.activeElement !== m) m.value = fmtH(h);
   if (document.activeElement !== f) f.value = Math.max(1, Math.round(h / floorH()));

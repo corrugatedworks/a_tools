@@ -349,6 +349,9 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     const core = rest.filter(q => q.a > 0.5 * pg.a && !q.holes.length).sort((p, q) => q.a - p.a)[0]; if (core) pg.core = core.outer; rest.forEach(q => { q.top = true; });
   });
   for (let k = polys.length - 1; k >= 0; k--) if (polys[k].top) polys.splice(k, 1);
+  // The outlines that a part stands in (homes, by their id on the map): what touches it from outside is another building.
+  polys.forEach(pg => { if (!pg.part) pg.home = pg.osm || pg.gid; });
+  polys.filter(pg => pg.part).forEach(q => { const c = midOf(q.outer); q.homes = polys.filter(pg => !pg.part && !pg.lm && pg.a >= q.a * 0.99 && inside(c, pg.outer)).map(pg => pg.home); });
   const onHeight = l => Math.max(0, ...l.map(q => osmHeight(q.t, defH, floorH)).filter(o => o.known).map(o => o.h));
   const parts = polys.filter(pg => pg.part), gone = [];
   if (parts.length) {
@@ -494,7 +497,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (pg.partTop && !pg.court) h = Math.min(h, Math.max(3, 0.6 * pg.partTop));
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, osm: pg.osm, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true } : {}), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, osm: pg.osm, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true, homes: pg.homes || [] } : { home: pg.home }), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
   });
   // The tops, each as a piece of its building (on: its id).
   const topsOn = (host, H, tops, opts, more) => topHeights(H, tops, opts).map(({ pg: q, outer, role, h, foot, r }) => ({ ...host, tops: undefined, core: undefined, holds: undefined, split: undefined, body: undefined, towerH: undefined, gid: q.gid, outer, holes: q.holes, z1: host.zm + h, height: h, known: false, est: role === 'tower' ? 'landmark rule' : 'dome rule', tags: q.t, landmark: null, part: true, role, top: { foot, r }, ...more }));
