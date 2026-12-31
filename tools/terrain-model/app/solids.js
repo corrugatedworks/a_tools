@@ -181,6 +181,13 @@ const GROOVE = { w: 0.6, d: 0.4, sp: 2.5 };
 const SPECK = 1;
 // Trees in the print: none whose crown would be under this width (mm), and at most so many.
 export const TREE_MIN = 0.8, TREE_MAX = 20000;
+// When fewer trees than this share are wide enough at the scale, the few that are left would say nothing about the green of
+// the place: no tree is printed, and the woods stand raised as a mass. Shrubs are not counted, they are small at any scale.
+export const TREE_SHARE = 0.18;
+export function treePlan(m, mm) {   // → { fits: the trees wide enough, all, wide: counted without shrubs, few: under the share, woods: there are some to raise }
+  const wide = t => 2 * t.r * mm >= TREE_MIN, fits = m.trees.filter(wide), own = m.trees.filter(t => t.kind !== 'shrub'), l = own.length ? own : m.trees, n = own.length ? own.filter(wide).length : fits.length;
+  return { fits, all: l.length, wide: n, few: n < TREE_SHARE * l.length, woods: (m.lay.cover || []).some(c => c.cls === 'wood' && (Math.abs(ATLand.area(c.outer)) - (c.holes || []).reduce((s, h) => s + Math.abs(ATLand.area(h)), 0)) * mm * mm >= SPECK) };
+}
 // Trees for the files: above max, the ones placed by rule are thinned evenly; mapped ones stay.
 export function thinTrees(list, max) {
   if (list.length <= max) return list;
@@ -318,13 +325,13 @@ export function printParts(scale, o) {
   lay.roads.forEach(r => { if (r.tunnel || r.bridge) return; const d = recessDepth(r.width * mm); if (d) (byDepth.get(d) || byDepth.set(d, []).get(d)).push({ pts: P(r.pts), hw: r.width * mm / 2 }); });
   [...byDepth.keys()].sort((a, b) => b - a).forEach(d => { const f = strokes(byDepth.get(d)); fields.push({ kind: 'road', d, ins: Uint8Array.from(f, v => (v < 0 ? 1 : 0)), val: q => f[q] }); });
   // Green from the land cover, painted like the map (smaller areas over larger ones). Woods stand as a mass only when
-  // no tree is printed (Trees off, or every tree too small at this scale).
+  // no tree is printed (Trees off, or too few wide enough at this scale: treePlan).
   const GREEN = new Set([C.grass, C.park, C.orchard, C.vineyard, C.scrub, C.wood, C.wetland, C.sport]);
   const cover = ATLand.paintOrder(lay.cover || []).map(pg => ({ ...PG(pg), c: C[pg.cls] })), cls = new Uint8Array(N);
   cover.forEach(pg => scanPolys([pg], xs, ys, (k, i0, i1) => cls.fill(pg.c, k * nx + i0, k * nx + i1))); patch(cover, (q, pg) => { cls[q] = pg ? pg.c : 0; });
   // A tree whose crown (or trunk) would reach over the side of the block is left out.
   const roomFor = t => { const r = Math.max(t.r * mm, TREE_MIN * 0.71), x = t.x * mm, y = t.y * mm; return x - r >= BX[0] && x + r <= BX[1] && y - r >= BX[2] && y + r <= BX[3] && (!cut || (ATTerrain.inside([x, y], cut.ring) && cut.ring.every((a, n) => { const b = cut.ring[(n + 1) % cut.ring.length]; return segDist(x, y, a[0], a[1], b[0], b[1]) >= r; }))); };
-  const printable = o.trees ? M.trees.filter(t => 2 * t.r * mm >= TREE_MIN && roomFor(t)) : [];
+  const plan = treePlan(M, mm), printable = o.trees && !plan.few ? plan.fits.filter(roomFor) : [];
   const mass = !printable.length && cls.includes(C.wood), covDist = edgeDist(cover, E, B, skip);
   const hs = M.trees.map(t => t.h).filter(h => h > 0).sort((a, b) => a - b), woodH = Math.min(3, Math.max(0.6, (hs.length ? hs[hs.length >> 1] : 12) * mm));
   if (mass) fields.push({ kind: 'wood', ...area(cover, q => cls[q] === C.wood, covDist) });
@@ -443,7 +450,7 @@ export function printParts(scale, o) {
     const L = frameLayout(BX[1] - BX[0], o), fr = printFrame(BX, edgeTop + 1, zb, o, L, ringIn);
     ({ fw, fs, ft } = L); frame = fr.frame; text = fr.text; frameCut = fr.cut; top = Math.max(top, fr.top);
   }
-  return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart }, water, green, woods, trees, treesLeft, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
+  return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart }, water, green, woods, trees, treesLeft, few: o.trees && plan.few ? { wide: plan.wide, all: plan.all, woods: woods.length > 0 } : null, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
 }
 export function printStl(scale, o) {
   const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);
@@ -467,5 +474,5 @@ export function printView(o) {
     let n = 0, q = 0; b.shells.forEach(s => { n += s.length; }); const pos = new Float32Array(n * 9);
     b.shells.forEach(s => s.forEach(t => t.forEach(p => { pos[q++] = p[0]; pos[q++] = p[1]; pos[q++] = p[2]; }))); return { name: b.name, color: b.color, pos };
   });
-  return { bodies, size: pp.size, scale: pp.scale, mm: pp.mm, trees: pp.trees.length, treesLeft: pp.treesLeft, text: pp.text.length, fit: pp.fit };
+  return { bodies, size: pp.size, scale: pp.scale, mm: pp.mm, trees: pp.trees.length, treesLeft: pp.treesLeft, few: pp.few, text: pp.text.length, fit: pp.fit };
 }
