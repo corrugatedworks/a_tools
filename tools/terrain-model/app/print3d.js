@@ -10,7 +10,7 @@ import { JOBS } from './jobs.js';
 import { disposeGroup, edgeLook, finish, heavy, parts, requestRender, VX, world } from './view.js';
 import * as S from './solids.js';
 import { joinReady } from './joined.js';
-import { fontAgain, frameLayout, pfontFail, pfontWait, PFONT, printFont, TREE_MIN, use } from './solids.js';
+import { fontAgain, frameLayout, pfontFail, pfontWait, PFONT, printFont, treePlan, use } from './solids.js';
 export { printBodies, printFont, thinTrees } from './solids.js';
 export { joinReady } from './joined.js';
 import { explode } from './laser.js';
@@ -41,19 +41,21 @@ export function printNote() {
   if ($('xFrame').checked && !PFONT && !pfontWait && !pfontFail) printFont().then(printNote, () => printNote());
   if (!M) { el.textContent = ''; return; }
   use(M); const o = printOpts(), mm = 1000 / o.scale, [W, D] = spans(M.half).map(v => v * mm), FL = frameLayout(W, o), top = Math.max((M.T.max - M.T.min) * o.vx, M.buildings.reduce((a, b) => Math.max(a, (b.z0 - M.T.min) * o.vx + b.z1 - b.z0), 0)) * mm + 0.6 + o.base;
-  const small = o.trees ? M.trees.filter(t => 2 * t.r * mm < TREE_MIN).length : 0;
+  const plan = treePlan(M, mm), small = o.trees ? M.trees.length - plan.fits.length : 0;
   const X = W + (o.frame ? 2 * FL.fw : 0), Y = D + (o.frame ? FL.ft + FL.fs : 0), n = v => v.toLocaleString('en-US'), warn = [];
   if (Math.max(X, Y) > 256) warn.push('Most printers hold 256 mm. Choose a smaller scale.'); else if (top > 256) warn.push('It is taller than most printers can print.');
-  if (small && small === M.trees.length) warn.push('The trees are too small to print at this scale.');
+  if (o.trees && plan.few) warn.push(fewTrees(plan));
   if (o.frame && FL.cut) warn.push('Your text on the frame is too long.');
   document.querySelector('[data-for="xStl"][type=number]').placeholder = o.fit ? Math.round(o.scale) : '';
   result('printNote', { nums: [[`${Math.round(X)} × ${Math.round(Y)} × ${Math.round(top)} mm`, 'size'], ['1:' + Math.round(o.scale), 'scale']], warn });
-  SMALL = small === M.trees.length ? 0 : small;
+  SMALL = plan.few ? 0 : small;
   const fn = $('frameNote');
   if (fn) fn.textContent = !o.frame ? '' : !PFONT ? (pfontWait ? 'The letters of the frame are loading.' : 'The letters could not be loaded, so the frame has no text. Switch the frame off and on again to retry.')
     : FL.cut ? `Your text is too long for the frame. About ${FL.fits} characters fit on it, and the rest is left out.`
     : `At this size about ${FL.fits} characters fit on two lines${o.frameText ? `; your text has ${o.frameText.length}` : ''}.`;
 }
+// Too few trees to print any (treePlan): how many could have been printed, of how many, and whether woods stand in their place.
+const fewTrees = ({ wide: k, all: n, woods }) => `${k ? `Only ${k.toLocaleString('en-US')} of ${n.toLocaleString('en-US')} trees ${k === 1 ? 'is' : 'are'} big enough to print at this scale` : 'The trees are too small to print at this scale'}${woods ? ', so the woods are raised instead' : k ? ', so no tree is printed' : ''}.`;
 let SMALL = 0;   // trees too small for the scale, when others are printed
 const ONE = [214, 210, 202];   // the print in one material
 ABOUT.print = () => [$('printPrevNote').textContent, SMALL ? `${SMALL.toLocaleString('en-US')} trees are left out, because they are too small to print at this scale.` : '',
@@ -85,7 +87,7 @@ export async function printPreview() {
     parts.print = gr; world.add(gr);
     const f = v => Math.round(v).toLocaleString('en-US'), names = bodies.map(b => b.name.toLowerCase());
     $('printPrevNote').textContent = `This is how the print will look. It is ${f(pp.size[0])} × ${f(pp.size[1])} × ${f(pp.size[2])} mm at 1:${f(pp.scale)}, with ${f(new Set(M.buildings.map(b => b.grp || b)).size)} buildings`
-      + `${pp.trees ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${o.stl ? '' : ` Its parts are ${names.join(', ')}.`}${pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, would reach over the edge of the print, or are more than a print can hold.` : ''}${cutIn && !o.stl && pp.text ? ' The letters look empty here. In the .3mf file a dark part fills them.' : ''}${fitNote(pp.fit)}`;
+      + `${pp.trees ? ` and ${f(M.trees.length - pp.treesLeft)} trees` : ''}.${o.stl ? '' : ` Its parts are ${names.join(', ')}.`}${pp.few ? ` ${fewTrees(pp.few)}` : pp.treesLeft && o.trees ? ` ${f(pp.treesLeft)} trees are left out because they are too small to print at this scale, stand in water, would reach over the edge of the print, or are more than a print can hold.` : ''}${cutIn && !o.stl && pp.text ? ' The letters look empty here. In the .3mf file a dark part fills them.' : ''}${fitNote(pp.fit)}`;
   }
   requestRender();
 }

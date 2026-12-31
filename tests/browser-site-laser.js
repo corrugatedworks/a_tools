@@ -18,6 +18,28 @@ module.exports = async browser => {
     const a = await lines(); await set('lHatch', false); const off = await until(() => !TM.parts.plates.children.some(o => o.name === 'water lines')); await set('lHatch', true); const on = await until(() => TM.parts.plates.children.some(o => o.name === 'water lines'));
     ok(a && a.n > 10 && off && on, `Site Model laser: the fine lines on the water are drawn on the plates in the view (${JSON.stringify(a)}) and follow their switch`);
   }
+  // 13f. Buildings cut in layers show every sheet: as tall as their sheets together, with one step of the picture on the walls
+  // for each. Thicker material and a smaller scale give fewer. A wood block is one piece and has no sheets.
+  {
+    const look = () => p.evaluate(() => {
+      const L = TM.made().L, o = TM.parts.plates.children.filter(q => q.name === 'building layers'), bt = +document.getElementById('lBThick').value, sheet = bt / 1000 * +document.getElementById('lScale').value, vx = +document.getElementById('vx').value; if (!o.length) return { none: true };
+      const at = new Map(); o.forEach(q => { const P = q.geometry.attributes.position, V = q.geometry.attributes.uv; for (let i = 0; i < P.count; i++) { const k = `${P.getX(i).toFixed(2)},${P.getY(i).toFixed(2)}`, u = at.get(k) || at.set(k, []).get(k); u.push([P.getZ(i), V.getY(i) * 2]); } });
+      let bad = 0, most = 0, sum = 0; L.blocks.forEach(x => { const top = (L.base + (x.plate + 1) * L.stepM - TM.M.zRef) * vx, u = at.get(x.ring[0].map(v => Math.fround(v).toFixed(2)).join()) || []; most = Math.max(most, x.layers); sum += x.layers; if (!u.some(([z, v]) => Math.abs(z - top - x.layers * sheet) < 0.01 && Math.abs(v - x.layers) < 1e-3)) bad++; });
+      return { n: L.blocks.length, bad, most, sum, map: o.every(q => !!q.material.map) };
+    });
+    const ready = async () => { await p.waitForTimeout(400); await until(() => document.getElementById('lWait').hidden && TM.parts.plates); await p.waitForTimeout(300); };
+    const a = await look(); await set('lBThick', 4); await ready(); const b = await look(); await set('lBThick', 2); await set('lScale', 2000); await ready(); const c = await look(), said = await p.evaluate(() => TM.about('laser'));
+    await set('lMake', 'wood'); await ready(); const w = await look(); await set('lMake', 'layers'); await set('lScale', 1000); await ready();
+    ok(a.n > 0 && ![a, b, c].some(q => q.bad || !q.map) && b.sum < a.sum && c.sum < a.sum && a.most > 2 && w.none, `Site Model laser: the view shows the buildings in their sheets, fewer of thicker material and at a smaller scale ${JSON.stringify([a, b, c, w])}`);
+    ok(/One sheet of 2 mm is 4\.0 m of height at this scale/.test(said), 'Site Model laser: the page says how much height one sheet stands for');
+  }
+  // 13g. A corner of an outline is left out by its size on the model, not on the ground: the same step in a wall is cut at 1:200
+  // and gone at 1:10 000.
+  {
+    const q = await p.evaluate(() => { const M = TM.M, keep = M.buildings, r = [[0, 0], [10, 0], [20, 0], [20, 10], [20, 20], [10, 20], [10, 19.8], [9, 19.8], [9, 20], [0, 20], [0, 10]], e = document.getElementById('lScale'), was = e.value;
+      M.buildings = [{ outer: r, holes: [], z0: 0, z1: 10, tags: {} }]; const n = s => { e.value = s; const b = TM.laserBlocks(true); return b[0].ring.some(v => v[1] === 19.8); }, out = [n(200), n(10000)]; M.buildings = keep; e.value = was; return out; });
+    ok(q[0] && !q[1], `Site Model laser: small steps of an outline follow the scale ${JSON.stringify(q)}`);
+  }
   // 13b. Topography is a part of the page like the others, open at first, and says what is set when it is closed.
   {
     const t = await p.evaluate(() => { const d = document.getElementById('gLT'), names = [...document.querySelectorAll('.dl[data-tab="laser"] summary')].map(s => s.firstChild.textContent), was = d.open, others = [...document.querySelectorAll('.dl[data-tab="laser"] details')].filter(x => x !== d && x.open).length; d.querySelector('summary').click(); return { was, others, names, shut: !d.open, said: document.getElementById('gLTS').textContent, in: !!d.querySelector('#lThick') && !!d.querySelector('#lScale') }; }); await p.evaluate(() => document.querySelector('#gLT summary').click());
