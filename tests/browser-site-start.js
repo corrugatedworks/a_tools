@@ -85,9 +85,10 @@ module.exports = async browser => {
   // share the plates' sheets or not. At several scales, sheets and thicknesses, as .dxf and .svg.
   {
     const r = await p.evaluate(async () => {
-      const set = (id, v) => { const e = document.getElementById(id); if (e.value !== v) { if (e.options && ![...e.options].some(o => o.value === v)) e.add(new Option(v, v)); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); } }, was = ['lScale', 'lSheet', 'lThick', 'lBThick', 'lMake'].map(id => [id, document.getElementById(id).value]), out = [];
+      const set = (id, v) => { const e = document.getElementById(id); if (e.value !== v) { if (e.options && ![...e.options].some(o => o.value === v)) e.add(new Option(v, v)); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); } }, was = ['lScale', 'lSheet', 'lThick', 'lBThick', 'lMake', 'lRim', 'lBld'].map(id => [id, document.getElementById(id).value]), out = [];
       const wall = TM.M.buildings.find(b => b.wall && !b.spire), mosque = TM.M.buildings.find(b => (b.tags || {}).name === 'Fatih Camii'); [wall, mosque].forEach(b => TM.togglePrint(b));
-      for (const [scale, sheet, t, bt, make] of [['2000', '1000x700', '2', '2', 'mixed'], ['500', '1000x700', '3', '2', 'mixed'], ['250', '1000x700', '5', '5', 'mixed'], ['1000', '700x500', '2', '3', 'print']]) {
+      for (const [scale, sheet, t, bt, make, rim, bld] of [['2000', '1000x700', '2', '2', 'mixed', '', 'score'], ['500', '1000x700', '3', '2', 'mixed', 'slim', 'hole'], ['250', '1000x700', '5', '5', 'mixed', 'standard', 'score'], ['1000', '700x500', '2', '3', 'print', 'broad', 'off']]) {
+        const hol = document.getElementById('lHollow'); hol.checked = !!rim; hol.dispatchEvent(new Event('change', { bubbles: true })); if (rim) set('lRim', rim); set('lBld', bld);
         set('lScale', scale); set('lSheet', sheet); set('lThick', t); set('lBThick', bt); set('lMake', make);
         const L = TM.laser(), pv = L.preview, mm = 1000 / scale, open = pv.lines.filter(l => !l.closed);
         const R = L.blocks.filter(x => !x.mute), at = q => [q[0] * mm + pv.w / 2, q[1] * mm + pv.h / 2];
@@ -98,12 +99,15 @@ module.exports = async browser => {
         B.files.forEach((f, k) => { const v = new DataView(f.data), m = v.getUint32(80, true), E = new Map(); let low = Infinity; n += m;
           for (let i = 0; i < m; i++) { const q = [0, 1, 2].map(j => [0, 1, 2].map(c => v.getFloat32(84 + 50 * i + 12 + 12 * j + 4 * c, true))); q.forEach(c => { low = Math.min(low, c[2]); if (c[0] < 0 || c[1] < 0 || c[0] > B.beds[k].W || c[1] > B.beds[k].H) off++; }); const s = q.map(c => c.map(z => Math.round(z * 1000)).join()); if (new Set(s).size === 3) s.forEach((a, j) => { const b = s[(j + 1) % 3]; E.set(a + '|' + b, (E.get(a + '|' + b) || 0) + 1); }); }
           E.forEach((c, e) => { const [a, b] = e.split('|'); if ((E.get(b + '|' + a) || 0) !== c) bad++; }); if (Math.abs(low) > 1e-4) up++; });
-        out.push({ scale, make, merged: !!L.merged, blocks: R.length, bare, plates: L.pieces, under, drawn: inDxf >= pv.lines.length && inSvg >= pv.lines.length, beds: B.beds.map(b => [b.W, b.H, b.items.length, b.over]), pieces: B.beds.reduce((a, b) => a + b.items.length, 0), toPrint: R.filter(x => x.print).length, nos: new Set(B.beds.flatMap(b => b.items.flatMap(i => i.p.xs.map(x => x.no)))).size, tris: n, bad, up, off });
+        // The foot: flat on one plate (but where the outlines of two buildings overlap and the other goes deeper), no board of the plates above in its way, and the roof as high above the ground as before.
+        const G = TM.M.plates, A = l => l.reduce((a, g) => a + Math.abs(ATLaser.ringArea(g.outer)) - g.holes.reduce((b, h) => b + Math.abs(ATLaser.ringArea(h)), 0), 0) * mm * mm, solid = L.blocks.filter(x => x.print), P = G.prints.map(s => ({ a: A(s.R), lack: A(ATLaser.without(G.prints.filter(o => o.plate < s.plate).reduce((l, o) => ATLaser.without(l, o.R), s.R), G.regions[s.plate])), up: G.regions.slice(s.plate + 1).reduce((a, g) => a + A(ATLaser.intersect(g, s.R)), 0) }));
+        const foot = { n: P.length, bare: P.filter(s => s.lack > 0.15 * s.a).length, blocked: P.filter(s => s.up > 0.01).length, deep: Math.max(...solid.map(x => x.foot)), roof: solid.filter(x => !x.high && x.hMm > 1 && Math.abs((x.plate + 1) * t + x.cutMm - (Math.floor((x.z0 - G.base) / L.stepM + 1e-9) + 1) * t - x.hMm) > 0.01).length };
+        out.push({ foot, scale, make, merged: !!L.merged, blocks: R.length, bare, plates: L.pieces, under, drawn: inDxf >= pv.lines.length && inSvg >= pv.lines.length, beds: B.beds.map(b => [b.W, b.H, b.items.length, b.over]), pieces: B.beds.reduce((a, b) => a + b.items.length, 0), toPrint: R.filter(x => x.print).length, nos: new Set(B.beds.flatMap(b => b.items.flatMap(i => i.p.xs.map(x => x.no)))).size, tris: n, bad, up, off });
       }
-      [wall, mosque].forEach(b => TM.togglePrint(b)); was.forEach(([id, v]) => set(id, v)); return out;
+      const hol = document.getElementById('lHollow'); hol.checked = false; hol.dispatchEvent(new Event('change', { bubbles: true })); [wall, mosque].forEach(b => TM.togglePrint(b)); was.forEach(([id, v]) => set(id, v)); return out;
     });
-    ok(r.length === 4 && r.every(x => x.blocks > 5 && !x.bare && x.under >= x.plates && x.drawn && x.tris > 0 && !x.bad && !x.up && !x.off && x.pieces > 1 && x.nos === x.toPrint && x.pieces <= x.toPrint && x.beds.every(b => !b[3] && b[0] <= 256)) && r[0].merged && !r[1].merged && r[0].beds.length === 1 && r[0].beds[0][0] <= 100,
-      `Site Model laser: buildings to 3D print side by side on the bed, and the numbers of the buildings and the plates on the preview ${JSON.stringify(r)}`);
+    ok(r.length === 4 && r.every(x => x.blocks > 5 && !x.bare && x.under >= x.plates && x.drawn && x.tris > 0 && !x.bad && !x.up && !x.off && x.pieces > 1 && x.foot.n === x.pieces && !x.foot.bare && !x.foot.blocked && x.foot.deep > 0 && !x.foot.roof && x.nos === x.toPrint && x.pieces <= x.toPrint && x.beds.every(b => !b[3] && b[0] <= 256)) && r[0].merged && !r[1].merged && r[0].beds.length === 1 && r[0].beds[0][0] <= 100,
+      `Site Model laser: buildings to 3D print side by side on the bed, each with a flat foot in an opening of the plates, and the numbers of the buildings and the plates on the preview ${JSON.stringify(r)}`);
   }
   // 12c. A round area: the frame of the print is a ring around it, closed, with the texts bent along it.
   {

@@ -103,6 +103,7 @@ ABOUT.laser = () => [...LONG, 'There is one file for each material.', 'Red lines
   $('lMake').value === 'print' || $('lMake').value === 'off' ? '' : 'Castle walls, towers and minarets are made too, without their teeth and points. A long wall is cut into parts, and a part keeps one height.', $('lMake').value === 'print' || $('lMake').value === 'off' ? '' : 'The dome or the point of a landmark becomes a flat top, at the height that keeps its volume.',
   `Landmarks such as castle walls, mosques, churches, towers and monuments lie together on the sheets. In the .dxf they are on their own layers, and the white layer ${ATLaser.NOTES_LAYER} draws a rectangle with the name around each of them. It is not for cutting, so switch it off first.`,
   'Every building piece carries its number, and the first piece shows how many there are, for example ×6. Pieces that are too small for a number have it only on the preview.', 'Building pieces are cut mirrored. Turn each piece over before you glue it, and the number is hidden.',
+  $('lMake').value === 'print' || $('lMake').value === 'mixed' ? 'A 3D printed building has a flat foot. It goes down into the plates, which have an opening for it, and stands on the highest plate that lies under all of it.' : '',
   'If the buildings stand in holes, keep the pieces that fall out. Each one goes back into its hole as the first layer of the building.', 'Check the files before you cut them.'];
 // The plates and sheets for the settings as they are, made once and kept: the view, the number of sheets and the
 // download share them. Fitting the pieces on the sheets takes time, so it runs a little later, and stops when a setting
@@ -238,6 +239,7 @@ const simplify = ATLaser.simplify;
 const DETAIL_MM = 0.1;   // a corner of a building that stands out less than this is left out: the beam itself is wider
 const YARD_MM = 2;       // a courtyard narrower than this is not cut
 const GAP_MM = 3;        // no two cut lines of a plate come closer than this: the laser burns a thinner strip
+const FIT_MM = 0.1;      // the opening for a 3D printed building is this much wider on every side
 const HATCH_MM = 3;      // spacing of the water hatch on the model
 const HATCH_MIN = 1;     // a hatch line shorter than this is left out
 // The rim of a hollow plate carries the plates above it, so it is sized like a printed wall: from the plate's size, and
@@ -252,14 +254,14 @@ const hollowShape = p => { const h = HOLLOW[$('lRim').value] || HOLLOW.standard,
 // (ATLaser.seatPlates), streets cut one plate down, hollows under the next plate.
 // stacked: before the hollows (for the preview); seat: the plate each building stands on; open: the openings cut for the
 // buildings on each plate.
-const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, underMode(), laserT() === M.T, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, ...wallsToPrint(p)].join();
+const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, underMode(), laserT() === M.T, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, M.formSig, ...(p.make === 'mixed' ? [...PRINT].sort() : [])].join();
 const platesThere = p => (M.plates && M.plates.key === platesKey(p) ? M.plates : null);
 function platesGeo(p) {
   const there = platesThere(p); if (there) return there;
   const inp = platesInput(p); return (M.plates = platesKeep(platesKey(p), inp, ATLaser.plates(inp.data)));
 }
-const platesKeep = (key, { list, data }, r) => ({ ...r, key, base: data.base, nPl: data.nPl, seat: new Map(list.map((x, i) => [x.b, r.seat[i]])), open: r.open.map(l => l.map(g => ({ ...g, of: g.of.map(i => list[i].b) }))) });
-// What ATLaser.plates needs, as plain data, and the buildings its numbers stand for (list).
+const platesKeep = (key, { list, sets, data }, r) => ({ ...r, key, base: data.base, nPl: data.nPl, prints: sets.map((s, i) => ({ bs: s.xs.map(x => x.b), kind: s.xs[0].kind, R: s.R, plate: r.printSeat[i] })), seat: new Map([...list.map((x, i) => [x.b, r.seat[i]]), ...sets.flatMap((s, i) => s.xs.map(x => [x.b, r.printSeat[i]]))]), open: r.open.map(l => l.map(g => ({ ...g, of: g.of.map(i => list[i].b) }))) });
+// What ATLaser.plates needs, as plain data, and the buildings its numbers stand for (list), the 3D printed ones as sets.
 function platesInput(p) {
   const T = laserT(), half = M.half, base = plateBase(p), nPl = plateCount(p), bMode = underMode(), sm = seaMode();
   // The plates are worked out with 3 % more than the 3 mm, so nothing falls short of it in the files.
@@ -267,9 +269,9 @@ function platesInput(p) {
   const gap = GAP_MM * 1.03 / p.mm;
   const bed = min => laserStreets(true).filter(r => r.width * p.mm >= min - 1e-6).flatMap(r => clipLine(r.pts, half).map(pts => ({ pts, hw: Math.max(r.width, min < GAP_MM ? 0 : gap * 1.01) / 2 }))), lower = $('lRoad').value === 'lower';
   // A part that starts above the ground stands on another part of its building, so the contours take no notice of it.
-  const list = bMode === 'off' ? [] : rawBlocks(p).filter(x => !x.high);
+  const raw = p.make === 'off' && bMode === 'off' ? [] : rawBlocks(p), list = bMode === 'off' ? [] : raw.filter(x => !x.high && !x.print), sets = printSets(raw);
   const hs = p.hollow && hollowShape(p);
-  return { list, data: { T: { n: T.n, half: T.half, step: T.step, min: T.min, z: T.z }, base, stepM: p.stepM, nPl, half, area: CUT, sea: sm === 'off' || sm === 'surface' ? Float32Array.from(M.sea, v => (v ? 1 : 0)) : null, seaMode: sm, fine: 0.08 / p.mm, gap,
+  return { list, sets, data: { prints: sets.map(s => s.R), fit: FIT_MM / p.mm, sink: bMode === 'hole', T: { n: T.n, half: T.half, step: T.step, min: T.min, z: T.z }, base, stepM: p.stepM, nPl, half, area: CUT, sea: sm === 'off' || sm === 'surface' ? Float32Array.from(M.sea, v => (v ? 1 : 0)) : null, seaMode: sm, fine: 0.08 / p.mm, gap,
     beds: lower ? bed(0.6) : null, cuts: lower ? bed(GAP_MM) : null, blocks: list.map(x => ({ ring: x.ring, k: plateOf(x.z0, base, p.stepM, nPl), flat: !!x.b.wall })), holes: bMode === 'hole',
     hollow: hs ? { rim: hs.rim / p.mm, ribs: hs.ribs && { pitch: hs.ribs.pitch / p.mm, width: hs.ribs.width / p.mm } } : null } };
 }
@@ -327,8 +329,10 @@ function* laserSteps() {
   if (bMode !== 'off') for (const b of blocks) {
     if (inHole.has(b.b)) continue; yield 0.1;
     const ring = ringOf(b), c = mmPt(b.c), pc = pieceAt(b.plate, c) || pieceAt(Math.max(0, b.plate - 1), c);
-    if (pc) { pc.score.push(ring, ...yardsOf(b)); number(pc, b, ring); }
+    if (pc) { if (!b.print) pc.score.push(ring, ...yardsOf(b)); number(pc, b, ring); }
   }
+  // A 3D printed piece: the outline of its foot, on every piece of the plate it stands on.
+  if (bMode !== 'off') for (const s of G.prints) { yield 0.1; const rs = s.R.flatMap(g => [g.outer, ...g.holes]).map(q => Object.assign(q.map(mmPt), { kind: s.kind })); byPlate[s.plate].forEach(pc => pc.score.push(...rs)); }
   // The outline of the next plate, scored on the part of this plate that stays in sight, so the next one is glued in place.
   for (const [k, rg] of G.stacked.slice(1).entries()) { yield 0.1 + 0.1 * k / nPl; rg.filter(g => Math.abs(ATTerrain.signedArea(g.outer)) * p.mm * p.mm > 6).flatMap(g => [g.outer, ...g.holes]).forEach(r => {
     const ring = toMm(r), box = l => [0, 1].flatMap(i => l.reduce((m, q) => [Math.min(m[0], q[i]), Math.max(m[1], q[i])], [Infinity, -Infinity])), a = box(ring);
@@ -416,12 +420,12 @@ function* laserSteps() {
 // buildings are made in one piece and keep their own height.
 const layered = (x, p) => !x.print && p.make !== 'wood';
 const builtM = (x, p, stepM) => (layered(x, p) ? x.layers * p.bt / p.mm : Math.max(0.5, x.h + x.foot * stepM));
-// The sheets of a building in the view: a picture of two sheets, one a little darker, with a line where they meet. It is
-// repeated up the walls, so the buildings stay as light as plain blocks however many sheets they have.
+// The sheets of a building in the view: a picture of one sheet, all in one colour, with a line at its foot. It is repeated
+// up the walls, so the buildings stay as light as plain blocks however many sheets they have.
 let SHEETS = null;
 function sheetsTex() {
   if (SHEETS) return SHEETS;
-  const n = 32, d = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { const v = i % 16 === 0 ? 120 : i < 16 ? 255 : 218; d.set([v, v, v, 255], 4 * i); }
+  const n = 16, d = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { const v = i ? 255 : 120; d.set([v, v, v, 255], 4 * i); }
   const t = new THREE.DataTexture(d, 1, n); t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
   return (SHEETS = t);
 }
@@ -447,7 +451,7 @@ export function explode() {
       const z0 = (L.base + k * L.stepM - M.zRef) * vx + k * gap, z1 = z0 + L.stepM * vx; tone(k);
       rg.forEach(pg => { try { const rings = [pg.outer, ...pg.holes]; [...ATModel.walls(rings, z0, z1), ...ATModel.cap(rings, z1, true), ...ATModel.cap(rings, z0, false)].forEach(t => t.forEach(q => { P.push(q[0], q[1], q[2]); C.push(col.r, col.g, col.b); })); } catch (e) {} });
     });
-    const add = (pos, colour, at = null) => { if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (!colour) g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); if (at) g.setAttribute('uv', new THREE.Float32BufferAttribute(at.flatMap(v => [0.5, v / 2]), 2)); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial(colour ? { color: colour, roughness: 1, map: at ? sheetsTex() : null } : { vertexColors: true, roughness: 1 })); if (at) m.name = 'building layers'; m.castShadow = m.receiveShadow = true; gr.add(m); };
+    const add = (pos, colour, at = null) => { if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (!colour) g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); if (at) g.setAttribute('uv', new THREE.Float32BufferAttribute(at.flatMap(v => [0.5, v]), 2)); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial(colour ? { color: colour, roughness: 1, map: at ? sheetsTex() : null } : { vertexColors: true, roughness: 1 })); if (at) m.name = 'building layers'; m.castShadow = m.receiveShadow = true; gr.add(m); };
     add(P);
     // The fine lines on the water, on top of the plate that carries them.
     const H = L.hatch.flatMap((ls, k) => { const z = (L.base + (k + 1) * L.stepM - M.zRef) * vx + k * gap + M.half * 4e-4; return ls.flatMap(l => l.flatMap(q => [q[0], q[1], z])); });
@@ -493,6 +497,9 @@ export function laserBlocks(quick = false) {   // quick: only what is known now;
   list.forEach(x => {
     const k = G ? plateOf(x.z0, G.base, p.stepM, G.nPl) : 0, s = G ? G.seat.get(x.b) : undefined;
     x.plate = s !== undefined ? s : G ? standsOn(G.stacked, G.base, p.stepM, x) : 0; x.foot = s !== undefined ? k - s : 0; x.hole = holes.has(x.b);
+    // A part that starts above the ground is as high as it stands above the part under it, whatever that one stands on.
+    const under = x.print && x.high && list.filter(o => o.print && !o.high && o.b.grp && o.b.grp === x.b.grp).find(o => ATTerrain.inside(x.c, o.ring));
+    if (under && s !== undefined) x.foot = plateOf(under.z0, G.base, p.stepM, G.nPl) - s + ((x.b.z1 - under.b.z0) * p.mm - x.hMm) / p.t;
     x.cutMm = Math.max(Math.min(1, x.hMm), x.hMm + x.foot * p.t); x.layers = Math.max(1, Math.round(x.cutMm / p.bt));
   });
   return list;
@@ -685,29 +692,35 @@ export function blockCsv() {
   return 'number,name,height_m,height_mm_at_1_' + p.scale + ',made_as,stands_on_plate,height_to_cut_mm,sheets_of_' + p.bt + 'mm,base_m_above_sea,height_source,landmark\r\n' +
     laserBlocks().filter(x => !x.mute).map(x => [x.no, q(x.name), x.h.toFixed(1), x.hMm.toFixed(1), x.print ? '3d print' : p.make === 'wood' ? 'wood' : p.make === 'off' ? '' : 'laser layers', x.plate, x.cutMm.toFixed(1), x.print || p.make !== 'layers' && p.make !== 'mixed' ? '' : x.layers, x.z0.toFixed(1), x.b.edited ? 'edited' : x.b.known ? 'osm' : x.b.est || 'default', x.kind ? KIND[x.kind].toLowerCase() : ''].join(',')).join('\r\n') + '\r\n';
 }
-// The buildings to 3D print as closed blocks in millimetres at the laser scale, each standing on 0: { xs, outer, holes, tris },
-// where they stand on the model (xs: the blocks whose numbers it carries). The parts of one building that touch are one piece. A castle wall is one block with its
-// towers and teeth, or a few (wallParts); where it climbs from plate to plate, its foot has the same steps.
+// The buildings to 3D print as they are made, in sets of blocks: the parts of one building that touch are one piece, and a
+// castle wall is one, or a few (wallParts). → [{ xs, R }], R: the outline of the foot, regions in metres.
+function printSets(bl) {
+  const by = new Map(), out = [], size = g => Math.abs(ATTerrain.signedArea(g.outer));
+  bl.forEach(x => { if (!x.print) return; const g = x.b.grp || x.b, k = x.part === undefined ? 0 : x.part, m = by.get(g) || by.set(g, new Map()).get(g); (m.get(k) || m.set(k, []).get(k)).push(x); });
+  by.forEach(m => m.forEach(xs => {
+    if (xs.length === 1) { out.push({ xs, R: [{ outer: xs[0].ring, holes: xs[0].holes }] }); return; }
+    if (xs[0].b.wall) { out.push({ xs, R: ATLaser.merge(xs.map(x => x.b.outer), 0.15).sort((a, b) => size(b) - size(a)) }); return; }
+    // A courtyard stays open where no other part of the building stands in it.
+    let R = ATLaser.merge(xs.map(x => x.ring), 0.05); xs.forEach(x => x.holes.forEach(h => { R = ATLaser.without(R, ATLaser.without([{ outer: h.slice().reverse(), holes: [] }], ATLaser.asRegions(ATLaser.outlines(xs.filter(o => o !== x).map(o => o.ring))))); }));
+    const of = R.map(() => []); xs.forEach(x => of[Math.max(0, R.findIndex(r => ATTerrain.inside(x.c, r.outer) && !r.holes.some(h => ATTerrain.inside(x.c, h))))].push(x));
+    of.forEach((l, k) => { if (l.length) out.push({ xs: l, R: [R[k]] }); });
+  }));
+  return out;
+}
+// The same as closed blocks in millimetres at the laser scale, each with a flat foot on 0: { xs, outer, holes, tris }, where
+// they stand on the model (xs: the blocks whose numbers it carries). A castle wall has its towers and teeth.
 function printPieces(p, bl) {
-  const mmPt = onPlate(p), out = [], by = new Map(), mm = t => t.map(q => [...mmPt(q), q[2]]);
-  bl.forEach(x => { const g = x.b.grp || x.b, k = x.part === undefined ? 0 : x.part, m = by.get(g) || by.set(g, new Map()).get(g); (m.get(k) || m.set(k, []).get(k)).push(x); });
-  const block = (r, z0, z1) => [...ATModel.walls(r, z0, z1), ...ATModel.cap(r, z1, true), ...ATModel.cap(r, z0, false)];
+  const mmPt = onPlate(p), out = [], mm = t => t.map(q => [...mmPt(q), q[2]]), block = (r, z0, z1) => [...ATModel.walls(r, z0, z1), ...ATModel.cap(r, z1, true), ...ATModel.cap(r, z0, false)];
+  const solid = l => l.flatMap(x => { try { return block([x.ring, ...x.holes], 0, x.cutMm); } catch (e) { return []; } });
   const put = (xs, tris, R) => { if (tris.length) out.push({ xs: xs.filter(x => !x.mute), outer: R.outer.map(mmPt), holes: R.holes.map(h => h.map(mmPt)), tris: tris.map(mm) }); };
-  by.forEach((m, g) => {
-    const all = [...m.values()].flat(), near = b => all.find(x => x.b === b) || all.find(x => x.b.z0 === b.z0 && x.b.z1 - b.z0 === b.lift && ATTerrain.inside(b.outer[0], x.b.outer)) || all.reduce((a, x) => (Math.hypot(x.c[0] - b.outer[0][0], x.c[1] - b.outer[0][1]) < Math.hypot(a.c[0] - b.outer[0][0], a.c[1] - b.outer[0][1]) ? x : a));
-    m.forEach(xs => {
-      const wall = xs[0].b.wall && !!xs[0].b.grp, low = l => Math.min(...l.map(x => x.plate)), foot = (x, l) => (x.plate - low(l)) * p.t;
-      const R = xs.length > 1 ? ATLaser.merge(xs.map(x => x.ring), wall ? 0.15 : 0.05).sort((a, b) => Math.abs(ATTerrain.signedArea(b.outer)) - Math.abs(ATTerrain.signedArea(a.outer))) : [{ outer: xs[0].ring, holes: xs[0].holes }];
-      if (wall) {
-        const l0 = low(xs), hosts = new Map((g.pieces || []).map(b => [b, near(b)]).filter(([, x]) => xs.includes(x))), lo = b => (hosts.get(b).plate - l0) * p.t, hi = b => lo(b) + hosts.get(b).cutMm + (b.merlon ? (b.z1 - b.z0 - b.lift) * p.mm : 0);
-        const s = wallShell([...hosts.keys()], lo, hi); if (s) { put(xs, s, R[0]); return; }
-        const tris = xs.flatMap(x => { try { return block([x.ring, ...x.holes], foot(x, xs), foot(x, xs) + x.cutMm); } catch (e) { return []; } });
-        hosts.forEach((x, b) => { if (b.merlon) try { tris.push(...block([b.outer], lo(b) + x.cutMm, hi(b))); } catch (e) {} });
-        put(xs, tris, R[0]); return;
-      }
-      const of = R.map(() => []); xs.forEach(x => of[Math.max(0, R.findIndex(r => ATTerrain.inside(x.c, r.outer)))].push(x));
-      of.forEach((l, k) => { if (!l.length) return; put(l, l.flatMap(x => { try { return block([x.ring, ...x.holes], foot(x, l), foot(x, l) + x.cutMm); } catch (e) { return []; } }), R[k]); });
-    });
+  const sets = printSets(bl), all = new Map(); sets.forEach(({ xs }) => { const g = xs[0].b.grp; if (g) all.set(g, [...(all.get(g) || []), ...xs]); });
+  sets.forEach(({ xs, R }) => {
+    const g = xs[0].b.grp; if (!xs[0].b.wall || !g) { put(xs, solid(xs), R[0]); return; }
+    const l = all.get(g), near = b => l.find(x => x.b === b) || l.find(x => x.b.z0 === b.z0 && x.b.z1 - b.z0 === b.lift && ATTerrain.inside(b.outer[0], x.b.outer)) || l.reduce((a, x) => (Math.hypot(x.c[0] - b.outer[0][0], x.c[1] - b.outer[0][1]) < Math.hypot(a.c[0] - b.outer[0][0], a.c[1] - b.outer[0][1]) ? x : a));
+    const hosts = new Map((g.pieces || []).map(b => [b, near(b)]).filter(([, x]) => xs.includes(x))), hi = b => hosts.get(b).cutMm + (b.merlon ? (b.z1 - b.z0 - b.lift) * p.mm : 0);
+    const s = wallShell([...hosts.keys()], () => 0, hi); if (s) { put(xs, s, R[0]); return; }
+    const tris = solid(xs); hosts.forEach((x, b) => { if (b.merlon) try { tris.push(...block([b.outer], x.cutMm, hi(b))); } catch (e) {} });
+    put(xs, tris, R[0]);
   });
   return out;
 }
@@ -777,9 +790,7 @@ function idsOf(b) {
   if (!g.ids) { if (g.main.wall) { const q = ATUtm.local(M.site).ll(...g.main.outer[0]); g.ids = [`wall${q.lat.toFixed(5)}_${q.lng.toFixed(5)}`]; } else g.ids = g.pieces.map(q => q.gid).filter(Boolean); }
   return g.ids;
 }
-const printed = b => PRINT.size > 0 && idsOf(b).some(id => PRINT.has(id)), printGroups = () => new Set(M.buildings.filter(printed).map(b => b.grp || b));
-// The castle walls the plates have to make room for.
-const wallsToPrint = p => (p.make === 'print' ? ['walls'] : p.make === 'mixed' && PRINT.size ? [...printGroups()].filter(g => g.main && g.main.wall).map(g => g.ids[0]) : []);
+const printed = b => PRINT.size > 0 && idsOf(b).some(id => PRINT.has(id));
 export function pickOutline() {
   disposeGroup(pickLayer);
   if (!M || !picking || !PRINT.size) return;

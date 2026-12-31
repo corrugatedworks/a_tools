@@ -442,6 +442,29 @@ function seatPlates({ plates, blocks, roads = [], gap, half, holes = false, area
   }
   out.front = front; return out;
 }
+// The pieces made on a 3D printer have a flat foot. Each stands on the highest plate that has board under all of it, so
+// one plate lower where a street is cut away under it (sink: one more, so that it stands in an opening on flat land too),
+// and the plates above that one are cut away under it, fit wider on every side, so it goes down into them. This comes
+// after the contours and the streets, which take no notice of these pieces. Strips of board narrower than gap beside such an opening go with it, and so do the crumbs it splits off,
+// but nothing under a building (stand: per plate its outlines) or under the plate above.
+//   board: the plates, prints: [regions], one list for each piece. Metres.
+//   → { board, seat: [plate of each piece] }
+function slotPlates({ board, prints, gap, fit = 0, stand = [], area = null, half, sink = false }) {
+  const r = gap / 2, h = Math.round(half * SC), S = area ? [toPath(area)] : rectP(-h, -h, h, h), size = p => Math.abs(areaP(p)), G = board.map(regPaths);
+  const P = prints.map(g => { const p = U(regPaths(g)), on = I(p, S), a = size(on); let k = board.length - 1; while (k > 0 && !(a > 0 && size(I(on, G[k])) > 0.99 * a)) k--; return { p: fit ? grow(p, fit) : p, on, k: sink && k > 0 ? k - 1 : k }; });
+  const out = board.slice(); let up = [];
+  for (let k = board.length - 1; k >= 0; k--) {
+    const cut = U(P.filter(q => q.k < k).flatMap(q => q.p)); let Y = regPaths(board[k]); const hit = cut.length ? I(cut, Y) : [];
+    if (hit.length) {
+      const hold = U([...up, ...D(U([...(stand[k] || []).map(q => toPath(orient(q, 1))), ...P.filter(q => q.k === k).flatMap(q => q.on)]), cut)]), near = grow(hit, gap * 1.5), was = clipOp('union', Y, [], { subjFill: 'nonzero' });
+      Y = D(Y, cut); Y = D(Y, D(I(D(Y, wide(Y, r)), near), hold));
+      const crumb = gap * gap * 5, held = g => size(I(regPaths([g]), hold)) > gap * gap * 0.002, before = g => was.some(w => areaP([toPath(w.outer)]) <= crumb && window.ATTerrain.inside(g.outer[0], w.outer));
+      out[k] = clipOp('union', Y, [], { subjFill: 'nonzero' }).filter(g => size(regPaths([g])) > crumb || held(g) || before(g));
+    }
+    up = regPaths(out[k]);
+  }
+  return { board: out, seat: P.map(q => q.k) };
+}
 // Douglas–Peucker for closed rings.
 function simplify(r, tol) {
   if (r.length < 8) return r;
@@ -459,9 +482,10 @@ function simplify(r, tol) {
 // T: { n, half, step, min, z }, the ground; base, stepM, nPl: the height of plate 0, the height of a plate, how many;
 // area: the outline of an area that is not the square; sea: 1 where the sea is, seaMode: 'off' ends the plates at the
 // shore, 'surface' gives the outline of the sea; fine: detail smaller than this is left out; gap: as in seatPlates;
-// beds, cuts: the lines of the streets drawn and of those cut; blocks, holes: as in seatPlates; hollow: { rim, ribs }.
+// beds, cuts: the lines of the streets drawn and of those cut; blocks, holes: as in seatPlates; hollow: { rim, ribs };
+// prints, fit, sink: as in slotPlates.
 // tell(share done).
-function plates({ T, base, stepM, nPl, half, area, sea, seaMode, fine, gap, beds, cuts, blocks, holes, hollow: hs }, tell = null) {
+function plates({ T, base, stepM, nPl, half, area, sea, seaMode, fine, gap, beds, cuts, blocks, holes, hollow: hs, prints = [], fit = 0, sink = false }, tell = null) {
   const at = window.ATTerrain.plateRegions, say = f => tell && tell(f), thin = rg => rg.map(g => ({ outer: simplify(g.outer, fine), holes: g.holes.map(h => simplify(h, fine)) }));
   const inArea = rg => (area ? intersect(rg, [{ outer: area, holes: [] }]) : rg), regions = [];
   for (let k = 0; k < nPl; k++) { regions.push(k === 0 ? [{ outer: area || [[-half, -half], [half, -half], [half, half], [-half, half]], holes: [] }] : inArea(thin(at(T, base + k * stepM)))); say(0.06 * (k + 1) / nPl); }
@@ -471,10 +495,15 @@ function plates({ T, base, stepM, nPl, half, area, sea, seaMode, fine, gap, beds
   let note = '', roads = [], cut = [];
   if (beds) try { roads = strips(beds); cut = strips(cuts); } catch (e) { console.warn(e); roads = []; cut = []; note = 'The streets could not be cut down a plate here, so they are scored.'; }
   const Z = seatPlates({ plates: regions, blocks, roads: cut, gap, half, holes, area, tell: f => say(0.06 + 0.9 * f) });
+  let printSeat = [];
+  if (prints.length) {
+    const stand = regions.map(() => []); blocks.forEach((b, i) => stand[Z.seat[i]].push(b.ring));
+    const s = slotPlates({ board: Z.board, prints, gap, fit, stand, area, half, sink }); Z.board = s.board; printSeat = s.seat;
+  }
   let final = Z.board;
   // Blocks in building openings stand on the plate below: keep it whole under them.
   if (hs) try { final = hollow(Z.board, hs.rim, Z.open.map(l => l.map(g => g.outer)), hs.ribs, gap); } catch (e) { console.warn(e); }
-  say(1); return { regions: final, stacked: Z.board, note, sea: water, roads, seat: Z.seat, open: Z.open, front: Z.front, scored: Z.scored.length };
+  say(1); return { regions: final, stacked: Z.board, note, sea: water, roads, seat: Z.seat, printSeat, open: Z.open, front: Z.front, scored: Z.scored.length };
 }
 // Is the ring nowhere as wide as gap? Its own cut lines then lie nearer than gap to each other, whatever is around it.
 const slim = (ring, gap) => !grow([toPath(orient(ring, 1))], -gap / 2).length;
@@ -827,5 +856,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { plates, simplify, strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, courtyards, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, beds, canWrite, NOTES_LAYER };
+window.ATLaser = { plates, simplify, strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slotPlates, slim, courtyards, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, beds, canWrite, NOTES_LAYER };
 })();
