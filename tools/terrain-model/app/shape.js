@@ -26,7 +26,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   const Tn = { ...T0, z: Float32Array.from(T0.z) };
   if (seaMask) for (let k = 0; k < Tn.z.length; k++) if (seaMask[k]) Tn.z[k] = 0;
   ATTerrain.stats(Tn);
-  // Sudden jumps eased for the model before it is shaped (pads, benches and beds stay crisp on it): the shore of a flat
+  // Sudden jumps eased for the model before it is shaped (pads and benches stay crisp on it): the shore of a flat
   // sea becomes a bank along the real coastline, and steps and teeth anywhere else join the ground around them. Smooth
   // slopes and the sea keep their heights; the analysis keeps the natural ground (Tn).
   const ease = easeGround(Tn, seaMask, lay.sea), T = ATTerrain.stats({ ...Tn, z: ease.z });
@@ -37,12 +37,14 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   // show them; on both shaped grids (T and Tx), after the easing, which would wear them down.
   const works = ATTerrain.earthworks(Tn, earth), flat = new Set(works.theatres); works.apply(T);
   if (works.scarps + works.ditches) shaped.push(`${works.scarps} banks and ${works.ditches} ditches`); if (flat.size) shaped.push(`${flat.size} antique theatre${flat.size > 1 ? 's' : ''}`);
-  const benchRoads = lay.roads.filter(r => r.car && !r.bridge && !r.tunnel && !r.area).map(r => ({ pts: r.pts, width: r.width })), beds = lay.waterways.filter(w => !w.tunnel);
+  const benchRoads = lay.roads.filter(r => r.car && !r.bridge && !r.tunnel && !r.area).map(r => ({ pts: r.pts, width: r.width }));
   if (set.bench && lay.roads.length) { ATTerrain.benches(T, benchRoads); shaped.push('road benches'); }
-  if (set.beds && lay.waterways.length) { ATTerrain.channels(T, beds); shaped.push('stream beds'); }
   // The sea stays at sea level: a bench along a shore road or a pad under a harbour building must not lift a sea node
   // (it left humps up to 1.8 m in the flat sea at Sinop, 134 nodes of 15 000).
-  const flatSea = (G = T) => { if (!seaMask) return; for (let k = 0; k < G.z.length; k++) if (seaMask[k]) G.z[k] = Tn.z[k]; ATTerrain.stats(G); };
+  // So do the mapped rivers and lakes at the level of their water, as the measured ground is rough there (waterLevels).
+  const deep = riverDepths(T, lay, seaMask), lakes = lay.water.filter(w => w.kind !== 'moat'), still = lakes.length ? maskOf(T, lakes).map((v, k) => (v && !(seaMask && seaMask[k]) && !(deep && deep[k]) ? 1 : 0)) : null;
+  const level = still || deep ? ATTerrain.waterLevels(Tn, still, deep && Uint8Array.from(deep, v => (v ? 1 : 0))) : null;
+  const flatSea = (G = T) => { if (!seaMask && !level) return; for (let k = 0; k < G.z.length; k++) { if (seaMask && seaMask[k]) G.z[k] = Tn.z[k]; else if (level && level[k] === level[k]) G.z[k] = level[k]; } ATTerrain.stats(G); };
   flatSea();
   // Ruins that are only a line on the ground: judged on the measured ground, before the pads flatten it.
   let traces = [];
@@ -60,6 +62,11 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   const wholly = m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) && wholeIn(m.outer);
   const formed = bs => { const r = ATForms.apply(bs, { sites: (earth.sites || []).filter(s => s.castle).map(s => s.outer), roofs: set.roofs, hips: ATForms.pitched(o.lat, o.lng), may: wholly }), st = stageSolids(works.stages, bs, gAt).filter(wholly); forms = { ...r.n, stage: st.length, roofs: !!set.roofs }; return r.list.concat(st); };
   const gAt = (x, y) => ATTerrain.at(T, x, y);
+  // The model has two grounds: T with the surface of the water and Bed.T with the ground under it, and the page shows one or the
+  // other (water.js). They differ only in the water, never under a building, so that nothing else moves. The depth of a
+  // river is a usual one for its kind (ATLand.WATERWAY), as no source has it; lakes stay flat in both.
+  const ways = lay.waterways.filter(w => !w.tunnel), under = bs => maskOf(T, bs, bs.map(b => ({ pts: [...b.outer, b.outer[0]], width: 2 * T.step })));
+  const bedOf = (G, keep) => ATTerrain.riverBed(G, ways, deep, seaMask ? keep.map((v, k) => v || seaMask[k]) : keep);
   // An aqueduct or an old viaduct that the map draws as a building stands on arches and is no block, and gets no level ground;
   // nor is there a block where a road or a railway runs over a bridge.
   const SX = ATStructures, bands = [], overs = [...lay.roads.filter(r => r.car), ...lay.rails].filter(r => r.bridge && !r.tunnel);
@@ -70,18 +77,20 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   lay.ruins = traces.flatMap(t => [t.outer, ...t.holes].map(r => ({ pts: [...r, r[0]], name: t.name })));
   let lod2 = null;
   if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cutPolys(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
+  // The arches of an aqueduct go down to the bed of the river they cross.
+  const under0 = arcadesHere(bands, lay) && (ways.length || deep) ? bedOf(T, under(buildings)) : T, bAt = (x, y) => ATTerrain.at(under0, x, y);
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
   // overlaps another or a mapped building. A piece with a shape of its own that crosses the edge becomes a plain one there.
   const trim = bs => cut(bs.filter(b => !b.cable || wholly(b)).map(b => (b.lod2 && !wholly(b) ? { ...b, lod2: null } : b)));
   // (The levels of an aqueduct are rows of arches and say nothing about its height.) What stands at its ends stops it.
   const tiers = b => b.known && !parseFloat(b.tags.height), stop = bands.map(b => b.outer).concat((lay.arcades || []).map(a => a.ring)), free = p => !buildings.some(b => Math.abs(b.outer[0][0] - p[0]) < 200 && Math.abs(b.outer[0][1] - p[1]) < 200 && ATFabric.inside(p, b.outer)) && !stop.some(r => ATFabric.inside(p, r)) && !lay.roads.some(r => !r.tunnel && !r.bridge && r.car && r.pts.some(q => Math.abs(q[0] - p[0]) < 300 && Math.abs(q[1] - p[1]) < 300) && SX.onLine(p, r.pts).d < r.width / 2 + 1);
-  const arcades = want.b ? bands.flatMap(b => SX.arcade(b.outer, b.tags, gAt, { free, h: tiers(b) ? null : b.z1 - b.zm, known: b.known && !tiers(b), est: b.est === 'wikidata' ? 'wikidata' : null, name: b.landmark || b.tags.name || '' }) || []).concat((lay.arcades || []).flatMap(a => SX.arcade(a.ring, a.tags, gAt, { free, h: parseFloat(a.tags.height) || null, known: true }) || [])) : [];
+  const arcades = want.b ? bands.flatMap(b => SX.arcade(b.outer, b.tags, bAt, { free, h: tiers(b) ? null : b.z1 - b.zm, known: b.known && !tiers(b), est: b.est === 'wikidata' ? 'wikidata' : null, name: b.landmark || b.tags.name || '' }) || []).concat((lay.arcades || []).flatMap(a => SX.arcade(a.ring, a.tags, bAt, { free, h: parseFloat(a.tags.height) || null, known: true }) || [])) : [];
   if (want.b) { SX.towers([], buildings, gAt); SX.canopies(buildings); }
   const ports = want.b ? SX.gates(lay.gates || [], buildings, lay.walls || [], lay.roads, gAt) : [];
   const walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, [...buildings, ...arcades, ...ports])) : [];
   // What Wikidata knows of a bridge that the map names an item for: that it is an old one of stone, and how many arches it has.
   const known = new Map((WD || []).filter(w => w.arches).map(w => [w.id, w])); if (known.size) [...lay.roads, ...lay.rails, ...(lay.spans || [])].forEach(r => { const w = r.bridge && known.get(r.wd); if (w) { r.arches = true; if (w.spans) r.spans = w.spans; } });
-  const under = arcades.map(b => b.outer), edge = CUT || [[-half, -half], [half, -half], [half, half], [-half, half]], decks = SX.bridges([...lay.roads, ...(lay.spans || [])], lay.rails, gAt, { supports: lay.supports || [], covered: p => under.some(r => Math.abs(r[0][0] - p[0]) < 40 && Math.abs(r[0][1] - p[1]) < 40 && ATFabric.inside(p, r)), edge });
+  const below = arcades.map(b => b.outer), edge = CUT || [[-half, -half], [half, -half], [half, half], [-half, half]], decks = SX.bridges([...lay.roads, ...(lay.spans || [])], lay.rails, gAt, { supports: lay.supports || [], covered: p => below.some(r => Math.abs(r[0][0] - p[0]) < 40 && Math.abs(r[0][1] - p[1]) < 40 && ATFabric.inside(p, r)), edge });
   const works2 = want.b ? trim([...arcades, ...ports, ...SX.towers(lay.uprights || [], buildings, gAt), ...SX.dams(lay.dams || [], lay.water, gAt, T0.res)]) : [];
   // The walls inside old sites, on the part of them that is in the model.
   const inModel = pts => { const res = []; let run = []; ATTerrain.densify(pts, 2).forEach(p => { if (Math.abs(p[0]) < half - 0.5 && Math.abs(p[1]) < half - 0.5 && inCut(p[0], p[1])) run.push(p); else { if (run.length > 1) res.push(run); run = []; } }); if (run.length > 1) res.push(run); return res; };
@@ -89,21 +98,20 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   lay.siteWalls = sw.lines; lay.moreWalls = sw.more; lay.ruins.push(...sw.flat);
   // Minarets, bell towers and monuments (OpenStreetMap nodes) by rule, next to the mosque or church they belong to.
   const spires = want.b ? cut(ATLand.spireSolids({ spires: lay.spires || [], monuments: lay.monuments || [] }, buildings, WD, gAt)) : [];
+  const keep = under([...buildings, ...walls, ...works2.filter(b => b.work !== 'aqueduct'), ...sw.solids, ...spires]);
   buildings = buildings.concat(walls, works2, cut(sw.solids), spires, decks);
-  // Sea floor under the sea (the model ground only; the analysis keeps the sea at 0 m).
-  let seaDepth = 0;
-  if (BA && seaMask) { seaDepth = ATOpen.seaFloor(T, seaMask, BA); ATTerrain.stats(T); shaped.push(`sea floor to ${Math.round(seaDepth)} m`); }
   // Tx: the same shaping on the measured ground, for the drawings and GIS files (the analysis uses Tn).
   let Tx = T;
   if (ease.n) {
     Tx = ATTerrain.stats({ ...Tn, z: Float32Array.from(Tn.z) });
     works.apply(Tx);
     if (set.bench && lay.roads.length) ATTerrain.benches(Tx, benchRoads);
-    if (set.beds && lay.waterways.length) ATTerrain.channels(Tx, beds);
     flatSea(Tx);
     if (set.pads) { ATTerrain.pads(Tx, [...new Set(buildings.filter(b => !b.wall && !b.bridge).map(b => (b.form ? b.form.raw : b)))].map(b => ({ outer: b.outer, holes: b.holes })), Math.max(2, T.step * 1.5)); flatSea(Tx); }
-    if (BA && seaMask) { ATOpen.seaFloor(Tx, seaMask, BA); ATTerrain.stats(Tx); }
   }
+  const Bed = { keep, T: bedOf(T, keep) }; Bed.Tx = Tx === T ? Bed.T : bedOf(Tx, keep); Bed.rivers = Bed.T.wet.includes(1);
+  const floor = BA && seaMask ? layFloor(Bed, seaMask, BA) : null;
+  if (Bed.rivers) shaped.push('river beds'); if (floor) shaped.push(`sea floor to ${Math.round(floor.depth)} m`);
   const landmarks = landmarkList(buildings);
   // How much of the built-up land has an outline (nothing to say without the satellite data or without buildings asked for).
   let outlineCover = null;
@@ -116,7 +124,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   const A = ATTerrain.analyse(Tn, { water: waterMask, sea: seaMask, open: openWater });
   const inside = nodes(T.n, half);
   if (inside) {   // a drawn area: the figures and the lines of the area, from an analysis of the whole square around it
-    [Tn, T, Tx].forEach(G => lowHigh(G, half)); A.streams = A.streams.flatMap(s => cutLine(s.pts).filter(q => q.length > 1).map(q => ({ ...s, pts: q })));
+    [...new Set([Tn, T, Tx, Bed.T, Bed.Tx])].forEach(G => lowHigh(G, half)); A.streams = A.streams.flatMap(s => cutLine(s.pts).filter(q => q.length > 1).map(q => ({ ...s, pts: q })));
     const n = new Map(); for (let k = 0; k < inside.length; k++) if (inside[k]) n.set(A.basin[k], (n.get(A.basin[k]) || 0) + 1); A.basins = A.basins.filter(b => n.get(b.id)).map(b => ({ ...b, area: n.get(b.id) * T.step ** 2 }));
   }
   const rep = ATTerrain.report(Tn, A, inside);
@@ -144,8 +152,26 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
     if (lc) { lc.count = lc.count.map(() => 0); for (let q = 0; q < mask.length; q++) if (mask[q]) lc.count[lc.cls[q]]++; lc.total = many(0, mask); }
   }
   const groups = groupBuildings(buildings);   // the pieces of one building as one object, from here on
-  return { T, Tx, Tn, seaMask, eased: ease.n, works: { scarps: works.scarps, ditches: works.ditches, theatres: works.theatres.length, faced }, A, rep, lay, buildings, groups, trees, forms, cover: { size: cover.size, half: cover.half, cls: cover.cls }, outlineCover, lc, landmarks, chmNote, lod2, roofN,
-    bathy: BA && seaMask && seaDepth < 0 ? { src: BA.src, credit: BA.credit, depth: seaDepth } : null, places, osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, mapped: !!j };
+  return { T, Tx, Tn, bed: Bed, floor, seaMask, eased: ease.n, works: { scarps: works.scarps, ditches: works.ditches, theatres: works.theatres.length, faced }, A, rep, lay, buildings, groups, trees, forms, cover: { size: cover.size, half: cover.half, cls: cover.cls }, outlineCover, lc, landmarks, chmNote, lod2, roofN,
+    places, osmTime: j && j.osm3s ? j.osm3s.timestamp_osm_base : '', from: j ? j.from : {}, mapped: !!j };
+}
+
+const arcadesHere = (bands, lay) => bands.length + (lay.arcades || []).length > 0;
+// The sea floor laid into the ground under the water (bed: { T, Tx, keep }); BA: the answer of ATOpen.bathymetry. Under a
+// building in the sea (keep) the ground stays, as the foot it stands on. Also used by the page, when the floor is asked for
+// after the model is built.
+export function layFloor(bed, sea, BA) {
+  let depth = 0; [...new Set([bed.T, bed.Tx])].forEach(G => { const was = Float32Array.from(G.z); depth = ATOpen.seaFloor(G, sea, BA); for (let k = 0; k < was.length; k++) if (sea[k]) { if (bed.keep[k]) G.z[k] = was[k]; else G.wet[k] = 1; } ATTerrain.stats(G); });
+  return depth < 0 ? { src: BA.src, credit: BA.credit, depth } : null;
+}
+// How deep the bed of the mapped rivers and canals lies at each node (metres, 0 outside them), or null when there are none. An
+// area that the map calls only water is a river when the line of one runs through it. Lakes, ponds and docks have none.
+function riverDepths(T, lay, sea) {
+  const W = ATLand.WATERWAY, n = T.n, out = new Float32Array(n * n), lines = lay.waterways.filter(w => !w.tunnel); let any = false;
+  const through = pg => lines.filter(w => ATTerrain.densify(w.pts, 20).some(p => Math.abs(p[0]) <= T.half && Math.abs(p[1]) <= T.half && ATTerrain.inside(p, pg.outer) && !(pg.holes || []).some(h => ATTerrain.inside(p, h)))).map(w => w.depth);
+  const by = new Map(); lay.water.forEach(pg => { const d = W[pg.kind] ? W[pg.kind][1] : pg.kind === 'water' ? Math.max(0, ...through(pg)) : 0; if (d) (by.get(d) || by.set(d, []).get(d)).push(pg); });
+  by.forEach((pgs, d) => { const m = maskOf(T, pgs); for (let k = 0; k < m.length; k++) if (m[k] && !(sea && sea[k])) { out[k] = Math.max(out[k], d); any = true; } });
+  return any ? out : null;
 }
 
 // The stage buildings of the antique theatres that are shaped into the ground, where the map says that the theatre is a

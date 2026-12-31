@@ -101,14 +101,9 @@ export function buildScene() {
   // Frame with distance and height ticks.
   parts.frame = frame(); parts.frame.visible = gridSeen(); world.add(parts.frame);
   parts.cut = new THREE.Group(); world.add(parts.cut);
-  // Place names, and a pale sea surface over the sea floor.
+  // Place names. No surface is drawn over the bed of the water, which would hide it.
   parts.labels = placeLabels(); parts.labels.visible = $('sLabels').checked; world.add(parts.labels);
   parts.lines = new THREE.Group(); world.add(parts.lines); dress(); nameHouses();
-  if (M.bathy) {
-    const sg = CUT ? new THREE.ShapeGeometry(new THREE.Shape(CUT.map(p => new THREE.Vector2(p[0], p[1])))) : new THREE.PlaneGeometry(2 * half, 2 * half); sg.translate(0, 0, (0 - M.zRef) * vx);
-    parts.sea = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: st.water, transparent: true, opacity: 0.45, roughness: 0.3, depthWrite: false, clippingPlanes: [clip] }));
-    parts.sea.renderOrder = 2; world.add(parts.sea);
-  }
   // Sun paths; light and shadow camera cover the site, the sun stands where it is on the chosen day and time.
   parts.paths = sunPaths(); world.add(parts.paths);
   sun.target.position.set(0, 0, 0);

@@ -231,7 +231,9 @@ function workOf(el, t, P, near, out) {
 // Overpass JSON → layers. half: half-size of the square (to keep only what touches it).
 function parse(j, o, half) {
   const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], siteWalls: [], towers: [], spans: [], supports: [], arcades: [], gates: [], dams: [], uprights: [], spires: [], monuments: [], metro: [], earth: { scarps: [], ditches: [], sites: [], theatres: [], edges: [] } };
-  const near = pts => pts.some(([x, y]) => Math.abs(x) <= half + 50 && Math.abs(y) <= half + 50);
+  // On the square with 50 m around it: a point of the line lies there, or the line runs through between two points far apart.
+  const R = half + 50, through = (a, b) => { let t0 = 0, t1 = 1; for (const k of [0, 1]) { const d = b[k] - a[k]; if (!d) { if (Math.abs(a[k]) > R) return false; continue; } const u = (-R - a[k]) / d, v = (R - a[k]) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); } return t0 <= t1; };
+  const near = pts => pts.some(([x, y]) => Math.abs(x) <= R && Math.abs(y) <= R) || pts.some((p, i) => i > 0 && through(pts[i - 1], p));
   j.elements.forEach(el => {
     const t = el.tags || {};
     if (el.type !== 'node') earthOf(el, t, P, near, out.earth);
@@ -271,7 +273,7 @@ function parse(j, o, half) {
     // A running track drawn as an open line is not an area.
     if (cls === 'sport' && el.type === 'way' && el.geometry && (el.geometry.length < 4 || Math.hypot(el.geometry[0].lat - el.geometry[el.geometry.length - 1].lat, el.geometry[0].lon - el.geometry[el.geometry.length - 1].lon) > 1e-7)) return;
     polygons(el, P).forEach(pg => {
-      if (!near(pg.outer)) return;
+      if (!near([...pg.outer, pg.outer[0]]) && !inside([0, 0], pg.outer)) return;   // or the whole square lies in it, as in a wide river
       if (cls === 'water') out.water.push({ ...pg, name: t.name || '', kind: t.water || (t.waterway === 'riverbank' ? 'river' : t.waterway) || t.landuse || 'water' });
       else out.cover.push({ ...pg, cls, leaf: t.leaf_type });
     });
@@ -582,5 +584,5 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
   return out;
 }
 
-window.ATLand = { revetted, coverOf, wallSolids, spireSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { revetted, coverOf, wallSolids, spireSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, WATERWAY, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

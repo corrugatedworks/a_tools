@@ -34,7 +34,7 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   const T = M.T, n = T.n, half = M.half, flat = $('xVec').value === 'flat', Lc = ATUtm.local(M.site), zone = ATUtm.zoneOf(M.site.lat, M.site.lng), south = M.site.lat < 0;
   const utm = $('xCrs').value === 'utm';
   const place = utm ? { lat: M.site.lat, lng: M.site.lng, zone, south } : null, P = placer(place);
-  const ground = (x, y) => ATTerrain.at(T, x, y);
+  const ground = (x, y) => ATTerrain.at(T, x, y), surface = (x, y) => ATTerrain.at(M.ground.surface.T, x, y);   // surface: that of the water, also over its bed
   const drape = (pts, lift = 0.15) => flat ? pts.map(p => [p[0], p[1], 0]) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], ground(p[0], p[1]) + lift]);
   const X = { note: `a_tools Site Model, ${M.site.name || ''} ${M.site.lat.toFixed(6)}, ${M.site.lng.toFixed(6)}, ${modelText()}, metres, ${utm ? `UTM zone ${zone}${south ? 'S' : 'N'} (EPSG:${ATUtm.epsg({ zone, south })})` : 'local: site at 0,0, north +Y'}, heights above sea level${M.eased ? ', sudden jumps in the ground eased as in the model' : ''}${M.works && M.works.scarps + M.works.ditches + M.works.theatres ? ', the ground of old sites shaped from the map (estimated)' : ''}. Elevation ${T.src}; (c) OpenStreetMap contributors; ${ATGhsl.names(M.ghsl) || 'GHS-BUILT-H'} (EC JRC).${ownCredit() ? ' ' + ownCredit() + '.' : ''}${coverClause() ? ' ' + coverClause() + '.' : ''}`,
     P, place, layers: [], meshes: [], lines: [], points: [], blocks: {}, inserts: [], surfaces: [], extrusions: [] };
@@ -56,9 +56,10 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   cl.forEach(l => { const ix = Math.abs(l.z / (ci * 5) - Math.round(l.z / (ci * 5))) < 1e-6; X.lines.push({ layer: layer(ix ? 'Terrain::Contours index' : 'Terrain::Contours', ix ? [90, 84, 74] : [150, 144, 132]), pts: l.pts.map(p => [p[0], p[1], flat ? 0 : l.z]), closed: l.closed, name: Math.round(l.z * 100) / 100 + ' m' }); });
   // Square outline at the lowest ground.
   X.lines.push({ layer: layer('Site', [200, 85, 61]), pts: (CUT || [[-half, -half], [half, -half], [half, half], [-half, half]]).map(p => [p[0], p[1], flat ? 0 : T.min]), closed: true, name: CUT ? 'site area' : 'site square' });
-  // Water.
+  // Water: its outlines and its surface. Where the bed is chosen the ground lies under them.
+  const onWater = pts => (flat ? drape(pts) : ATTerrain.densify(pts, T.step).map(p => [p[0], p[1], surface(p[0], p[1]) + 0.05]));
   const clipR = r => r.map(p => [Math.max(-half, Math.min(half, p[0])), Math.max(-half, Math.min(half, p[1]))]);
-  [...M.lay.sea, ...M.lay.water].forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Water', [86, 132, 170]), pts: drape(clipR(r), 0.05), closed: true, name: pg.name || 'water' })));
+  [...M.lay.sea, ...M.lay.water].forEach(pg => [pg.outer, ...pg.holes].forEach(r => X.lines.push({ layer: layer('Water', [86, 132, 170]), pts: onWater(clipR(r)), closed: true, name: pg.name || 'water' })));
   // Water bodies as surfaces: each sea area, lake and river area one named flat mesh on the Water layer, cut to the
   // square: the sea at sea level, other water level at the height three quarters of the ground inside it stay under (so
   // it shows over a bumpy surface model; a long river that falls across a large square lies at that height too).
@@ -66,8 +67,8 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
     const rings = [pc.outer, ...pc.holes]; let tris; try { tris = ATModel.cap(rings, 0, true); } catch (e) { return; } if (!tris.length) return;
     let level = 0;
     if (!sea) { const xs = pc.outer.map(p => p[0]), ys = pc.outer.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), st = Math.max(T.step, Math.sqrt((x1 - x0) * (y1 - y0) / 4000)), hs = [];
-      for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) if (ATTerrain.inside([x, y], pc.outer) && !pc.holes.some(h => ATTerrain.inside([x, y], h))) hs.push(ground(x, y));
-      if (!hs.length) pc.outer.forEach(p => hs.push(ground(p[0], p[1])));
+      for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) if (ATTerrain.inside([x, y], pc.outer) && !pc.holes.some(h => ATTerrain.inside([x, y], h))) hs.push(surface(x, y));
+      if (!hs.length) pc.outer.forEach(p => hs.push(surface(p[0], p[1])));
       hs.sort((a, b) => a - b); level = hs[Math.floor(hs.length * 0.75)]; }
     const z = flat ? 0 : level + 0.05, pos = new Float64Array(tris.length * 9), idx = new Uint32Array(tris.length * 3);
     tris.forEach((t, m) => t.forEach((v, c) => { pos.set([v[0], v[1], z], m * 9 + c * 3); idx[m * 3 + c] = m * 3 + c; }));
