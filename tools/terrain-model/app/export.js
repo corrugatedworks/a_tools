@@ -7,7 +7,7 @@ import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
 import { placer } from './outlines.js';
 import { $, M, modelText, MS, segVal } from './site.js';
-import { contours, CUT, cutMesh, many, nodes } from './area.js';
+import { contours, CUT, cutLine, cutMesh, many, nodes } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
 import { gridMap, isDark, lcRamp, lodTris, MAPS, pictureReady } from './paint.js';
 import { camera, domeAt, footOf, parts, renderer, requestRender, scene, stage, sunAt, sunDate, widen } from './view.js';
@@ -107,7 +107,7 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   M.lay.roads.filter(r => !r.tunnel).forEach(r => clipLine(r.pts, half).forEach(pts => {
     const L = r.car ? layer('Roads', [120, 120, 120]) : layer('Roads::Paths', [160, 160, 160]);
     X.lines.push({ layer: L, pts: drape(pts, 0.2), name: [r.kind, r.name].filter(Boolean).join(' ') });
-    if (r.car && r.width >= 4) [-1, 1].forEach(sgn => { const e = offsetLine(pts, sgn * r.width / 2); if (e.length > 1) X.lines.push({ layer: layer('Roads::Edges', [170, 170, 170]), pts: drape(e, 0.2) }); });
+    if (r.car && r.width >= 4) [-1, 1].forEach(sgn => { clipLine(offsetLine(pts, sgn * r.width / 2), half).flatMap(e => cutLine(e)).forEach(e => { if (e.length > 1) X.lines.push({ layer: layer('Roads::Edges', [170, 170, 170]), pts: drape(e, 0.2) }); }); });
   }));
   M.lay.rails.filter(r => !r.tunnel).forEach(r => clipLine(r.pts, half).forEach(pts => X.lines.push({ layer: layer('Rail', [90, 90, 90]), pts: drape(pts, 0.3), name: r.kind })));
   // Buildings: one mesh each (merged when there are very many). The pieces of one building are one mesh: its parts

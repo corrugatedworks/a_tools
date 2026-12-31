@@ -3,7 +3,7 @@
 import './viewdraw.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, M, picking, PRINT, setPicking, MS } from './site.js';
-import { CUT, extents, spans } from './area.js';
+import { CUT, extents, inCut, spans } from './area.js';
 import { buildingTris, disposeGroup, parts, requestRender, VX, world } from './view.js';
 import { ABOUT, clearMsg, dlg, msg, phone, put, result, say, step, syncSoon } from './frame.js';
 import { pickLayer, select } from './inspect.js';
@@ -344,7 +344,7 @@ function* laserSteps() {
       let run = [], k0 = -1;
       const flush = () => { if (run.length > 1) { const pc = pieceAt(k0, run[run.length >> 1]); if (pc) pc.lines.push(run); } run = []; };
       ATTerrain.densify(l, Math.max(M.T.step, 2)).forEach(q => {
-        if (Math.abs(q[0]) > half || Math.abs(q[1]) > half) { flush(); return; }
+        if (Math.abs(q[0]) > half || Math.abs(q[1]) > half || !inCut(q[0], q[1])) { flush(); return; }
         const k = plateAt(ATTerrain.at(LT, q[0], q[1])), m = mmPt(q);
         if (k !== k0) { if (run.length) run.push(m); flush(); k0 = k; }
         run.push(m);
@@ -356,7 +356,7 @@ function* laserSteps() {
   [...(M.parcel ? M.parcel.rings.map(r => [...r, r[0]]) : []), ...(p.make === 'print' ? [] : siteLines(p))].forEach(r => {
     let run = [], k0 = -1;
     const flush = () => { if (run.length > 1) { const pc = pieceAt(k0, run[run.length >> 1]); if (pc) pc.lines.push(run); } run = []; };
-    ATTerrain.densify(r, Math.max(M.T.step, 2)).forEach(q => { if (Math.abs(q[0]) > half || Math.abs(q[1]) > half) { flush(); return; } const k = plateAt(ATTerrain.at(LT, q[0], q[1])), m = mmPt(q); if (k !== k0) { if (run.length) run.push(m); flush(); k0 = k; } run.push(m); });
+    ATTerrain.densify(r, Math.max(M.T.step, 2)).forEach(q => { if (Math.abs(q[0]) > half || Math.abs(q[1]) > half || !inCut(q[0], q[1])) { flush(); return; } const k = plateAt(ATTerrain.at(LT, q[0], q[1])), m = mmPt(q); if (k !== k0) { if (run.length) run.push(m); flush(); k0 = k; } run.push(m); });
     flush();
   });
   // The water: a hatch of straight lines parallel to the frame, scored on the plates whose tops are the sea, a lake or a

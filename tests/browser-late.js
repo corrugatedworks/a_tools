@@ -1,6 +1,6 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: OpenStreetMap busy; Precedents. The list of parts is in browser.js.
-const { F, json, lat0, LEAF, lng0, ok, page, ROOT, runBtn } = require('./browser-shared.js');
+const { F, json, lat0, LEAF, lng0, ok, own, page, ROOT, runBtn } = require('./browser-shared.js');
 
 module.exports = async browser => {
   // 8. OpenStreetMap busy (last: it calls the fixture again, which moves the shared random seed) for a moment: the tool waits and tries again instead of falling back; busy for longer:
@@ -14,7 +14,7 @@ module.exports = async browser => {
     await p.route('**/*', r => { const u = r.request().url();
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
       if (/overpass|interpreter/.test(u)) return ++calls <= failN ? r.fulfill({ status: 504, body: '' }) : json(r, full);
-      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+      if (u.startsWith(ROOT)) return own(r); return r.abort(); });
     await p.goto(ROOT + 'tools/urban-map/index.html'); await p.waitForTimeout(400);
     await runBtn(p).catch(e => p.errs.push(e.message));
     const first = await p.evaluate(() => ({ fb: data && data.fallback || null, n: data && data.buildings.length, toast: (document.getElementById('atToast') || {}).textContent || '' }));
@@ -35,7 +35,7 @@ module.exports = async browser => {
     const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
     await p.route('**/*', r => { const u = r.request().url();
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
-      if (u.startsWith('file:')) return r.continue(); return answer(r, u); });
+      if (u.startsWith(ROOT)) return own(r); return answer(r, u); });
     await p.goto(ROOT + 'tools/precedents/index.html' + hash); await p.waitForTimeout(400); return p;
   };
   {

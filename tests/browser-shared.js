@@ -2,7 +2,13 @@
 // Browser checks: the mocked network, page() and runBtn(), ok() and the count of failures. The list of parts is in browser.js.
 // Needs Playwright with Chromium, plus leaflet and earcut from npm (see tests/package.json).
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
-const F = require('./fixtures/dense.js'), ROOT = 'file://' + path.join(__dirname, '..') + '/';
+const F = require('./fixtures/dense.js'), REPO = path.join(__dirname, '..');
+// The pages are opened at a web address, answered from disk, and never as file://. There Chromium can lose what a page writes
+// to localStorage (about 1 in 20 times on a busy computer, and it does not come later), so that a check of something kept
+// over a reload fails by chance. At a web address, where the site lives, none was lost.
+const ROOT = 'https://atools.test/', TYPES = { '.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wasm': 'application/wasm', '.png': 'image/png' };
+const sent = (r, f) => fs.existsSync(f) && fs.statSync(f).isFile() ? r.fulfill({ path: f, contentType: TYPES[path.extname(f)] || 'application/octet-stream' }) : r.fulfill({ status: 404, body: '' });
+const own = r => sent(r, path.join(REPO, decodeURIComponent(new URL(r.request().url()).pathname)));   // a file of the site
 const LEAF = path.dirname(require.resolve('leaflet/dist/leaflet.js')), EARCUT = require.resolve('earcut/dist/earcut.min.js');
 const { lat0, lng0 } = F, [kx0, ky0] = require('./fixtures/utm.js').mpd(lat0), mLat = 1 / ky0, mLng = 1 / kx0;
 const LL = ([x, y]) => ({ lat: lat0 + y * mLat, lon: lng0 + x * mLng });
@@ -50,7 +56,7 @@ async function page(browser, file, { osm = F.osm(), elev = F.elevation, site = {
     if (u.includes('air-quality-api.open-meteo')) return json(r, AIR);
     if (u.includes('earthquake.usgs.gov')) return json(r, { type: 'FeatureCollection', features: [[7.4, 1999, 0.6, 0.4], [6.1, 1963, 0.3, -0.2], [4.8, 2019, -0.1, 0.1]].map(([mag, y, dlng, dlat]) => ({ type: 'Feature', properties: { mag, time: Date.UTC(y, 7, 17), place: 'test' }, geometry: { type: 'Point', coordinates: [lng0 + dlng, lat0 + dlat, 10] } })) });
     if (u.includes('gem-global-active-faults')) return json(r, { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'Test Fault', slip_type: 'Dextral', net_slip_rate: '(20,,)' }, geometry: { type: 'LineString', coordinates: [[lng0 - 1, lat0 - 0.15], [lng0 + 1, lat0 - 0.15]] } }] });
-    if (u.startsWith('file:')) return r.continue();
+    if (u.startsWith(ROOT)) return own(r);
     return r.abort();   // tiles, GHSL, Wikidata, fonts: offline
   });
   await p.goto(ROOT + file); await p.waitForTimeout(300);
@@ -60,19 +66,17 @@ const runBtn = async (p, id = 'run') => { await p.click('#' + id); await p.waitF
 
 // Site Model on a test origin with the sources from disk (the ground, OpenStreetMap, a wind year); everything else is offline.
 async function place(browser, view = { width: 1366, height: 900 }) {
-  const NM = path.join(__dirname, 'node_modules'), REPO = path.join(__dirname, '..'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
-  const type = f => ({ '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.png': 'image/png' })[path.extname(f)] || 'application/octet-stream';
-  const file = (r, f) => fs.existsSync(f) ? r.fulfill({ path: f, contentType: type(f) }) : r.fulfill({ status: 404, body: '' });
+  const NM = path.join(__dirname, 'node_modules'), DEM = path.join(__dirname, 'fixtures', 'terrarium.png');
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
   await ctx.addInitScript(() => localStorage.removeItem('atools.area'));   // every page starts with the usual square
   await ctx.addInitScript(s => localStorage.setItem('atools.site', JSON.stringify(s)), { lat: lat0, lng: lng0, name: 'Kadıköy, İstanbul' });
   const osm = F.osm(), errs = [];
   await ctx.route('**/*', r => {
     const u = r.request().url(), q = u.split('?')[0]; let m;
-    if (q.startsWith('https://atools.test/')) return file(r, path.join(REPO, decodeURIComponent(q.slice(20))));
-    if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return file(r, path.join(NM, 'three', m[1]));
-    if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return file(r, path.join(NM, 'clipper-lib', m[1]));
-    if ((m = q.match(/npm\/manifold-3d@4\.0\.0\/(.*)$/))) return file(r, path.join(NM, 'manifold-3d', m[1]));
+    if (u.startsWith(ROOT)) return own(r);
+    if ((m = q.match(/npm\/three@0\.170\.0\/(.*)$/))) return sent(r, path.join(NM, 'three', m[1]));
+    if ((m = q.match(/npm\/clipper-lib@6\.4\.2\/(.*)$/))) return sent(r, path.join(NM, 'clipper-lib', m[1]));
+    if ((m = q.match(/npm\/manifold-3d@4\.0\.0\/(.*)$/))) return sent(r, path.join(NM, 'manifold-3d', m[1]));
     if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' });
     if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
     if (u.includes('earcut')) return r.fulfill({ path: EARCUT, contentType: 'application/javascript' });
@@ -87,4 +91,4 @@ async function place(browser, view = { width: 1366, height: 900 }) {
   return { ctx, errs, open, built, DEM, osm };
 }
 module.exports = { place, chromium, box, EARCUT, F, fs, json, kx0, ky0, lat0, LEAF, LL, lng0, mLat, mLng, ok, page, path,
-  ROOT, runBtn, failed: () => fails };
+  own, ROOT, runBtn, failed: () => fails };
