@@ -655,6 +655,23 @@ function noteLines({ x, y, w, h, text }) {
   return [{ pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], closed: true }, ...strokeText(t, x + 1.5, y + h - s - 1.5, s, 'left').map(pts => ({ pts, closed: false }))];
 }
 
+// ---------- The bed of a 3D printer ----------
+// Pieces { outer, holes, ... } (mm, as they stand on the model) side by side on as few beds as they need: each is turned
+// onto its smallest rectangle, then fitted by its true shape, on the smallest of the sizes (squares, mm) that holds them
+// all, else on as many of the largest as it takes. A piece larger than that gets a bed of its own size.
+// → [{ W, H, over, items: [{ p, a, dx, dy }] }]: a point of the piece is turned by a about 0, 0 and then moved by dx, dy.
+const BEDS = [60, 80, 100, 120, 150, 180, 200, 220, 256], FINE = 2;   // FINE: the pieces are fitted at twice their size, so the raster of the fitting is 1 mm and not 2
+function beds(pieces, { sizes = BEDS, gap = 3 } = {}) {
+  const T = window.ATExport, box = r => r.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+  if (!pieces.length) return [];
+  // (nums: turnPiece adds up the turns there)
+  const up = r => r.map(([x, y]) => [x * FINE, y * FINE]), laid = pieces.map(p => T.turnPiece({ of: p, outer: up(p.outer), holes: (p.holes || []).map(up), nums: [{ at: [0, 0], a: 0 }] }, -rectAngle(p.outer)));
+  const area = laid.reduce((s, q) => s + Math.abs(ringArea(q.outer)) - q.holes.reduce((t, h) => t + Math.abs(ringArea(h)), 0), 0) / FINE / FINE, most = sizes[sizes.length - 1];
+  let S = most, l = null;
+  for (const s of sizes) { if (s < most && area > s * s) continue; S = s; l = T.pack(laid, s * FINE, s * FINE, gap * FINE, { mode: 'shape' }); if (l.length === 1 && !l[0].over) break; }
+  return l.map(s => { const b = s.over ? box(s.items[0].p.outer) : null, items = s.items.map(it => ({ p: it.p.of, a: it.p.nums[0].a, dx: it.dx / FINE, dy: it.dy / FINE })); return { W: b ? (b[2] - b[0]) / FINE + 2 * gap : S, H: b ? (b[3] - b[1]) / FINE + 2 * gap : S, over: !!s.over, items }; });
+}
+
 // ---------- Sheet layers ----------
 // → { cut: [{ pts, closed }], score: [...], num: [...], txt: [{ text, x, y, h, a }] } in sheet millimetres (y up).
 // text: the numbers and labels as real text (txt, centred on x, y, turned by a radians) instead of single-stroke lines.
@@ -691,7 +708,7 @@ function svg(sheets, W, H, title, { preview, text = false } = {}) {
   const d = l => 'M' + l.pts.map(([x, y]) => f(x) + ',' + f(H - y)).join('L') + (l.closed ? 'Z' : '');
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${tw}mm" height="${th}mm" viewBox="0 ${f(y0)} ${tw} ${f(th)}">\n<title>${esc(title)} · ${CREDIT}</title>\n`;
-  if (P) s += `<g id="preview" fill="none" stroke="#888888" stroke-width="0.2"><desc>All plates stacked: a preview, not for cutting.</desc>` + P.lines.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n';
+  if (P) s += `<g id="preview" fill="none" stroke="#888888" stroke-width="0.2"><desc>A preview, not for cutting.</desc>` + P.lines.map(l => `<path d="${d(l)}"/>`).join('') + '</g>\n';
   sheets.forEach((sh, k) => {
     const L = layers(sh, { text });
     s += `<g id="sheet-${k + 1}" transform="translate(${x0 + k * (W + gap)} 0)">\n<rect id="sheet-${k + 1}-frame" width="${W}" height="${H}" fill="none" stroke="#999999" stroke-width="0.1" stroke-dasharray="2 2"/>\n`;
@@ -810,5 +827,5 @@ async function pdf(sheets, W, H, { title = '', hairline = 0.001, preview, text =
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-window.ATLaser = { plates, simplify, strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, courtyards, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, canWrite, NOTES_LAYER };
+window.ATLaser = { plates, simplify, strokeText, fitH, roomPoint, clipLines, intersect, waterTops, seatPlates, slim, courtyards, without, outlines, asRegions, layers, svg, dxf, lbrn2, pdf, LAYERS, CREDIT, strips, lowerRoads, hollow, labelPoint, ringArea, guides, rectAngle, merge, cluster, ungroup, beds, canWrite, NOTES_LAYER };
 })();

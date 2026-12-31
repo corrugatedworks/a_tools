@@ -53,7 +53,7 @@ module.exports = async browser => {
     const pc = await pick([]); if (pc) { await p.mouse.click(pc.x, pc.y); await p.waitForTimeout(400); }
     const note = await p.evaluate(() => document.getElementById('msg').textContent);   // read at once: it goes by itself before the files are made
     const pk = await p.evaluate(async () => {
-      const B = TM.blockSheets(), stl = TM.blockStl(), F = await TM.laserFiles('svg');
+      const B = TM.blockSheets(), stl = TM.printBeds().files[0].data, F = await TM.laserFiles('svg');
       return { pr: TM.print.length, n: document.getElementById('lPickN').textContent, outline: TM.pickLayer.children.length, sel: !!TM.SEL, hint: null,
         pieces: B.sheets.reduce((a, s) => a + s.items.length, 0), want: B.blocks.filter(x => !x.print).reduce((a, x) => a + x.layers, 0), printed: new Set(B.blocks.filter(x => x.print).map(x => x.b.gid)).size,
         stl: stl.byteLength || stl.length, files: F.length, proj: (JSON.parse(TM.projectJson()).print || []).length, stlBtn: !document.querySelector('[data-x="bstl"]').hidden };
