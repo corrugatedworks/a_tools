@@ -1,6 +1,6 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Browser checks: every tool opens and runs, place search, hub, sheets, Zoning, shared layout, Climate. The list of parts is in browser.js.
-const { F, json, kx0, ky0, lat0, LEAF, lng0, ok, page, path, ROOT, runBtn } = require('./browser-shared.js');
+const { F, json, kx0, ky0, lat0, LEAF, lng0, ok, own, page, path, ROOT, runBtn } = require('./browser-shared.js');
 
 module.exports = async browser => {
   // 1. Every tool opens, runs its main action on the dense fixture and throws no errors.
@@ -18,7 +18,7 @@ module.exports = async browser => {
     const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
     await p.route('**/*', r => { const u = r.request().url();
       if (u.includes('leaflet.js')) return r.fulfill({ path: LEAF + '/leaflet.js' }); if (u.includes('leaflet.css')) return r.fulfill({ path: LEAF + '/leaflet.css' });
-      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+      if (u.startsWith(ROOT)) return own(r); return r.abort(); });
     await p.goto(ROOT + 'tools/figure-ground/index.html'); await p.waitForTimeout(600);
     await runBtn(p, 'run').catch(e => p.errs.push(e.message));
     const fg = await p.evaluate(() => ({ url: location.pathname.split('/').slice(-2).join('/') + location.hash, st: document.getElementById('status').textContent, toast: (document.getElementById('atToast') || {}).textContent || '', tab: document.querySelector('#tabs button.on').dataset.t }));
@@ -49,7 +49,7 @@ module.exports = async browser => {
       if (u.includes('photon.komoot.io')) { photon++; const F_ = (name, osm_value, x, y, more = {}) => ({ type: 'Feature', properties: { name, osm_value, ...more }, geometry: { type: 'Point', coordinates: [x, y] } });
         return json(r, { type: 'FeatureCollection', features: /Kad/.test(decodeURIComponent(u)) ? [F_('Kadıköy', 'village', 32.48, 39.47, { state: 'Ankara' }), F_('Kadıköy', 'town', 29.02, 40.99, { state: 'İstanbul' })]
           : [F_('Kars Kalesi', 'castle', 43.0899, 40.6134, { district: 'Kaleiçi', city: 'Kars' }), F_('Kars Kalesi', 'village', 43.5, 40.5)] }); }
-      if (u.startsWith('file:')) return r.continue(); return r.abort(); });
+      if (u.startsWith(ROOT)) return own(r); return r.abort(); });
     await p.goto(ROOT + 'index.html'); await p.waitForTimeout(300);
     const ask = async m => { mode = m; const res = await p.evaluate(async () => { const el = document.getElementById('atToast'); if (el) el.textContent = ''; const s = await ATools.geocode('Kars Kalesi'); return { s, toast: (document.getElementById('atToast') || {}).textContent || '' }; }); return res; };
     const A = await ask('ok'), nA = photon, B = await ask('down'), C = await ask('none'), D = await ask('slow');
@@ -212,19 +212,17 @@ module.exports = async browser => {
   {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
-    await p.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
+    await p.route('**/*', r => r.request().url().startsWith(ROOT) ? own(r) : r.abort());
     const bg = () => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await p.goto(ROOT + 'tests/fixtures/layout.html');
     const sys = await p.evaluate(() => ATools.theme()), sysBg = await bg();
     await p.click('.theme-btn');
     const picked = await p.evaluate(() => [ATools.theme(), localStorage.getItem('atools.theme')]), lightBg = await bg();
-    // A browser writes localStorage a moment after the page does, and a slow machine can load the page again before that: up to
-    // five loads, half a second apart. A choice that is not kept at all still fails.
-    let kept, loads = 0; do { if (loads) await p.waitForTimeout(500); await p.reload(); loads++; kept = await p.evaluate(() => ATools.theme()); } while (kept !== 'dark' && loads < 5);
+    await p.reload(); const kept = await p.evaluate(() => ATools.theme());
     await p.emulateMedia({ media: 'print' }); await p.evaluate(() => ATools.setTheme('dark'));
     const printBg = await bg(); await p.emulateMedia({ media: 'screen' }); await p.evaluate(() => ATools.setTheme('light'));
     ok(sys === 'light' && sysBg === 'rgb(246, 245, 241)' && picked[0] === 'dark' && picked[1] === 'dark' && lightBg === 'rgb(28, 27, 25)' && kept === 'dark' && printBg === 'rgb(255, 255, 255)',
-      `Theme: light even with a dark system setting (${sys}, ${sysBg}), the switch picks dark (${picked}, ${lightBg}) and keeps it (${kept}, load ${loads}); print stays white (${printBg})`);
+      `Theme: light even with a dark system setting (${sys}, ${sysBg}), the switch picks dark (${picked}, ${lightBg}) and keeps it (${kept}); print stays white (${printBg})`);
     const sw = await p.evaluate(() => { const i = document.getElementById('dTrees'); i.parentNode.click(); const s = getComputedStyle(i); return [i.checked, s.width, s.appearance]; });
     ok(sw[0] && sw[1] === '26px' && sw[2] === 'none', `Switches: a label click turns it on, drawn as a 26 px switch (${sw})`);
     const fixed = await p.evaluate(() => { const b = document.getElementById('build'), y = b.getBoundingClientRect().top, body = document.querySelector('.panel-body'); body.scrollTop = 600;
