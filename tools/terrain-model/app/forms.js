@@ -18,7 +18,7 @@ export function placeForms() {
     const pcs = g.flatMap(i => {
       const b = F.buildings[i], code = b.gid && !b.wall && !b.bridge ? FORM.of.get(b.gid) : null; if (!code) return [b];
       const at = b.gid + (b.form ? '' : i); if (seen.has(at)) return []; seen.add(at);   // the other pieces of a form
-      if (!b.form && !ATForms.offers(plain(b))) return [b];
+      if (!b.form && !ATForms.roomy(plain(b)) && !ATForms.offers(plain(b))) return [b];
       const raw = b.form ? b.form.raw : base(b), kind = b.form ? b.form.kind : null;
       let r = null; try { r = ATForms.build(raw, kind, code, { roads, roofs: !M.forms || M.forms.roofs !== false, hips: ATForms.pitched(M.site.lat, M.site.lng) }); } catch (e) { console.error(e); }
       return r || [{ ...raw, form: { kind, raw, code, h: raw.z1 - raw.zm, hips: true } }];
@@ -48,8 +48,9 @@ export const stageAt = (x, y) => (M && M.first ? M.first.buildings : []).find(b 
 const pick = (id, label, v, list) => `<div class="fld"><span>${label}</span><select id="${id}" class="sl" aria-label="${label}">${list.map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
 const SHAPE = { church: ['Nave, estimated', 'Plain block'], hall: ['Hipped roof, estimated', 'Flat roof'], yard: ['Courtyard, estimated', 'No courtyard'], stage: ['Stage, estimated', 'No stage'] };
 const domeOf = b => { const d = (b.grp ? b.grp.pieces : [b]).find(p => p.role === 'dome'); if (!d) return 0; const x = d.outer.map(p => p[0]); return Math.round(Math.max(...x) - Math.min(...x)); };
+const aboutOf = b => { const id = (b.tags || {}).wikidata; return (id && (M.heritage || []).find(h => h.id === id)) || null; };   // what Wikidata says of the item that the map names
 export function formFields(b) {
-  const o = !b.mine && ATForms.offers(plain(b)); if (!o) return ''; const c = ATForms.choice(o.code), tower = o.tower && !c.plain && (b.grp ? b.grp.pieces : [b]).some(p => p.role === 'nave');
+  const o = !b.mine && ATForms.offers(plain(b), aboutOf(b)); if (!o) return ''; const c = ATForms.choice(o.code), tower = o.tower && !c.plain && (b.grp ? b.grp.pieces : [b]).some(p => p.role === 'nave');
   const by = o.kind === 'hall' && !b.form.hips ? ['h', ''] : ['', 'x'], on = o.kind && ATForms.drawn(b.form);   // what turns the shape on and off
   if (o.ring) return pick('bfShape', 'Roof', c.ring ? 'r' : '', [['', 'No roof'], ['r', 'Over the stands']]);
   return (o.kind ? pick('bfShape', 'Shape', by[on ? 0 : 1], [[by[0], SHAPE[o.kind][0]], [by[1], SHAPE[o.kind][1]]]) : '') +
