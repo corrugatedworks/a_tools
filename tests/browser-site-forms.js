@@ -9,12 +9,19 @@ module.exports = async browser => {
   const C = LL([0, 0]); osm.elements = osm.elements.filter(e => !(e.tags && e.tags.building) || [e, ...(e.members || [])].every(m => (m.geometry || []).every(g => Math.hypot((g.lat - C.lat) * 111000, (g.lon - C.lon) * 84000) > 150)));   // the blocks with a courtyard too: a monument inside a house is left out
   way(870001, { building: 'church', name: 'Saint George' }, box(-70, -9, -30, 9)); way(870002, { building: 'caravanserai', name: 'Test Han' }, box(10, -20, 60, 20)); way(870003, { building: 'palace', name: 'Test Palace' }, box(-60, 40, -10, 75));
   osm.elements.push({ type: 'node', id: 870004, lat: LL([0, -60]).lat, lon: LL([0, -60]).lon, tags: { historic: 'monument', name: 'Test Rider', artwork_type: 'statue', statue: 'equestrian' } });
+  // A slender tower drawn by its parts, with no name of its own, wall to wall with a larger building that has one (New York).
+  way(870010, { building: 'yes', name: 'Test Hall', height: '67' }, box(70, 40, 110, 80)); way(870011, { building: 'apartments', height: '300', 'building:levels': '84', alt_name: 'Test Tower', wikidata: 'Q99999998' }, box(110, 50, 130, 70));
+  way(870012, { 'building:part': 'yes', height: '30', 'building:levels': '1' }, box(110, 50, 130, 63)); way(870013, { 'building:part': 'yes', height: '300' }, box(110, 63, 130, 70));
   const p = await open(), wait = ms => p.waitForTimeout(ms); await p.evaluate(() => { document.querySelector('#size [data-v="500"]').click(); document.querySelector('#detail [data-v="201"]').click(); TM.build(); }); await wait(200); await built(p);
   const see = (q = p) => q.evaluate(() => {
     const of = n => TM.M.buildings.filter(b => (b.tags || {}).name === n), one = l => ({ gid: l[0] && l[0].gid, roles: l.map(b => b.role || '').sort().join(), top: l.length ? +Math.max(...l.map(b => b.z1 - b.zm)).toFixed(1) : 0, closed: l.every(b => !b.lod2 || ATFabric.closedSolid(b.lod2.tris)), holes: l.reduce((a, b) => a + b.holes.length, 0), grp: new Set(l.map(b => b.grp)).size });
     return { church: one(of('Saint George')), han: one(of('Test Han')), palace: one(of('Test Palace')), rider: TM.M.buildings.filter(b => b.figure === 'rider').length, n: TM.M.buildings.length, groups: TM.M.groups.every(g => g.every(k => TM.M.buildings[k])) && TM.M.groups.flat().length === TM.M.buildings.length, card: document.getElementById('vInfo').hidden ? '' : document.getElementById('vInfo').innerText };
   });
   const a = await see(); ok(a.church.roles === 'nave' && a.church.closed && a.han.holes === 1 && a.palace.roles === '' && a.rider === 1 && a.groups && !errs.length, `Site Model shapes: the church has a nave and a roof (${a.church.top} m), the caravanserai a courtyard, the palace of Istanbul stays flat, the monument is a rider ${errs.join(' ')}`);
+
+  const nb = await p.evaluate(() => { const at = (x, y) => TM.M.buildings.find(b => ATTerrain.inside([x, y], b.outer)), low = at(120, 55), high = at(120, 67), hall = at(90, 60), text = (x, y) => { const d = document.createElement('div'); d.innerHTML = TM.infoAt({ x, y }); return d; }, t = text(120, 55), h = text(90, 60);
+    return { one: low.grp === high.grp && low.grp.pieces.length === 2, apart: low.grp !== hall.grp, tower: t.textContent, hall: h.textContent, dome: !!(t.querySelector('#bfDome') || h.querySelector('#bfDome')) }; });
+  ok(nb.one && nb.apart && !/Test Hall/.test(nb.tower) && /300 m high/.test(nb.tower) && /84 floors/.test(nb.tower) && /Test Hall/.test(nb.hall) && !nb.dome, `Site Model: a tower of two parts is not one with the hall it touches: not its name, its own 300 m and 84 floors, and neither is offered a dome ${JSON.stringify(nb)}`);
 
   // The card, opened with a click on the building.
   await p.evaluate(() => { TM.job('explore'); TM.setView('plan'); }); await wait(1200);

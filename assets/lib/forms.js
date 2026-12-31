@@ -269,19 +269,36 @@ const CODE = /^(?:r|[xh]?[abc]?(?:[mf]\d{0,2})?)$/;
 const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2}))?$/.exec(s || '') || []; return { ring: s === 'r', plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || '', wide: +q[4] || 0 }; };
 const CHURCH = /^(church|cathedral|basilica|chapel)$/, HALL = /^(castle|palace|manor|mansion|monastery)$/, INN = /(^|\s)(han|hanı|kervansaray\S*|medrese\S*|caravanserai)$/i, COURT = /^(caravanserai|madrasah?|madrasa|medrese)$/;
 const whole = m => !!(m.gid && !m.part && !m.wall && !m.bridge && !m.ruin && !m.court && !m.body && !m.split && !m.up && m.zr == null && !m.lod2 && !(m.tags || {})['roof:shape'] && !(m.holes || []).length);
+// Blocks to live or to work in: a church or a museum on their ground floor does not give them its shape.
+const HOMES = /^(apartments|residential|house|detached|semidetached_house|terrace|bungalow|dormitory|cabin|farm|houseboat|static_caravan)$/, WORK = /^(office|commercial|retail|supermarket|kiosk|industrial|warehouse|factory|garage|garages|parking|hotel)$/;
 // sites: the grounds of castles, whose buildings are the castle's.
 function kindOf(m, sites = []) {
   const t = m.tags || {}, a = size(m.outer), B = t.building || ''; if (!whole(m)) return null;
   if (m.holds && !(CHURCH.test(B) && m.holds > 1.15 * ridge(a))) return null;   // (a church with a mapped tower on it keeps it)
-  if (CHURCH.test(B) || CHURCH.test(m.historicArea || '') || (t.amenity === 'place_of_worship' && t.religion === 'christian')) return a >= 40 && !(m.known && m.height < 7) ? 'church' : null;
+  if (CHURCH.test(B) || CHURCH.test(m.historicArea || '') || (t.amenity === 'place_of_worship' && t.religion === 'christian' && !HOMES.test(B) && !WORK.test(B))) return a >= 40 && !(m.known && m.height < 7) ? 'church' : null;
   if (COURT.test(B) || COURT.test(t.historic || '') || ((INN.test(t.name || '') || INN.test(t.alt_name || '')) && (t.historic || t.tourism || t.wikidata))) { const o = F().obb(m.outer); return o && o.fill > 0.7 && o.hw >= 10 && o.hw <= 45 && o.hw / o.hl > 0.5 ? 'yard' : null; }
   if (a < 900 || m.domeRule || (m.z1 - m.zm) < 5) return null;
   return HALL.test(B) || HALL.test(t.historic || '') || (!/^(mosque|temple|synagogue|roof|greenhouse)$/.test(B) && sites.some(s => F().inside(mid(m.outer), s))) ? 'hall' : null;
 }
-// A dome can be set by hand on a building that is more than a house: a named, listed or public one.
 // A stadium whose outline leaves its field open can have a roof over the stands.
 const bowl = m => { const t = m.tags || {}, S = window.ATStructures; return !!S && t.building === 'stadium' && !m.part && !m.ruin && !m.wall && !m.lod2 && (m.holes || []).length > 0 && !!m.gid && !!S.stadium(m.outer, m.holes, m.z1 - m.zm); };
-const domeable = m => { const t = m.tags || {}; return whole(m) && size(m.outer) >= 150 && !!(t.name || t.historic || t.wikidata || t.heritage || t.tourism || t.amenity); };
+// A dome can be set by hand where such buildings have one: a place of worship, a tomb, a bath, a palace, a theatre, a museum, a
+// library, a parliament or a town hall, said by the tags, by Wikidata (about: { kinds, listed }) or, where the map says only
+// "building", by the name; else a large listed building that is no block of homes. A name alone says nothing, and a tower
+// (over 40 m and twice as high as it is wide) has none, unless it is a place of worship, whose height may be its spire's.
+const FAITH = /^(church|cathedral|basilica|chapel|mosque|synagogue|temple|shrine|monastery|convent|baptistery|gurdwara)$/;
+const DOMED = /^(mausoleum|tomb|bathhouse|public_bath|hammam|hamam|bedesten|palace|castle|manor|mansion|museum|gallery|theatre|opera|opera_house|concert_hall|library|observatory|planetarium|parliament|capitol|townhall|town_hall|courthouse|casino)$/;
+const DOMED_KIND = /church|cathedral|basilica|chapel|mosque|synagogue|temple|shrine|monastery|mausoleum|tomb|türbe|hammam|public bath|thermae|palace|castle|museum|theatre|theater|opera|concert hall|library|observatory|planetarium|parliament|capitol|town hall|city hall|courthouse/i;
+const DOMED_NAME = /(?:^|[^\p{L}])(?:palace|palais|palazzo|palacio|palácio|sarayı|basilica|capitol|camii|mosque|türbesi|tomb|mausoleum|medresesi|madrasa|külliyesi|imareti|kütüphanesi|library|gözlemevi|hamamı|hammam|bedesteni|observatory|opera|opéra|museum|müzesi|musée|museo|parliament|town hall|city hall|hôtel de ville)(?=$|[^\p{L}])/iu, NOT_NAME = /apartm|(?:^|[^\p{L}])(?:apt|h[oô]tel(?! de ville)|oteli?|residences?|towers?|plaza)(?=$|[^\p{L}])/iu;
+const slender = m => { const B = F().obb(m.outer), h = m.z1 - m.zm; return !!B && h > 40 && h > 4 * B.hw; };
+function wearsDome(m, about = null) {
+  const t = m.tags || {}, B = t.building || '', plain = /^(yes|public|civic|historic|government|university)?$/.test(B), kinds = (about && about.kinds) || '', homes = HOMES.test(B), said = [B, t.amenity, t.tourism, t.leisure, t.historic, t.building_type];
+  if (FAITH.test(B) || FAITH.test(t.historic || '') || (t.amenity === 'place_of_worship' && !homes && !WORK.test(B))) return true;
+  if (homes || slender(m)) return false;
+  if (DOMED.test(B) || DOMED.test(t.historic || '') || (!WORK.test(B) && (said.some(v => DOMED.test(v || '')) || DOMED_KIND.test(kinds))) || (plain && DOMED_NAME.test(t.name || '') && !NOT_NAME.test(t.name || ''))) return true;
+  return size(m.outer) >= 900 && m.z1 - m.zm <= 45 && !!((t.historic && t.historic !== 'no') || t.heritage || t.listed_status || t.HE_ref || t['ref:mhs'] || (about && about.listed));
+}
+const roomy = m => whole(m) && size(m.outer) >= 150;   // (a dome that a link or a project brings is drawn on any of these)
 // The front of a building: the middle of the long side that is nearest to a street (roads: lines of points).
 function front(m, r, roads) {
   const B = F().obb(m.outer), near = p => roads.reduce((d, l) => l.reduce((e, q) => Math.min(e, Math.hypot(q[0] - p[0], q[1] - p[1])), d), Infinity), s = [1, -1].map(k => [B.c[0] + k * B.v[0] * B.hw, B.c[1] + k * B.v[1] * B.hw]), k = near(s[1]) < near(s[0]) ? -1 : 1, d = Math.max(0, B.hw - r - 0.5);
@@ -332,12 +349,14 @@ function apply(ms, { sites = [], roads = [], roofs = true, hips = true, may = ()
   const n = { church: 0, hall: 0, yard: 0 }, taken = new Set();
   return { n, list: ms.flatMap(m => { const pole = standing(m); if (pole) return [pole]; const k = kindOf(m, sites); if (!k || !may(m)) return [m]; let r = null; try { r = build(m, k, '', { roads, roofs, hips }); } catch (e) { r = null; } if (!r) return [m]; if (m.tops) taken.add(m.gid); if (drawn(r[0].form)) n[k]++; return r; }).filter(m => !m.on || !taken.has(m.on)) };
 }
-// What the card of a building offers: { kind, code, tower, dome, estimate }, or null.
-function offers(b) {
+// What the card of a building offers: { kind, code, tower, dome, estimate }, or null. about: its Wikidata item, when known. A dome
+// that was chosen before can always be taken off again.
+function offers(b, about = null) {
   const raw = b.form ? b.form.raw : b, k = b.form ? b.form.kind : null; if (k === 'bowl' || (!b.form && bowl(b))) return { kind: null, ring: true, code: b.form ? b.form.code : '', estimate: false, tower: false, dome: false };
-  if (!b.form && !domeable(b)) return null;
-  return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church' && !(raw.tops || []).some(q => q.role === 'tower'), dome: k !== 'stage' && k !== 'yard' && !(raw.tops || []).some(q => q.role === 'dome') && size(raw.outer) >= 60 };
+  if (!b.form && !(roomy(b) && wearsDome(b, about))) return null; const has = !!(b.form && choice(b.form.code).dome);
+  if (b.form && !k && !has) return null;
+  return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church' && !(raw.tops || []).some(q => q.role === 'tower'), dome: k !== 'stage' && k !== 'yard' && (!!k || has || wearsDome(raw, about)) && !(raw.tops || []).some(q => q.role === 'dome') && size(raw.outer) >= 60 };
 }
 
-window.ATForms = { CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, apart, monumentKind, monument, TALL, kindOf, build, apply, offers, pitched, drawn };
+window.ATForms = { CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, apart, monumentKind, monument, TALL, kindOf, build, apply, offers, roomy, pitched, drawn };
 })();

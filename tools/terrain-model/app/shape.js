@@ -303,7 +303,7 @@ export function mergeLod2(buildings, LB, T, half) {
 // ---------- Pieces of one building ----------
 // Which entries of the building list make one object in the 3D files (lists of indices). A merlon belongs to the wall
 // piece it sits on, wall pieces and towers that touch are one wall, a building part (building:part) goes with what it
-// touches, a gate is an object of its own, a minaret or bell tower with the nearest place of worship (or part of one) within 6 m, the hall and courtyard
+// touches (not with the neighbour of the building it stands in), a gate is an object of its own, a minaret or bell tower with the nearest place of worship (or part of one) within 6 m, the hall and courtyard
 // cut from one mosque outline. Separate buildings never
 // join, even when they touch.
 export function buildingGroups(bs) {
@@ -313,6 +313,7 @@ export function buildingGroups(bs) {
     return { 'merlon+wall': 0.05, 'wall+wall': 0.3, 'bld+part': 0.3, 'part+part': 0.3 }[k] ?? -1;
   };
   const onTop = (a, b) => (a.up || b.up) && a.zr === b.zr;   // a building that starts on top of another one is one with it
+  const homes = b => b.homes || (b.home ? [b.home] : []), strangers = (a, b) => { const p = homes(a), q = homes(b); return p.length > 0 && q.length > 0 && !p.some(h => q.includes(h)); };
   const K = bs.map(kind), box = bs.map(b => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; b.outer.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); return [x0, y0, x1, y1]; });
   const up = bs.map((_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
   const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
@@ -324,7 +325,7 @@ export function buildingGroups(bs) {
   const seen = new Set();
   cells.forEach(list => {
     for (let p = 0; p < list.length; p++) for (let q = p + 1; q < list.length; q++) {
-      const i = list[p], j = list[q], t = tol(K[i], K[j]) < 0 && onTop(bs[i], bs[j]) ? 0.05 : tol(K[i], K[j]); if (t < 0) continue;
+      const i = list[p], j = list[q], top = onTop(bs[i], bs[j]), t = tol(K[i], K[j]) < 0 && top ? 0.05 : tol(K[i], K[j]); if (t < 0 || (!top && (K[i] === 'part' || K[j] === 'part') && strangers(bs[i], bs[j]))) continue;
       const pk = i < j ? i * 1e6 + j : j * 1e6 + i; if (seen.has(pk)) continue; seen.add(pk);
       const A = box[i], B = box[j]; if (A[0] > B[2] + t || B[0] > A[2] + t || A[1] > B[3] + t || B[1] > A[3] + t) continue;
       if (root(i) !== root(j) && dist(bs[i], bs[j]) <= t) up[root(i)] = root(j);
