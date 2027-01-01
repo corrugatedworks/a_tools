@@ -287,7 +287,7 @@ export function printParts(scale, o) {
   const ny = sys.length, ys = Float64Array.from(sys, mmAt), N = nx * ny, zg = new Float32Array(N), floor = new Uint8Array(N);
   for (let k = 0; k < ny; k++) { const j0 = Math.min(n0 - 1, Math.floor(sys[k])), j1 = Math.min(n0 - 1, j0 + 1), f = sys[k] - j0;
     for (let i = 0; i < nx; i++) { const c = src(i), z = T.z[j0 * n0 + c] * (1 - f) + T.z[j1 * n0 + c] * f, q = k * nx + i; zg[q] = Z(z);
-      floor[q] = M.bathy && M.sea && M.sea[Math.round(sys[k]) * n0 + c] && z < -0.01 ? 1 : 0; } }
+      floor[q] = T.wet && T.wet[Math.round(sys[k]) * n0 + c] ? 1 : 0; } }
   let dx = 0, dy = 0; for (let i = 1; i < nx; i++) dx = Math.max(dx, xs[i] - xs[i - 1]); for (let k = 1; k < ny; k++) dy = Math.max(dy, ys[k] - ys[k - 1]);
   const diag = Math.hypot(dx, dy), band = 1.5 * diag, B = 2 * Math.max(dx, dy);
   // Fields: ins (1 inside) for every node, val(q) the signed distance, worked out only where an outline is near.
@@ -351,7 +351,7 @@ export function printParts(scale, o) {
     if (!gone.size) return;
     const was = f.val; f.val = q => (gone.has(q) ? Math.abs(was(q)) : was(q)); gone.forEach(q => { was(q); }); gone.forEach(q => { f.ins[q] = 0; });
   });
-  // Grooves on the open water (not on a loaded sea floor), at nodes whose four neighbours are water too.
+  // Grooves on the open water (not on the bed of a river or the sea), at nodes whose four neighbours are water too.
   for (let k = fields.length - 1; k >= 0; k--) if (!fields[k].ins.includes(1)) fields.splice(k, 1);
   const F = fields.length, GR = F, EDGE = 15, wet = o.water ? dw : 0, W = fields.findIndex(f => f.kind === 'water'), deep = new Uint8Array(N);
   const inGroove = y => { const g = -S + GROOVE.sp / 2 + Math.round((y + S - GROOVE.sp / 2) / GROOVE.sp) * GROOVE.sp; return Math.abs(y - g) < GROOVE.w / 2 - 1e-6; };

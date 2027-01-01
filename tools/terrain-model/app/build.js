@@ -18,6 +18,7 @@ import { buildSig, buildState, builtSig, eta, layoutAfterBuild, panel, setBuiltS
 import { ic, msg } from './frame.js';
 import { buildingsOf, FORM, placeForms } from './forms.js';
 import { placeMine } from './mine.js';
+import { setGround } from './water.js';
 
 // ---------- Water history (JRC Global Surface Water occurrence tiles, z13) ----------
 async function waterHistory(o, half, size = 512) {
@@ -55,7 +56,7 @@ const lineInBox = (pts, h) => pts.some(([x, y]) => Math.abs(x) <= h && Math.abs(
 // from these and asks only for the steps being redone (DATA.v[step] = { v: the value, state, note }).
 export let DATA = null, BUILD_ID = 0;
 let SHAPING = null;   // the work of the build that runs beside the page
-const DATA_IDS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'dChm', 'dLod2'];
+const DATA_IDS = ['dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dPlaces', 'dChm', 'dLod2'];
 export const dataKey = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, DETAIL, segVal('ground'), ...DATA_IDS.map(id => $(id).checked)]);
 // opts.redo: a Set of step keys to fetch again (the others are taken from DATA); opts.late: the OpenStreetMap answer that
 // came after a stand-in build (used instead of asking again).
@@ -70,7 +71,7 @@ export async function build(opts = {}) {
   };
   if (SHAPING) SHAPING.stop(); hideNote();
   const zoned = ATSun.zone(site.lat, site.lng);   // the clocks of the place, for the sun
-  const sig = buildSig(), o = { ...site }, area = AREA, half = ATools.clampHalf(SIZE / 2, ATools.MAX_DRAWN), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('dBathy').checked, p: $('dPlaces').checked };
+  const sig = buildSig(), o = { ...site }, area = AREA, half = ATools.clampHalf(SIZE / 2, ATools.MAX_DRAWN), want = { b: $('dBuild').checked, r: $('dRoads').checked, w: $('dWater').checked, t: $('dTrees').checked, s: $('dSat').checked, h: $('dHist').checked, sea: $('water').value === 'bed', p: $('dPlaces').checked };
   $('build').disabled = true; $('status').textContent = '';
   // The title gives the area: the size chosen is the side of the square.
   progress('Building the model', eta()[1]); panel();
@@ -141,16 +142,16 @@ export async function build(opts = {}) {
   // The long part: shaped beside the page, so that the page answers meanwhile and Stop works at once.
   const own = OWN && OWN.items && OWN.items.length ? { items: OWN.items, only: $('ownOnly').checked } : null, on = id => $(id).checked;
   SHAPING = beside('shape', [{ o, half, area, SIZE, want, T0, S2, W, BA, WD, CH, LB, OWN: own, G: ATGhsl.still(G), SRF: ATGhsl.still(SRF), OV: OV && { elements: OV.elements, sea: OV.sea, places: OV.places }, jo: jo && { elements: jo.elements, osm3s: jo.osm3s, failed: jo.failed },
-    set: { bench: on('rBench'), beds: on('rChan'), pads: on('rPads'), roofs: on('dRoofs'), guess: on('dRoofGuess'), defH: +$('bDefH').value || 9, floorH: +$('bFloorH').value || 3 } }],
+    set: { bench: on('rBench'), pads: on('rPads'), roofs: on('dRoofs'), guess: on('dRoofGuess'), defH: +$('bDefH').value || 9, floorH: +$('bFloorH').value || 3 } }],
     (...a) => { if (myId === BUILD_ID) step(...a); }, shape);
   let R; try { R = await SHAPING.done; } catch (e) { if (myId !== BUILD_ID) return; console.error(e); endWait(); $('status').textContent = 'The model could not be built.'; msg('The model could not be built.', 'Please try again, or choose a smaller area.', { warn: 1, links: [['Try again', () => build()]] }); return; }
   if (myId !== BUILD_ID) return;
   const { T, Tx, Tn, A, rep, lay, buildings, trees } = R, j = R.mapped; setCut(area, half);
   if (!sameSite(ED.site, o)) { ED.h.clear(); FORM.of.clear(); forgetLine(); }
   ED.site = { lat: o.lat, lng: o.lng };
-  setM({ site: o, half, area: CUT ? area : null, T, Tx, eased: R.eased, works: R.works, T0: Tn, sea: R.seaMask, A, rep, cache: {}, lay, buildings, trees, cover: ATLand.coverOf(R.cover), outlineCover: R.outlineCover, s2: S2, s2w: W, lc: R.lc, extra: {}, landmarks: R.landmarks, chm: CH, chmNote: R.chmNote, lod2: R.lod2, roofs: R.roofN, forms: R.forms, hist: H, ghsl: G, bathy: R.bathy, places: R.places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], standIn: !!(jo && jo.fallback), worldcover: OV ? OV.landCover : [], osmTime: R.osmTime, from: R.from, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo), groups: R.groups });
+  setM({ site: o, half, area: CUT ? area : null, T, Tx, ground: { surface: { T, Tx }, bed: R.bed }, floor: R.floor, water: 'surface', bathy: null, eased: R.eased, works: R.works, T0: Tn, sea: R.seaMask, A, rep, cache: {}, lay, buildings, trees, cover: ATLand.coverOf(R.cover), outlineCover: R.outlineCover, s2: S2, s2w: W, lc: R.lc, extra: {}, landmarks: R.landmarks, chm: CH, chmNote: R.chmNote, lod2: R.lod2, roofs: R.roofN, forms: R.forms, hist: H, ghsl: G, places: R.places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], standIn: !!(jo && jo.fallback), worldcover: OV ? OV.landCover : [], osmTime: R.osmTime, from: R.from, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo), groups: R.groups });
   M.interval = autoInterval(rep.relief);
-  placeForms(); placeMine(); applyEdits();
+  placeForms(); if ($('water').value === 'bed') setGround('bed'); placeMine(); applyEdits();
   buildScene();
   step('assemble', 'ok', `${buildingsOf(M.buildings).length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
   report(); legend(); scaleOptions(true); updateSun(); drawRose(); printNote();
@@ -244,7 +245,7 @@ async function retrySteps(keys) {
 }
 // What the model holds, to say what a Retry changed.
 const facts = () => ({ n: buildingsOf(M.buildings).length, heights: new Map(M.buildings.map(b => [String(b.outer[0]), +(b.z1 - b.z0).toFixed(1)])), trees: M.trees.length, measured: M.trees.filter(t => t.measured).length,
-  named: (M.heritage || []).length, roofs: M.lod2 ? M.lod2.n : 0, s2: !!M.s2, s2w: !!M.s2w, wind: !!M.wind, hist: !!M.hist, sea: !!M.bathy, cover: !!M.outlineCover, map: M.mapSrc });
+  named: (M.heritage || []).length, roofs: M.lod2 ? M.lod2.n : 0, s2: !!M.s2, s2w: !!M.s2w, wind: !!M.wind, hist: !!M.hist, sea: !!M.floor, cover: !!M.outlineCover, map: M.mapSrc });
 function retryText(keys, a, b) {
   const many = (n, one, more) => `${Math.abs(n).toLocaleString('en-US')} ${Math.abs(n) === 1 ? one : more}`, list = l => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
   const waiting = keys.includes('osm') && !!noteState.osmT0, still = keys.filter(k => (M.failed || []).includes(k) && !(k === 'osm' && waiting)), answered = keys.filter(k => !still.includes(k) && !(k === 'osm' && waiting));

@@ -33,7 +33,7 @@ export const printParts = (scale, o = printOpts()) => { use(M); return S.printPa
 export const printStl = (scale, o = printOpts()) => { use(M); return S.printStl(scale, withVx(o)); };
 export const print3mf = (scale, o = printOpts()) => { use(M); return S.print3mf(scale, withVx(o)); };
 // The same beside the page: kind 'stl' or '3mf' (a file), or 'view' (the preview). → { done, stop }
-export const printBeside = (kind, o) => beside('print', [kind, o, { T: M.T, half: M.half, area: M.area, site: M.site, lay: M.lay, sea: M.sea, bathy: M.bathy, trees: M.trees, buildings: M.buildings, groups: M.groups }], () => {}, JOBS.print);
+export const printBeside = (kind, o) => beside('print', [kind, o, { T: M.T, half: M.half, area: M.area, site: M.site, lay: M.lay, sea: M.sea, trees: M.trees, buildings: M.buildings, groups: M.groups }], () => {}, JOBS.print);
 // The size of the print and what to look out for, by the download button (without building the meshes).
 export function printNote() {
   const el = $('printNote'); if (!el) return;

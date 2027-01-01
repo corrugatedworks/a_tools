@@ -33,6 +33,7 @@
 //   sectiondraw.js  the section drawn to scale, where the cut stands in the view
 //   viewdraw.js the 3D view as a drawing in lines and areas, such as the isometric one
 //   laser.js    laser plates, sheets and files; buildings picked for 3D printing
+//   water.js    the surface of rivers and the sea, or the ground under them, for the view and every file
 //   files.js    your files (parcel, reference model, underlay, building outlines), project file, shared link
 //   draw.js     drawing the area on the map and changing it
 //   layout.js   the four steps (Place, Explore, Report, Export) and their panel, the layers, the export pages, the
@@ -67,6 +68,7 @@ import './app/drawing.js';
 import './app/sectiondraw.js';
 import './app/viewdraw.js';
 import './app/laser.js';
+import './app/water.js';
 import './app/files.js';
 import './app/draw.js';
 import './app/layout.js';

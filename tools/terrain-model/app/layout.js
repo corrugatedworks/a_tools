@@ -113,7 +113,7 @@ export function notes() {
 $('legBox').addEventListener('click', e => { if (phone() && !e.target.closest('.cx')) { legOpen = !legOpen; notes(); } });
 
 // ---------- Build: what the button says ----------
-const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
+const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dChm', 'dLod2', 'rPads', 'rBench', 'bDefH', 'bFloorH'];
 export const placeSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA)]);
 export const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA), DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 export let builtSig = null;

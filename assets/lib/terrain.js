@@ -403,16 +403,70 @@ function easeJumps(T, { thr = 0.5, ring = 2, iters = 40, fixed = null, cap = Inf
   }
   return { z, eased: list.length };
 }
-// Stream and river beds: the profile never rises downstream (OSM draws waterways downstream), cut `depth` metres.
-function channels(T, ways) {
+// Stream and river beds: the profile never rises downstream (OSM draws waterways downstream), cut `depth` metres under the
+// ground as it was before the first of them, so that ways that meet or lie on each other do not add up. fixed: 1 where a
+// node keeps its height.
+function channels(T, ways, fixed = null) {
+  const z0 = Float32Array.from(T.z);
   ways.forEach(wy => {
     const pts = densify(wy.pts, T.step / 2); if (pts.length < 2) return;
-    let zs = pts.map(([x, y]) => at(T, x, y)), m = Infinity;
+    let zs = pts.map(([x, y]) => at(T, x, y, z0)), m = Infinity;
     zs = zs.map(v => (m = Math.min(m, v)));
     zs = zs.map(v => v - wy.depth);
-    corridor(T, pts, zs, wy.width / 2, Math.max(2, wy.width), (k, zt, t) => { const v = t === 0 ? zt : zt * (1 - smooth01(t)) + T.z[k] * smooth01(t); if (v < T.z[k]) T.z[k] = v; });
+    corridor(T, pts, zs, wy.width / 2, Math.max(2, wy.width), (k, zt, t) => { if (fixed && fixed[k]) return; const v = t === 0 ? zt : zt * (1 - smooth01(t)) + z0[k] * smooth01(t); if (v < T.z[k]) T.z[k] = v; });
   });
   return stats(T);
+}
+// How far each node is from the bank, in cells: over the sides and corners of the cells, there and back. bank(k): this node is
+// land. The edge of the square is no bank.
+function offBank(n, bank) {
+  const N = n * n, d = new Float32Array(N), S = Math.SQRT2; for (let k = 0; k < N; k++) d[k] = bank(k) ? 0 : Infinity;
+  const go = (k, i, j, l) => { for (const [a, b, w] of l) { const x = i + a, y = j + b; if (x >= 0 && y >= 0 && x < n && y < n) d[k] = Math.min(d[k], d[y * n + x] + w); } }, up = [[-1, 0, 1], [0, -1, 1], [-1, -1, S], [1, -1, S]], down = [[1, 0, 1], [0, 1, 1], [1, 1, S], [-1, 1, S]];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (d[j * n + i]) go(j * n + i, i, j, up);
+  for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) if (d[j * n + i]) go(j * n + i, i, j, down);
+  return d;
+}
+// The level of the water at each node of the mapped waters (NaN elsewhere). Measured ground is rough there: it holds bridges and
+// boats, or is only stretched from bank to bank. still: 1 on lakes and ponds, one level for each; river: 1 on rivers and
+// canals, level across and falling along: the level is taken in circles that fill the river from bank to bank, so a weir
+// stays a step. The level is the height that a fifth of the nodes stay under. A lake whose heights do not agree (over 3 m
+// between the quarters) keeps them.
+function waterLevels(T, still, river) {
+  const n = T.n, N = n * n, L = new Float32Array(N).fill(NaN), low = l => { const s = Float32Array.from(l, k => T.z[k]).sort(); return [s[Math.floor(0.2 * (s.length - 1))], s[Math.floor(0.75 * (s.length - 1))] - s[Math.floor(0.25 * (s.length - 1))]]; };
+  if (still) { const done = new Uint8Array(N);
+    for (let s = 0; s < N; s++) { if (!still[s] || done[s]) continue; const l = [s]; done[s] = 1;
+      for (let q = 0; q < l.length; q++) { const k = l[q], i = k % n; for (const m of [i ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k - n, k + n]) if (m >= 0 && m < N && still[m] && !done[m]) { done[m] = 1; l.push(m); } }
+      const [z, wide] = low(l); if (l.length >= 4 && wide <= 3) l.forEach(k => { L[k] = z; }); } }
+  if (river && river.includes(1)) {
+    const d = offBank(n, k => !river[k]), most = 400 / T.step, C = [], sum = new Float64Array(N), w = new Float64Array(N), at = []; for (let k = 0; k < N; k++) if (river[k]) at.push(k);
+    // The widest places first; a circle whose middle lies well inside one that is there says nothing new, nor does a small
+    // one at the bank of a wide place, where the measured ground is that of the bank.
+    at.sort((a, b) => d[b] - d[a]); const near = new Uint8Array(N), big = new Float32Array(N), disc = (k, r, fn) => { const i0 = k % n, j0 = (k / n) | 0, R = Math.floor(r); for (let j = Math.max(0, j0 - R); j <= Math.min(n - 1, j0 + R); j++) for (let i = Math.max(0, i0 - R); i <= Math.min(n - 1, i0 + R); i++) { const e = Math.hypot(i - i0, j - j0); if (e <= r && river[j * n + i]) fn(j * n + i, e); } };
+    for (const c of at) { if (near[c] || d[c] < 0.6 * big[c]) continue; const r = Math.min(most, Math.max(1.5, d[c])), l = []; disc(c, r / 3, k => { near[k] = 1; }); disc(c, r, k => l.push(k)); disc(c, r * 1.25, k => { if (r > big[k]) big[k] = r; }); C.push([c, r, low(l)[0]]); }
+    C.forEach(([c, r, z]) => disc(c, r * 1.25, (k, e) => { const v = r * r * (1.3 - e / r) ** 2; sum[k] += v * z; w[k] += v; }));
+    for (const k of at) if (w[k]) L[k] = sum[k] / w[k];
+  }
+  return L;
+}
+// The ground under the rivers: a copy of T in which the mapped areas of rivers and canals lie deeper by deep[k] metres (0: no
+// river at this node), full depth from 10 m off the bank, and the ways outside these areas are cut as channels. fixed: 1
+// where a node keeps its height (under buildings, in the sea). → the new grid; wet: 1 where it lies under T.
+const BANK = 10;
+function riverBed(T, ways, deep, fixed = null) {
+  const n = T.n, N = n * n, B = { ...T, z: Float32Array.from(T.z) }, off = k => fixed && fixed[k];
+  if (deep && deep.some(v => v > 0)) {
+    const d = offBank(n, k => !(deep[k] > 0 || off(k)));   // what keeps its height (the sea, a pier) is no bank
+    for (let k = 0; k < N; k++) if (deep[k] > 0 && !off(k)) { const t = Math.min(1, d[k] * T.step / BANK); B.z[k] -= deep[k] * t * (2 - t); }
+  }
+  // The parts of the ways that lie outside the areas (their node is not in one).
+  const node = ([x, y]) => Math.max(0, Math.min(n - 1, Math.round((y + T.half) / T.step))) * n + Math.max(0, Math.min(n - 1, Math.round((x + T.half) / T.step))), L = { ...T, z: Float32Array.from(T.z) };
+  channels(L, !deep ? ways : ways.flatMap(w => {
+    const out = []; let run = []; const end = () => { if (run.length > 1) out.push({ ...w, pts: run }); run = []; };
+    densify(w.pts, T.step / 2).forEach(p => { if (deep[node(p)] > 0) end(); else run.push(p); }); end(); return out;
+  }), fixed);
+  const wet = new Uint8Array(N);
+  for (let k = 0; k < N; k++) { if (L.z[k] < B.z[k]) B.z[k] = L.z[k]; wet[k] = B.z[k] < T.z[k] - 0.02 ? 1 : 0; }
+  return { ...stats(B), wet };
 }
 // Bicubic up-sampling of the grid by an integer factor (the DEM is already sampled bicubically; this only adds nodes).
 function resample(T, n2) {
@@ -688,5 +742,5 @@ function report(T, A, mask = null) {   // mask: only the points of the grid that
   return { min: T.min, max: T.max, mean: sum / N, relief: T.max - T.min, meanSlope: sl / N, classes: cls.map(c => c / N), aspects: asp.map(c => c / N) };
 }
 
-window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, remains, earthworks, benches, channels, shoreBank, easeJumps, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
+window.ATTerrain = { TERRARIUM, GEM15, GEDTM30, cogHeights, bareHeights, mosaic, bicubic, load, at, pads, remains, earthworks, benches, channels, waterLevels, riverBed, shoreBank, easeJumps, resample, contours, isolines, plateRegions, analyse, inundate, report, densify, inside, signedArea, interiorPoint, stats, tx, ty, fetchTile };
 })();

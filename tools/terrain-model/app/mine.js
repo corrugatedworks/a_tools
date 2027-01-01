@@ -49,7 +49,7 @@ export function placeMine() {
     if (sum < 0.5 || bs.length > 1 || bs[0].lod2) { groups.push(bs.map(put)); return; }
     clip(bs[0], F, ClipperLib.ClipType.ctDifference).filter(p => areaOf(p) >= 2 && ATTerrain.interiorPoint(p.outer)).forEach(p => { const b = { ...bs[0], ...p }; b.grp = { pieces: [b], main: b }; groups.push([put(b)]); });
   });
-  const ground = F.flatMap(p => p.outer).map(([x, y]) => ATTerrain.at(M.T, x, y)), z0 = Math.min(...ground), zm = (z0 + Math.max(...ground)) / 2;
+  const heights = T => F.flatMap(p => p.outer).map(([x, y]) => ATTerrain.at(T, x, y)), ground = heights(M.ground.surface.T), z0 = Math.min(...heights(M.T)), zm = (Math.min(...ground) + Math.max(...ground)) / 2;   // its foot reaches down to the ground that shows
   const own = F.map(p => ({ gid: 'mine', mine: m.from, outer: p.outer, holes: p.holes, z0, zm, z1: zm + m.h, height: m.h, h0: m.h, z10: zm + m.h, known: true, est: null, edited: false, landmark: null, use: null, band: null, lod2: null, tags: { building: 'yes', name: 'My building' } }));
   own.forEach(b => { b.grp = { pieces: [b], main: b }; groups.push([put(b)]); });
   M.buildings = list; M.groups = groups; const kept = B.trees.filter(t => t.x < box[0] || t.x > box[2] || t.y < box[1] || t.y > box[3] || !on([t.x, t.y])); if (kept.length < B.trees.length) M.trees = kept;
