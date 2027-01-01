@@ -116,11 +116,11 @@ export function exportScene({ trees = $('xTree').value, nurbs = false } = {}) {
   // Buildings: one mesh each (merged when there are very many). The pieces of one building are one mesh: its parts
   // (building:part), the minarets beside it, and a castle's wall pieces, towers and merlons (see buildingGroups).
   const bl0 = layer('Buildings', [235, 232, 225]), many = M.buildings.length > 4000, wl = () => layer('Buildings::Walls and towers', [205, 190, 165]), brl = () => layer('Bridges', [150, 150, 150]);
-  const mergeP = [], mergeI = [], btris = b => { try { return b.lod2 && (!nurbs || b.body) ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 + footOf(b, 0.3), b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 + footOf(b, 0.3), false)]; } catch (e) { return null; } };
+  const mergeP = [], mergeI = [], btris = b => { try { return b.lod2 ? lodTris(b, b.z0 - 0.3, b.zm) : [...ATModel.walls([b.outer, ...b.holes], b.z0 + footOf(b, 0.3), b.z1), ...ATModel.cap([b.outer, ...b.holes], b.z1, true), ...ATModel.cap([b.outer, ...b.holes], b.z0 + footOf(b, 0.3), false)]; } catch (e) { return null; } };
   const flatMesh = tris => { const p = new Float64Array(tris.length * 9), ix = new Uint32Array(tris.length * 3); tris.forEach((t, m) => t.forEach((v, c) => { p[m * 9 + c * 3] = v[0]; p[m * 9 + c * 3 + 1] = v[1]; p[m * 9 + c * 3 + 2] = v[2]; ix[m * 3 + c] = m * 3 + c; })); return { pos: p, idx: ix }; };
   const single = (b, k) => {
     const bl = b.mine ? layer('Buildings::My building', [217, 134, 112]) : bl0;
-    if (nurbs && !b.body) {   // (a bridge is no extrusion: it stays a mesh)
+    if (nurbs && !b.lod2) {   // (what is no plain block, such as an arch, a gate, a dome, a pitched roof or a bridge, keeps its shape as a mesh)
       X.extrusions.push({ outer: b.outer, holes: b.holes, z0: b.z0 + footOf(b, 0.3), z1: b.z1, layer: b.bridge ? brl() : b.wall ? wl() : bl, name: b.bridge ? 'bridge' : b.wall ? wallName(b) : `${nameOf(b) || 'building ' + (k + 1)} · ${fmtH(b.z1 - b.z0)} m${b.edited ? ' (edited)' : ''}` }); return; }
     const tris = btris(b); if (!tris) return;
     if (many && !b.wall && !b.bridge && !b.mine) { tris.forEach(t => t.forEach(p => { mergeI.push(mergeP.length / 3); mergeP.push(p[0], p[1], p[2]); })); return; }

@@ -346,6 +346,8 @@ function strip(ring) {
   const mids = a.map(p => { const q = onLine(p, b); return [lerp(p, q.p, 0.5), q.d]; }), w = median(mids.map(m => m[1])); if (!(w > 0.3)) return null;
   let l = mids.filter(m => m[1] > 0.6 * w).map(m => m[0]); if (l.length < 3) return null;
   l = plain(l, Math.max(0.3, 0.12 * w));
+  // The corners of the outline bend the last bit of the middle line: it goes straight on instead.
+  while (l.length > 2 && dist(l[0], l[1]) < 1.5 * w) l.shift(); while (l.length > 2 && dist(l[l.length - 1], l[l.length - 2]) < 1.5 * w) l.pop();
   // On to the ends of the outline.
   const reach = (p, q) => { const L = dist(q, p) || 1, u = [(p[0] - q[0]) / L, (p[1] - q[1]) / L]; let d = 0; while (d < 3 * w + 3 && inside([p[0] + u[0] * (d + 0.25), p[1] + u[1] * (d + 0.25)], ring)) d += 0.25; return [p[0] + u[0] * d, p[1] + u[1] * d]; };
   l[0] = reach(l[0], l[1]); l[l.length - 1] = reach(l[l.length - 1], l[l.length - 2]);
@@ -374,13 +376,13 @@ function arcade(ring, t, ground, { h = null, known = false, est = null, name = '
     for (let k = 0; k < n; k++) {
       const [A, B] = [k / n, (k + 1) / n].map(v => [0, 1].map(e => lerp(E[i][e], E[i + 1][e], v))), r = quad(A, B), z0 = Math.min(...r.map(p => ground(p[0], p[1]))), H = top - z0; if (H < 0.4 || size(r) < 0.3) continue;
       const open = H >= 2.6 && dist(lerp(A[0], A[1], 0.5), lerp(B[0], B[1], 0.5)) > 2.5;
-      out.push({ outer: r, holes: [], z0, zm: z0, z1: top, height: H, known: sure, est: sure ? null : est || 'type rule', wall: true, work: 'aqueduct', tags: { name: name || t.name || '', historic: 'aqueduct' }, landmark: name || t.name || '', ...(open ? { lod2: { tris: arch(A, B, H), h: H } } : {}) });
+      out.push({ outer: r, holes: [], z0, zm: z0, z1: top, height: H, known: sure, est: sure ? null : est || 'type rule', wall: true, work: 'aqueduct', tags: { name: name || t.name || '', historic: 'aqueduct' }, landmark: name || t.name || '', bay: { ends: [lerp(A[0], A[1], 0.5), lerp(B[0], B[1], 0.5)], w: S.w, open }, ...(open ? { lod2: { tris: arch(A, B, H), h: H } } : {}) });
     }
   }
   slopes.forEach(l => {
     const [A, B] = edges(l, S.w), r = quad(A, B), z0 = Math.min(...r.map(p => ground(p[0], p[1]))), H = top - z0, low = Math.max(0.2, ground(...l[1]) - z0 + 0.1); if (!out.length || H < 1) return;
     const tris = sweep([{ l: A[0], r: A[1], c: l[0], z: H, b: 0 }, { l: B[0], r: B[1], c: l[1], z: Math.min(low, H), b: 0 }]).map(t => t.map(q => q.slice(0, 3)));
-    out.push({ ...out[0], outer: r, z0, zm: z0, z1: top, height: H, lod2: { tris, h: H }, slope: true });
+    out.push({ ...out[0], outer: r, z0, zm: z0, z1: top, height: H, lod2: { tris, h: H }, slope: true, bay: { ends: [l[0], l[1]], w: S.w, open: false, low: Math.min(low, H) / H } });
   });
   return out.length ? out : null;
 }
@@ -407,6 +409,7 @@ function through(ring, at, half, crown, rise, h, N) {
   const flip = out.slice(0, -4).concat(out.slice(-4).map(t => t.slice().reverse())); return F().closedSolid(flip) ? flip : null;
 }
 // A block with an arched way through it, along the road that runs through, else across its narrow side.
+// → { tris, way }, way: the opening { c, n, a, crown, rise }: its middle, the direction across it, half its width, its height.
 function gateway(ring, h, roads) {
   const B = F().obb(ring); if (!B || h < 4) return null; const bb = box(ring); let c = mid(ring), u = B.hl >= B.hw ? B.v : B.u, w = null;
   for (const r of roads) for (let i = 0; i + 1 < r.pts.length; i++) {
@@ -416,17 +419,17 @@ function gateway(ring, h, roads) {
   const n = [-u[1], u[0]], ds = ring.map(p => (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1]), W = Math.max(...ds) - Math.min(...ds); if (W < 4) return null;
   const o = clamp(w || 0.33 * W, Math.min(2.5, 0.4 * W), 0.45 * W), room = Math.min(Math.max(...ds), -Math.min(...ds)); if (room < o / 2 + 0.4) c = [c[0] + n[0] * (Math.max(...ds) + Math.min(...ds)) / 2, c[1] + n[1] * (Math.max(...ds) + Math.min(...ds)) / 2];
   const crown = Math.min(0.62 * h, Math.max(1.9 * o, 3)), rise = Math.min(o / 2, crown * 0.6), far = 4 * (B.hl + B.hw), band = (a, b) => [[-far, a], [far, a], [far, b], [-far, b]].map(([x, y]) => [c[0] + u[0] * x + n[0] * y, c[1] + u[1] * x + n[1] * y]);
-  const N = 8, whole = through(ccw(ring), p => (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1], o / 2, crown, rise, h, N); if (whole) return whole;
+  const N = 8, whole = through(ccw(ring), p => (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1], o / 2, crown, rise, h, N), way = { c, n, a: o / 2, crown, rise }; if (whole) return { tris: whole, way };
   const tris = []; clip(ring, [band(-o / 2, o / 2)], 2).forEach(r => tris.push(...block([r], 0, h)));
   for (let k = 0; k < N; k++) { const a = -o / 2 + o * k / N, b = a + o / N, x = (a + b) / o, z = crown - rise + rise * Math.sqrt(1 - x * x); clip(ring, [band(a, b)], 0).forEach(r => tris.push(...block([r], z, h))); }
-  return tris.length && F().closedSolid(tris) ? tris : null;
+  return tris.length && F().closedSolid(tris) ? { tris, way } : null;
 }
 // The gates of a place: buildings of the kind (or with a gate's point in them) get their opening; an outline without a building
 // tag stands as a gate; a point on a town wall becomes one in the wall. Gives the solids that are added.
 function gates(list, buildings, walls, roads, ground) {
-  const ways = roads.filter(r => !r.tunnel && !r.bridge && !r.area), out = [], open = b => { if (b.lod2 || b.gate || b.up) return; const t = gateway(b.outer, b.z1 - b.zm, ways); if (t) { b.lod2 = { tris: t, h: b.z1 - b.zm }; b.gate = true; } };
+  const ways = roads.filter(r => !r.tunnel && !r.bridge && !r.area), out = [], open = b => { if (b.lod2 || b.gate || b.up) return; const t = gateway(b.outer, b.z1 - b.zm, ways); if (t) { b.lod2 = { tris: t.tris, h: b.z1 - b.zm }; b.gate = true; b.way = t.way; } };
   buildings.forEach(b => { if (isGate({ ...b.whole, ...b.tags }) && !b.part && !b.ruin && !(b.holes || []).length) open(b); });
-  const stand = (ring, h, known, name) => { const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2, t = gateway(ring, h, ways); out.push({ outer: ccw(ring), holes: [], z0, zm, z1: zm + h, height: h, known, est: known ? null : 'type rule', wall: true, work: 'gate', tags: { name, historic: 'city_gate' }, landmark: name, ...(t ? { lod2: { tris: t, h } } : {}) }); };
+  const stand = (ring, h, known, name) => { const gs = ring.map(q => ground(q[0], q[1])), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2, t = gateway(ring, h, ways); out.push({ outer: ccw(ring), holes: [], z0, zm, z1: zm + h, height: h, known, est: known ? null : 'type rule', wall: true, work: 'gate', tags: { name, historic: 'city_gate' }, landmark: name, ...(t ? { lod2: { tris: t.tris, h }, way: t.way } : {}) }); };
   list.filter(g => g.ring).forEach(g => { if (size(g.ring) > 8 && size(g.ring) < 3000 && !buildings.some(b => inside(mid(g.ring), b.outer))) stand(g.ring, g.h || clamp(0.9 * Math.sqrt(size(g.ring)), 7, 14), !!g.h, g.name); });
   list.filter(g => !g.ring).forEach(g => {
     const b = buildings.find(b => !b.ruin && inside(g.p, b.outer) && size(b.outer) < 1500); if (b) { open(b); return; }

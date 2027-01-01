@@ -263,10 +263,11 @@ function apart(raw, pcs, min, one = 0) {
 // ---------- Which building gets which ----------
 // What is chosen by hand, as short text (the link and the project keep it): x: as the map has it; h: the hipped roof where it
 // is not drawn by itself; a, b, c: a church tower
-// (one in front, a pair in front, one over the middle); m, f: a dome in the middle or at the front, with its width in metres.
+// (one in front, a pair in front, one over the middle); m, f: a dome in the middle or at the front, with its width in metres;
+// g: many small domes, one over every bay.
 // r: a stadium with its stands and a roof over them.
-const CODE = /^(?:r|[xh]?[abc]?(?:[mf]\d{0,2})?)$/;
-const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2}))?$/.exec(s || '') || []; return { ring: s === 'r', plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || '', wide: +q[4] || 0 }; };
+const CODE = /^(?:r|[xh]?[abc]?(?:[mf]\d{0,2}|g)?)$/;
+const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2})|(g))?$/.exec(s || '') || []; return { ring: s === 'r', plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || q[5] || '', wide: +q[4] || 0 }; };
 const CHURCH = /^(church|cathedral|basilica|chapel)$/, HALL = /^(castle|palace|manor|mansion|monastery)$/, INN = /(^|\s)(han|hanı|kervansaray\S*|medrese\S*|caravanserai)$/i, COURT = /^(caravanserai|madrasah?|madrasa|medrese)$/;
 const whole = m => !!(m.gid && !m.part && !m.wall && !m.bridge && !m.ruin && !m.court && !m.body && !m.split && !m.up && m.zr == null && !m.lod2 && !(m.tags || {})['roof:shape'] && !(m.holes || []).length);
 // Blocks to live or to work in: a church or a museum on their ground floor does not give them its shape.
@@ -277,7 +278,7 @@ function kindOf(m, sites = []) {
   if (m.holds && !(CHURCH.test(B) && m.holds > 1.15 * ridge(a))) return null;   // (a church with a mapped tower on it keeps it)
   if (CHURCH.test(B) || CHURCH.test(m.historicArea || '') || (t.amenity === 'place_of_worship' && t.religion === 'christian' && !HOMES.test(B) && !WORK.test(B))) return a >= 40 && !(m.known && m.height < 7) ? 'church' : null;
   if (COURT.test(B) || COURT.test(t.historic || '') || ((INN.test(t.name || '') || INN.test(t.alt_name || '')) && (t.historic || t.tourism || t.wikidata))) { const o = F().obb(m.outer); return o && o.fill > 0.7 && o.hw >= 10 && o.hw <= 45 && o.hw / o.hl > 0.5 ? 'yard' : null; }
-  if (a < 900 || m.domeRule || (m.z1 - m.zm) < 5) return null;
+  if (a < 900 || m.domeRule || m.domes || (m.z1 - m.zm) < 5) return null;
   return HALL.test(B) || HALL.test(t.historic || '') || (!/^(mosque|temple|synagogue|roof|greenhouse)$/.test(B) && sites.some(s => F().inside(mid(m.outer), s))) ? 'hall' : null;
 }
 // A stadium whose outline leaves its field open can have a roof over the stands.
@@ -315,6 +316,8 @@ function shaped(o, m) {
   const tops = m.tops || [], opts = { ...o, tops }, C = m.core && church(m.core, opts); if (!C) return church(m.outer, opts);
   beyond(m.outer, m.core).forEach(q => { if (size(q) > 10) C.parts.push({ role: 'side', ...flat(q, 0.5 * C.h) }); }); return C.parts.every(q => F().closedSolid(q.tris)) ? C : church(m.outer, opts);
 }
+// Many small domes can be chosen where the outline is a plain rectangle with room for them: the bays, or null.
+const bays = m => { const B = F().obb(m.outer); return B ? m.domes || F().domeGrid(m.outer, B.hw >= 18 ? 15 : 9.3) : null; };
 // The pieces of one building, or null when it stays as it is. Every piece has the building's id and its form: { kind, raw:
 // the building as the map has it, code: what was chosen, h: its height without tower and dome }.
 function build(m, kind, code = '', { roads = [], roofs = true, hips = true } = {}) {
@@ -322,6 +325,7 @@ function build(m, kind, code = '', { roads = [], roofs = true, hips = true } = {
   if (o.ring) { const s = bowl(m) && window.ATStructures.stadium(m.outer, m.holes, H); if (!s) return null; form.kind = 'bowl'; return [{ ...m, form, role: 'bowl', lod2: { tris: s.tris, h: H }, solid: s.solid }]; }
   if (kind === 'bowl') return [m];
   if (kind === 'stage') return on ? [{ ...m, form }] : [];
+  if (o.dome === 'g') { const q = { ...m, domes: bays(m), est: m.est, form }; if (!q.domes || kind === 'church') return null; F().roofs([q]); return [q]; }
   const B = F().obb(m.outer), R = Math.max(1, Math.min(B.hw, (o.wide || Math.round(Math.min(12, 0.6 * B.hw))) / 2));
   if (on && roofs && kind === 'church') {
     // A height on the map that is far above any nave of this size is that of a tower; one from Wikidata may be either. The
@@ -353,9 +357,9 @@ function apply(ms, { sites = [], roads = [], roofs = true, hips = true, may = ()
 // that was chosen before can always be taken off again.
 function offers(b, about = null) {
   const raw = b.form ? b.form.raw : b, k = b.form ? b.form.kind : null; if (k === 'bowl' || (!b.form && bowl(b))) return { kind: null, ring: true, code: b.form ? b.form.code : '', estimate: false, tower: false, dome: false };
-  if (!b.form && !(roomy(b) && wearsDome(b, about))) return null; const has = !!(b.form && choice(b.form.code).dome);
+  if (!b.form && !(roomy(b) && (wearsDome(b, about) || b.domes))) return null; const has = !!raw.domes || !!(b.form && choice(b.form.code).dome), dome = k !== 'stage' && k !== 'yard' && (!!k || has || wearsDome(raw, about)) && !(raw.tops || []).some(q => q.role === 'dome') && size(raw.outer) >= 60;
   if (b.form && !k && !has) return null;
-  return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church' && !(raw.tops || []).some(q => q.role === 'tower'), dome: k !== 'stage' && k !== 'yard' && (!!k || has || wearsDome(raw, about)) && !(raw.tops || []).some(q => q.role === 'dome') && size(raw.outer) >= 60 };
+  return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church' && !(raw.tops || []).some(q => q.role === 'tower'), dome, many: dome && k !== 'church' && !!bays(raw), auto: !!raw.domes };
 }
 
 window.ATForms = { CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, apart, monumentKind, monument, TALL, kindOf, build, apply, offers, roomy, pitched, drawn };
