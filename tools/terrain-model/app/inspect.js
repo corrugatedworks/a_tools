@@ -45,7 +45,7 @@ const KINDS = { ruins: 'Ruin', mosque: 'Mosque', church: 'Church', chapel: 'Chap
 const ROOFS = { gabled: 'Pitched roof', hipped: 'Hipped roof', 'half-hipped': 'Half-hipped roof', pyramidal: 'Pyramid roof', skillion: 'Roof with one slope', dome: 'Dome', onion: 'Onion dome', cone: 'Cone roof', conical: 'Cone roof', round: 'Round roof', gambrel: 'Gambrel roof', mansard: 'Mansard roof', saltbox: 'Saltbox roof' };
 const mainOf = b => b.grp && b.grp.main !== b ? b.grp.main : null;
 const SPIRES = { minaret: 'Minaret', 'bell tower': 'Bell tower', monument: 'Monument' }, WORKS = { aqueduct: 'Aqueduct', gate: 'City gate', dam: 'Dam' };
-const kindOf = b => { const t = { ...(b.whole || (mainOf(b) || {}).whole), ...b.tags }; return b.work ? WORKS[b.work] : b.spire ? SPIRES[b.spire] || KINDS[(b.tags || {}).man_made] || (b.spire === 'wind turbine' ? 'Wind turbine' : 'Tower') : b.wall ? (t.historic === 'tower' ? 'Tower' : 'Wall') : b.bridge ? 'Bridge' : ['tourism', 'amenity', 'historic', 'man_made', 'shop', 'office', 'building'].map(k => KINDS[t[k]]).find(Boolean) || 'Building'; };
+const kindOf = b => { const t = { ...(b.whole || (mainOf(b) || {}).whole), ...b.tags }; return b.work ? WORKS[b.work] : b.spire ? SPIRES[b.spire] || KINDS[(b.tags || {}).man_made] || (b.spire === 'wind turbine' ? 'Wind turbine' : 'Tower') : b.wall ? (t.historic === 'tower' ? 'Tower' : 'Wall') : b.bridge ? 'Bridge' : /^(bazaar|bedesten)$/.test(b.historicArea || '') ? 'Covered market' : ['tourism', 'amenity', 'historic', 'man_made', 'shop', 'office', 'building'].map(k => KINDS[t[k]]).find(Boolean) || 'Building'; };
 const titleOf = b => nameOf(b) || kindOf(b), titleHtml = b => nameHtml(namesOf(b)) || escH(kindOf(b));
 // A building that the map draws by its parts alone is as high as its highest one, not as its widest one (the foot of a tower):
 // that part, else the building itself. Minarets and bell towers do not count.
@@ -57,12 +57,14 @@ function factsOf(b, p) {
   if (b.model) { add(`The shape is a ready-made 3D model by ${b.model.author} from 3dmr.eu, ${b.model.licence}`); add(b.model.moved >= 0.8 ? `It was moved by ${m1(b.model.moved)} m, onto the outline of the map` : b.model.fit < 0.5 ? 'It does not match a building of the map well, so please check its place' : ''); }
   else if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} parts, so its height cannot be changed`);
   formFacts(b).forEach(add);
+  if (/^(bazaar|bedesten)$/.test(b.historicArea || '')) add('The map shows only the ground of this covered market, so its walls and its roof are an estimate');
   if (b.work === 'aqueduct') add('The map does not describe the arches, so their number, their span and their height are estimates');
   if (b.gate || b.work === 'gate') add('The opening is an estimate, made from the road that runs through the gate');
   if (b.open) add('The posts are an estimate, as the map shows only the roof');
   if (b.kind || (b.spire && ATStructures.kindOf(t))) add('It is drawn in the usual shape of its kind');
   if (t['building:levels']) add(`${t['building:levels']} ${t['building:levels'] === '1' ? 'floor' : 'floors'} in OpenStreetMap`);
-  if (b.roof) add(`${ROOFS[b.roof.shape] || 'Roof shape: ' + b.roof.shape}, ${m1(b.roof.h)} m high, ${b.roof.guessed ? 'a guess' : 'from the data'}`);
+  if (b.roof && b.roof.many) add(`There are ${b.roof.many} small domes. ${b.roof.counted ? 'Their number comes from Wikidata, and their places and sizes are an estimate' : 'Their number, places and sizes are an estimate from the size of the plan'}`);
+  else if (b.roof) add(`${ROOFS[b.roof.shape] || 'Roof shape: ' + b.roof.shape}, ${m1(b.roof.h)} m high, ${b.roof.guessed ? 'a guess' : 'from the data'}`);
   if (b.use && kindOf(b) === 'Building') add(b.use === 'residential' ? 'Mostly homes, from satellite data' : 'Mostly not homes, from satellite data');
   if (t.start_date) add('Built in ' + t.start_date);
   if (isOwn(b)) add('The outline is from your file'); else if (t['overture:source'] && !/openstreetmap/i.test(t['overture:source'])) add('The outline was traced from a satellite picture');

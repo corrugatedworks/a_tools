@@ -52,10 +52,11 @@ const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} way["highway"
 function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
   // Historic and religious areas with no building tag (a caravanserai, a monastery, a church or museum outline) too.
-  const H = '^(caravanserai|monastery|church|mosque|building|manor|tomb|temple|palace|mansion|synagogue|chapel|cathedral|basilica|house|hammam|bath|madrasa|han|inn)$';
+  const H = '^(bedesten|caravanserai|monastery|church|mosque|building|manor|tomb|temple|palace|mansion|synagogue|chapel|cathedral|basilica|house|hammam|bath|madrasa|han|inn)$';
   const B = `(way["building"];relation["building"]["type"="multipolygon"];way["building:part"];relation["building:part"]["type"="multipolygon"];
      way["historic"~"${H}"][!"building"];relation["historic"~"${H}"][!"building"]["type"="multipolygon"];
      way["amenity"="place_of_worship"][!"building"];relation["amenity"="place_of_worship"][!"building"]["type"="multipolygon"];
+     way["amenity"="marketplace"][!"building"];relation["amenity"="marketplace"][!"building"]["type"="multipolygon"];
      way["tourism"="museum"][!"building"];relation["tourism"="museum"][!"building"]["type"="multipolygon"];)->.b; .b out geom;`;
   const rest = `way["highway"]["highway"!~"^(proposed|construction|platform|corridor|elevator|raceway|abandoned)$"]; out geom;
     way["railway"~"^(rail|light_rail|tram|subway|narrow_gauge|preserved)$"]; out geom;

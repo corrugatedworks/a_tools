@@ -15,6 +15,7 @@
 //                      tiles, drawing sheets, parcels
 //   unit-landmarks.js  castles, walls and bridges, landmarks by rule, mosques, churches
 //   unit-structures.js  bridges, aqueducts, gates, dams, towers of a kind, open roofs, walls of old sites, stadiums
+//   unit-markets.js    covered markets drawn as a market area, buildings with many small domes
 //   unit-forms.js      estimated forms: churches, hipped roofs, courtyards, stage buildings, monuments, plain walls
 require('./unit-mesh.js');
 require('./unit-terrain.js');
@@ -26,3 +27,4 @@ require('./unit-writers.js');
 require('./unit-landmarks.js');
 require('./unit-structures.js');
 require('./unit-forms.js');
+require('./unit-markets.js');

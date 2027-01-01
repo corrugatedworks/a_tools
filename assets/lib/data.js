@@ -168,6 +168,7 @@ const WD = 'https://query.wikidata.org/sparql?format=json&query=';
 const WDGEO = 'https://www.wikidata.org/w/api.php?action=query&list=geosearch&format=json&origin=*&gslimit=500&gscoord=';
 const WDAPI = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&languages=';
 const KINDS = /castle|fortress|fort\b|citadel|tower|mosque|church|cathedral|basilica|chapel|synagogue|monastery|madrasa|türbe|tomb|mausoleum|minaret|bridge|aqueduct|palace|lighthouse|monument|memorial|clock tower|bath|hammam|caravanserai|han\b|inn|theatre|museum|archaeological|ruin|city walls|gate|kiosk/i;
+const DOME = 'Q12493';   // the item "dome"
 const WD_TTL = 7 * 24 * 3600 * 1000, WD_TIMEOUT = 12000, WD_MAX_IDS = 400;
 const wdCache = new Map();
 const kindOf = v => (v.kinds.split('|').find(k => KINDS.test(k)) || v.kinds.split('|')[0] || (v.listed ? 'listed building' : '')).toLowerCase();
@@ -213,7 +214,7 @@ const oldArches = ({ kinds = '', material = '', style = '', year = null }) => /b
   && (/stone (arch )?bridge/i.test(kinds) || STONE.test(material) || style.split('|').some(s => OLD_STYLE.test(s) && !/neo|revival/i.test(s)) || (year != null && year < 1800));
 // wbgetentities in chunks of 50 ids; { got: { Q…: entity }, lost: true when a chunk did not answer }. An item is asked for
 // once, also when the map data and the box search both name it; only the claims used here are kept.
-const wbKept = new Map(), CLAIMS = ['P31', 'P625', 'P1435', 'P2048', 'P1101', 'P17', 'P186', 'P149', 'P571', 'P1314'];
+const wbKept = new Map(), CLAIMS = ['P31', 'P625', 'P1435', 'P2048', 'P1101', 'P17', 'P186', 'P149', 'P571', 'P1314', 'P527'];
 const slim = e => (e && e.claims ? { id: e.id, labels: e.labels, sitelinks: e.sitelinks, claims: Object.fromEntries(CLAIMS.filter(p => e.claims[p]).map(p => [p, e.claims[p]])) } : e);
 async function wbGet(ids, props, langs) {
   const key = id => props + langs + id, fresh = ids.filter(id => !wbKept.has(key(id)));
@@ -256,6 +257,11 @@ async function fromEntities(ids, o, R, at = {}) {
     const fl = claimVals(e, 'P1101').map(v => v && +v.amount).filter(v => v > 0);
     const it = { id: e.id, name, x, y, lat: pt.lat, lng: pt.lng, kinds, listed, height: hs.length ? Math.max(...hs) : null, floors: fl.length ? Math.max(...fl) : null, en, local, wiki };
     const yr = claimVals(e, 'P571').map(v => /^([+-]\d+)-/.exec((v && v.time) || '')).filter(Boolean).map(m => +m[1]), sp = claimVals(e, 'P1314').map(v => v && +v.amount).filter(v => v > 0 && v < 200);
+    // For the domes of a mosque: its year, its style and how many domes the item counts.
+    if (/mosque|bedesten/i.test(kinds)) {
+      if (yr.length) it.year = Math.min(...yr); if (names('P149')) it.style = names('P149');
+      const dm = ((e.claims || {}).P527 || []).filter(c => c.rank !== 'deprecated' && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value.id === DOME).map(c => ((c.qualifiers || {}).P1114 || []).map(q => q.datavalue && +q.datavalue.value.amount)[0]).find(n => n > 0); if (dm) it.domes = dm;
+    }
     if (oldArches({ kinds, material: names('P186'), style: names('P149'), year: yr.length ? Math.min(...yr) : null })) { it.arches = true; if (sp.length) it.spans = sp[0]; }
     if (away && !(it.arches && at[e.id])) return;   // (the middle of a long bridge may lie outside when a part of it is in the model)
     out.push({ ...it, kind: kindOf(it) });
@@ -266,7 +272,7 @@ const boxKey = (o, R) => [o.lng.toFixed(3), o.lat.toFixed(3), Math.round(R)].joi
 const store = () => { try { return window.localStorage || null; } catch (e) { return null; } };
 async function heritageBox(o, R) {
   const dLat = R / ATUtm.mpd(o.lat)[1], dLng = R / ATUtm.mpd(o.lat)[0], B = { w: o.lng - dLng, s: o.lat - dLat, e: o.lng + dLng, n: o.lat + dLat };
-  const ck = boxKey(o, R), lk = 'atools.wd4.' + ck, ls = store();
+  const ck = boxKey(o, R), lk = 'atools.wd5.' + ck, ls = store();
   if (wdCache.has(ck)) return wdCache.get(ck);
   try { const c = ls && JSON.parse(ls.getItem(lk) || 'null'); if (c && Date.now() - c.t < WD_TTL && Array.isArray(c.v)) { seen(c.v); return c.v; } } catch (e) {}
   // The box query asks only for the items and their points: any join in it (heritage status, height, kinds) makes the

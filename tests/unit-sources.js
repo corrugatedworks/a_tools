@@ -144,7 +144,7 @@ const wikidataChecks = (async () => {
   const claim = (p, value, rank) => ({ [p]: [{ rank: rank || 'normal', mainsnak: { datavalue: { value } } }] });
   const ent = (id, label, claims) => ({ id, labels: label ? { tr: { value: label }, en: { value: 'English ' + label } } : {}, claims: { ...claim('P17', { id: 'Q43' }), ...claims } });
   const entities = {
-    Q184534: ent('Q184534', 'Selimiye Camii', { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P2048', { amount: '+71', unit: 'http://www.wikidata.org/entity/Q11573' }), ...claim('P1435', { id: 'Q1' }), ...claim('P31', { id: 'Q32815' }) }),
+    Q184534: ent('Q184534', 'Selimiye Camii', { ...claim('P625', { latitude: 41.6779, longitude: 26.5560 }), ...claim('P2048', { amount: '+71', unit: 'http://www.wikidata.org/entity/Q11573' }), ...claim('P1435', { id: 'Q1' }), ...claim('P31', { id: 'Q32815' }), ...claim('P571', { time: '+1575-00-00T00:00:00Z' }), P527: [{ mainsnak: { datavalue: { value: { id: 'Q12493' } } }, qualifiers: { P1114: [{ datavalue: { value: { amount: '+9' } } }] } }] }),
     Q2: ent('Q2', 'A hotel', { ...claim('P31', { id: 'Q27686' }), ...claim('P2048', { amount: '+30', unit: 'http://www.wikidata.org/entity/Q11573' }) }),
     Q3: ent('Q3', 'Feet tower', { ...claim('P625', { latitude: 41.6781, longitude: 26.5562 }), ...claim('P2048', { amount: '+200', unit: 'http://www.wikidata.org/entity/Q3710' }), ...claim('P31', { id: 'Q200' }) }),
     Q4: ent('Q4', 'Far castle', { ...claim('P625', { latitude: 41.70, longitude: 26.60 }), ...claim('P31', { id: 'Q23413' }) }),
@@ -169,6 +169,7 @@ const wikidataChecks = (async () => {
   const sel = r.find(i => i.id === 'Q184534');
   ok(r.length === 2 && sel && sel.height === 71 && sel.listed && sel.kind === 'mosque' && sel.name === 'Selimiye Camii' && r.partial === 'box' && sparql === 2,
     `Wikidata entity API: Selimiye Camii with 71 m, listed, a mosque; a hotel, a height in feet, a far castle and an unnamed item are left out; the box query tried twice and its failure is named (partial: ${r.partial})`);
+  ok(sel.year === 1575 && sel.domes === 9, 'a mosque keeps its year and the number of domes that Wikidata counts');
   ok(r.some(i => i.id === 'Q3') === false || r.find(i => i.id === 'Q3').height === null, 'a height not in metres is ignored');
   // The entity API fails: both parts need it, so the whole step fails.
   sparql = 0; sparqlFail = 0; const site2 = { lat: 41.0, lng: 28.9 };
@@ -179,7 +180,7 @@ const wikidataChecks = (async () => {
   // The box query alone (no ids in the map data): one retry after a failure, then it is cached for the next call and in localStorage.
   sparql = 0; sparqlFail = 1; urls = []; const site3 = { lat: 41.6778, lng: 26.5559 };
   r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
-  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && r[0].kind === 'hammam' && !/OPTIONAL|P1435|P2048/.test(decodeURIComponent(urls.find(u => /query\.wikidata/.test(u)))) && !r.partial && Object.keys(store).some(k => /^atools\.wd4\./.test(k)), `the SPARQL box query lists only items and points (no joins, which time out), is retried once (${sparql} calls), the entity API names them (Box Hamam, 14 m, a hammam) and the answer is kept in localStorage`);
+  ok(sparql === 2 && r.length === 1 && r[0].name === 'Box Hamam' && r[0].height === 14 && r[0].kind === 'hammam' && !/OPTIONAL|P1435|P2048/.test(decodeURIComponent(urls.find(u => /query\.wikidata/.test(u)))) && !r.partial && Object.keys(store).some(k => /^atools\.wd5\./.test(k)), `the SPARQL box query lists only items and points (no joins, which time out), is retried once (${sparql} calls), the entity API names them (Box Hamam, 14 m, a hammam) and the answer is kept in localStorage`);
   const n0 = urls.length; r = await D.heritage({ lat: 41.1, lng: 29.1 }, 500, {});
   ok(urls.length === n0 && r.length === 1, 'the same site again does not ask Wikidata again');
   // The geosearch answers: the SPARQL service is not asked at all.

@@ -191,16 +191,26 @@ const underground = t => num(t.layer) < 0 || num(t['building:layer']) < 0 || t.l
 // Historic and religious areas that carry no building tag (a caravanserai drawn as a multipolygon, a monastery, a
 // church or museum outline): drawn as buildings with a landmark rule height. Castles and forts are left out, their walls
 // and towers are made from the wall lines. Places of worship and museums only up to 2500 m² (larger ones are the precinct).
-const HIST_AREA = /^(caravanserai|monastery|church|mosque|building|manor|tomb|temple|palace|mansion|synagogue|chapel|cathedral|basilica|house|hammam|bath|madrasa|han|inn)$/;
+const HIST_AREA = /^(bedesten|caravanserai|monastery|church|mosque|building|manor|tomb|temple|palace|mansion|synagogue|chapel|cathedral|basilica|house|hammam|bath|madrasa|han|inn)$/;
+// A covered market is often drawn only as a market area (amenity=marketplace). It is a building when the map or its name says
+// so: a roof, a height or floors, a layer above the streets, or a name that is used for covered markets only. A plain market
+// area is an open square, and one that is a street or a place inside a building (highway, indoor, level) never counts.
+const COVERED = /kapal[ıi] ?çarş[ıi]|bedesten|bezist[ae]n|covered (market|bazaar|souk|souq)|grand bazaar|market hall|markthalle|(marché|mercado|mercato|mercat) (couvert|cubierto|coperto|cobert)|halles? couvertes?|kess?aria|qa[iy]sar[iy]+y?a|قیصریه|قيسارية|تیمچه|سرای|سراسی|کاروانسرا/i, BEDESTEN = /bedesten|bezist[ae]n/i;
+const HAN = /(^|\s)han[ıi]?$/i;
+function marketArea(t) {
+  if (t.amenity !== 'marketplace' || t.highway || t.indoor || t.level || t.parking || t.covered === 'no' || num(t.height) === 0) return null;
+  const n = [t.name, t.alt_name, t['name:en']].filter(Boolean).join(' | '), roofed = /^(yes|roof|arcade)$/.test(t.covered || '') || num(t.height) > 0 || num(t['building:levels']) > 0 || !!t['roof:shape'] || num(t.layer) > 0;
+  return BEDESTEN.test(n) ? 'bedesten' : HAN.test(t.name || '') ? 'han' : roofed || COVERED.test(n) ? 'bazaar' : null;
+}
 function landmarkArea(t) {
   if (t.building || t['building:part']) return null;
   if (HIST_AREA.test(t.historic || '')) return t.historic;
   if (t.amenity === 'place_of_worship') return t.religion === 'muslim' ? 'mosque' : /^(christian|jewish)$/.test(t.religion || '') ? 'church' : 'temple';
   if (t.tourism === 'museum') return 'museum';
-  return null;
+  return marketArea(t);
 }
 // A rule height for a landmark area by its kind (metres), or null.
-const AREA_H = [[/caravanserai|^han$|^inn$/, () => 9], [/mosque/, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/church|chapel|cathedral|basilica|synagogue|monastery|temple/, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
+const AREA_H = [[/bedesten/, () => 11], [/bazaar/, () => 7], [/caravanserai|^han\b|^inn\b/, () => 9], [/mosque/, a => Math.min(28, Math.max(10, 5 + Math.sqrt(a) * 0.3))], [/church|chapel|cathedral|basilica|synagogue|monastery|temple/, a => Math.min(32, Math.max(10, 6 + Math.sqrt(a) * 0.35))],
   [/tomb|hammam|bath/, () => 7], [/madrasa/, () => 9], [/palace|mansion|manor/, a => Math.min(24, Math.max(10, 6 + Math.sqrt(a) * 0.25))], [/museum|building|house/, a => Math.min(18, Math.max(8, 5 + Math.sqrt(a) * 0.15))]];
 // Small things mapped as buildings that no landmark item can mean when it stands beside them (a palace behind a newsstand).
 const MINOR = /^(kiosk|roof|carport|garage|garages|shed|hut|bridge|toilets|container)$/;
@@ -223,6 +233,30 @@ function joinRings(ways) {
     rings.push(cur);   // one that never closes is closed by its first point
   }
   return rings.filter(r => r.length > 3);
+}
+
+// The bays of a building with many small domes (an early great mosque, a bedesten): { nu, nv, cell } along the long and the
+// short side of the rectangle around it, as near to the usual width of a bay as the two sides allow; with a known number of
+// domes, the grid of that number whose bays are nearest to squares. Null when the building is not a plain rectangle.
+function domeGrid(outer, bay, count = 0) {
+  const B = obb(outer); if (!B || B.fill < 0.9 || B.hw < 5) return null; const L = 2 * B.hl, W = 2 * B.hw; let nu = Math.max(1, Math.round(L / bay)), nv = Math.max(1, Math.round(W / bay));
+  if (count > 1) { let best = 2.2; nu = nv = 0; for (let k = 1; k <= count; k++) { if (count % k) continue; const a = L / k, b = W / (count / k), q = Math.max(a / b, b / a); if (q < best) { best = q; nu = k; nv = count / k; } } }
+  const cell = Math.min(L / nu, W / nv); return nu * nv > 1 && nu * nv <= 120 && cell >= 4 && cell <= 20 ? { nu, nv, cell } : null;
+}
+// The usual height of such a building: walls nearly as high as a bay is wide, and the domes on them.
+const domeGridHeight = g => Math.min(14, Math.max(6, 0.9 * g.cell)) + domeRise(g), domeRise = g => 0.34 * g.cell;
+
+// A covered market in pieces that step down a slope with the ground, each at most 45 m wide; what stands in it on its own (a
+// mosque, an inn, a bedesten) is left out. One piece on even ground. → [{ outer, holes }]
+function bazaarPieces(pg, inner, ground) {
+  const gs = pg.outer.map(p => ground(p[0], p[1])), B = obb(pg.outer), steep = Math.max(...gs) - Math.min(...gs) > 3, nu = steep ? Math.ceil(B.hl / 22.5) : 1, nv = steep ? Math.ceil(B.hw / 22.5) : 1;
+  const far = 4 * B.hl, box = (a0, a1, b0, b1) => ({ outer: [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, b]) => [B.c[0] + B.u[0] * a + B.v[0] * b, B.c[1] + B.u[1] * a + B.v[1] * b]) }), out = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const a0 = i ? -B.hl + 2 * B.hl * i / nu : -far, a1 = i < nu - 1 ? -B.hl + 2 * B.hl * (i + 1) / nu : far, b0 = j ? -B.hw + 2 * B.hw * j / nv : -far, b1 = j < nv - 1 ? -B.hw + 2 * B.hw * (j + 1) / nv : far;
+    const rest = [a0 > -far && box(-2 * far, a0, -2 * far, 2 * far), a1 < far && box(a1, 2 * far, -2 * far, 2 * far), b0 > -far && box(-2 * far, 2 * far, -2 * far, b0), b1 < far && box(-2 * far, 2 * far, b1, 2 * far), ...inner].filter(Boolean);
+    const l = rest.length ? uncovered(pg, rest) : null; if (!rest.length || !l) return [{ outer: pg.outer, holes: pg.holes }]; out.push(...l);
+  }
+  return out;
 }
 
 // What the parts leave of an outline: [{ outer, holes }] with the pieces under 10 m² and the strips under 1 m left out, or
@@ -322,7 +356,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       const outer = clean(p.outer, true);
       if (outer.length < 3 || !inBox(outer) || Math.abs(signedArea(outer)) < 2) return;
       const a = Math.abs(signedArea(outer));
-      if (lmKind && a > (t.historic && !/^(mosque|church|chapel|synagogue)$/.test(t.historic) ? 20000 : 2500)) return;
+      if (lmKind && a > (/^(bazaar|bedesten)$/.test(lmKind) ? 120000 : t.historic && !/^(mosque|church|chapel|synagogue)$/.test(t.historic) ? 20000 : 2500)) return;
       polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a, gid: outlineId(p.g), part: !lmKind && (!t.building || t.building === 'no'), lm: lmKind, flat: !!(flat && flat.has(el.type + el.id)), osm: t['overture:source'] == null && el.id > 0 ? el.type + '/' + el.id : '' });
     });
   });
@@ -332,9 +366,14 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   polys.filter(pg => pg.lm).forEach(pg => {
     const c = mid0(pg.outer), real = polys.filter(q => !q.lm && !q.part);
     const covered = real.reduce((s, q) => s + (inside(mid0(q.outer), pg.outer) ? q.a : 0), 0);
-    if (covered >= pg.a * 0.25 || real.some(q => inside(c, q.outer))) pg.drop = true;
+    if (pg.lm === 'bazaar' ? covered >= pg.a * 0.6 || real.some(q => q.a > 0.9 * pg.a && inside(c, q.outer)) : covered >= pg.a * 0.25 || real.some(q => inside(c, q.outer))) pg.drop = true;
   });
   for (let k = polys.length - 1; k >= 0; k--) if (polys[k].drop) polys.splice(k, 1);
+  for (let k = polys.length - 1; k >= 0; k--) {
+    const pg = polys[k]; if (pg.lm !== 'bazaar') continue;
+    const l = bazaarPieces(pg, polys.filter(q => q !== pg && !q.part && q.a < pg.a && inside(mid0(q.outer), pg.outer)), ground);
+    polys.splice(k, 1, ...l.map((s, i) => ({ ...pg, ...s, a: Math.abs(signedArea(s.outer)) - s.holes.reduce((v, h) => v + Math.abs(signedArea(h)), 0), gid: pg.gid + (i ? 'm' + i : ''), ...(l.length > 1 ? { split: pg.gid } : {}) })));
+  }
   // Building parts (building:part) give a landmark its real volumes (a dome on its drum, minarets, wings). An outline
   // whose parts cover a third of it or more is drawn by its parts alone; with fewer, both stay. A church is mapped tower by
   // tower more often than nave by nave: when its parts leave a third of the outline or more open, that rest stays as the
@@ -394,7 +433,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   const qibla = (() => { const d = Math.PI / 180, f1 = site.lat * d, f2 = 21.4225 * d, dl = (39.8262 - site.lng) * d; return Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)); })();
   for (let k = polys.length - 1; k >= 0; k--) {
     const pg = polys[k], t = pg.t;
-    if (pg.part || pg.lm || !mosque(t) || t['roof:shape'] || pg.a < 1200) continue;
+    if (pg.part || pg.lm || !mosque(t) || t['roof:shape'] || pg.a < 1200 || (!pg.holes.length && (heritage || []).some(w => w.id && w.id === t.wikidata && w.domes > 1))) continue;
     const B = obb(pg.outer); if (!B) continue;
     const pr = p => (p[0] - B.c[0]) * B.u[0] + (p[1] - B.c[1]) * B.u[1];
     let sg, edge;
@@ -439,7 +478,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   // several shapes with the item's tag (one outline in pieces, a cathedral and its free-standing pillars) the largest takes
   // it; the item of an outline that is drawn by its parts alone is spent: its height is in the parts.
   const claim = new Map(), base = pg => (pg.court && pg.hall ? pg.hall : pg);
-  const free = pg => !pg.flat && !pg.part && !pg.court && !lowRuin(pg.t) && !osmHeight(pg.t, defH, floorH).known && !claim.has(pg);
+  const free = pg => !pg.flat && pg.lm !== 'bazaar' && !pg.part && !pg.court && !lowRuin(pg.t) && !osmHeight(pg.t, defH, floorH).known && !claim.has(pg);
   const tagged = new Set(polys.map(pg => pg.t.wikidata).filter(Boolean)), items = (heritage || []).slice().sort((p, q) => tagged.has(q.id) - tagged.has(p.id));   // those the map names come first
   items.forEach(w => {
     const [wx, wy] = w.lat != null ? xy(w.lat, w.lng, site) : [w.x, w.y];
@@ -455,6 +494,16 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
     if (best && !named.length && WORSHIP.test(best.t.building || '') && INSIDE.test(w.kind || '')) return;
     if (best && !named.length && ((/^Q\d+$/.test(best.t.wikidata || '') && best.t.wikidata !== w.id) || (best.t.name && !genericName(best.t.name)))) w = { ...w, name: '' };
     if (best && free(best) && (w.height || landmarkRule(w, best.a))) claim.set(best, w);
+  });
+  // Many small domes: where Wikidata counts them, on the covered market halls called bedesten, and on the wide mosques of the
+  // Ottomans from before 1437, when the first large central dome was built (Edirne, Üç Şerefeli); also on a listed one that
+  // is called great mosque (Ulu Cami), which is the name of this kind (older ones, from before 1300, have flat roofs or vaults). Newer wide mosques have one large dome, so nothing is guessed for them.
+  polys.forEach(pg => {
+    const t = pg.t; if (pg.part || pg.court || pg.split || pg.flat || lowRuin(t) || pg.holes.length || t['roof:shape'] || partsIn(pg.outer).length) return;
+    const w = (heritage || []).find(w => w.id && w.id === t.wikidata) || {}, bed = pg.lm === 'bedesten' || ((BEDESTEN.test(t.name || '') || /bedesten/i.test(w.kinds || '')) && !!(t.historic || t.wikidata)), B = obb(pg.outer); if (!B || (!bed && !mosque(t))) return;
+    const ulu = /(^|\s)ulu cam[iı]/i.test(t.name || '') && !!(t.historic || t.wikidata), early = w.year != null && w.year < 1437, old = early && /ottoman/i.test(w.style || ''), wide = B.hw >= 18 && B.hw <= 45 && B.hl / B.hw < 1.4 && B.fill >= 0.92;
+    const g = w.domes > 1 ? domeGrid(pg.outer, 14, w.domes) : bed ? (B.hw <= 21 ? domeGrid(pg.outer, 9.3) : null) : wide && (old || (ulu && (w.year == null || (early && w.year >= 1300)))) ? domeGrid(pg.outer, 15) : null;
+    if (g) { pg.domes = { ...g, counted: w.domes > 1 }; pg.domeRule = false; }
   });
   const stands = polys.flatMap(pg => {
     if (pg.flat) { if (trace) trace({ outer: pg.outer, holes: pg.holes, name: pg.t.name || '' }); return []; }
@@ -494,10 +543,11 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
         if (pg.domeWide) { h = areaHeight('mosque', a); est = 'landmark rule'; landmark = t.name || null; }
       }
+      if (pg.domes && est !== 'wikidata') { h = domeGridHeight(pg.domes); est = 'landmark rule'; landmark = landmark || t.name || null; }
       if (pg.partTop && !pg.court) h = Math.min(h, Math.max(3, 0.6 * pg.partTop));
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, osm: pg.osm, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true, homes: pg.homes || [] } : { home: pg.home }), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, osm: pg.osm, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true, homes: pg.homes || [] } : { home: pg.home }), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.domes ? { domes: pg.domes } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
   });
   // The tops, each as a piece of its building (on: its id).
   const topsOn = (host, H, tops, opts, more) => topHeights(H, tops, opts).map(({ pg: q, outer, role, h, foot, r }) => ({ ...host, tops: undefined, core: undefined, holds: undefined, split: undefined, body: undefined, towerH: undefined, gid: q.gid, outer, holes: q.holes, z1: host.zm + h, height: h, known: false, est: role === 'tower' ? 'landmark rule' : 'dome rule', tags: q.t, landmark: null, part: true, role, top: { foot, r }, ...more }));
@@ -712,6 +762,9 @@ function roofPlan(m, floorH = 3, guess = false) {
   const eye = domeEye(m);
   if (!r || r.length < 3 || (m.holes && m.holes.length && !eye && !roofKind(t)) || m.wall || m.bridge || m.ruin || m.lod2) return null;
   let kind = roofKind(t), guessed = false;
+  if (m.domes && !kind && !(m.holes && m.holes.length)) {   // a dome on every bay; the height of the building is that of the domes
+    const g = m.domes, total = m.z1 - m.zm, roofH = Math.min(domeRise(g), 0.45 * total); return roofH < 0.5 ? null : { kind: 'dome', roofH, wallH: total - roofH, guessed: true, B: obb(r), across: false, domeR: 0.42 * g.cell, grid: g, fan: null, eye: 0 };
+  }
   if (!kind && guess && !t['roof:shape'] && !m.part && HOUSE.test(t.building || '')) {
     const total = m.z1 - m.zm, area = Math.abs(signedArea(r));
     if (area >= 30 && area <= 300 && total >= 4 && total <= 10) { kind = 'hipped'; guessed = true; }
@@ -778,6 +831,12 @@ function eyeDome(m, { wallH, roofH, domeR, eye, B }) {
 // stored (ATFabric.roofSolid → m.lod2.tris). Pitched shapes are the lowest of a few planes over the footprint (gabled 2,
 // hipped and pyramidal 4, skillion 1): every plane's piece of the footprint is a planar roof face, and the walls follow
 // the roof line along the outline. Domes stand on a flat top. Needs earcut.
+// The middles of the bays and the radius of their domes, a little smaller where the outline cuts in (a cut corner has none).
+function domesOn(ring, { grid: { nu, nv }, B, domeR }) {
+  const out = [], at = (a, b) => [B.c[0] + B.u[0] * a + B.v[0] * b, B.c[1] + B.u[1] * a + B.v[1] * b];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = B.hl * ((2 * i + 1) / nu - 1), b = B.hw * ((2 * j + 1) / nv - 1); const r = [1, 0.9, 0.8, 0.7].map(k => k * domeR).find(r => [0, 1, 2, 3, 4, 5, 6, 7].every(k => inside(at(a + r * Math.cos(k * Math.PI / 4), b + r * Math.sin(k * Math.PI / 4)), ring))); if (r) out.push([...at(a, b), r]); }
+  return out;
+}
 function roofSolid(m, plan) {
   const { kind, roofH, wallH, B, across, domeR } = plan, t = m.tags || {}, { c, hl, hw } = B, ATModel = window.ATModel;
   let u = B.u, v = B.v, a = hl, b = hw;
@@ -806,7 +865,7 @@ function roofSolid(m, plan) {
   if (kind === 'dome') {
     ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; out.push([[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], wallH]], [[p[0], p[1], 0], [q[0], q[1], wallH], [p[0], p[1], wallH]]); });
     // The dome is its own closed shell (with its base disc) standing on the closed walls.
-    out.push(...ATModel.cap([ring], 0, false), ...ATModel.cap([ring], wallH, true), ...ATModel.dome(c[0], c[1], wallH, domeR || Math.min(hw, hl), roofH, 24, 8));
+    out.push(...ATModel.cap([ring], 0, false), ...ATModel.cap([ring], wallH, true), ...(plan.grid ? domesOn(ring, plan).flatMap(q => ATModel.dome(q[0], q[1], wallH, q[2], roofH, 12, 4)) : ATModel.dome(c[0], c[1], wallH, domeR || Math.min(hw, hl), roofH, 24, 8)));
     return out;
   }
   // Where the roof line bends along the outline (two pieces meet as the lowest): those points go into the outline, so
@@ -867,11 +926,11 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
     // left out and a mapped one gives a flat top at the height that keeps its volume.
     if (!closedSolid(tris)) { if (!plan.guessed) { const f = plan.wallH + plan.roofH * (plan.kind === 'pyramidal' ? 1 / 3 : 0.5); m.z1 = m.zm + f; m.height = f; } return; }
     const h = plan.wallH + plan.roofH;
-    m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || (plan.kind === 'dome' ? 'dome' : 'hipped'), h: plan.roofH };
+    m.z1 = m.zm + h; m.height = h; m.lod2 = { tris, h }; m.roof = { kind: plan.kind, guessed: plan.guessed, shape: m.tags['roof:shape'] || (plan.kind === 'dome' ? 'dome' : 'hipped'), h: plan.roofH, ...(plan.grid ? { many: domesOn(m.outer, plan).length, counted: !!plan.grid.counted } : {}) };
     n++; if (plan.guessed) g++;
   });
   return { n, guessed: g };
 }
 
-window.ATFabric = { joinRings, topRole, topHeights, starCentre, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, closedSolid, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, kindHeight, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { domeGrid, domeRise, joinRings, topRole, topHeights, starCentre, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, closedSolid, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, kindHeight, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

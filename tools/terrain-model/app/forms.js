@@ -55,12 +55,12 @@ export function formFields(b) {
   if (o.ring) return pick('bfShape', 'Roof', c.ring ? 'r' : '', [['', 'No roof'], ['r', 'Over the stands']]);
   return (o.kind ? pick('bfShape', 'Shape', by[on ? 0 : 1], [[by[0], SHAPE[o.kind][0]], [by[1], SHAPE[o.kind][1]]]) : '') +
     (tower ? pick('bfTower', 'Tower', c.tower, [['', 'No tower'], ['a', 'One in front'], ['b', 'Two in front'], ['c', 'Over the middle']]) : '') +
-    (o.dome ? pick('bfDome', 'Dome', c.dome, [['', 'No dome'], ['m', 'In the middle'], ['f', 'At the entrance']]) + (c.dome ? `<div class="fld"><span>Width of the dome</span><span class="step"><input class="num" id="bfWide" type="number" min="2" max="60" step="1" inputmode="numeric" aria-label="Width of the dome" value="${domeOf(b)}"><i>m</i></span></div>` : '') : '');
+    (o.dome ? pick('bfDome', 'Dome', o.auto && c.plain ? 'x' : c.dome, [...(o.auto ? [['', 'Many small domes'], ['x', 'No dome']] : [['', 'No dome']]), ['m', 'In the middle'], ['f', 'At the entrance'], ...(o.many && !o.auto ? [['g', 'Many small domes']] : [])]) + (c.dome && c.dome !== 'g' ? `<div class="fld"><span>Width of the dome</span><span class="step"><input class="num" id="bfWide" type="number" min="2" max="60" step="1" inputmode="numeric" aria-label="Width of the dome" value="${domeOf(b)}"><i>m</i></span></div>` : '') : '');
 }
 // The choice that the fields of the card stand for now.
 export function formCode(el, b) {
   const v = id => { const e = el.querySelector('#' + id); return e ? e.value : ''; }, d = v('bfDome'), w = Math.round(+v('bfWide')), old = ATForms.choice(b.form ? b.form.code : '');
-  const wide = d && w >= 2 && (old.wide || w !== domeOf(b)) ? Math.min(60, w) : ''; return v('bfShape') + v('bfTower') + (d ? d + wide : '');
+  const wide = d && w >= 2 && (old.wide || w !== domeOf(b)) ? Math.min(60, w) : ''; if (d === 'g' || d === 'x') return d; return v('bfShape') + v('bfTower') + (d ? d + wide : '');
 }
 export const formFacts = b => {
   const f = b.form; if (!f) return []; const c = ATForms.choice(f.code), out = [], up = (b.grp ? b.grp.pieces : [b]).some(p => p.spire || p.role === 'tower');
@@ -68,6 +68,7 @@ export const formFacts = b => {
   if (ATForms.drawn(f)) out.push({ church: 'The nave and the roof are an estimate, made from the outline on the map', hall: 'The hipped roof is an estimate, as large historic buildings usually have one', yard: 'The courtyard is an estimate, as buildings of this kind have one and the map does not show it', stage: 'The stage building is an estimate, made from the outline and the open side of the theatre' }[f.kind]);
   else if (f.kind === 'hall') out.push('The map does not say what the roof looks like, so it is drawn flat');
   if (b.towerH && !up) out.push(`The known height of ${(+b.towerH).toFixed(1).replace(/\.0$/, '')} m is probably that of a tower. The map does not say where the tower stands`);
-  if (c.tower || c.dome) out.push(`You added the ${[c.tower && (c.tower === 'b' ? 'towers' : 'tower'), c.dome && 'dome'].filter(Boolean).join(' and the ')}`);
+  if (c.dome === 'g') out.push('You added the small domes');
+  else if (c.tower || c.dome) out.push(`You added the ${[c.tower && (c.tower === 'b' ? 'towers' : 'tower'), c.dome && 'dome'].filter(Boolean).join(' and the ')}`);
   return out.filter(Boolean);
 };

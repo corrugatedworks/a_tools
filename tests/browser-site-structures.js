@@ -34,5 +34,18 @@ module.exports = async browser => {
     document.getElementById('aboutModel').click(); return { names: names.filter(n => /Test (Kemer|Bridge|Gate|Tower|Stadium)/.test(n)).length, geo: [...new Set(geo)].join(), site: l.filter(x => x.b.site).length, aq: l.filter(x => x.b.wall && x.kind === 'MONUMENTS').length, stl: s && (s.byteLength || s.length), rows: [...document.querySelectorAll('.dq-row')].map(e => e.textContent).filter(t => /^(Bridges|Other structures)/.test(t)).join(' ') };
   });
   ok(f.names >= 5 && f.geo === 'aqueduct' && f.site === 0 && f.aq > 0 && f.stl > 1000 && /5 m/.test(f.rows) && /arches of aqueducts/.test(f.rows) && !errs.length, `Site Model structures: the files name them, the walls of the old site are no parts of the laser, the print closes, the report says what is an estimate (${JSON.stringify({ ...f, rows: f.rows.length })}) ${errs.join(' ')}`);
+
+  // The laser keeps the arches and the way through the gate open, and so does the Rhino file with NURBS; the 3D print has them as before.
+  const o = await q.evaluate(() => {
+    const e = document.getElementById('lScale'), set = v => { if (![...(e.options || [])].some(x => +x.value === v) && e.options) e.add(new Option(v, v)); e.value = v; }, at = v => { set(v); return TM.laserBlocks(); };
+    const span = r => { const low = r.filter(q => q[1] < 1e-6).map(q => q[0]).sort((a, b) => a - b), w = low.slice(1).map((x, i) => x - low[i]); return { n: low.length, min: Math.min(...w.filter((x, i) => i % 2 === 0)), hi: Math.max(...r.map(q => q[1])), L: Math.max(...low) }; };
+    const was = e.value, l = at(500), arches = l.filter(x => x.runs), gate = l.find(x => x.slices), runs = arches.flatMap(x => x.runs.map(r => ({ ...span(r.ring), cut: x.cutMm, sheets: r.n }))), csv = TM.blockCsv ? TM.blockCsv() : '', far = at(2000), farRuns = far.filter(x => x.runs).flatMap(x => x.runs.map(r => span(r.ring))), farGate = far.filter(x => x.slices).length; set(+was);
+    const X = TM.exportScene({ nurbs: true }), bs = TM.M.buildings;
+    return { bays: bs.filter(b => b.bay && b.bay.open).length, open: runs.reduce((s, r) => s + (r.n - 2) / 2, 0), min: Math.min(...runs.map(r => r.min)), high: runs.every(r => Math.abs(r.hi - r.cut) < 0.05 && r.sheets >= 2), gate: gate && gate.slices.map(s => s.rg.length).join(), sum: gate && gate.slices.reduce((s, q) => s + q.n, 0) === gate.layers, fewer: farRuns.reduce((s, r) => s + (r.n - 2) / 2, 0), farMin: Math.min(...farRuns.map(r => r.min)), farGate,
+      mesh: X.meshes.filter(m => /Test (Kemer|Gate)/.test(m.name)).length, ext: X.extrusions.length === bs.filter(b => !b.lod2).length };
+  });
+  ok(o.bays > 5 && o.open > 0.8 * o.bays && o.min >= 2.99 && o.high && /^2(,2)*,1$/.test(o.gate) && o.sum, `Site Model structures: on the laser page the aqueduct stands with its ${o.open} arches open and the gate has its way through (${JSON.stringify(o)})`);
+  ok(o.fewer > 0 && o.fewer < o.open && o.farMin >= 2.99 && o.farGate === 0, `Site Model structures: at 1:2000 there are ${o.fewer} wider arches, none of their piers is under 3 mm, and the gate is too small to stay open`);
+  ok(o.mesh > 5 && o.ext && !errs.length, `Site Model structures: with NURBS the arches and the gate stay meshes, the plain buildings are extrusions ${errs.join(' ')}`);
   await ctx.close();
 };
