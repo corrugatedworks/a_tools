@@ -91,5 +91,23 @@ async function place(browser, view = { width: 1366, height: 900 }) {
   const built = p => p.waitForFunction(() => window.TM && TM.M && !document.getElementById('build').disabled && document.getElementById('progress').hidden, null, { timeout: 120000 }).catch(e => errs.push('build: ' + e.message));
   return { ctx, errs, open, built, DEM, osm };
 }
-module.exports = { place, chromium, box, EARCUT, F, fs, json, kx0, ky0, lat0, LEAF, LL, lng0, mLat, mLng, ok, page, path,
+// A written print as the program of a printer reads it: equal corners are one, a face with two equal corners goes, and every
+// edge should belong to exactly two faces, one each way. → for every mesh { name, faces, bad: the edges where that is not so }
+function count(T) {
+  const no = new Map(), E = new Map(); let faces = 0; T.forEach(t => {
+    const v = t.map(p => { const k = p.map(Math.fround).join(); let i = no.get(k); if (i === undefined) no.set(k, i = no.size); return i; }); if (new Set(v).size < 3) return; faces++;
+    v.forEach((a, c) => { const b = v[(c + 1) % 3], k = Math.min(a, b) * 2 ** 26 + Math.max(a, b); E.set(k, (E.get(k) || 0) + (a < b ? 1 : 1000)); });
+  }); let bad = 0; E.forEach(n => { if (n !== 1001) bad++; }); return { faces, bad };
+}
+function sliced(b, mf = false) {
+  if (!mf) return [count(Array.from({ length: b.readUInt32LE(80) }, (_, i) => [0, 1, 2].map(c => [0, 1, 2].map(k => b.readFloatLE(96 + 50 * i + 12 * c + 4 * k)))))];
+  const out = []; for (let at = 0; b.readUInt32LE(at) === 0x04034b50;) {
+    const n = b.readUInt32LE(at + 18), l = b.readUInt16LE(at + 26), s = at + 30 + l + b.readUInt16LE(at + 28), name = b.toString('utf8', at + 30, at + 30 + l), d = b.subarray(s, s + n), packed = b.readUInt16LE(at + 8); at = s + n; if (!/\.model$/.test(name)) continue;
+    for (const o of (packed ? require('zlib').inflateRawSync(d) : d).toString().matchAll(/<object [^>]*name="([^"]*)"[^>]*>([^]*?)<\/object>/g)) {
+      const V = [...o[2].matchAll(/<vertex x="([^"]*)" y="([^"]*)" z="([^"]*)"/g)].map(m => m.slice(1, 4).map(Number)), T = [...o[2].matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/g)].map(m => m.slice(1, 4).map(i => V[+i])); if (T.length) out.push({ name: o[1], ...count(T) });
+    }
+  } return out;
+}
+sliced.count = count;
+module.exports = { sliced, place, chromium, box, EARCUT, F, fs, json, kx0, ky0, lat0, LEAF, LL, lng0, mLat, mLng, ok, page, path,
   own, ROOT, runBtn, failed: () => fails };

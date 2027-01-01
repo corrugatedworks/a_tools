@@ -2,7 +2,7 @@
 // Browser checks: Site Model, ready-made 3D models of single buildings (ready.js): what is asked, the marks, the note and the
 // list, the limits, the place of a model, the drawings, the files with their credits, the 3D print of models that are not
 // closed, the laser page, the link and Undo. The server is mocked with small models made here. The list is in browser.js.
-const { json, LL, ok, place } = require('./browser-shared.js');
+const { json, LL, ok, place, sliced } = require('./browser-shared.js');
 
 // A .glb from triangles in metres (x east, y north, z up), as the models of the server are: Y up, north at -Z. more: extra
 // bytes at the end; claim: the number of corners that the head says.
@@ -24,7 +24,7 @@ module.exports = async browser => {
   const { ctx, errs, open, built, osm } = await place(browser), wait = (p, ms) => p.waitForTimeout(ms);
   // Two houses of the map that stand free, far from each other.
   const first = await open(); await first.evaluate(() => document.querySelector('#size [data-v="500"]').click()); await first.click('#build'); await built(first);
-  const H = await first.evaluate(() => { const l = TM.M.buildings.filter(b => !b.wall && !b.bridge && b.outer.length === 4 && b.grp.pieces.length === 1 && b.outer.every(q => Math.max(...q.map(Math.abs)) < 200) && !TM.M.buildings.some(o => o !== b && (o.outer.some(q => ATTerrain.inside(q, b.outer)) || b.outer.some(q => ATTerrain.inside(q, o.outer))))).map(b => { const o = b.outer, s = [0, 1].map(k => Math.hypot(o[k + 1][0] - o[k][0], o[k + 1][1] - o[k][1])); return { c: [0, 1].map(k => o.reduce((a, q) => a + q[k], 0) / 4), s, a: Math.atan2(o[1][1] - o[0][1], o[1][0] - o[0][0]) }; }).filter(h => Math.min(...h.s) > 9 && Math.max(...h.s) < 40), far = l.filter(h => Math.hypot(h.c[0] - l[0].c[0], h.c[1] - l[0].c[1]) > 90); return [l[0], far[0]]; }); await first.close();
+  const H = await first.evaluate(() => { const l = TM.M.buildings.filter(b => !b.wall && !b.bridge && b.outer.length === 4 && b.grp.pieces.length === 1 && b.outer.every(q => Math.max(...q.map(Math.abs)) < 200) && !TM.M.buildings.some(o => o !== b && (o.outer.some(q => ATTerrain.inside(q, b.outer)) || b.outer.some(q => ATTerrain.inside(q, o.outer))))).map(b => { const o = b.outer, s = [0, 1].map(k => Math.hypot(o[k + 1][0] - o[k][0], o[k + 1][1] - o[k][1])); return { known: !!b.known, c: [0, 1].map(k => o.reduce((a, q) => a + q[k], 0) / 4), s, a: Math.atan2(o[1][1] - o[0][1], o[1][0] - o[0][0]) }; }).filter(h => Math.min(...h.s) > 9 && Math.max(...h.s) < 40).sort((a, b) => b.known - a.known), far = l.filter(h => Math.hypot(h.c[0] - l[0].c[0], h.c[1] - l[0].c[1]) > 90); return [l[0], far[0]]; }); await first.close();
   const turned = (T, a) => T.map(t => t.map(([x, y, z]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a), z]));
   const [A, B] = H, off = [4, -3], S = {   // where they stand in the source, their titles, licences (0: CC0, 1: CC BY, 7: not known) and files
     501: { at: [A.c[0] + off[0], A.c[1] + off[1]], t: 'House of tests', l: 1, f: glb(turned(block(...A.s, 17), A.a)) }, 502: { at: B.c, t: 'Open <b>house</b>', l: 0, f: glb(turned(block(...B.s, 9, true), B.a)) },
@@ -92,6 +92,19 @@ module.exports = async browser => {
     await z.evaluate(() => TM.chosen().forEach(id => TM.offReady(id))); await z.evaluate(() => TM.addReady(509)); await z.fill('#rdyH509', '15'); await z.evaluate(() => TM.addReady(509)); await z.waitForFunction(() => TM.M.models.length === 1, null, { timeout: 30000 }).catch(() => {}); const see = y => y.evaluate(() => { const b = TM.M.buildings.find(x => x.model); return b ? { h: b.z1 - b.zm, wide: Math.hypot(b.outer[1][0] - b.outer[0][0], b.outer[1][1] - b.outer[0][1]), link: TM.linkHash() } : {}; }), b = await see(z); await z.close();
     const y = await ctx.newPage(); y.on('pageerror', e => errs.push(e.message)); await y.goto('https://atools.test/tools/terrain-model/index.html#' + b.link); await built(y); await y.waitForFunction(() => TM.M.models && TM.M.models.length === 1, null, { timeout: 30000 }).catch(() => {}); const c = await see(y); await y.close();
     ok(/Write the real height of this model first/.test(a) && /does not seem to be in metres/.test(l) && !none && !all.on.includes(509) && all.on.length && /Small one/.test(am) && Math.abs(b.h - 15) < 0.01 && Math.abs(b.wide - B.s[0]) < 0.3 + B.s[0] * 0.05 && /ready=509x15/.test(b.link) && Math.abs(c.h - 15) < 0.01 && !errs.length, `Site Model, ready-made models: a file that is not in metres is not added in silence; with its real height of 15 m it is ${(b.h || 0).toFixed(1)} m high and ${(b.wide || 0).toFixed(1)} m wide, also from the link ${JSON.stringify({ a, am, b, c })} ${errs.slice(0, 2).join(' ')}`);
+  }
+  // 18h. The written files as the program of a printer reads them: equal corners are one, and every edge belongs to exactly two
+  // faces, also where solids only touch along an edge: two blocks of a model, houses of the map, an open model beside them.
+  {
+    const half = (T, x, y) => T.map(t => t.map(q => [q[0] + x, q[1] + y, q[2]])), w = B.s.map(v => v / 2); S[510] = { at: B.c, t: 'Two blocks', l: 0, f: glb(turned([...half(block(w[0], w[1], 9), -w[0] / 2, -w[1] / 2), ...half(block(w[0], w[1], 9), w[0] / 2, w[1] / 2)], B.a)) };
+    const z = await ctx.newPage(); z.on('pageerror', e => errs.push(e.message)); await z.goto('https://atools.test/tools/terrain-model/index.html#at=40.99,29.028&size=500&ready=510-501'); await built(z); await z.waitForFunction(() => TM.M.models && TM.M.models.length === 2, null, { timeout: 30000 }).catch(() => {});
+    const F = await z.evaluate(async () => {
+      const b64 = async b => { const u = new Uint8Array(await new Blob([b]).arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, out = []; await TM.joinReady();
+      const o = { ...TM.printOpts(), frame: true }, touch = TM.printParts(1000, o).buildings; for (const s of [1000, 2500]) out.push([`1:${s}.stl`, await b64(TM.printStl(s, o))], [`1:${s}.3mf`, await b64(await TM.print3mf(s, o))]);
+      document.getElementById('lMake').value = 'print'; await TM.shapesReady(); const B = TM.printBeds(); for (const f of B.files) out.push(['laser.stl', await b64(f.data)]); return { out, touch, models: TM.M.models.length };
+    }); await z.close();
+    const raw = sliced.count(F.touch.flat()), L = F.out.flatMap(([n, s]) => sliced(Buffer.from(s, 'base64'), /3mf$/.test(n)).map(r => ({ n: n + (r.name ? ' ' + r.name : ''), faces: r.faces, bad: r.bad })));
+    ok(F.models === 2 && raw.bad > 0 && L.length > 8 && L.every(r => r.faces > 0 && !r.bad) && !errs.length, `Site Model, 3D print: every edge of the written .stl, .3mf and laser .stl belongs to exactly two faces, where ${raw.bad} edges of the solids touch before ${JSON.stringify(L.map(r => [r.n, r.faces, r.bad]))} ${errs.slice(0, 2).join(' ')}`);
   }
   await ctx.close();
 };

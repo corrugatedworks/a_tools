@@ -9,6 +9,7 @@ import { ABOUT, clearMsg, dlg, msg, phone, put, result, say, step, syncSoon } fr
 import { pickLayer, select } from './inspect.js';
 import { nameOf, namesOf, plainName } from './names.js';
 import { beside as outside } from './beside.js';
+import { partEdges } from './edges.js';
 import { JOBS } from './jobs.js';
 import { base, clipLine, offsetLine, wallShell } from './export.js';
 import { ofForm } from './forms.js';
@@ -763,7 +764,7 @@ export function printBeds() {
     if (n > 1) ATLaser.strokeText(`${k + 1} / ${n}`, x0, -8, 5, 'left').forEach(pts => lines.push({ pts, closed: false }));
     b.items.forEach(it => { const at = lay(it), o = on(it.p.outer.map(at)), h = it.p.holes.map(r => on(r.map(at))); [o, ...h].forEach(pts => lines.push({ pts, closed: true })); const l = it.p.xs, own = r => on(r.map(q => at(mmPt(q)))); lines.push(...(l.length === 1 ? planNumber(l[0], o, h, 2, 5) : l.flatMap(x => planNumber(x, own(x.ring), x.holes.map(own), 1.5, 5)))); });
     x0 += b.W + GAP;
-    return { name: `${base()}-buildings-to-print-1to${p.scale}${n > 1 ? `-${k + 1}of${n}` : ''}.stl`, data: ATModel.stl({ parts: b.items.map(it => ({ tris: it.p.tris.map(t => t.map(lay(it))) })), head: `a_tools buildings to print, mm at 1:${p.scale}, Z up, ${b.items.length} pieces` }) };
+    return { name: `${base()}-buildings-to-print-1to${p.scale}${n > 1 ? `-${k + 1}of${n}` : ''}.stl`, data: ATModel.stl({ parts: partEdges(b.items.map(it => it.p.tris.map(t => t.map(lay(it))))).bodies.map(tris => ({ tris })), head: `a_tools buildings to print, mm at 1:${p.scale}, Z up, ${b.items.length} pieces` }) };
   });
   return { beds, files, preview: { lines, w: x0 - GAP, h: Math.max(...beds.map(b => b.H)), title: [`${M.site.name || 'Site'} · 1:${p.scale} · buildings to 3D print`, 'where each one lies in the .stl, do not cut'] } };
 }

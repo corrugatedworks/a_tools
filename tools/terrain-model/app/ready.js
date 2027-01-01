@@ -76,7 +76,7 @@ export async function findReady(tell) {
 // (A model in feet cannot be told from a large one. tall: the height on the page of the model, offered as the answer.)
 function askOf(q) {
   const d = q.size; if (!d) return null; const big = Math.max(...d), l = q.of && q.of.main && q.of.main.known ? q.of.pieces : [], map = l.length ? Math.max(...l.map(b => b.z1)) - Math.min(...l.map(b => b.zm)) : 0, on = Math.max(0, ...l.map(areaOf)), a = d[0] * d[1];
-  return big < 0.3 || big > 1500 || (map && ((d[2] < 0.35 * map && a < 0.1 * on) || (d[2] > 250 && d[2] > 8 * map && a > 50 * on))) ? { high: d[2], map } : null;
+  return big < 1 || big > 1500 || (map && ((d[2] < 0.35 * map && a < 0.1 * on) || (d[2] > 250 && d[2] > 8 * map && a > 50 * on))) ? { high: d[2], map } : null;
 }
 // The building of the map that a model stands on, or the nearest one within 12 m: it is the one that is marked.
 function under(q) {
