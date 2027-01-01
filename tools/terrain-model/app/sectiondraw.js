@@ -55,8 +55,12 @@ function behind(tri, d) {
 }
 const K = 1000, C = () => ClipperLib;
 function union(polys) {
-  const c = new (C().Clipper)(), out = new (C().Paths)(), up = polys.map(r => r.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) }))).filter(r => Math.abs(C().Clipper.Area(r)) > 500);
+  const c = new (C().Clipper)(), out = new (C().Paths)(); let up = polys.map(r => r.map(([x, y]) => ({ X: Math.round(x * K), Y: Math.round(y * K) }))).filter(r => Math.abs(C().Clipper.Area(r)) > 500);
   up.forEach(r => { if (C().Clipper.Area(r) < 0) r.reverse(); }); if (!up.length) return [];
+  if (up.length > 400) {   // the many faces of a ready-made model: neighbours first, in small heaps
+    const at = r => Math.floor(r[0].X / 3000) * 4096 + Math.floor(r[0].Y / 3000), join = l => { const c = new (C().Clipper)(), o = new (C().Paths)(); c.AddPaths(l, C().PolyType.ptSubject, true); c.Execute(C().ClipType.ctUnion, o, C().PolyFillType.pftNonZero, C().PolyFillType.pftNonZero); return C().Clipper.CleanPolygons(o, 5).filter(r => r.length > 2); };
+    let l = up.map(r => [at(r), [r]]).sort((a, b) => a[0] - b[0]).map(x => x[1]); while (l.length > 1) { const n = []; for (let i = 0; i < l.length; i += 40) n.push(join(l.slice(i, i + 40).flat())); l = n; } up = l[0];
+  }
   c.AddPaths(up, C().PolyType.ptSubject, true); c.Execute(C().ClipType.ctUnion, out, C().PolyFillType.pftNonZero, C().PolyFillType.pftNonZero);
   return out.map(r => r.map(p => [p.X / K, p.Y / K]));
 }

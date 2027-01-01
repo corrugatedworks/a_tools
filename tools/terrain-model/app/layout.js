@@ -12,6 +12,8 @@ import { cubePoint } from './cube.js';
 import { repaint } from './report.js';
 import { NAMES } from './labels.js';
 import { mineFacts, mineIn, mineOf } from './mine.js';
+import { chosen, READY, readyList } from './ready.js';
+import { addAll, addReady, marksAgain, offReady } from './readyview.js';
 import { sunNow, sunReady, sunSays, sunSvg, wallAdvice } from './sunplan.js';
 import { drawMine, ED, editable, editedCount, fmtH, forgetLine, infoAt, lining, pickLayer, resetEdits, sameSite, SEL, select, setHeight, setMine, undoEdit } from './inspect.js';
 import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, sendKind, wallShell } from './export.js';
@@ -20,7 +22,7 @@ import { geoJson, geoTiff } from './geodata.js';
 import { pictureSvg, planSvg, previewSoon, scaleOptions } from './drawing.js';
 import { sectionDxf, sectionSvg } from './sectiondraw.js';
 import { cutFrame, streets } from './cutline.js';
-import { blockCsv, blockSheets, printBeds, explode, hasWater, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
+import { blockCsv, blockSheets, printBeds, shapesReady, explode, hasWater, laser, laserBlocks, laserFiles, made, pickMode, togglePrint } from './laser.js';
 import { AFTER, afterState, applying, clearOwn, copyLink, copyText, linkHash, loadRef, openLink, openProject, OWN, PARCEL, projectJson, queueHash,
   REF, removeFile, setAfter, takeFile, unsaved, setApplying, UNDER } from './files.js';
 
@@ -337,7 +339,7 @@ function restore(s, cam) {
   const was = snap();
   const vx = $('vx').value !== s.ids.vx; VIEW_IDS.forEach(id => { const e = $(id); if (e.disabled && id !== 'sShadow') return; if (e.type === 'checkbox') { if (e.checked !== s.ids[id]) { e.checked = s.ids[id]; e.dispatchEvent(new Event('change', { bubbles: true })); } } else e.value = s.ids[id]; });
   VIEW_SEGS.forEach(id => id === 'sunDay' ? setDay(s.segs[id]) : press(id, s.segs[id])); useSun(s.sun); ciMore = s.ci;
-  if (vx) buildScene(); if (redraws(was, snap())) repaint(); updateSun(); glDraw();
+  if (vx) { buildScene(); marksAgain(); } if (redraws(was, snap())) repaint(); updateSun(); glDraw();
   if (cam) { go(cam.p, cam.t, cam.z); if (cam.dirty) touched(); } else fit(DIR0);
   sync(); queueHash();
 }
@@ -388,7 +390,7 @@ const doBuild = async () => {
 let old = ['#section', '#sun'].includes(location.hash) ? location.hash : '';   // the old addresses of Site Section and Sun Study: the first model opens cut, or at the sun drawing
 $('build').onclick = () => { if (M && builtSig != null && buildSig() === builtSig && !AFTER) job('explore'); else doBuild(); };
 $('buildAgain').onclick = doBuild;
-window.TM = { sunNow, sunReady, sunSvg, sunSays, wallAdvice, drawMine, setMine, mineIn, busy: busyWhile, sectionSvg, sectionDxf, cutFrame, streets, forgetLine, planSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, joinReady, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, pictureSvg, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, printBeds, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
+window.TM = { readyList, addAll, addReady, offReady, chosen, READY: () => READY, printBeds, shapesReady, sunNow, sunReady, sunSvg, sunSays, wallAdvice, drawMine, setMine, mineIn, busy: busyWhile, sectionSvg, sectionDxf, cutFrame, streets, forgetLine, planSvg, dress, about: k => MORE[k]().filter(Boolean).join(' '), clearOwn, setArea, get area() { return AREA; }, get unsaved() { return unsaved(); }, get cut() { return CUT; }, askLate: () => askRebuild(BUILD_ID, DATA.v.osm.v, dataKey()), wallShell, editable, joinReady, printParts, printPreview, printFont, printBodies, buildingGroups, groupBuildings, pieceOf, togglePrint, laserBlocks, printOpts, printNote, print3mf, hitAt, infoAt, get lastMeasure() { return M && M.lastMeasure; }, job, setProg, setTab, layer, cubePoint, fit, refit, undo, redo, get dirty() { return dirty; }, get job_() { return JOB; }, get camera() { return camera; }, get controls() { return controls; }, requestRender: () => requestRender(), projectJson, openProject, loadRef, get REF() { return REF; }, get UNDER() { return UNDER; }, get applying() { return applying; }, linkHash, openLink, get M() { return M; }, get SEL() { return SEL; }, get edits() { return Object.fromEntries(ED.h); }, setHeight, undoEdit, resetEdits, build, exportScene, planSvg, pictureSvg, get names() { return NAMES.map(n => ({ name: n.p.name, t: n.t, x: n.p.x, y: n.p.y, box: [n.x0, n.y0, n.x1, n.y1] })); }, laser, blockSheets, blockCsv, printBeds, laserFiles, made, get print() { return [...PRINT]; }, get pickLayer() { return pickLayer; }, explode, get parts() { return parts; }, printStl, geoJson, geoTiff, paint, setView, scene, renderer, sun, get camera() { return camera; } };
 panel(); sync(); fitMap();
 addEventListener('resize', () => { if (!M) fitMap(); });
 // A shared link (#at=…) opens its model; without one the site the other tools keep is used, as before.

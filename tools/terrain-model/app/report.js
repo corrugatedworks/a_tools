@@ -1,6 +1,6 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: look controls, the legend and the report. The list of parts is in ../app.js.
-import './inspect.js';   // first, so that the parts run in the order of ../app.js
+import { marksAgain } from './readyview.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
@@ -50,7 +50,7 @@ $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = gridSeen(); requestRender(); } });
 $('sShadow').addEventListener('change', () => { shadows(); requestRender(); });
 let vxT = null;
-$('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (!M) return; const go = () => { buildScene(); refit(); }; if (heavy()) busyWhile('Changing the heights', async () => { go(); await edged(); await painted(); }, { now: true }); else go(); }, heavy() ? 400 : 150); });
+$('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (!M) return; const go = () => { buildScene(); marksAgain(); refit(); }; if (heavy()) busyWhile('Changing the heights', async () => { go(); await edged(); await painted(); }, { now: true }); else go(); }, heavy() ? 400 : 150); });
 
 // ---------- Legend and report ----------
 export function legend() {

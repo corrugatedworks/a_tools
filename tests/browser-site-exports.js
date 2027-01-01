@@ -80,7 +80,12 @@ module.exports = async ({ p, satlasHits }) => {
       out.grooves = ps.grooveNodes;
       out.bodies = TM.printBodies(pp).filter(b => b.shells.length).map(b => b.name);
       const stl = TM.printStl(o.scale, o); out.stlTris = new DataView(stl.buffer || stl, stl.byteOffset || 0).getUint32(80, true);
-      out.recessed = pp.recessed; out.need = [ps.ground, ps.woods, ps.frame, ...ps.buildings, ...ps.trees, ...ps.text].reduce((s, t) => s + t.length, 0); out.expLeft = M.trees.filter(t => 2 * t.r * pp.mm < 0.8).length;
+      out.recessed = pp.recessed; 
+      // The .stl holds all parts: their faces, but for those with two equal corners in the numbers of the file and the few that
+      // go or come where solids touch, and their volume (mm³).
+      const all = [ps.ground, ps.woods, ps.frame, ...ps.buildings, ...ps.trees, ...ps.text], vol = T => T.reduce((s, [a, b, c]) => s + a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]), 0) / 6;
+      const dv = new DataView(stl.buffer || stl, stl.byteOffset || 0), read = Array.from({ length: out.stlTris }, (_, i) => [0, 1, 2].map(c => [0, 1, 2].map(k => dv.getFloat32(96 + 50 * i + 12 * c + 4 * k, true))));
+      const key = p => p.map(v => Math.round(v * 1e4)).join(), real = t => new Set(t.map(key)).size === 3; out.need = all.reduce((s, t) => s + t.filter(real).length, 0); out.flat = all.reduce((s, t) => s + t.length, 0) - out.need; out.off3 = Math.abs(vol(read) - all.reduce((s, t) => s + vol(t), 0)); out.tree3 = Math.min(...ps.trees.map(vol)); out.expLeft = M.trees.filter(t => 2 * t.r * pp.mm < 0.8).length;
       set('xStl', '25000'); o = TM.printOpts(); out.small = TM.printParts(o.scale, o).trees.length; out.note = document.getElementById('printNote').textContent + TM.about('print');
       set('xStl', 'fit:150'); set('xTree', 'off'); o = TM.printOpts(); out.off = TM.printParts(o.scale, o).trees.length; set('xTree', 'mesh');
       // The preview.
@@ -111,10 +116,10 @@ module.exports = async ({ p, satlasHits }) => {
       out.smooth = { eased: M.eased, dz: +dz.toFixed(2), note: /sudden jumps in the ground eased/.test(TM.exportScene().note) };
       return out;
     });
-    ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && !pt.bodies.includes('Roads') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && pt.stlTris === pt.need
+    ok(pt.trees >= 2 && pt.left >= pt.expLeft && pt.small === 0 && pt.off === 0 && pt.open === 0 && pt.bodies.includes('Trees') && !pt.bodies.includes('Roads') && pt.grooved && pt.water > 0 && pt.stlWater === 0 && pt.grooves > 20 && Math.abs(pt.stlTris - pt.need) < 0.001 * pt.need && pt.off3 < 0.5 * pt.tree3
       && /too small to print/.test(pt.note) && pt.prev.shown && !pt.prev.model && /how the print will look/.test(pt.prev.note) && pt.prev.gone
       && pt.groups.join() === ['0', '1', '2+3+4', '5+6+7', '8'].join() && pt.main.every(Boolean) && pt.fixed.length === 5 && pt.fixed.every(Boolean) && pt.waterMeshes.some(t => /^sea \d+ triangles at 0\.05 m$/.test(t)) && pt.nos.some(n => /^\d+a$/.test(n) && pt.nos.includes(n.slice(0, -1) + 'b')) && pt.smooth.eased > 0 && pt.smooth.dz > 0 && pt.smooth.note,
-      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees; preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}, a click selects the main body ${pt.main.join()}, heights of several pieces fixed ${pt.fixed.join()}, laser numbers ${pt.nos.join(' ')}; water surfaces ${pt.waterMeshes.join(', ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
+      `Site Model: 3D print with ${pt.trees} tree solids (${pt.left} too small, none at 1:25000 or with Trees off), every body closed, bodies ${pt.bodies.join(', ')}; ${pt.recessed} roads cut as recesses; ${pt.grooves} groove nodes in the sea; .stl ${pt.stlTris} triangles with the recesses and trees (${pt.need} in its parts and ${pt.flat} without an area, volume ${pt.off3.toFixed(3)} mm³ apart, the smallest tree ${pt.tree3.toFixed(3)}); preview ${JSON.stringify(pt.prev)}; building groups ${pt.groups.join(' · ')}, a click selects the main body ${pt.main.join()}, heights of several pieces fixed ${pt.fixed.join()}, laser numbers ${pt.nos.join(' ')}; water surfaces ${pt.waterMeshes.join(', ')}; sudden jumps eased ${JSON.stringify(pt.smooth)}`);
     // Fewer than 18 % of the trees wide enough at the scale: none is printed and the woods stand raised, and the page says so.
     // From 18 % on the trees are printed. Shrubs are not counted. Without woods nothing is raised, and the page says that too.
     const few = await p.evaluate(() => {

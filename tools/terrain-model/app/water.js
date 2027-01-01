@@ -9,6 +9,8 @@ import { layFloor } from './shape.js';
 import { buildScene, camera, controls, dirty, edged, heavy, refit, requestRender, VX } from './view.js';
 import { applyEdits } from './inspect.js';
 import { placeMine } from './mine.js';
+import { placeReady } from './ready.js';
+import { marksAgain } from './readyview.js';
 import { legend, report } from './report.js';
 import { printNote, printPreview } from './print3d.js';
 import { explode } from './laser.js';
@@ -21,7 +23,7 @@ export const canChoose = () => !!M && (M.ground.bed.rivers || seaHere());
 // The piers and arches of the bridges reach down to the ground that shows. b.dry keeps a bridge as it was shaped, over the
 // surface. A point of it hangs from its deck (the fourth number) or stands under the surface: those go down to the bed.
 function feet(bed) {
-  const S = M.ground.surface.T, B = M.ground.bed.T, seen = new Set([M.buildings, M.first && M.first.buildings, M.before && M.before.buildings].filter(Boolean).flat());
+  const S = M.ground.surface.T, B = M.ground.bed.T, seen = new Set([M.buildings, M.first && M.first.buildings, M.before && M.before.buildings, M.unready && M.unready.buildings].filter(Boolean).flat());
   seen.forEach(b => {
     if (!b.bridge || !b.body || !b.lod2) return; const d = b.dry || (b.dry = { z0: b.z0, zm: b.zm, lod2: b.lod2 }); Object.assign(b, d); if (!bed) return;
     let low = d.z0; const tris = d.lod2.tris.map(t => t.map(q => { const z = d.zm + q[2]; if (q[3]) return [z, q]; const g = ATTerrain.at(S, q[0], q[1]), to = z < g + 0.05 ? z - Math.max(0, g - ATTerrain.at(B, q[0], q[1])) : z; if (to < low) low = to; return [to, q]; }));
@@ -35,7 +37,7 @@ export function setGround(mode) {
   delete M.cache.ground; M.laserT = null; M.sw = {}; M.wallBlocks = null; feet(mode === 'bed');
 }
 function show(mode) {
-  const ref = M.zRef; setGround(mode); placeMine(); applyEdits(); buildScene();
+  const ref = M.zRef; setGround(mode); placeReady(); placeMine(); applyEdits(); buildScene(); marksAgain();
   if (dirty) { const d = (ref - M.zRef) * VX(); camera.position.z += d; controls.target.z += d; controls.update(); requestRender(); } else refit();   // the heights in the view count from the lowest ground
   report(); legend(); printNote(); scaleOptions(); queueHash();
   if ($('lExplode').checked) explode(); if ($('xPreview').checked) printPreview();

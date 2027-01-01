@@ -22,6 +22,7 @@
 //   browser-site-controls.js Site Model, controls no other part uses: what to load, shaping the ground, mouse, section
 //   browser-site-cut.js      Site Model, the section along a drawn line, its .dxf; the old address of Site Section
 //   browser-site-mine.js     Site Model, your own building, drawn or sent by Zoning
+//   browser-site-ready.js    Site Model, ready-made 3D models: the marks, adding, limits, credits, print, link, Undo
 //   browser-site-forms.js    Site Model, the estimated shapes of churches, inns, palaces and monuments, and their card
 //   browser-site-structures.js  Site Model, bridges, aqueducts, gates, towers, walls of old sites, the roof of a stadium
 //   browser-site-names.js   Site Model, names of buildings and the link on the card, the window of a build as a strip, the
@@ -61,6 +62,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-controls.js')(browser);
   await require('./browser-site-cut.js')(browser);
   await require('./browser-site-mine.js')(browser);
+  await require('./browser-site-ready.js')(browser);
   await require('./browser-site-forms.js')(browser);
   await require('./browser-site-structures.js')(browser);
   await require('./browser-site-names.js')(browser);

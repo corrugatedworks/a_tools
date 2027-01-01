@@ -15,6 +15,7 @@ This is `assets/lib/sources.js` as a table; the list in plain words is [sources.
 | Photon (place search stand-in, komoot) | all six tools | ODbL | https://photon.komoot.io |
 | OpenStreetMap standard tiles | all six tools | ODbL · OSMF tile policy | https://tile.openstreetmap.org |
 | 3DBAG API (Netherlands, LoD 2.2 buildings) | Site Model | CC BY 4.0 | https://api.3dbag.nl |
+| 3D Model Repository (3dmr.eu, ready-made models of single buildings) | Site Model | CC0 or CC BY 4.0, by model | https://3dmr.eu |
 | TKGM parcel query (Türkiye) | Site Model | public query, no open licence stated; one parcel on request | https://cbsapi.tkgm.gov.tr |
 | GHSL GHS-BUILT-H | Site Model, Urban Analysis, Zoning | CC BY 4.0 | https://jrc-ghsl.s3.amazonaws.com |
 | GHSL GHS-BUILT-C (10 m height bands and use) | Site Model, Zoning | CC BY 4.0 | https://jrc-ghsl.s3.amazonaws.com |

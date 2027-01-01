@@ -179,12 +179,14 @@ export function groundTexture() {
   const tex = new THREE.CanvasTexture(paint(Math.min(4096, renderer.capabilities.maxTextureSize), { view: true }));
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); return tex;
 }
+// In a ready-made 3D model some faces can look inwards: then both sides are drawn.
+export const sideOf = () => (M.models && M.models.length ? THREE.DoubleSide : THREE.FrontSide);
 // The materials of the chosen style. The line drawing has flat faces and thin edges, and no shadows.
 export function dress() {
   if (!parts.ground) return;
   const st = viewSty(), ln = lineLook(), face = isDark() ? 0x1b1c1e : 0xffffff, cl = { clippingPlanes: [clip] };
   const put = (o, color, more = {}) => { const old = o.material; o.material = ln ? new THREE.MeshBasicMaterial({ color: more.map ? 0xffffff : face, map: more.map || null, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5, ...cl }) : new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, clipShadows: true, ...cl, ...more }); old.map = null; worn.push(old); };
-  put(parts.ground, 0xffffff, { map: parts.ground.material.map }); put(parts.base, st.base, { side: THREE.DoubleSide }); put(parts.buildings, st.house, { vertexColors: tint(parts.buildings) || segVal('style') === 'wood' });
+  put(parts.ground, 0xffffff, { map: parts.ground.material.map }); put(parts.base, st.base, { side: THREE.DoubleSide }); put(parts.buildings, st.house, { vertexColors: tint(parts.buildings) || segVal('style') === 'wood', side: sideOf() });
   parts.trees.children.filter(o => o.userData.hull).forEach(o => { parts.trees.remove(o); o.geometry.dispose(); worn.push(o.material); });
   if (ln) [...parts.trees.children].forEach(o => { put(o, 0); parts.trees.add(hull(o)); });
   edges(); shadows();

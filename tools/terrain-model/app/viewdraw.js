@@ -2,6 +2,7 @@
 // Site Model: the 3D view as a drawing in lines and areas (.svg), above all the isometric one. The list of parts is in
 // ../app.js.
 import './sectiondraw.js';   // first, so that the parts run in the order of ../app.js
+import { asBlocks } from './ready.js';
 import { $, M, segVal } from './site.js';
 import { contours, CUT, cutPolys } from './area.js';
 import { contourInterval, coverClause, ownCredit } from './build.js';
@@ -73,7 +74,7 @@ export function viewSvg() {
   const bs = $('sBuild').checked ? M.buildings : [], trees = $('sTrees').checked ? thinTrees(M.trees, 4000) : [];
   // Shadows on the ground: the outline of a building moved along the light by its height, and what lies between.
   if (shadowsOut() && segVal('style') !== 'ink' && light[2] > 0.08) {
-    const rr = bs.flatMap(b => castBy(b.outer, b.z1 - b.z0, light));
+    const rr = asBlocks(bs).flatMap(b => castBy(b.outer, b.z1 - b.z0, light));
     const sh = rr.length ? seen(inside(ATLaser.asRegions(ATLaser.outlines(rr)))) : []; if (sh.length) put('Shadows', '', [{ rings: one(sh).flat(), attrs: 'fill="#3a3933" fill-opacity="0.2" fill-rule="evenodd"' }]);
   }
   // ---------- What stands on the ground, from the back to the front ----------

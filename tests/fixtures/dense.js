@@ -19,6 +19,7 @@ function heightTags() {
   return {};
 }
 function osm(R = 1000, n = 6000) {
+  seed = 7;   // the same map each time: a check more or less before changes nothing in the ones after it
   const el = []; let id = 1;
   for (let i = 0; i < n; i++) {
     const cx = (rnd() * 2 - 1) * R, cy = (rnd() * 2 - 1) * R, w = 6 + rnd() * 30, h = 6 + rnd() * 25;

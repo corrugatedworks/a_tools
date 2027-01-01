@@ -18,6 +18,8 @@ import { buildSig, buildState, builtSig, eta, layoutAfterBuild, panel, setBuiltS
 import { ic, msg } from './frame.js';
 import { buildingsOf, FORM, placeForms } from './forms.js';
 import { placeMine } from './mine.js';
+import { placeReady, readyCredit } from './ready.js';
+import { readyNote, startReady } from './readyview.js';
 import { setGround } from './water.js';
 
 // ---------- Water history (JRC Global Surface Water occurrence tiles, z13) ----------
@@ -147,11 +149,11 @@ export async function build(opts = {}) {
   let R; try { R = await SHAPING.done; } catch (e) { if (myId !== BUILD_ID) return; console.error(e); endWait(); $('status').textContent = 'The model could not be built.'; msg('The model could not be built.', 'Please try again, or choose a smaller area.', { warn: 1, links: [['Try again', () => build()]] }); return; }
   if (myId !== BUILD_ID) return;
   const { T, Tx, Tn, A, rep, lay, buildings, trees } = R, j = R.mapped; setCut(area, half);
-  if (!sameSite(ED.site, o)) { ED.h.clear(); FORM.of.clear(); forgetLine(); }
+  if (!sameSite(ED.site, o)) { ED.h.clear(); FORM.of.clear(); $('ready').value = ''; forgetLine(); }
   ED.site = { lat: o.lat, lng: o.lng };
   setM({ site: o, half, area: CUT ? area : null, T, Tx, ground: { surface: { T, Tx }, bed: R.bed }, floor: R.floor, water: 'surface', bathy: null, eased: R.eased, works: R.works, T0: Tn, sea: R.seaMask, A, rep, cache: {}, lay, buildings, trees, cover: ATLand.coverOf(R.cover), outlineCover: R.outlineCover, s2: S2, s2w: W, lc: R.lc, extra: {}, landmarks: R.landmarks, chm: CH, chmNote: R.chmNote, lod2: R.lod2, roofs: R.roofN, forms: R.forms, hist: H, ghsl: G, places: R.places, wind: WI, sw: {}, parcel: parcelLocal(o), heritage: WD || [], standIn: !!(jo && jo.fallback), worldcover: OV ? OV.landCover : [], osmTime: R.osmTime, from: R.from, overture: OV ? OV.release : '', built: new Date(), mapSrc: mapSource(jo, OV), failed: failedSteps(store, jo), groups: R.groups });
   M.interval = autoInterval(rep.relief);
-  placeForms(); if ($('water').value === 'bed') setGround('bed'); placeMine(); applyEdits();
+  placeForms(); if ($('water').value === 'bed') setGround('bed'); placeReady(); placeMine(); applyEdits();
   buildScene();
   step('assemble', 'ok', `${buildingsOf(M.buildings).length.toLocaleString('en-US')} buildings · ${trees.length.toLocaleString('en-US')} trees`);
   report(); legend(); scaleOptions(true); updateSun(); drawRose(); printNote();
@@ -166,7 +168,7 @@ export async function build(opts = {}) {
   if (OWN) $('ownNote').textContent = ownNoteText();
   setBuiltSig(sig); buildState();
   DATA = { key: key0, v: store };
-  if (myId === BUILD_ID) watchOsm(myId, jo, key0);
+  if (myId === BUILD_ID) { watchOsm(myId, jo, key0); startReady(); }
   ATools.track('terrain-model/build/' + SIZE);
 }
 export const tick = () => new Promise(r => setTimeout(r, 0));
@@ -195,8 +197,8 @@ const coverLow = () => coverShare() != null && coverShare() < COVER_LOW;
 export const coverSentence = () => coverShare() < 0.02 ? 'Hardly any of the built-up area has a building outline' : `About ${Math.round(100 * coverShare())} % of the built-up area has a building outline`;
 // The short note on the model view; empty when the outlines are good enough or could not be checked.
 const coverNote = () => !coverLow() ? '' : coverShare() < 0.02 ? `Many buildings are missing here. Hardly any of the built-up area has building outlines in ${M.outlineCover.from}.` : `Some buildings are missing here. Only about ${Math.round(100 * coverShare())} % of the built-up area has building outlines in ${M.outlineCover.from}.`;
-// The credit for outlines from your file, empty when the model has none.
-export const ownCredit = () => M && M.from && M.from.ownBuildings ? `Building outlines from your file${OWN ? ' (' + OWN.name + ')' : ''}` : '';
+// The credit for outlines from your file and for ready-made 3D models, empty when the model has none.
+export const ownCredit = () => [M && M.from && M.from.ownBuildings ? `Building outlines from your file${OWN ? ' (' + OWN.name + ')' : ''}` : '', readyCredit()].filter(Boolean).join('. ');
 // Under 1 % of the area has trees of 2 m or more, by the measured heights.
 export const fewTrees = c => !!c && c.tall < 0.01;
 // One clause for the notes of exports and sheets, so a printed or exported model does not pass for complete.
@@ -226,6 +228,7 @@ export function renderNote() {
   if (n.osmT0) { const t = Math.round((Date.now() - n.osmT0) / 1000); card('<i class="spin"></i>', 'Waiting for OpenStreetMap', `Until it answers, the model uses data from other maps. ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); }
   if (LATE && !lateHidden) card(ic('info'), 'The data from OpenStreetMap has arrived.', 'The model still uses the data from other maps.', link('data-late="use"', 'Use the OpenStreetMap data'), 'data-late="hide" title="You can still take the data from the report"');
   if (n.msg) card(ic('info'), escH(n.msg), '', n.again && n.again.length ? link(`data-retry="${n.again.join()}"`, 'Retry') : '', 'data-note="msg"');
+  const r = readyNote(); if (r) card(ic('info'), r.title, r.text, r.links.map(([a, t]) => link(a, t)).join(' '), 'data-ready="hide"');
   if (n.cover) card(ic('info'), n.cover.match(/^[^.]+\./)[0], escH(n.cover.replace(/^[^.]+\. /, '')) + ' If you have the outlines, you can add them from a file under Place, Your own file.',
     M && M.outlineCover && M.outlineCover.gap.length ? link('data-gap="show"', $('sGap').checked ? 'Hide' : 'Show where') : '', 'data-gap="dismiss"', 'w slim');
   const f = n.failed, one = k => `<p>${escH(failText(k))} ${link(`data-retry="${k}"`, 'Retry', 'quiet')}</p>`;
