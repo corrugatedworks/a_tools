@@ -13,7 +13,7 @@ import { repaint } from './report.js';
 import { NAMES } from './labels.js';
 import { mineFacts, mineIn, mineOf } from './mine.js';
 import { chosen, READY, readyList } from './ready.js';
-import { addAll, addReady, offReady } from './readyview.js';
+import { addAll, addReady, marksAgain, offReady } from './readyview.js';
 import { sunNow, sunReady, sunSays, sunSvg, wallAdvice } from './sunplan.js';
 import { drawMine, ED, editable, editedCount, fmtH, forgetLine, infoAt, lining, pickLayer, resetEdits, sameSite, SEL, select, setHeight, setMine, undoEdit } from './inspect.js';
 import { buildingGroups, exportScene, fileMb, groupBuildings, pieceOf, sendKind, wallShell } from './export.js';
@@ -115,7 +115,7 @@ export function notes() {
 $('legBox').addEventListener('click', e => { if (phone() && !e.target.closest('.cx')) { legOpen = !legOpen; notes(); } });
 
 // ---------- Build: what the button says ----------
-const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dBathy', 'dChm', 'dLod2', 'rPads', 'rBench', 'rChan', 'bDefH', 'bFloorH'];
+const BUILD_IDS = ['dBuild', 'dRoofs', 'dRoofGuess', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dPlaces', 'dHist', 'dChm', 'dLod2', 'rPads', 'rBench', 'bDefH', 'bFloorH'];
 export const placeSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA)]);
 export const buildSig = () => JSON.stringify([+site.lat.toFixed(6), +site.lng.toFixed(6), SIZE, encode(AREA), DETAIL, segVal('ground'), ...BUILD_IDS.map(id => { const e = $(id); return !e ? null : e.type === 'checkbox' ? e.checked : e.value; })]);
 export let builtSig = null;
@@ -339,7 +339,7 @@ function restore(s, cam) {
   const was = snap();
   const vx = $('vx').value !== s.ids.vx; VIEW_IDS.forEach(id => { const e = $(id); if (e.disabled && id !== 'sShadow') return; if (e.type === 'checkbox') { if (e.checked !== s.ids[id]) { e.checked = s.ids[id]; e.dispatchEvent(new Event('change', { bubbles: true })); } } else e.value = s.ids[id]; });
   VIEW_SEGS.forEach(id => id === 'sunDay' ? setDay(s.segs[id]) : press(id, s.segs[id])); useSun(s.sun); ciMore = s.ci;
-  if (vx) buildScene(); if (redraws(was, snap())) repaint(); updateSun(); glDraw();
+  if (vx) { buildScene(); marksAgain(); } if (redraws(was, snap())) repaint(); updateSun(); glDraw();
   if (cam) { go(cam.p, cam.t, cam.z); if (cam.dirty) touched(); } else fit(DIR0);
   sync(); queueHash();
 }

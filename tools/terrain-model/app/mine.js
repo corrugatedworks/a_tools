@@ -51,8 +51,9 @@ export function clearUnder(B, F, stay = () => false) {
   const kept = B.trees.filter(t => t.x < box[0] || t.x > box[2] || t.y < box[1] || t.y > box[3] || !on([t.x, t.y]));
   return { buildings: list, groups, trees: kept.length < B.trees.length ? kept : B.trees, gone, put };
 }
-// The ground under an outline: its lowest corner, and the height that a building there is measured from.
-export const groundOf = F => { const g = F.flatMap(p => p.outer).map(([x, y]) => ATTerrain.at(M.T, x, y)), z0 = Math.min(...g); return { z0, zm: (z0 + Math.max(...g)) / 2 }; };
+// The ground under an outline. zm: the height that a building there is measured from, and low: the lowest corner, both on
+// the surface, so that the choice of the water (water.js) moves no building; z0: its foot, down to the ground that shows.
+export const groundOf = F => { const at = T => F.flatMap(p => p.outer).map(([x, y]) => ATTerrain.at(T, x, y)), g = at(M.ground.surface.T), low = Math.min(...g); return { z0: Math.min(...at(M.T)), zm: (low + Math.max(...g)) / 2, low }; };
 // Your building in the place of the ones of the map. Gives whether the trees changed.
 export function placeMine() {
   if (!M) return false; const was = M.trees, B = M.before || (M.before = { buildings: M.buildings, groups: M.groups, trees: M.trees }), F = footprint(), m = mineOf();

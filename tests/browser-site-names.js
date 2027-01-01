@@ -71,8 +71,8 @@ module.exports = async browser => {
   }
   ok(!hits.length, `Site Model: the note on the map lies at its lower left and covers no button, on a phone, on its side and on a wide screen ${JSON.stringify(hits)}`);
   const click = s => p.evaluate(s => document.querySelector(s).click(), s);
-  await click('#detail [data-v="801"]'); sums.push(await sum()); await click('#dBathy'); await click('#detail [data-v="401"]'); await click('#ground [data-v="bare"]'); sums.push(await sum()); await click('#rPads'); await click('#dTrees'); await click('#dHist'); sums.push(await sum());
-  ok(sums[0].join('|') === 'without ground under the sea|Fine' && sums[1].join('|') === 'everything|Standard, bare ground' && /^\d+ of \d+\|Standard, bare ground, other changes$/.test(sums[2].join('|')), `Site Model: the lines of “What to load” and “Advanced settings” say what is set ${JSON.stringify(sums)}`);
+  await click('#detail [data-v="801"]'); sums.push(await sum()); await click('#detail [data-v="401"]'); await click('#ground [data-v="bare"]'); sums.push(await sum()); await click('#rPads'); await click('#dTrees'); await click('#dHist'); sums.push(await sum());
+  ok(sums[0].join('|') === 'everything|Fine' && sums[1].join('|') === 'everything|Standard, bare ground' && /^\d+ of \d+\|Standard, bare ground, other changes$/.test(sums[2].join('|')), `Site Model: the lines of “What to load” and “Advanced settings” say what is set ${JSON.stringify(sums)}`);
   await ctx.close();
 
   // The place search: a province and a city with one name, in the answers of both services.

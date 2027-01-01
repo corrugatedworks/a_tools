@@ -17,7 +17,7 @@ const h1 = v => (Math.round(v * 10) / 10).toFixed(1), n0 = v => Math.round(v).to
 export const sunning = () => $('pWhat').value === 'sun' && !!M, sunDayText = () => DAY[$('sunOn').value];
 const LEAST = 2;   // hours: what the guide for daylight asks for a garden on 21 March
 let SUN = null, GETTING = null, WEATHER = null;
-const sunKey = () => JSON.stringify([+M.built, M.formSig, $('mine').value, $('ready').value, $('sunOn').value, M.buildings.reduce((a, b) => a + b.z1, 0), M.buildings.length]);
+const sunKey = () => JSON.stringify([+M.built, M.formSig, M.water, $('mine').value, $('ready').value, $('sunOn').value, M.buildings.reduce((a, b) => a + b.z1, 0), M.buildings.length]);
 export const sunNow = () => (SUN && SUN.key === sunKey() ? SUN : null);
 
 // The area: your building with room around it for its shadow, within the model; without one the whole

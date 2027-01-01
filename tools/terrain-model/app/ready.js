@@ -106,14 +106,14 @@ export function placeReady() {
   let R = M.unready = { buildings: M.buildings, groups: M.groups && M.groups.length ? M.groups : M.buildings.map((_, i) => [i]), trees: M.trees };
   ids.forEach(id => {
     const s = shapeOf(M, id), q = list.find(x => x.id === id); if (!q || M.models.some(o => clash(o.id, id))) return;
-    const N = clearUnder(R, s.F, b => !!b.model), { z0, zm } = groundOf(s.F), gone = N.gone.flat(), old = gone.length ? gone.reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a)) : null, main0 = old && (old.grp ? old.grp.main : old);
+    const N = clearUnder(R, s.F, b => !!b.model), { z0, zm, low } = groundOf(s.F), gone = N.gone.flat(), old = gone.length ? gone.reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a)) : null, main0 = old && (old.grp ? old.grp.main : old);
     const { min_height, 'roof:shape': rs, 'roof:height': rh, ...tags } = { building: 'yes', ...(main0 ? main0.whole || main0.tags : {}) }; if (!tags.name) tags.name = q.title;
-    const model = { id, title: q.title, licence: q.licence, author: q.author, tris: s.pos.length / 9, moved: Math.hypot(...s.move), fit: s.fit }, common = { gid: 'm3d' + String(id).padStart(6, '0'), z0, zm, z1: zm + s.top, height: zm + s.top - z0, known: true, est: null, edited: false, landmark: main0 ? main0.landmark || null : null, use: null, band: null, tags, whole: null };
+    const model = { id, title: q.title, licence: q.licence, author: q.author, tris: s.pos.length / 9, moved: Math.hypot(...s.move), fit: s.fit }, common = { gid: 'm3d' + String(id).padStart(6, '0'), z0, zm, z1: zm + s.top, height: zm + s.top - low, known: true, est: null, edited: false, landmark: main0 ? main0.landmark || null : null, use: null, band: null, tags, whole: null };
     const count = s.F.map((_, k) => { let n = 0; for (const v of s.on) if (v === k) n++; return n; });
     const ps = s.F.map((f, k) => { let pos = s.pos; if (s.F.length > 1) { pos = new Float32Array(count[k] * 9); let n = 0; for (let t = 0; t < s.on.length; t++) if (s.on[t] === k) { pos.set(s.pos.subarray(9 * t, 9 * t + 9), n); n += 9; } } return { ...common, outer: f.outer, holes: f.holes, model, lod2: { pos, h: s.top, mean: s.mean } }; }).filter(b => b.lod2.pos.length);
     const grp = { pieces: ps, main: ps[0] }; ps.forEach(b => { b.grp = grp; }); N.groups.push(ps.map(N.put)); R = { buildings: N.buildings, groups: N.groups, trees: N.trees };
     // Where only plain blocks can stand: the buildings of the map when their height is known, else blocks of the mean height.
-    const plain = gone.length && main0.known && !gone.some(b => b.wall || b.bridge || b.ruin) ? gone : s.F.map(f => ({ ...common, outer: f.outer, holes: f.holes, z1: zm + s.mean, height: zm + s.mean - z0, lod2: null })); if (plain !== gone) { const g = { pieces: plain, main: plain[0] }; plain.forEach(b => { b.grp = g; }); }
+    const plain = gone.length && main0.known && !gone.some(b => b.wall || b.bridge || b.ruin) ? gone : s.F.map(f => ({ ...common, outer: f.outer, holes: f.holes, z1: zm + s.mean, height: zm + s.mean - low, lod2: null })); if (plain !== gone) { const g = { pieces: plain, main: plain[0] }; plain.forEach(b => { b.grp = g; }); }
     PLAIN.set(grp, plain); M.models.push({ ...model, out: N.gone.length }); q.on = true;
   });
   Object.assign(M, R); M.credit = readyCredit(); M.wallBlocks = null; (M.places || []).forEach(p => { p._of = null; });

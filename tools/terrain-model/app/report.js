@@ -1,6 +1,6 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: look controls, the legend and the report. The list of parts is in ../app.js.
-import './readyview.js';   // first, so that the parts run in the order of ../app.js
+import { marksAgain } from './readyview.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, coords, M, modelText, rad, seg, segVal, MS } from './site.js';
 import { cells, inCut, many, nodes } from './area.js';
@@ -14,6 +14,7 @@ import { busyWhile, dlg, painted } from './frame.js';
 import { isOwn, OWN, PARCEL } from './files.js';
 import { miniSection } from './sectiondraw.js';
 import { buildingsOf, oneEach } from './forms.js';
+import { bedText } from './water.js';
 import { dqPill, notes, setMapNote } from './layout.js';
 
 // ---------- Look controls ----------
@@ -49,7 +50,7 @@ $('sLabels').addEventListener('change', () => { if (parts.labels) { parts.labels
 $('sGrid').addEventListener('change', () => { if (parts.frame) { parts.frame.visible = gridSeen(); requestRender(); } });
 $('sShadow').addEventListener('change', () => { shadows(); requestRender(); });
 let vxT = null;
-$('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (!M) return; const go = () => { buildScene(); refit(); }; if (heavy()) busyWhile('Changing the heights', async () => { go(); await edged(); await painted(); }, { now: true }); else go(); }, heavy() ? 400 : 150); });
+$('vx').addEventListener('input', () => { clearTimeout(vxT); vxT = setTimeout(() => { if (!M) return; const go = () => { buildScene(); marksAgain(); refit(); }; if (heavy()) busyWhile('Changing the heights', async () => { go(); await edged(); await painted(); }, { now: true }); else go(); }, heavy() ? 400 : 150); });
 
 // ---------- Legend and report ----------
 export function legend() {
@@ -221,6 +222,7 @@ function qualityRows() {
   const W = M.works || {}, dug = W.scarps + W.ditches > 0;
   if (dug || W.theatres) rows.push(['Shaped ground', 'estimate', say(dug ? 'The measured ground does not show the banks and ditches of the old site here. They are shaped from their lines on the map, with a usual height and depth.' : '',
     W.theatres ? `${W.theatres === 1 ? 'An antique theatre on a slope is' : fmt(W.theatres) + ' antique theatres on a slope are'} shaped into the ground from the outline on the map.` : '', 'The model, its files and the drawings have this estimated shape. The slope, water and flood maps keep the measured ground.')]);
+  if (M.water === 'bed' && bedText()) rows.push(['Bed of the water', M.ground.bed.rivers || !M.floor ? 'estimate' : 'measured', bedText()]);
   rows.push(['Map data', M.mapSrc === 'OpenStreetMap' ? 'measured' : M.mapSrc === 'none' ? 'none' : 'partial', M.mapSrc === 'none' ? 'No map answered, so there are no roads, water, green areas or buildings.' : `Roads, water, green areas and buildings come from ${M.mapSrc || 'OpenStreetMap'}.`]);
   const b = realB(), n = b.length;
   if (n) {

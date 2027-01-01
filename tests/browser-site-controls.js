@@ -15,11 +15,11 @@ module.exports = async browser => {
 
   // 10a. What is loaded and how the ground is shaped: each switch changes the model that is built.
   {
-    const a = await build({ rPads: false, rBench: false, rChan: false }), pads = await build({ rPads: true }), bench = await build({ rPads: false, rBench: true }), chan = await build({ rBench: false, rChan: true });
-    const floor = await build({ rChan: false, bFloorH: 4, bDefH: 15, dRoofGuess: false }), flat = await build({ dRoofs: false }), none = await build({ dBuild: false, dRoads: false, dWater: false, dTrees: false }), back = await build({ rPads: true, rBench: true, rChan: true, bFloorH: 3, bDefH: 9, dRoofGuess: true, dRoofs: true, dBuild: true, dRoads: true, dWater: true, dTrees: true });
+    const a = await build({ rPads: false, rBench: false }), pads = await build({ rPads: true }), bench = await build({ rPads: false, rBench: true });
+    const floor = await build({ rBench: false, bFloorH: 4, bDefH: 15, dRoofGuess: false }), flat = await build({ dRoofs: false }), none = await build({ dBuild: false, dRoads: false, dWater: false, dTrees: false }), back = await build({ rPads: true, rBench: true, bFloorH: 3, bDefH: 9, dRoofGuess: true, dRoofs: true, dBuild: true, dRoads: true, dWater: true, dTrees: true });
     const sum = r => r.hs.reduce((x, y) => x + y, 0);
-    ok(pads.moved > 20 && bench.moved > 20 && (chan.moved > 20 || !a.water) && a.n > 20 && sum(floor) > sum(a) + 5 && floor.guessed === 0 && flat.roofs === 0 && !none.n && !none.roads && !none.trees && !none.water && back.n === a.n && back.roads === a.roads,
-      `Site Model, what is built: ground under buildings (${pads.moved} points move), under roads (${bench.moved}), stream beds (${chan.moved}, ${a.water} waters); floors of 4 m and 15 m by default (${Math.round(sum(a))} to ${Math.round(sum(floor))} m in all), guessed roofs ${a.guessed} to ${floor.guessed}, all roofs flat, nothing loaded ${JSON.stringify([none.n, none.roads, none.trees, none.water])}`);
+    ok(pads.moved > 20 && bench.moved > 20 && a.n > 20 && sum(floor) > sum(a) + 5 && floor.guessed === 0 && flat.roofs === 0 && !none.n && !none.roads && !none.trees && !none.water && back.n === a.n && back.roads === a.roads,
+      `Site Model, what is built: ground under buildings (${pads.moved} points move), under roads (${bench.moved}); floors of 4 m and 15 m by default (${Math.round(sum(a))} to ${Math.round(sum(floor))} m in all), guessed roofs ${a.guessed} to ${floor.guessed}, all roofs flat, nothing loaded ${JSON.stringify([none.n, none.roads, none.trees, none.water])}`);
   }
   // 10b. The mouse and the keyboard: Shift and drag moves, a double click goes closer, the wheel zooms, the right button does nothing.
   {

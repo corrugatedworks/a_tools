@@ -21,7 +21,7 @@ function block(w, d, h, open = false) {
 }
 
 module.exports = async browser => {
-  const { ctx, errs, open, built } = await place(browser), wait = (p, ms) => p.waitForTimeout(ms);
+  const { ctx, errs, open, built, osm } = await place(browser), wait = (p, ms) => p.waitForTimeout(ms);
   // Two houses of the map that stand free, far from each other.
   const first = await open(); await first.evaluate(() => document.querySelector('#size [data-v="500"]').click()); await first.click('#build'); await built(first);
   const H = await first.evaluate(() => { const l = TM.M.buildings.filter(b => !b.wall && !b.bridge && b.outer.length === 4 && b.grp.pieces.length === 1 && b.outer.every(q => Math.max(...q.map(Math.abs)) < 200) && !TM.M.buildings.some(o => o !== b && (o.outer.some(q => ATTerrain.inside(q, b.outer)) || b.outer.some(q => ATTerrain.inside(q, o.outer))))).map(b => { const o = b.outer, s = [0, 1].map(k => Math.hypot(o[k + 1][0] - o[k][0], o[k + 1][1] - o[k][1])); return { c: [0, 1].map(k => o.reduce((a, q) => a + q[k], 0) / 4), s, a: Math.atan2(o[1][1] - o[0][1], o[1][0] - o[0][0]) }; }).filter(h => Math.min(...h.s) > 9 && Math.max(...h.s) < 40), far = l.filter(h => Math.hypot(h.c[0] - l[0].c[0], h.c[1] - l[0].c[1]) > 90); return [l[0], far[0]]; }); await first.close();
@@ -71,6 +71,18 @@ module.exports = async browser => {
     ok(a.on.join() === '502' && /House of tests, as all of them together would have more than 300,000 faces or 25 MB\. You can still add it one by one/.test(m) && b.on.length === 2 && !errs.length, `Site Model, ready-made models: "Add all" stops at 300,000 faces and names what is left, which can still be added alone ${errs.slice(0, 2).join(' ')}`);
     await p.evaluate(() => TM.job('export')); await wait(p, 200); const pic = await p.evaluate(async () => { const r = []; TM.scene.traverse(o => { if (o.material && o.material.color && o.material.color.getHexString() === '8f7cc0') { let v = true; for (let q = o; q; q = q.parent) v = v && q.visible; r.push(v); } }); return r; });
     ok(!pic.some(Boolean), 'Site Model, ready-made models: the violet marks are only there while the model is explored');
+  }
+  // 18f. With the surface or the bed of a river (water.js): the choice moves no model. One in the river goes down to the bed
+  // with its foot, one in the place of a building stays as it is; both are closed in the print, and the link keeps all.
+  {
+    const C = await p.evaluate(() => { for (let x = -190; x <= 190; x += 10) for (let y = -190; y <= 190; y += 10) if (!TM.M.buildings.some(b => b.outer.some(q => Math.abs(q[0] - x) < 14 && Math.abs(q[1] - y) < 14) || ATTerrain.inside([x, y], b.outer))) return [x - 12, y]; return [0, 0]; });
+    S[508] = { at: [C[0] + 12, C[1]], t: 'Pier', l: 0, f: glb(block(10, 10, 8)) }; const w = [[C[0] + 2, -400], [C[0] + 22, -400], [C[0] + 22, 400], [C[0] + 2, 400]]; osm.elements.push({ type: 'way', id: 880001, tags: { natural: 'water', water: 'river' }, geometry: [...w, w[0]].map(LL) }, { type: 'way', id: 880002, tags: { waterway: 'river' }, geometry: [[C[0] + 12, 400], [C[0] + 12, -400]].map(LL) });
+    const q = await ctx.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto('https://atools.test/tools/terrain-model/index.html#at=40.99,29.028&size=500&ready=501-508'); await built(q); await q.waitForFunction(() => TM.M.models && TM.M.models.length === 2, null, { timeout: 30000 }).catch(() => {});
+    const see = z => z.evaluate(async () => { await TM.joinReady(); const M = TM.M, b = M.buildings.find(x => x.model && x.model.id === 508), o = M.buildings.find(x => x.model && x.model.id === 501), r = TM.printParts(1000, { ...TM.printOpts(), frame: false, scale: 1000 }); return b && o ? { water: M.water, foot: o.z0, z0: b.z0, zm: b.zm, h: b.height, low: M.T.min, closed: r.buildings.every(t => ATFabric.closedSolid(t)), left: r.fit.left, link: TM.linkHash() } : { water: M.water }; });
+    const pick = async v => { await q.evaluate(v => [...document.querySelectorAll('.wsel button')].find(b => b.dataset.v === v).click(), v); await q.waitForFunction(v => TM.M.water === v && document.getElementById('progress').hidden, v, { timeout: 60000 }).catch(() => {}); await wait(q, 700); };
+    const a = await see(q); await pick('bed'); const b = await see(q); await pick('surface'); const c = await see(q); await q.close();
+    const z = await ctx.newPage(); z.on('pageerror', e => errs.push(e.message)); await z.goto('https://atools.test/tools/terrain-model/index.html#' + b.link); await built(z); await z.waitForFunction(() => TM.M.models && TM.M.models.length === 2, null, { timeout: 30000 }).catch(() => {}); const d = await see(z); await z.close();
+    ok(a.water === 'surface' && b.water === 'bed' && a.zm === b.zm && a.h === b.h && b.z0 < a.z0 - 1 && c.z0 === a.z0 && a.foot === b.foot && a.closed && b.closed && !b.left && /water=bed/.test(b.link) && /ready=501-508/.test(b.link) && d.water === 'bed' && Math.abs(d.z0 - b.z0) < 0.01 && !errs.length, `Site Model, ready-made models: with the bed of a river a model in the water stays at its height and its foot goes from ${(a.z0 || 0).toFixed(1)} to ${(b.z0 || 0).toFixed(1)} m, closed in the print; the link keeps both choices ${JSON.stringify([a, b, c, d].map(({ link, ...o }) => o))} ${errs.slice(0, 2).join(' ')}`);
   }
   await ctx.close();
 };

@@ -1,6 +1,6 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: your own files, the project file and the shared link. The list of parts is in ../app.js.
-import './laser.js';   // first, so that the parts run in the order of ../app.js
+import './water.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, AREA, fitMap, M, PRINT, rad, segVal, setArea, setSite, site, SIZE } from './site.js';
 import { decode, encode, extentOf, inCut, m2, sized, tooBig } from './area.js';
@@ -192,9 +192,9 @@ addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.r
 // ---------- Project file (.atools-terrain) and shared link (#at=…): one state, two forms ----------
 // The project file keeps everything, your parcel and underlay too; the link keeps the site, size, settings, scenes and
 // camera, not your files (they cannot go in a URL).
-const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dBathy', 'dPlaces', 'rPads', 'rBench', 'rChan', 'mapOn', 'under', 'cInt', 'slrSel', 'chgFrom', 'chgTo', 'vx', 'satSrc',
+const SETTINGS = ['dLod2', 'dRoofs', 'dRoofGuess', 'dBuild', 'dRoads', 'dWater', 'dTrees', 'dSat', 'dHist', 'dPlaces', 'rPads', 'rBench', 'water', 'mapOn', 'under', 'cInt', 'slrSel', 'chgFrom', 'chgTo', 'vx', 'satSrc',
   'sBuild', 'sTrees', 'sRoads', 'sWater', 'sFlow', 'sMetro', 'sGap', 'ownOnly', 'sShade', 'sShadow', 'sLabels', 'sGrid', 'sPaths', 'sunTime', 'season', 'secPos', 'bDefH', 'bFloorH', 'xCrs', 'xVec', 'xTree', 'xStl', 'xVx', 'xBase', 'xFrame', 'xFrameText', 'xFrameScale', 'xFrameNorth', 'xLetters', 'xWaterIn', 'xHatch', 'xGeom', 'pWhat', 'pNames', 'secN', 'secPlan', 'secLine', 'secFlip', 'secDeep', 'secDims', 'mine', 'ready', 'sunOn', 'pFile', 'pPaper', 'pOrient', 'pOwn', 'pScale',
-  'lThinB', 'lThinW', 'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lMarks', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
+  'lThinB', 'lThinW', 'lSheet', 'lSheetW', 'lSheetH', 'lScale', 'lThick', 'lVx', 'lBld', 'lRoad', 'lNum', 'lNumText', 'lHollow', 'lRim', 'lNest', 'lBTurn', 'lGap', 'lSeaOn', 'lHatch', 'lExpBld', 'lMarks', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH',
   'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'undOp', 'undX', 'undY', 'undW', 'undR', 'refX', 'refY', 'refZ', 'refR', 'refS', 'refUp'];
 const SEGS = ['size', 'detail', 'ground', 'style', 'view', 'secDir', 'secKind', 'sunDay', 'dlTab'];
 const FILE_ONLY = /^(und|ref)/;   // the placing of your underlay and reference model: not in the link
@@ -268,6 +268,7 @@ async function applyState(P, { files = true, ask = false, wait = false, note = '
     fitMap(); press('detail', P.segs.detail); press('ground', P.segs.ground || 'surface');
     if (P.settings && P.settings.xVx == null && P.settings.vx != null) P.settings.xVx = P.settings.vx;   // before the print had its own heights it took those of the view
     if (P.settings && P.settings.satSrc === 'eox') P.settings.satSrc = 'mosaic';   // the cloudless picture was the one of 2016 before
+    if (P.settings && P.settings.water == null) P.settings.water = P.settings.dBathy ? 'bed' : 'surface';   // before one choice for rivers and the sea there was a switch for the sea floor
     Object.entries(P.settings || {}).forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; });
     $('undOpV').textContent = Math.round(100 * $('undOp').value) + '%';
     if (files) {

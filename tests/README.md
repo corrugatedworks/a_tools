@@ -25,6 +25,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-site-area.js` | Site Model, the Place page: areas drawn on the map, search, your own files, leaving the page |
 | `browser-site-explore.js` | Site Model, the Explore page: light, styles, layers, contour lines, the card of a building, Undo, measuring; the Report page |
 | `browser-site-controls.js` | Site Model, controls no other part uses: what to load, shaping the ground, mouse and keyboard, section, paper, .kml |
+| `browser-site-water.js` | Site Model: the surface or the bed of a river and the sea, chosen after the build: view, bridge piers, print, laser plates, report, link, project file; the sea floor loaded when asked for |
 | `browser-site-making.js` | Site Model, where something is made: 3D print, laser cutter, plan and section to scale, the Linework look |
 | `browser-site-start.js` | Site Model, the first load, landmarks and thin buildings on the laser page, buildings to 3D print on the bed, the numbers on the preview, a round area and its print frame, sending a file |
 | `browser-site-laser.js` | Site Model, the laser page in use: water lines in the view, many thin plates, the wait with Cancel; another place after a model |

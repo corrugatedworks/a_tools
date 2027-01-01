@@ -28,6 +28,7 @@
 //   browser-site-names.js   Site Model, names of buildings and the link on the card, the window of a build as a strip, the
 //                            wheel in a level view, the panel on a phone; the city before its province in the search
 //   browser-site-sun.js      Site Model, the sheet with the sun before and after your building
+//   browser-site-water.js    Site Model, the surface or the bed of a river and the sea, chosen after the build
 //   browser-site-making.js  Site Model, where something is made: 3D print, laser cutter, plan and section, Linework
 //   browser-site-start.js    Site Model, the first load, landmarks and thin buildings on the laser page, a round area,
 //                            sending a file
@@ -66,6 +67,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-structures.js')(browser);
   await require('./browser-site-names.js')(browser);
   await require('./browser-site-sun.js')(browser);
+  await require('./browser-site-water.js')(browser);
   await require('./browser-site-making.js')(browser);
   await require('./browser-site-start.js')(browser);
   await require('./browser-site-laser.js')(browser);

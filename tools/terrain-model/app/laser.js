@@ -37,13 +37,13 @@ function laserParams() {
     make: $('lMake').value, bt: +$('lBThick').value || 2, bSheet: sheetWH('lBSheet'),
     base: $('lBase').checked ? { t: +$('lBaseThick').value || 3, sheet: sheetWH('lBaseSheet') } : null };
 }
-// The ground the plates follow: where the model has a sea floor, the plates take the flat sea surface (0 m) unless the
-// sea floor is asked for (and the sea is kept). Cached on the model.
+// The ground the plates follow is the one that shows. Where the sea is left out of the plates its floor counts for nothing, so
+// the sea is flat at 0 m there. Cached on the model.
 function hasSea() { return !!M && (M.hasSea ?? (M.hasSea = !!(M.sea && M.sea.some(v => v)))); }
 // Under the buildings: with Not made the choice is not on show, and an opening for a block that is not there would be a
 // hole, so the outline is scored instead.
 function underMode() { return $('lMake').value === 'off' && $('lBld').value === 'hole' ? 'score' : $('lBld').value; }
-function seaMode() { return !hasSea() ? 'none' : !$('lSeaOn').checked ? 'off' : M.bathy && $('lSea').value === 'floor' ? 'floor' : 'surface'; }
+function seaMode() { return !hasSea() ? 'none' : !$('lSeaOn').checked ? 'off' : M.bathy ? 'floor' : 'surface'; }
 export const hasWater = () => hasSea() || hasLakes();
 function hasLakes() { return !!M && (M.lay.water.length > 0 || M.lay.waterways.some(w => !w.tunnel)); }
 function laserT() {
@@ -110,9 +110,9 @@ ABOUT.laser = () => [...LONG, 'There is one file for each material.', 'Red lines
 // The plates and sheets for the settings as they are, made once and kept: the view, the number of sheets and the
 // download share them. Fitting the pieces on the sheets takes time, so it runs a little later, and stops when a setting
 // changes in between.
-const L_IDS = ['lScale', 'lThick', 'lVx', 'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH', 'lHollow', 'lRim', 'lRoad', 'lBld', 'lSea', 'lSeaOn', 'lHatch', 'lNest', 'lBTurn', 'lSheet', 'lSheetW', 'lSheetH', 'lNum', 'lThinB', 'lThinW'];
+const L_IDS = ['lScale', 'lThick', 'lVx', 'lMake', 'lBThick', 'lBSheet', 'lBSheetW', 'lBSheetH', 'lBase', 'lBaseThick', 'lBaseSheet', 'lBaseSheetW', 'lBaseSheetH', 'lHollow', 'lRim', 'lRoad', 'lBld', 'lSeaOn', 'lHatch', 'lNest', 'lBTurn', 'lSheet', 'lSheetW', 'lSheetH', 'lNum', 'lThinB', 'lThinW'];
 var MADE = null;
-const laserSig = () => JSON.stringify([+M.built, M.formSig, M.buildings.reduce((a, b) => a + b.z1 - b.z0, 0), !!M.parcel, $('mine').value, $('ready').value, (M.models || []).length, [...PRINT], L_IDS.map(id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; })]);
+const laserSig = () => JSON.stringify([+M.built, M.formSig, M.buildings.reduce((a, b) => a + b.z1 - b.z0, 0), !!M.parcel, M.water, !!M.bathy, $('mine').value, $('ready').value, (M.models || []).length, [...PRINT], L_IDS.map(id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; })]);
 const isMade = () => !!MADE && MADE.sig === laserSig();
 export const made = () => (isMade() ? MADE : keepMade(laserSig(), laser()));
 function keepMade(sig, L) {
@@ -218,10 +218,8 @@ export function laserUi() {
   ['lSheet', 'lBSheet', 'lBaseSheet'].forEach(sh);
   const mk = $('lMake').value;
   $('lBaseBox').hidden = !$('lBase').checked;
-  // The sea: shown whenever the model has sea; the sea floor only where it was loaded. The hatch: with a flat
-  // sea surface, lakes or rivers.
-  $('lSeaBox').hidden = !hasSea(); $('lSeaMore').hidden = !$('lSeaOn').checked; $('lRimBox').hidden = !$('lHollow').checked;
-  const fl = $('lSea').querySelector('[value="floor"]'); fl.disabled = !(M && M.bathy); if (fl.disabled && $('lSea').value === 'floor') $('lSea').value = 'surface';
+  // The sea: shown whenever the model has sea. The hatch: with a flat sea surface, lakes or rivers.
+  $('lSeaBox').hidden = !hasSea(); $('lRimBox').hidden = !$('lHollow').checked;
   $('lHatchBox').hidden = !(seaMode() === 'surface' || hasLakes());
   // Water is a part that opens only with the sea. With lakes or rivers alone it is their one switch, without any a line
   // that says so.
@@ -256,7 +254,7 @@ const hollowShape = p => { const h = HOLLOW[$('lRim').value] || HOLLOW.standard,
 // (ATLaser.seatPlates), streets cut one plate down, hollows under the next plate.
 // stacked: before the hollows (for the preview); seat: the plate each building stands on; open: the openings cut for the
 // buildings on each plate.
-const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, underMode(), laserT() === M.T, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, $('ready').value, (M.models || []).length, M.formSig, ...(p.make === 'mixed' ? [...PRINT].sort() : [])].join();
+const platesKey = p => [p.stepM, p.mm, $('lRoad').value, p.hollow, underMode(), laserT() === M.T, M.water, $('lRim').value, seaMode(), p.make === 'print', $('lThinB').checked, $('lThinW').checked, $('mine').value, $('ready').value, (M.models || []).length, M.formSig, ...(p.make === 'mixed' ? [...PRINT].sort() : [])].join();
 const platesThere = p => (M.plates && M.plates.key === platesKey(p) ? M.plates : null);
 function platesGeo(p) {
   const there = platesThere(p); if (there) return there;
@@ -279,14 +277,15 @@ function platesInput(p) {
 }
 // The water in sight on the top of each plate (metres, kept with the plates): the flat sea, lakes and rivers, without the
 // street beds and the buildings drawn on the plates. A stream narrower than the hatch's spacing is left out: it would be
-// a row of dots, or nothing at all where it runs along the lines. Where the sea floor is cut or the sea is left out, lakes and rivers only.
+// a row of dots, or nothing at all where it runs along the lines. Where the bed of a
+// river or of the sea is cut there are none.
 function waterParts(G, p) {   // → the arguments of ATLaser.waterTops, or null
   const half = M.half, W = [...G.sea, ...M.lay.water.map(g => ({ outer: g.outer, holes: g.holes || [] }))];
   const ways = M.lay.waterways.filter(w => !w.tunnel && w.width * p.mm >= HATCH_MM).flatMap(w => clipLine(w.pts, half).map(pts => ({ pts, hw: w.width / 2 })));
   try {
     W.push(...ATLaser.asRegions(ATLaser.strips(ways)));
-    const floor = seaMode() === 'floor' ? ATTerrain.plateRegions(M.T, 0.5, Float32Array.from(M.sea, v => (v ? 1 : 0))).map(g => g.outer) : [];
-    return [G.regions, G.stacked, W, ATLaser.outlines([...floor, ...(underMode() !== 'off' ? laserBlocks().map(x => x.ring) : [])], G.roads)];
+    const floor = M.T.wet ? ATTerrain.plateRegions(M.T, 0.02, Float32Array.from(M.T.wet)) : [];
+    return [G.regions, G.stacked, W, ATLaser.outlines([...floor.map(g => g.outer), ...(underMode() !== 'off' ? laserBlocks().map(x => x.ring) : [])], G.roads)];
   } catch (e) { console.warn(e); return null; }
 }
 const plateOf = (z, base, step, n) => Math.max(0, Math.min(n - 1, Math.floor((z - base) / step + 1e-9)));
@@ -488,7 +487,7 @@ function marks() {
 }
 $('lMarks').addEventListener('change', () => { if (M) marks(); });
 let gapT = null; $('lGap').addEventListener('input', () => { clearTimeout(gapT); gapT = setTimeout(explode, 120); });
-['lScale', 'lThick', 'lVx', 'lBld', 'lSheet', 'lRoad', 'lHollow', 'lRim', 'lMake', 'lBase', 'lSea', 'lSeaOn', 'lHatch', 'lExpBld', 'lThinB', 'lThinW'].forEach(id => $(id).addEventListener('change', () => { if ($('lExplode').checked) explode(); }));
+['lScale', 'lThick', 'lVx', 'lBld', 'lSheet', 'lRoad', 'lHollow', 'lRim', 'lMake', 'lBase', 'lSeaOn', 'lHatch', 'lExpBld', 'lThinB', 'lThinW'].forEach(id => $(id).addEventListener('change', () => { if ($('lExplode').checked) explode(); }));
 // Buildings for the laser: numbered from the north-west corner row by row, footprint at the scale, height at the
 // scale (true height; the terrain may be exaggerated). print: to be 3D printed (all of them, or the ones picked).
 // plate: the plate it stands on; foot: how many plates that is below the one at the height of its foot, which the block

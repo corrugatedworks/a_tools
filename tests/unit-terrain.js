@@ -81,6 +81,19 @@ const T5 = cone(101, 4, (x, y) => 100 - 0.05 * x + 3 * Math.sin(x / 15));
 TR.channels(T5, [{ pts: [[-180, 0], [180, 0]], width: 4, depth: 1 }]);
 const bed = [...Array(36)].map((_, i) => TR.at(T5, -175 + i * 10, 0));
 ok(bed.every((z, i) => !i || z <= bed[i - 1] + 0.05), 'stream bed never rises downstream');
+// Two lines of one river that lie on each other dig one bed, not two.
+{ const flat = () => cone(101, 4, () => 50), w = { pts: [[-180, 0], [180, 0]], width: 8, depth: 2 }, one = flat(), two = flat(); TR.channels(one, [w]); TR.channels(two, [w, { ...w, pts: [[-100, 0], [180, 0]] }]);
+  ok(near(TR.at(one, 0, 0), 48, 0.2) && near(TR.at(two, 0, 0), 48, 0.2), `two lines on one river dig one bed (at ${TR.at(two, 0, 0).toFixed(2)} m in ground at 50 m)`); }
+// The bed of a mapped river: a copy of the ground, the full depth 10 m off the bank, the bank and the land as they were.
+{ const T = cone(101, 4, () => 50), n = T.n, deep = Float32Array.from(T.z, (_, k) => (Math.abs(((k / n) | 0) - 50) <= 10 ? 2.5 : 0)), B = TR.riverBed(T, [], deep), wet = B.wet.reduce((s, v) => s + v, 0);
+  ok(near(TR.at(B, 0, 0), 47.5, 0.01) && near(TR.at(B, 0, 60), 50, 0.01) && TR.at(T, 0, 0) === 50 && wet === 21 * n && B.z.every((z, k) => z <= T.z[k] && z >= T.z[k] - 2.5001), `river bed: 2.5 m under the surface in the middle, ${wet} nodes under water, the ground itself is not changed`); }
+// The level of the water: a river that falls 1 m, with boats and a bridge measured on it and a weir of 2 m; a lake with waves;
+// a "lake" on a slope, which keeps its heights.
+{ const T = cone(201, 4, (x, y) => (Math.abs(y) > 42 ? 20 : 10 - x / 400 + (x > 100 ? 2 : 0) + (Math.abs(x) < 8 ? 9 : Math.sin(x) * Math.cos(y) > 0.8 ? 2 : 0))), n = T.n, y = k => -T.half + ((k / n) | 0) * T.step, x = k => -T.half + (k % n) * T.step, river = Uint8Array.from(T.z, (_, k) => (Math.abs(y(k)) <= 40 ? 1 : 0));
+  const L = TR.waterLevels(T, null, river), at = (a, b) => L[Math.round((b + T.half) / T.step) * n + Math.round((a + T.half) / T.step)];
+  ok(near(at(0, 0), 10, 0.4) && near(at(-300, 20), 10.75, 0.4) && near(at(300, -20), 11.25, 0.4) && L.every((v, k) => (v === v) === !!river[k]), `water level: under a bridge and boats ${at(0, 0).toFixed(2)} m of 10, the weir stays (${at(-60, 0).toFixed(1)} and ${at(180, 0).toFixed(1)} m)`);
+  const lake = r => Uint8Array.from(T.z, (_, k) => (Math.hypot(x(k), y(k) - 200) < r ? 1 : 0)), W = cone(201, 4, (a, b) => 5 + (Math.sin(a * 3) > 0.7 ? 1 : 0)), S = cone(201, 4, a => a / 10), one = [...TR.waterLevels(W, lake(80), null)].filter(v => v === v), none = [...TR.waterLevels(S, lake(80), null)].filter(v => v === v);
+  ok(one.length > 1000 && one.every(v => v === 5) && !none.length, 'water level: a lake has one level; an area on a slope that says it is a lake keeps its heights'); }
 // Sudden jumps: land at 8 m beside a flat sea whose mask steps node by node along a diagonal coast becomes a bank that
 // follows the real coastline (no node of the wall left at full height next to the sea), the sea stays at 0 m, ground
 // away from the coast keeps its height; a 3 m step on a plain slope is eased, the slope itself is not changed.
