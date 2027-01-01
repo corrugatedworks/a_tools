@@ -1,7 +1,7 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: ready-made 3D models of single buildings, which people share on 3dmr.eu under CC0 or CC BY 4.0. Finds the ones
 // in the area, loads the ones that are chosen and puts them in the place of the buildings of the map, so that the view, the
-// drawings, the files and the print all have them. #ready keeps the choice (their numbers, joined with -) for the link, the
+// drawings, the files and the print all have them. #ready keeps the choice (their numbers, joined with -, and the height of one whose file is not in metres) for the link, the
 // project file and Undo. M.unready keeps the model without them, M.models is what stands. What the page shows about them is
 // in readyview.js, their shape in readymesh.js. The list of parts is in ../app.js.
 import { CUT, inCut } from './area.js';
@@ -19,7 +19,13 @@ const KNOWN = new Map(), PEOPLE = new Map(), LISTS = new Map(), FILES = new Map(
 // { m: the built model, state: 'run', 'ok' or 'fail', list: the models in its area }
 export let READY = { m: null, state: '', list: [] };
 export const readyList = () => (READY.m === M && M ? READY.list : []);
-export const chosen = (v = $('ready').value) => [...new Set(String(v || '').split('-').filter(s => /^\d{1,7}$/.test(s)).map(Number))];
+// A model whose file is not in metres has the height that was written for it after an x, as in 74x93-135.
+const HIGH = new Map();
+export const chosen = (v = $('ready').value) => [...new Set(String(v || '').split('-').map(s => /^(\d{1,7})(?:x(\d{1,4}(?:\.\d)?))?$/.exec(s)).filter(Boolean).map(([, id, h]) => { if (+h > 0) HIGH.set(+id, +h); return +id; }))];
+export const choiceOf = ids => ids.map(id => (HIGH.has(id) ? `${id}x${HIGH.get(id)}` : id)).join('-');
+export const setHigh = (id, h) => { if (h > 0) HIGH.set(id, h); else HIGH.delete(id); };
+// Whether the real height of a model is still to be written. ask: { high: its height in the file, map: the height of the building of the map }
+export const needsHigh = q => !!q.ask && !HIGH.has(q.id);
 export const canAdd = q => q.state === 'ok' && !q.on;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -38,11 +44,11 @@ async function stream(url, enough, ms) {
 // What is known about one model: its licence, who made it, how large it is. Only the first part of its file is read.
 async function about(id) {
   if (KNOWN.has(id)) return KNOWN.get(id);
-  const j = await ATools.fetchJson(`${SITE}/api/info/${id}`, {}, 20000), q = { id, title: String(j.title || '').trim() || 'Model ' + id, licence: LICENCE[j.license] || '', uid: +j.author || 0, author: '', tris: 0, bytes: 0, why: '' };
+  const j = await ATools.fetchJson(`${SITE}/api/info/${id}`, {}, 20000), q = { id, title: String(j.title || '').trim() || 'Model ' + id, licence: LICENCE[j.license] || '', uid: +j.author || 0, author: '', tris: 0, bytes: 0, why: '', tall: parseFloat((j.tags || {}).height) || 0 };
   if (!q.licence) q.why = 'Its licence is not known, so it cannot be added.';
   else {
     let h = null; try { const r = await stream(`${SITE}/api/model/${id}`, (get, size, n) => { if (size > 4 * MOST.bytes) return true; if (n < 2048) return false; h = glbHead(get()); return !!h; }, 45000); q.bytes = r.size; if (!h && r.size <= 4 * MOST.bytes) h = glbHead(r.u8); } catch (e) { if (e.message !== 'glb') throw e; q.why = e.why; }
-    if (h) { q.tris = h.tris; const d = [0, 1, 2].map(k => h.hi[k] - h.lo[k]); if (h.packed) q.why = 'It is packed in a way that cannot be read here.'; else if (h.tris > MOST.tris) q.why = `It has ${h.tris.toLocaleString('en-US')} faces, and more than ${MOST.tris.toLocaleString('en-US')} would make the model too slow.`; else if (Number.isFinite(d[0]) && (Math.max(...d) < 0.3 || Math.max(...d) > 1500)) q.why = 'Its size cannot be right, so it is not offered.'; }
+    if (h) { q.tris = h.tris; const d = [0, 1, 2].map(k => h.hi[k] - h.lo[k]); if (h.packed) q.why = 'It is packed in a way that cannot be read here.'; else if (h.tris > MOST.tris) q.why = `It has ${h.tris.toLocaleString('en-US')} faces, and more than ${MOST.tris.toLocaleString('en-US')} would make the model too slow.`; else if (Number.isFinite(d[0])) q.size = d; }
     if (!q.why && q.bytes > MOST.bytes) q.why = `Its file has ${(q.bytes / 1e6).toFixed(0)} MB, and more than ${MOST.bytes / 1e6} MB would make the model too slow.`;
   }
   if (q.uid && !PEOPLE.has(q.uid)) { try { const u = await ATools.fetchJson(`https://api.openstreetmap.org/api/0.6/user/${q.uid}.json`, {}, 10000); PEOPLE.set(q.uid, u.user.display_name); } catch (e) { /* the number and the page of the model stand for the name */ } }
@@ -62,9 +68,15 @@ export async function findReady(tell) {
     for (const q of R.list) { let i = null; try { i = await about(q.id); } catch (e) { i = { why: 'It could not be loaded. ' + (e.why || ''), lost: true }; } if (!here()) return; Object.assign(q, i, { state: i.why ? 'no' : 'ok' }); }
     // The same model twice: the one that asks for less, else the older one.
     const rank = q => (q.licence === 'CC0' ? 0 : 1e8) + q.id, all = R.list; R.list = all.filter(q => q.state !== 'ok' || chosen().includes(q.id) || !all.some(o => o !== q && o.state === 'ok' && o.title === q.title && Math.hypot(o.x - q.x, o.y - q.y) < 10 && rank(o) < rank(q)));
-    R.list.forEach(q => { q.of = under(q); }); R.state = 'ok';
+    R.list.forEach(q => { q.of = under(q); q.ask = askOf(q); }); R.state = 'ok';
   } catch (e) { if (!here()) return; console.warn(e); R.state = 'fail'; }
   tell();
+}
+// Some files are not in metres: the model is far too small or too large, by itself or for the building that it stands on.
+// (A model in feet cannot be told from a large one. tall: the height on the page of the model, offered as the answer.)
+function askOf(q) {
+  const d = q.size; if (!d) return null; const big = Math.max(...d), l = q.of && q.of.main && q.of.main.known ? q.of.pieces : [], map = l.length ? Math.max(...l.map(b => b.z1)) - Math.min(...l.map(b => b.zm)) : 0, on = Math.max(0, ...l.map(areaOf)), a = d[0] * d[1];
+  return big < 0.3 || big > 1500 || (map && ((d[2] < 0.35 * map && a < 0.1 * on) || (d[2] > 250 && d[2] > 8 * map && a > 50 * on))) ? { high: d[2], map } : null;
 }
 // The building of the map that a model stands on, or the nearest one within 12 m: it is the one that is marked.
 function under(q) {
@@ -74,21 +86,21 @@ function under(q) {
 }
 
 // ---------- Loading the chosen ones ----------
-const shapeOf = (m, id) => (m.shapes || (m.shapes = new Map())).get(id);
+const keyOf = id => id + 'x' + (HIGH.get(id) || 0), shapeOf = (m, id) => (m.shapes || (m.shapes = new Map())).get(keyOf(id));
 // Loads these models and works out where they stand. → the ones that cannot be placed, as [{ id, why }]
 export async function loadReady(ids, tell = () => {}) {
   const m = M, out = []; let n = 0;
   for (const id of ids) {
     const q = readyList().find(x => x.id === id); tell(n++, ids.length, q); if (!q) continue; if (shapeOf(m, id)) continue;
     try {
-      if (q.state === 'no') throw Object.assign(new Error('no'), { why: q.why });
+      if (needsHigh(q)) throw Object.assign(new Error('high'), { why: 'Its file does not seem to be in metres. Write its real height in the list of the models first.' }); if (q.state === 'no') throw Object.assign(new Error('no'), { why: q.why });
       if (!FILES.has(id)) { const { u8, size } = await stream(`${SITE}/api/model/${id}`, (_, size, n) => Math.max(size, n) > MOST.bytes, 120000); if (size > MOST.bytes || u8.length > MOST.bytes) throw Object.assign(new Error('big'), { why: 'Its file is too large.' }); FILES.set(id, u8.buffer); }
       if (M !== m) return out; const reach = 250, near = new Map(); (m.unready || m.before || m).buildings.forEach(b => { if (b.wall || b.bridge || b.mine || b.model || !b.outer.some(p => Math.hypot(p[0] - q.x, p[1] - q.y) < reach)) return; const g = b.grp || b, move = r => r.map(p => [p[0] - q.x, p[1] - q.y]); (near.get(g) || near.set(g, []).get(g)).push({ outer: move(b.outer), holes: (b.holes || []).map(move) }); });
-      const r = await beside('ready', [FILES.get(id), [...near.values()]], () => {}, JOBS.ready).done; if (M !== m) return out; if (r.pos.length / 9 > MOST.tris) throw Object.assign(new Error('big'), { why: 'It has too many faces.' });
+      const r = await beside('ready', [FILES.get(id), [...near.values()], HIGH.get(id) || 0], () => {}, JOBS.ready).done; if (M !== m) return out; if (r.pos.length / 9 > MOST.tris) throw Object.assign(new Error('big'), { why: 'It has too many faces.' });
       const dx = q.x + r.move[0], dy = q.y + r.move[1], go = l => l.map(p => [p[0] + dx, p[1] + dy]), F = r.F.map(f => ({ outer: go(f.outer), holes: f.holes.map(go) })), slack = 0.5;
       if (F.some(f => f.outer.some(([x, y]) => (CUT ? !inCut(x, y) : Math.abs(x) > m.half + slack || Math.abs(y) > m.half + slack)))) throw Object.assign(new Error('edge'), { why: 'It reaches over the edge of your area. It can be added when the area is larger.' });
       for (let i = 0; i < r.pos.length; i += 3) { r.pos[i] += dx; r.pos[i + 1] += dy; }
-      m.shapes.set(id, { ...r, F });
+      shapeOf(m, id); m.shapes.set(keyOf(id), { ...r, F });
     } catch (e) { console.warn(e); out.push({ id, why: e.why || 'It could not be read.' }); }
   }
   tell(ids.length, ids.length); return out;
@@ -106,9 +118,9 @@ export function placeReady() {
   let R = M.unready = { buildings: M.buildings, groups: M.groups && M.groups.length ? M.groups : M.buildings.map((_, i) => [i]), trees: M.trees };
   ids.forEach(id => {
     const s = shapeOf(M, id), q = list.find(x => x.id === id); if (!q || M.models.some(o => clash(o.id, id))) return;
-    const N = clearUnder(R, s.F, b => !!b.model), { z0, zm, low } = groundOf(s.F), gone = N.gone.flat(), old = gone.length ? gone.reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a)) : null, main0 = old && (old.grp ? old.grp.main : old);
+    const N = clearUnder(R, s.F, b => !!b.model, true), { z0, zm, low } = groundOf(s.F), gone = N.gone.flat(), old = gone.length ? gone.reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a)) : null, main0 = old && (old.grp ? old.grp.main : old);
     const { min_height, 'roof:shape': rs, 'roof:height': rh, ...tags } = { building: 'yes', ...(main0 ? main0.whole || main0.tags : {}) }; if (!tags.name) tags.name = q.title;
-    const model = { id, title: q.title, licence: q.licence, author: q.author, tris: s.pos.length / 9, moved: Math.hypot(...s.move), fit: s.fit }, common = { gid: 'm3d' + String(id).padStart(6, '0'), z0, zm, z1: zm + s.top, height: zm + s.top - low, known: true, est: null, edited: false, landmark: main0 ? main0.landmark || null : null, use: null, band: null, tags, whole: null };
+    const model = { id, title: q.title, licence: q.licence, author: q.author, tris: s.pos.length / 9, moved: Math.hypot(...s.move), fit: s.fit, high: HIGH.get(id) || 0 }, common = { gid: 'm3d' + String(id).padStart(6, '0'), z0, zm, z1: zm + s.top, height: zm + s.top - low, known: true, est: null, edited: false, landmark: main0 ? main0.landmark || null : null, use: null, band: null, tags, whole: null };
     const count = s.F.map((_, k) => { let n = 0; for (const v of s.on) if (v === k) n++; return n; });
     const ps = s.F.map((f, k) => { let pos = s.pos; if (s.F.length > 1) { pos = new Float32Array(count[k] * 9); let n = 0; for (let t = 0; t < s.on.length; t++) if (s.on[t] === k) { pos.set(s.pos.subarray(9 * t, 9 * t + 9), n); n += 9; } } return { ...common, outer: f.outer, holes: f.holes, model, lod2: { pos, h: s.top, mean: s.mean } }; }).filter(b => b.lod2.pos.length);
     const grp = { pieces: ps, main: ps[0] }; ps.forEach(b => { b.grp = grp; }); N.groups.push(ps.map(N.put)); R = { buildings: N.buildings, groups: N.groups, trees: N.trees };
@@ -125,6 +137,6 @@ export const asBlocks = (l = M.buildings, keep = () => false) => {
 };
 // Who made the models, as the licence asks: for the notes of the drawings and the files.
 export const creditOf = q => `“${q.title}” by ${q.author} (${q.licence}, 3dmr.eu/model/${q.id})`;
-export const readyCredit = () => (M && M.models && M.models.length ? `Ready-made 3D model${M.models.length > 1 ? 's' : ''}: ${M.models.map(creditOf).join(', ')}, without ${M.models.length > 1 ? 'their' : 'its'} colours and set on the ground of this model` : '');
+export const readyCredit = () => (M && M.models && M.models.length ? `Ready-made 3D model${M.models.length > 1 ? 's' : ''}: ${M.models.map(creditOf).join(', ')}, without ${M.models.length > 1 ? 'their' : 'its'} colours${M.models.some(q => q.high) ? ', brought to real size' : ''} and set on the ground of this model` : '');
 // The same in the few letters that the head of an .stl has room for; first the ones whose licence asks for it.
 export const shortCredit = (n = 40) => { let s = ''; (M && M.models || []).slice().sort((a, b) => (a.licence === 'CC0') - (b.licence === 'CC0')).forEach(q => { const t = `${s ? ', ' : '; '}3dmr.eu/model/${q.id} ${q.licence}`; if ((s + t).length <= n) s += t; }); return s; };

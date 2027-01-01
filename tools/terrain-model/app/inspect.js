@@ -6,7 +6,7 @@ import { cutFrame, cutLoops, lineOf, onModel, SHORTEST, spans } from './cutline.
 import { $, M, picking, rad, segVal } from './site.js';
 import { app, clearMsg, did, ic, msg, phone, step, syncSoon, undo } from './frame.js';
 import { GRID_KINDS, gridMap, isDark, lineLook, sty } from './paint.js';
-import { againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, hitOn, levelAt, mineLook, nameHouses, parts, renderer, requestRender,
+import { sideOf, againTrees, buildingGeometry, buildingTris, camera, clip, DIR8, disposeGroup, edges, hitAt, hitOn, levelAt, mineLook, nameHouses, parts, renderer, requestRender,
   levelsOf, scene, setView, slimAt, stage, VX } from './view.js';
 import { repaint, report } from './report.js';
 import { pieceOf } from './export.js';
@@ -16,7 +16,7 @@ import { mapValues } from './geodata.js';
 import { pickMode, pickOutline, togglePrint } from './laser.js';
 import { isOwn, queueHash } from './files.js';
 import { inCut, mineHeight, mineIn, mineOf, mineText, placeMine, squareTo } from './mine.js';
-import { placeReady } from './ready.js';
+import { choiceOf, placeReady } from './ready.js';
 import { marksAgain, offerFor } from './readyview.js';
 import { FORM, formCode, formFacts, formFields, heightOf, ofForm, placeForms, stageAt } from './forms.js';
 import { crosses } from './area.js';
@@ -383,8 +383,8 @@ function closeOutline() {
 }
 // Your building anew, or none (''): one step that Undo takes back.
 // The ready-made 3D models that stand in the model (ready.js), by their numbers; the ones that are not loaded yet follow.
-function readyAgain() { const was = M.trees; placeReady(); placeMine(); if (M.trees !== was) againTrees(); }
+function readyAgain() { const was = M.trees; placeReady(); placeMine(); if (parts.buildings && !lineLook()) { parts.buildings.material.side = sideOf(); parts.buildings.material.needsUpdate = true; } if (M.trees !== was) againTrees(); }
 export function setReady(ids, push = true) {
-  const was = state(), v = ids.join('-'); if (push && was.ready === v) return; select(null); $('ready').value = v; readyAgain(); edited(); if (push) stepped(was); syncSoon();
+  const was = state(), v = choiceOf(ids); if (push && was.ready === v) return; select(null); $('ready').value = v; readyAgain(); edited(); if (push) stepped(was); syncSoon();
 }
 export function setMine(v) { const was = state(); if (was.mine === v) return; select(null); $('mine').value = v; if (placeMine()) againTrees(); edited(); stepped(was); $('mine').dispatchEvent(new Event('change', { bubbles: true })); syncSoon(); }

@@ -10,7 +10,7 @@ import { lineLook } from './paint.js';
 import { buildingTris, clip, disposeGroup, requestRender, scene, VX } from './view.js';
 import { escH, setReady } from './inspect.js';
 import { renderNote } from './build.js';
-import { ALL, canAdd, chosen, clash, creditOf, findReady, loadReady, READY, readyList, SITE } from './ready.js';
+import { ALL, canAdd, chosen, clash, creditOf, findReady, loadReady, needsHigh, READY, readyList, setHigh, SITE } from './ready.js';
 import { job, JOB, setTab } from './layout.js';
 
 export const READY_COLOR = '#8f7cc0';
@@ -44,12 +44,15 @@ export function readyNote() {
   return { title: `${some(l.length, 'building here has', 'buildings here have')} a ready-made 3D model.`, text: `${l.length === 1 ? 'It is' : 'They are'} marked in violet. You can add ${l.length === 1 ? 'it' : 'them'} to your model.`, links: l.length === 1 ? [[`data-ready="add" data-id="${l[0].id}"`, 'Add it'], ['data-ready="list"', 'See what it is']] : [['data-ready="all"', 'Add all'], ['data-ready="list"', 'Choose one by one']] };
 }
 const line = q => (q.state === 'wait' ? 'Looking at the model…' : [q.tris ? `${n0(q.tris)} faces` : '', q.bytes ? mb(q.bytes) : '', q.author ? 'by ' + q.author : '', q.licence].filter(Boolean).join(', '));
+const TYPED = new Map(); let last = '';   // the real heights that are written, by the numbers of the models; the list as it is shown
+$('readyList').addEventListener('input', e => { if (/^rdyH/.test(e.target.id)) TYPED.set(+e.target.id.slice(4), e.target.value); });
 function list() {
   const box = $('readyBox'), l = readyList(), fail = READY.m === M && READY.state === 'fail', more = open(), on = l.filter(q => q.on); box.hidden = !M || !(l.length || fail); if (box.hidden) return;
   $('readyNote').innerHTML = fail ? 'The list of ready-made models could not be loaded. <button type="button" class="link" data-ready="again">Try again</button>'
     : `People have drawn ${l.length === 1 ? 'this building' : 'these buildings'} in 3D and shared ${l.length === 1 ? 'it' : 'them'} on <a href="${SITE}" target="_blank" rel="noopener">3dmr.eu</a>. A model takes the place of the building of the map in the view, the drawings, the files and the print. Its colours are left out.`;
-  const want = chosen(), html = l.map(q => `<div class="rdy${q.on ? ' on' : ''}"><div><a href="${SITE}/model/${q.id}" target="_blank" rel="noopener">${escH(q.title)}</a><small>${escH(line(q))}</small>${q.why ? `<small>${escH(q.why)}</small>` : ''}</div>${q.on || (want.includes(q.id) && q.state !== 'wait') ? `<button type="button" class="btn qt" data-ready="off" data-id="${q.id}">Take off</button>` : q.state === 'ok' ? `<button type="button" class="btn qt" data-ready="add" data-id="${q.id}">Add</button>` : ''}</div>`).join('');
-  if ($('readyList').innerHTML !== html) $('readyList').innerHTML = html;
+  const m1 = v => (v < 10 ? +v.toFixed(1) : Math.round(v)), ask = q => (!q.ask || q.on || q.state !== 'ok' ? '' : `<small>${q.ask.map ? `In its file the model is ${m1(q.ask.high)} m high, but on the map the building here is ${m1(q.ask.map)} m high.` : `In its file the model is ${m1(q.ask.high)} m high, which cannot be right.`} So the file does not seem to be in metres. Write how high the whole model really is, and then add it.</small><label class="rdyh">Real height <input type="number" min="1" max="1000" step="0.1" id="rdyH${q.id}"> m</label>`);
+  const want = chosen(), html = l.map(q => `<div class="rdy${q.on ? ' on' : ''}"><div><a href="${SITE}/model/${q.id}" target="_blank" rel="noopener">${escH(q.title)}</a><small>${escH(line(q))}</small>${q.why ? `<small>${escH(q.why)}</small>` : ''}${ask(q)}</div>${q.on || (want.includes(q.id) && q.state !== 'wait') ? `<button type="button" class="btn qt" data-ready="off" data-id="${q.id}">Take off</button>` : q.state === 'ok' ? `<button type="button" class="btn qt" data-ready="add" data-id="${q.id}">Add</button>` : ''}</div>`).join('');
+  if (last !== html) { last = html; $('readyList').innerHTML = html; l.forEach(q => { const e = $('rdyH' + q.id), v = TYPED.get(q.id) || q.tall; if (e && v) e.value = v; }); }
   $('readyAll').hidden = !(more.length > 1 || (on.length > 1 && !more.length)); $('readyAll').dataset.ready = more.length > 1 ? 'all' : 'none'; $('readyAll').querySelector('span').textContent = more.length > 1 ? 'Add all' : 'Take all off'; $('readyMarks').hidden = !more.length; $('readyAll').querySelector('svg').style.display = more.length > 1 ? '' : 'none';
   box.querySelectorAll('button').forEach(b => { b.disabled = working; });
 }
@@ -83,15 +86,22 @@ async function add(ids, again = false) {
 // All that together stay under the limits, the small ones first.
 export function addAll() {
   const l = open().sort((a, b) => a.tris - b.tris), on = readyList().filter(q => q.on); let t = on.reduce((s, q) => s + q.tris, 0), b = on.reduce((s, q) => s + q.bytes, 0); const ids = [], left = [];
-  l.forEach(q => { if (t + q.tris > ALL.tris || b + q.bytes > ALL.bytes) { left.push(q.title); return; } t += q.tris; b += q.bytes; ids.push(q.id); });
-  if (left.length) ids.left = [`${left.join(', ')}, as all of them together would have more than ${n0(ALL.tris)} faces or ${ALL.bytes / 1e6} MB. You can still add ${left.length === 1 ? 'it' : 'them'} one by one.`];
-  if (!ids.length) { msg('No more models are added together.', ids.left[0], { ic: 'info', id: 'ready' }); return Promise.resolve(); } return add(ids);
+  const unsure = l.filter(needsHigh).map(q => q.title);
+  l.forEach(q => { if (needsHigh(q)) return; if (t + q.tris > ALL.tris || b + q.bytes > ALL.bytes) { left.push(q.title); return; } t += q.tris; b += q.bytes; ids.push(q.id); });
+  ids.left = []; if (unsure.length) ids.left.push(`${unsure.join(', ')}, as ${unsure.length === 1 ? 'its file does' : 'their files do'} not seem to be in metres. Write ${unsure.length === 1 ? 'its' : 'their'} real height in the list of the models.`);
+  if (left.length) ids.left.push(`${left.join(', ')}, as all of them together would have more than ${n0(ALL.tris)} faces or ${ALL.bytes / 1e6} MB. You can still add ${left.length === 1 ? 'it' : 'them'} one by one.`);
+  if (!ids.length) { msg('No more models are added together.', ids.left.join(' '), { ic: 'info', id: 'ready' }); return Promise.resolve(); } return add(ids);
 }
-export const addReady = id => add([id]), offReady = id => { const gone = readyList().find(q => q.id === id); setReady(chosen().filter(x => x !== id)); news(); msg(`${gone ? gone.title : 'The 3D model'} is no longer in the model.`, 'The building of the map stands there again.', { ic: 'undo', id: 'ready', ms: 9000, links: [['Undo', undo]] }); };
+export function addReady(id) {
+  const q = readyList().find(x => x.id === id), e = $('rdyH' + id); if (q && q.ask && !q.on) { const h = Math.round(parseFloat(e && e.value) * 10) / 10; if (h >= 1 && h <= 1000) setHigh(id, h); else if (needsHigh(q)) { showList(); msg('Write the real height of this model first.', `The file of ${q.title} does not seem to be in metres, so its size is not known.`, { ic: 'info', id: 'ready' }); const i = $('rdyH' + id); if (i) i.focus({ preventScroll: true }); return Promise.resolve(); } }
+  return add([id]);
+}
+const showList = () => { job('explore'); setTab('layers'); if (phone()) shut(false); hidden = M; renderNote(); $('readyBox').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+export const offReady = id => { const gone = readyList().find(q => q.id === id); setReady(chosen().filter(x => x !== id)); news(); msg(`${gone ? gone.title : 'The 3D model'} is no longer in the model.`, 'The building of the map stands there again.', { ic: 'undo', id: 'ready', ms: 9000, links: [['Undo', undo]] }); };
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-ready]'); if (!b || b.disabled) return; const k = b.dataset.ready, id = +b.dataset.id;
   if (k === 'hide') { hidden = M; renderNote(); } else if (k === 'add') addReady(id); else if (k === 'all') addAll(); else if (k === 'off') offReady(id); else if (k === 'none') { setReady([]); news(); } else if (k === 'again') startReady();
-  else if (k === 'list') { job('explore'); setTab('layers'); if (phone()) shut(false); hidden = M; renderNote(); $('readyBox').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  else if (k === 'list') showList();
 });
 // Whoever passes a file on names the authors: the .stl has no room for it.
 export function sayCredit() { if (M.models && M.models.length) msg('Name the authors when you share this print.', `An .stl file has no room for their names. ${M.models.map(creditOf).join(', ')}.`, { ic: 'info', id: 'credit', ms: 20000 }); }

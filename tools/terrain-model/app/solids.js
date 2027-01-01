@@ -450,7 +450,7 @@ export function printParts(scale, o) {
     const L = frameLayout(BX[1] - BX[0], o), fr = printFrame(BX, edgeTop + 1, zb, o, L, ringIn);
     ({ fw, fs, ft } = L); frame = fr.frame; text = fr.text; frameCut = fr.cut; top = Math.max(top, fr.top);
   }
-  return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart, anew: bl.anew }, water, green, woods, trees, treesLeft, few: o.trees && plan.few ? { wide: plan.wide, all: plan.all, woods: woods.length > 0 } : null, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
+  return { ground: tris, buildings: shells, fit: { thick: bl.thick, left: bl.left, apart: bl.apart, anew: bl.anew, gone: bl.gone, plain: bl.plain }, water, green, woods, trees, treesLeft, few: o.trees && plan.few ? { wide: plan.wide, all: plan.all, woods: woods.length > 0 } : null, grooved, grooveNodes: deep.reduce((s, v) => s + v, 0), recessed: [...byDepth.values()].reduce((s, a) => s + a.length, 0), woodH: woods.length ? woodH : 0, frame, text, frameCut, letters: !!(o.frame && PFONT), size: [BX[1] - BX[0] + 2 * fw, BX[3] - BX[2] + ft + fs, top - zb], scale: o.scale, mm };
 }
 export function printStl(scale, o) {
   const pp = printParts(scale || o.scale, { ...o, stl: true }), one = a => (a.length ? [{ tris: a }] : []);

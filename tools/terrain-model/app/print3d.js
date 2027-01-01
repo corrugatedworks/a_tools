@@ -93,11 +93,13 @@ export async function printPreview() {
   requestRender();
 }
 // What was changed or left out in the buildings of the print (fit, from printBuildings).
-function fitNote({ thick, left, apart, anew }) {
+function fitNote({ thick, left, apart, anew, gone, plain }) {
   const n = v => v.toLocaleString('en-US'), s = (v, one, many) => (v ? ` ${v === 1 ? one : many.replace('#', n(v))}` : '');
   return s(thick, 'One building has parts that were made thicker, because they are too thin to print at this scale.', '# buildings have parts that were made thicker, because they are too thin to print at this scale.')
     + s(apart, 'One building is still in several pieces.', '# buildings are still in several pieces.') + s(left, 'One building or a part of it is left out, because its outline on the map is broken.', '# buildings or parts of them are left out, because their outlines on the map are broken.')
-    + s(anew, 'One ready-made 3D model has open or very thin parts. They were closed for the print, so small details can look a little thicker and rounder.', '# ready-made 3D models have open or very thin parts. They were closed for the print, so small details can look a little thicker and rounder.');
+    + s(anew, 'One ready-made 3D model has open parts. The faces that you see stay where they are, and behind them the parts were made thick enough to print.', '# ready-made 3D models have open parts. The faces that you see stay where they are, and behind them the parts were made thick enough to print.')
+    + s(gone, 'In one ready-made 3D model some very small loose parts cannot be printed and are left out.', 'In # ready-made 3D models some very small loose parts cannot be printed and are left out.')
+    + s(plain, 'One ready-made 3D model could not be made solid, so the print has a plain block of its mean height in its place.', '# ready-made 3D models could not be made solid, so the print has plain blocks of their mean height in their place.');
 }
 let prevT = null; const prevLater = () => { if (!$('xPreview').checked) return; clearTimeout(prevT); prevT = setTimeout(() => { if ($('xPreview').checked) printPreview(); }, 150); };
 $('xPreview').addEventListener('change', printPreview);

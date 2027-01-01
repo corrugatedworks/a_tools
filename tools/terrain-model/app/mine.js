@@ -37,13 +37,18 @@ export function footprint(m = mineOf()) {
 // Makes room for the outline F in the model B. A building of the map under it is left out when F covers a third of it or
 // more; a neighbour that it only touches loses the strip under it. Trees on it are left out. stay(b): a building that stays.
 // → { buildings, groups, trees, gone: the groups that were left out, each a list of pieces, put(b): adds a piece }
-export function clearUnder(B, F, stay = () => false) {
+export function clearUnder(B, F, stay = () => false, parts = false) {
   const xs = F.flatMap(p => p.outer.map(q => q[0])), ys = F.flatMap(p => p.outer.map(q => q[1])), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   const near = b => { let w = Infinity, e = -Infinity, s = Infinity, n = -Infinity; for (const [x, y] of b.outer) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; } return w < box[2] && e > box[0] && s < box[3] && n > box[1]; };
   const on = p => F.some(f => ATTerrain.inside(p, f.outer) && !f.holes.some(h => ATTerrain.inside(p, h))), list = [], groups = [], gone = [], put = b => list.push(b) - 1;
   (B.groups && B.groups.length ? B.groups : B.buildings.map((_, i) => [i])).forEach(g => {
     const bs = g.map(k => B.buildings[k]); if (bs.some(stay)) { groups.push(bs.map(put)); return; }
     const hit = bs.map(b => !b.bridge && near(b) ? clip(b, F, ClipperLib.ClipType.ctIntersection).reduce((a, p) => a + areaOf(p), 0) : 0), all = bs.reduce((a, b) => a + areaOf(b), 0), sum = hit.reduce((a, v) => a + v, 0);
+    // parts: F can stand for some parts of a large building only, a statue on its base, a tower of a castle: the rest stays.
+    const out = parts && bs.length > 1 ? bs.map((b, i) => hit[i] > 0.6 * areaOf(b)) : [], rest = bs.filter((_, i) => !out[i]);
+    if (out.some(Boolean) && rest.length && (sum <= all / 3 || rest.reduce((a, b) => a + areaOf(b) - hit[bs.indexOf(b)], 0) > F.reduce((a, p) => a + areaOf(p), 0) / 2)) {
+      const { ids, ...old } = bs[0].grp || {}, l = rest.map(b => ({ ...b })), grp = { ...old, pieces: l, main: l[rest.indexOf(old.main)] || l[0] }; l.forEach(b => { b.grp = grp; }); groups.push(l.map(put)); return;
+    }
     if (sum > all / 3) { gone.push(bs); return; }
     if (sum < 0.5 || bs.length > 1 || bs[0].lod2) { groups.push(bs.map(put)); return; }
     clip(bs[0], F, ClipperLib.ClipType.ctDifference).filter(p => areaOf(p) >= 2 && ATTerrain.interiorPoint(p.outer)).forEach(p => { const b = { ...bs[0], ...p }; b.grp = { pieces: [b], main: b }; groups.push([put(b)]); });

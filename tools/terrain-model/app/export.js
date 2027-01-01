@@ -22,8 +22,7 @@ import { analysisPolys, extraPolys, geoJson, geoTiff, geoTiffCells, kml, kmz, lc
 import { printPlan, sheetPng, sheetSvg, sourceText } from './drawing.js';
 import { sectionDxf } from './sectiondraw.js';
 import { viewSvg } from './viewdraw.js';
-import { blockCsv, printBeds, printsModels, LASER_TYPE, laserPack } from './laser.js';
-import { joinReady } from './joined.js';
+import { blockCsv, printBeds, printsModels, LASER_TYPE, laserPack, shapesReady } from './laser.js';
 import { creditOf, SITE } from './ready.js';
 import { sayCredit } from './readyview.js';
 import { sunDayText, sunning, sunReady } from './sunplan.js';
@@ -260,7 +259,7 @@ async function write(kind, btn, b) {
       if (F.length === 1) saveBlob(F[0].name, F[0].data, LASER_TYPE[lx]);
       else saveBlob(base() + `-laser-1to${$('lScale').value}-${lx}.zip`, await ATGis.zip(F), 'application/zip');
     }
-    if (kind === 'bstl') { if (M.models && M.models.length) await joinReady().catch(() => {}); const F = printBeds().files; if (F.length === 1) saveBlob(F[0].name, F[0].data, 'model/stl'); else saveBlob(base() + `-buildings-to-print-1to${$('lScale').value}.zip`, await ATGis.zip(F.map(f => ({ name: f.name, data: new Uint8Array(f.data) }))), 'application/zip'); }
+    if (kind === 'bstl') { await shapesReady(); const F = printBeds().files; if (F.length === 1) saveBlob(F[0].name, F[0].data, 'model/stl'); else saveBlob(base() + `-buildings-to-print-1to${$('lScale').value}.zip`, await ATGis.zip(F.map(f => ({ name: f.name, data: new Uint8Array(f.data) }))), 'application/zip'); }
     if ((kind === 'bstl' || lx) && printsModels()) sayCredit();
     if (kind === 'bcsv') saveBlob(base() + `-buildings-1to${$('lScale').value}.csv`, blockCsv(), 'text/csv');
 }

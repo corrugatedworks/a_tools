@@ -4,7 +4,7 @@ import './viewdraw.js';   // first, so that the parts run in the order of ../app
 import * as THREE from 'three';
 import { $, M, picking, PRINT, setPicking, MS } from './site.js';
 import { CUT, extents, inCut, spans } from './area.js';
-import { buildingTris, disposeGroup, parts, requestRender, VX, world } from './view.js';
+import { buildingTris, disposeGroup, levelsOf, parts, requestRender, VX, world } from './view.js';
 import { ABOUT, clearMsg, dlg, msg, phone, put, result, say, step, syncSoon } from './frame.js';
 import { pickLayer, select } from './inspect.js';
 import { nameOf, namesOf, plainName } from './names.js';
@@ -13,7 +13,6 @@ import { JOBS } from './jobs.js';
 import { base, clipLine, offsetLine, wallShell } from './export.js';
 import { ofForm } from './forms.js';
 import { asBlocks } from './ready.js';
-import { joinReady, modelOnFoot } from './joined.js';
 import { dropPrintPreview, modelShow } from './print3d.js';
 import { scaleOptions } from './drawing.js';
 import { barUi, laserOn } from './layout.js';
@@ -462,7 +461,14 @@ export function explode() {
       // piece it rises to its true height. Cut as a hole, the piece that fell out is back in the hole under it, so the block
       // is drawn from the bottom of the hole.
       const step = L.stepM * vx, sheet = p.bt / p.mm, on = x => (L.base + (x.plate + 1) * L.stepM - M.zRef) * vx + x.plate * gap, B = [], BP = [], LB = [], LP = [], BV = [], LV = [];   // the landmarks (L…) apart: they take the colour of landmarks; …V: the sheet at every point
+      const shown = new Set();   // the printed buildings that are drawn with their own shape, from the top of their plate
       L.blocks.forEach(x => {
+        const g = x.b.grp; if (!x.print || x.b.wall || shown.has(g || x)) return; const pcs = (g ? g.pieces : [x.b]).filter(b => !b.bridge); if (!pcs.some(b => b.lod2)) return;
+        shown.add(g || x); const l = g ? L.blocks.filter(o => o.b.grp === g) : [x], of = b => l.find(o => o.b === b) || l.find(o => ATTerrain.inside(b.outer[0], o.ring)) || x;
+        pcs.forEach(b => { const o = of(b), low = on(o), { top } = levelsOf(o.b, vx), lift = low + builtM(o, p, step) - top, own = levelsOf(b, vx).foot; try { buildingTris(b, vx).forEach(t => t.forEach(q => (x.kind ? LP : BP).push(q[0], q[1], !b.up && q[2] <= own + 0.01 ? low : Math.max(low, q[2] + lift)))); } catch (e) { /* not drawn */ } });
+      });
+      L.blocks.forEach(x => {
+        if (shown.has(x.b.grp || x)) return;
         const top = on(x), z0 = x.hole ? top - step : top, z1 = top + builtM(x, p, step), to = x.kind ? (x.print ? LP : LB) : x.print ? BP : B, at = layered(x, p) ? (x.kind ? LV : BV) : null;
         try {
           const R = [x.ring, ...x.holes], put = (tris, v) => tris.forEach(t => t.forEach(q => { to.push(q[0], q[1], q[2]); if (at) at.push(v(q[2])); }));
@@ -708,16 +714,34 @@ function printSets(bl) {
   }));
   return out;
 }
-// The same as closed blocks in millimetres at the laser scale, each with a flat foot on 0: { xs, outer, holes, tris }, where
-// they stand on the model (xs: the blocks whose numbers it carries). A castle wall has its towers and teeth.
+// The same as closed solids in millimetres at the laser scale, each with a flat foot on 0: { xs, outer, holes, tris }, where
+// they stand on the model (xs: the blocks whose numbers it carries). A building has its own shape, with its roof, domes and
+// towers, as in the other 3D print, or that of a ready-made model, once shapesReady() has worked it out; else plain blocks stand
+// for it. A castle wall has its towers and teeth.
+const SHAPES = new WeakMap();   // the first block of a printed building → { like, tris, gone, plain }, kept while like is the same
+function shapeOf(xs, l, p) {   // what the shape of a building is made of, and the shape when it is there
+  const x0 = xs.reduce((a, x) => (x.cutMm > a.cutMm ? x : a)), d = (x, b) => Math.hypot(x.c[0] - b.outer[0][0], x.c[1] - b.outer[0][1]), of = b => l.find(x => x.b === b) || l.find(x => ATTerrain.inside(b.outer[0], x.ring)) || l.reduce((a, x) => (d(x, b) < d(a, b) ? x : a));
+  const own = (x0.b.grp ? x0.b.grp.pieces : [x0.b]).filter(b => !b.bridge && xs.includes(of(b))), like = [p.mm, x0.cutMm, ...own.flatMap(b => [b, b.lod2, b.z0, b.z1, b.outer])], had = SHAPES.get(x0.b), same = had && had.like.length === like.length && had.like.every((v, k) => v === like[k]);
+  return { key: x0.b, like, made: same ? had : null, plain: own.length < 2 && !own.some(b => b.lod2), args: () => ({ bs: own.map(b => { const x = xs.find(q => q.b === b); return { ...b, grp: null, ...(x && !b.lod2 ? { outer: x.ring, holes: x.holes } : {}) }; }), z1: x0.b.z1, cut: x0.cutMm }) };
+}
+const shapesOf = (p, bl) => { const sets = printSets(bl), all = new Map(); sets.forEach(({ xs }) => { const g = xs[0].b.grp; if (g) all.set(g, [...(all.get(g) || []), ...xs]); }); return { sets, all, of: xs => shapeOf(xs, xs[0].b.grp ? all.get(xs[0].b.grp) : xs, p) }; };
+// Works the shapes of the printed buildings out beside the page; printBeds() needs them. tell(share done)
+export async function shapesReady(tell = () => {}) {
+  const p = laserParams(), { sets, of } = shapesOf(p, laserBlocks().filter(x => x.print)), l = sets.filter(({ xs }) => !(xs[0].b.wall && xs[0].b.grp)).map(({ xs }) => of(xs)).filter(s => !s.plain), todo = l.filter(s => !s.made);
+  if (todo.length) { const r = await outside('printed', [todo.map(s => s.args()), p.mm], tell, JOBS.printed).done; if (r) todo.forEach((s, k) => { s.made = { like: s.like, ...r[k] }; SHAPES.set(s.key, s.made); }); }
+  const none = l.filter(s => !s.made || s.made.plain).length, gone = l.filter(s => s.made && s.made.gone).length, out = [];
+  if (none) out.push(none === 1 ? 'One building could not be made solid with its own shape, so a plain block stands for it.' : `${none} buildings could not be made solid with their own shapes, so plain blocks stand for them.`);
+  if (gone) out.push(gone === 1 ? 'In one ready-made 3D model some very small loose parts cannot be printed and are left out.' : `In ${gone} ready-made 3D models some very small loose parts cannot be printed and are left out.`);
+  if (out.length) msg('Look at the buildings to 3D print before you print them.', out.join(' '), { warn: 1, id: 'shapes', ms: 20000 });
+}
 function printPieces(p, bl) {
+  const shaped = xs => { const s = of(xs), a = s.made && s.made.tris; if (!a) return null; const T = []; for (let i = 0; i < a.length; i += 9) T.push([[a[i], a[i + 1], a[i + 2]], [a[i + 3], a[i + 4], a[i + 5]], [a[i + 6], a[i + 7], a[i + 8]]]); return T; };
   const mmPt = onPlate(p), out = [], mm = t => t.map(q => [...mmPt(q), q[2]]), block = (r, z0, z1) => [...ATModel.walls(r, z0, z1), ...ATModel.cap(r, z1, true), ...ATModel.cap(r, z0, false)];
   const solid = l => l.flatMap(x => { try { return block([x.ring, ...x.holes], 0, x.cutMm); } catch (e) { return []; } });
   const put = (xs, tris, R) => { if (tris.length) out.push({ xs: xs.filter(x => !x.mute), outer: R.outer.map(mmPt), holes: R.holes.map(h => h.map(mmPt)), tris: tris.map(mm) }); };
-  const sets = printSets(bl), all = new Map(); sets.forEach(({ xs }) => { const g = xs[0].b.grp; if (g) all.set(g, [...(all.get(g) || []), ...xs]); });
+  const { sets, all, of } = shapesOf(p, bl);
   sets.forEach(({ xs, R }) => {
-    const g = xs[0].b.grp, q = xs[0].b.model && xs[0].b.lod2, own = q && modelOnFoot(q.pos, [R[0].outer, ...R[0].holes].map(r => r.map(mmPt)), mmPt, p.mm, xs[0].cutMm - q.h * p.mm); if (own) { out.push({ xs: xs.filter(x => !x.mute), outer: R[0].outer.map(mmPt), holes: R[0].holes.map(h => h.map(mmPt)), tris: own }); return; }
-    if (!xs[0].b.wall || !g) { put(xs, solid(xs), R[0]); return; }
+    const g = xs[0].b.grp; if (!xs[0].b.wall || !g) { put(xs, shaped(xs) || solid(xs), R[0]); return; }
     const l = all.get(g), near = b => l.find(x => x.b === b) || l.find(x => x.b.z0 === b.z0 && x.b.z1 - b.z0 === b.lift && ATTerrain.inside(b.outer[0], x.b.outer)) || l.reduce((a, x) => (Math.hypot(x.c[0] - b.outer[0][0], x.c[1] - b.outer[0][1]) < Math.hypot(a.c[0] - b.outer[0][0], a.c[1] - b.outer[0][1]) ? x : a));
     const hosts = new Map((g.pieces || []).map(b => [b, near(b)]).filter(([, x]) => xs.includes(x))), hi = b => hosts.get(b).cutMm + (b.merlon ? (b.z1 - b.z0 - b.lift) * p.mm : 0);
     const s = wallShell([...hosts.keys()], () => 0, hi); if (s) { put(xs, s, R[0]); return; }
@@ -776,7 +800,7 @@ export function packList() {
 export async function laserPack(ext, onProgress) {
   const F = await laserFiles(ext, onProgress), p = laserParams(), bl = p.make === 'off' ? [] : rawBlocks(p), nm = `${base()}-buildings`, enc = new TextEncoder();
   if (bl.some(x => x.print)) {
-    if (M.models && M.models.length) await joinReady().catch(() => {}); const v = printBeds(), big = v.beds.filter(b => b.over).length, n = v.beds.length; F.push(...v.files.map(f => ({ name: f.name, data: new Uint8Array(f.data) })), await planFile(v.preview, ext));
+    await shapesReady(); const v = printBeds(), big = v.beds.filter(b => b.over).length, n = v.beds.length; F.push(...v.files.map(f => ({ name: f.name, data: new Uint8Array(f.data) })), await planFile(v.preview, ext));
     if (big) msg(big === 1 ? 'One building is too large for most 3D printers.' : `${big} buildings are too large for most 3D printers.`, 'Most printers hold 256 mm. Choose a smaller scale, or cut it in the program of your printer.', { warn: 1, id: 'beds', ms: 12000 });
     else if (n > 1) msg(`The buildings to 3D print need ${n} prints.`, `Each .stl fills one print bed of ${v.beds[0].W} × ${v.beds[0].H} mm.`, { ic: 'info', id: 'beds', ms: 12000 });
   }
