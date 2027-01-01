@@ -6,7 +6,7 @@ const { LL, box, ok, json, page, place } = require('./browser-shared.js');
 
 module.exports = async browser => {
   const { ctx, errs, open, built, osm } = await place(browser), way = (id, tags, geometry) => osm.elements.push({ type: 'way', id, tags: { building: 'yes', height: '20', ...tags }, geometry });
-  osm.elements = osm.elements.filter(e => !(e.geometry && e.tags && e.tags.building));
+  osm.elements = osm.elements.filter(e => !(e.tags && e.tags.building));
   way(870001, { name: 'Deneme Kütüphanesi', 'name:en': 'Test Library', wikipedia: 'tr:Deneme Kütüphanesi' }, box(-60, -20, -20, 20));
   way(870002, { name: 'Yalnız Yerel' }, box(20, -20, 60, 20)); way(870003, { name: 'Çarşı', int_name: 'Bazaar', wikidata: 'Q99999999' }, box(-60, 60, -20, 100));
   osm.elements.push({ type: 'relation', id: 870004, tags: { type: 'multipolygon', building: 'stadium', name: 'Halka', height: '24' }, members: [{ type: 'way', ref: 1, role: 'outer', geometry: box(10, 60, 180, 190) }, { type: 'way', ref: 2, role: 'inner', geometry: box(45, 92, 145, 158) }] });

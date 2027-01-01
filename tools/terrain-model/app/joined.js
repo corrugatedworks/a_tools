@@ -56,9 +56,10 @@ function solidsOf(tris, bin) {
 // low: the height of the ground. What lies under it goes, and from there down to foot is the foundation, a block under the
 // whole outline (rings). → { S: the solids, anew: whether a part was open, lost: how many faces could not be used }
 export function modelSolids(tris, rings, foot, low, bin) {
-  const floor = low - 0.2, keep = s => { bin.push(s); return s; }, { solids, mended } = solidsFor(tris, rings, low), S = []; let lost = 0;
+  // On the laser page a model on a slope can stand deeper than the plate that carries it: what is under foot is cut off.
+  const floor = Math.max(low - 0.2, foot), keep = s => { bin.push(s); return s; }, { solids, mended } = solidsFor(tris, rings, low), S = []; let lost = 0;
   solids.forEach(m => { try { const s = keep(new lib.Manifold(new lib.Mesh({ numProp: 3, vertProperties: m.P, triVerts: m.I }))); if (!s.isEmpty()) S.push(s); else lost += m.I.length / 3; } catch (e) { lost += m.I.length / 3; } });
-  return { S: [...S.map(s => (s.boundingBox().min[2] < floor ? keep(s.trimByPlane([0, 0, 1], floor)) : s)).filter(s => !s.isEmpty()), ...extruded(rings, foot, low, bin)], anew: mended, lost };
+  return { S: [...S.map(s => (s.boundingBox().min[2] < floor ? keep(s.trimByPlane([0, 0, 1], floor)) : s)).filter(s => !s.isEmpty()), ...extruded(rings, foot, Math.max(low, foot + 0.05), bin)], anew: mended, lost };
 }
 // A block over any outline, also one that touches or crosses itself (the triangles of block are not closed there).
 function extruded(rings, z0, z1, bin) {
@@ -128,7 +129,7 @@ export function printBuildings(M, { mm, vx, Z, ground, floor, edge, flat: even =
     if (t) { const d = inwards(rings[0]); if (d) { const was = move; rings = rings.map(r => r.map(d)); if (was) move = p => d(was(p)); } }
     const flat = () => block(rings, foot, Math.max(top, foot + 0.2));
     let tris = null;
-    if (b.lod2 && !(t && t.rings)) { const k = (b.z1 - b.zm) / b.lod2.h * mm; tris = (b.solid || b.lod2.tris).map(q => q.map(([x, y, dz]) => { const p = move ? move(P([x, y])) : P([x, y]); return [p[0], p[1], dz < 0.05 ? foot : mid + dz * k]; })); }
+    if (b.lod2 && !(t && t.rings)) { const k = (b.z1 - b.zm) / b.lod2.h * mm; tris = (b.solid || b.lod2.tris).map(q => q.map(([x, y, dz]) => { const p = move ? move(P([x, y])) : P([x, y]); return [p[0], p[1], dz < 0.05 ? foot : Math.max(foot, mid + dz * k)]; })); }
     return { b, rings, foot, top, thick, tris: tris || flat(), flat, plain: !tris };
   };
   // Moves a piece that was made thicker back behind the sides of the box (null: it is inside).
