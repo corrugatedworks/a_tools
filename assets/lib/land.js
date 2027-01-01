@@ -37,6 +37,9 @@ const WORKS = `way["bridge"="aqueduct"]["highway"!~"."];relation["bridge"="aqued
      node["bridge:support"];way["bridge:support"];node["generator:source"="wind"];node["man_made"~"^(lighthouse|water_tower|chimney|windmill|cooling_tower)$"];way["man_made"~"^(lighthouse|water_tower|chimney|windmill|cooling_tower|silo|storage_tank|gasometer)$"][!"building"];`;
 // The walls of old sites, forts and castles: only near one, as most of the millions of walls on the map are garden walls.
 const SITE_WALLS = `(way["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"];relation["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"]["type"="multipolygon"];)->.s; way["barrier"~"^(wall|retaining_wall)$"](around.s:300); out geom;`;
+// The grounds of an old town, and the walls around it up to 700 m beyond the square: they say that its houses are old ones.
+const TOWN = '(city|town|village|district|quarter|old_town|old_city)';
+const AROUND = bb => { const [s, w, n, e] = bb.split(',').map(Number), a = 0.0063, b = a / Math.max(0.1, Math.cos((s + n) / 2 * Math.PI / 180)), box = [s - a, w - b, n + a, e + b].map(v => v.toFixed(6)).join(','); return `(way["barrier"="city_wall"](${box});way["historic"="citywalls"](${box});); out geom;`; };
 // Walls, towers and bridges: also asked on their own when the main answer came from a stand-in without them.
 // With them the earthworks: banks, ditches and moats, the grounds of forts and old sites, and antique theatres.
 const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywalls)$"];way["barrier"="wall"]["historic"];way["barrier"="wall"]["wall"="castle_wall"];
@@ -45,10 +48,11 @@ const FORTS = `(way["barrier"="city_wall"];way["historic"~"^(castle_wall|citywal
      way["man_made"="embankment"];way["barrier"="ditch"];relation["barrier"="ditch"]["type"="multipolygon"];
      way["water"="moat"];relation["water"="moat"]["type"="multipolygon"];
      way["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"];relation["historic"~"^(fort|fortress|castle|citadel|archaeological_site)$"]["type"="multipolygon"];
+     way["historic"~"^${TOWN}$"][!"building"];relation["historic"~"^${TOWN}$"]["type"="multipolygon"];way["place"~"^(neighbourhood|quarter|suburb|city_block)$"]["historic"];relation["barrier"="city_wall"]["type"="multipolygon"];
      way["military"="fort"];relation["military"="fort"]["type"="multipolygon"];
      ${WORKS}
      ${THEATRE.map(f => `way${f};relation${f}["type"="multipolygon"];`).join('')})->.f; .f out geom; ${SITE_WALLS}`;
-const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} way["highway"]["bridge"~"^(yes|viaduct|aqueduct)$"]; out geom;`;
+const FORTS_Q = bb => `[out:json][timeout:25][bbox:${bb}];${FORTS} ${AROUND(bb)} way["highway"]["bridge"~"^(yes|viaduct|aqueduct)$"]; out geom;`;
 function query(bb, { buildings = true, part = 'all' } = {}) {
   const head = `[out:json][timeout:90][bbox:${bb}];`;
   // Historic and religious areas with no building tag (a caravanserai, a monastery, a church or museum outline) too.
@@ -69,7 +73,7 @@ function query(bb, { buildings = true, part = 'all' } = {}) {
      relation["landuse"~"^(forest|orchard|vineyard|meadow|farmland|grass)$"];
      way["leisure"~"^(park|garden|pitch|stadium|track|sports_centre|golf_course|nature_reserve|playground)$"];
      relation["leisure"~"^(park|garden|pitch|stadium|track|sports_centre|golf_course)$"];way["golf"~"^(fairway|green|tee|driving_range)$"];)->.g; .g out geom;
-    ${FORTS}`;
+    ${FORTS} ${AROUND(bb)}`;
   if (part === 'buildings') return head + B;
   if (part === 'rest') return head + rest;
   return head + (buildings ? B : '') + rest;
@@ -181,6 +185,8 @@ function coverClass(t) {
 // and moats (areas), the grounds they lie in, antique theatres, and the edges of all banks and ditches (see revetted).
 const ANTIQUE = t => (/^(theatre|amphitheatre)$/.test(t.historic || '') || /^(theatre|amphitheatre)$/.test(t.archaeological_site || '') || /^(theatre|odeon)$/.test(t.ruins || '') ? 1 : t['theatre:type'] === 'amphi' ? (t.historic || (t.ruins && t.ruins !== 'no') || t['historic:civilization'] ? 1 : 2) : 0);
 function earthOf(el, t, P, near, out) {
+  if (t.barrier === 'city_wall' || t.historic === 'citywalls') (el.type === 'way' ? [el] : el.members || []).filter(m => m.geometry).forEach(m => out.town.push(m.geometry.map(P)));
+  if (!t.building && (new RegExp('^' + TOWN + '$').test(t.historic || '') || (t.historic && t.historic !== 'no' && /^(neighbourhood|quarter|suburb|city_block)$/.test(t.place || '')))) polygons(el, P).forEach(pg => out.olds.push(pg.outer));
   const bank = t.man_made === 'embankment', wet = t.water === 'moat', dug = wet || t.barrier === 'ditch';
   if (bank || dug) {
     const lines = (el.type === 'way' ? [el] : el.members || []).filter(m => m.geometry).map(m => m.geometry.map(P)).filter(near);
@@ -190,6 +196,21 @@ function earthOf(el, t, P, near, out) {
   }
   if (/^(fort|fortress|castle|citadel|archaeological_site)$/.test(t.historic || '') || t.military === 'fort') polygons(el, P).forEach(pg => out.sites.push({ outer: pg.outer, castle: /^(castle|fortress|citadel)$/.test(t.historic || '') && !(t.ruins && t.ruins !== 'no'), old: t.historic === 'archaeological_site' && t.military !== 'fort' }));
   const th = ANTIQUE(t); if (th) polygons(el, P).forEach(pg => { if (near(pg.outer)) out.theatres.push({ outer: pg.outer, key: el.type + el.id, sure: th === 1, tags: t, gid: ATFabric.outlineId(el.geometry || el.members.find(m => m.geometry).geometry) }); });
+}
+// Does a point lie in an old town or in a castle that stands? In the grounds that the map gives for one, or with the walls of a town
+// on three sides of it or more, at most 700 m away. Old sites in ruins are none. → a function of the point.
+function oldTown(earth, far = 700) {
+  const box = r => r.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]), in_ = (p, b, e = 0) => p[0] > b[0] - e && p[0] < b[2] + e && p[1] > b[1] - e && p[1] < b[3] + e;
+  const areas = [...(earth.olds || []), ...(earth.sites || []).filter(s => s.castle).map(s => s.outer)].filter(r => Math.abs(area(r)) < 4e6).map(r => ({ r, b: box(r) })), not = (earth.sites || []).filter(s => !s.castle).map(s => ({ r: s.outer, b: box(s.outer) })), within = (p, l) => l.some(a => in_(p, a.b) && inside(p, a.r));
+  const segs = (earth.town || []).flatMap(l => l.slice(1).map((q, i) => [l[i], q])), all = segs.length ? box(segs.flat()) : null, N = 16, rays = Array.from({ length: N }, (_, k) => [Math.cos(2 * Math.PI * (k + 0.5) / N), Math.sin(2 * Math.PI * (k + 0.5) / N)]);
+  return p => {
+    if (within(p, not)) return false; if (within(p, areas)) return true; if (!all || !in_(p, all)) return false; const hit = new Uint8Array(N); let n = 0;
+    for (const [a, b] of segs) {
+      const ax = a[0] - p[0], ay = a[1] - p[1], dx = b[0] - a[0], dy = b[1] - a[1]; if (Math.hypot(ax, ay) > far + Math.hypot(dx, dy)) continue;
+      for (let k = 0; k < N; k++) { if (hit[k]) continue; const [ux, uy] = rays[k], d = ux * dy - uy * dx; if (Math.abs(d) < 1e-9) continue; const t = (ax * dy - ay * dx) / d, s = (ax * uy - ay * ux) / d; if (t > 0 && t <= far && s >= 0 && s <= 1) { hit[k] = 1; if (++n >= 0.75 * N) return true; } }
+    }
+    return false;
+  };
 }
 // Are the city walls of a place the facing of earth ramparts (a star fort), so that no wall with merlons and towers stands on
 // them? So when most of their lines run along banks, ditches or moats, and the ground (finer than 10 m) shows the ramparts.
@@ -231,7 +252,7 @@ function workOf(el, t, P, near, out) {
 
 // Overpass JSON → layers. half: half-size of the square (to keep only what touches it).
 function parse(j, o, half) {
-  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], siteWalls: [], towers: [], spans: [], supports: [], arcades: [], gates: [], dams: [], uprights: [], spires: [], monuments: [], metro: [], earth: { scarps: [], ditches: [], sites: [], theatres: [], edges: [] } };
+  const L = ATUtm.local(o), P = g => L.xy(g.lat, g.lon), out = { roads: [], rails: [], waterways: [], water: [], coast: [], cover: [], trees: [], rows: [], walls: [], siteWalls: [], towers: [], spans: [], supports: [], arcades: [], gates: [], dams: [], uprights: [], spires: [], monuments: [], metro: [], earth: { scarps: [], ditches: [], sites: [], theatres: [], edges: [], town: [], olds: [] } };
   // On the square with 50 m around it: a point of the line lies there, or the line runs through between two points far apart.
   const R = half + 50, through = (a, b) => { let t0 = 0, t1 = 1; for (const k of [0, 1]) { const d = b[k] - a[k]; if (!d) { if (Math.abs(a[k]) > R) return false; continue; } const u = (-R - a[k]) / d, v = (R - a[k]) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); } return t0 <= t1; };
   const near = pts => pts.some(([x, y]) => Math.abs(x) <= R && Math.abs(y) <= R) || pts.some((p, i) => i > 0 && through(pts[i - 1], p));
@@ -585,5 +606,5 @@ function spireSolids({ spires = [], monuments = [] }, buildings, heritage, groun
   return out;
 }
 
-window.ATLand = { revetted, coverOf, wallSolids, spireSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, WATERWAY, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
+window.ATLand = { oldTown, revetted, coverOf, wallSolids, spireSolids, wallKind, COVER, COVER_NAMES, CODE_RGB, coverClass, paintOrder, ROAD_W, WATERWAY, query, load, parse, assemble, polygons, raster, trees, hash, area, inside };
 })();

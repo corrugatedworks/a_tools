@@ -208,7 +208,7 @@ const { open, vol } = require('./unit-mesh.js');
   ok([1, 2, 3].every(id => { const b = of(id); return b.ruin && b.holes.length === 1 && b.height === 2 && b.z1 - b.z0 === 2 && !b.known && b.est === 'ruin rule'; }), 'a ruin without a height is a ring of walls 2 m high, marked as an estimate');
   ok(near(size(a.outer) - size(a.holes[0]), 80 - 8.8 * 6.8, 0.05) && t.length === 32 && !open(t) && near(vol(t), 2 * (80 - 8.8 * 6.8), 0.1), `the ring is 0.6 m thick, closed, in 32 triangles (${t.length})`);
   ok(!open(solid(of(3))), 'the ring of an L-shaped ruin is closed');
-  ok(of(4).height === 6 && of(5).height === 7 && [4, 5, 9].every(id => !of(id).ruin && !of(id).holes.length), 'a ruin with floors or a height in the map, and ruins=no, stay as they were');
+  ok(of(4).height === 6 && of(5).height === 7 && [4, 5].every(id => of(id).shell && !of(id).ruin && of(id).holes.length === 1 && !open(solid(of(id)))) && !of(9).shell && !of(9).ruin && !of(9).holes.length, 'a ruin with floors or a height in the map has walls of that height, open inside; ruins=no stays a building');
   ok(!of(6) && !of(7) && !of(10) && lines.length === 3 && lines.some(l => l.name === 'Fort'), 'a ruined fort over 2000 m² and an archaeological site are only lines on the ground');
   ok(of(8).ruin && !of(8).holes.length && !open(solid(of(8))), 'a ruin too narrow to be open inside is a low block');
   const court = run([{ type: 'relation', id: 11, tags: { type: 'multipolygon', building: 'ruins' }, members: [{ type: 'way', role: 'outer', geometry: g(box(0, 0, 30, 30)) }, { type: 'way', role: 'inner', geometry: g(box(10, 10, 10, 10)) }] }]).ms;

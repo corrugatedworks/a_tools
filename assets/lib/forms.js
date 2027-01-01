@@ -211,6 +211,60 @@ function stage(outer, out) {
   const along = [-out[1], out[0]], f = p => p[0] * out[0] + p[1] * out[1], g = p => p[0] * along[0] + p[1] * along[1], far = Math.max(...outer.map(f)), G = outer.map(g), m = (Math.min(...G) + Math.max(...G)) / 2, W = Math.max(...G) - Math.min(...G), deep = Math.max(6, 0.1 * W), at = (a, b) => [out[0] * a + along[0] * b, out[1] * a + along[1] * b];
   return within(outer, [at(far - deep, m - 0.35 * W), at(far + 1, m - 0.35 * W), at(far + 1, m + 0.35 * W), at(far - deep, m + 0.35 * W)]).sort((a, b) => size(b) - size(a))[0] || null;
 }
+// ---------- Seats in rows ----------
+// Rows of seats as one closed solid: steps around a hole that gets larger with every row. holes: from
+// the lowest to the highest, each inside the next, all inside the outline. tiers: the same side by side, { outer, holes, h } for a few
+// of the rows together, for the laser. → { tris, h, hole: the lowest one, tiers }
+function rows(outer, holes, h, last = h) {
+  const o = ccw(outer), cw = r => ccw(r).slice().reverse(), n = holes.length, z = k => (k >= n ? h : last * k / n); if (n < 2) return null;
+  const tris = [...M().walls([o], 0, h), ...M().cap([o, cw(holes[0])], 0, false)]; holes.forEach((q, k) => tris.push(...M().walls([cw(q)], z(k), z(k + 1)), ...M().cap([k + 1 < n ? ccw(holes[k + 1]) : o, cw(q)], z(k + 1), true)));
+  const tiers = g => { const l = []; for (let k = 0; k < n; k += g) { const e = Math.min(n, k + g); l.push({ outer: e < n ? ccw(holes[e]) : o, holes: [cw(holes[k])], h: e < n ? (z(k + 1) + z(e)) / 2 : h }); } return l; };
+  return F().closedSolid(tris) ? { tris, h, hole: cw(holes[0]), tiers: [2, 4].map(tiers) } : null;
+}
+// The field that a stadium or an amphitheatre most likely has in an outline that does not show it: half as long and wide, or null.
+function field(outer, least = 1500) {
+  const B = F().obb(outer); if (!B || B.fill < 0.7 || B.fill > 1.01) return null; const a = 0.5 * B.hl, b = 0.45 * B.hw, c = Math.min(a, b) * 0.35, q = [[a, -b + c], [a, b - c], [a - c, b], [-a + c, b], [-a, b - c], [-a, -b + c], [-a + c, -b], [a - c, -b]].map(([s, t]) => [B.c[0] + B.u[0] * s + B.v[0] * t, B.c[1] + B.u[1] * s + B.v[1] * t]);
+  return size(q) >= least && q.every(p => F().inside(p, outer)) ? ccw(q).slice().reverse() : null;
+}
+// An amphitheatre: seats all around its field, which the map draws as a hole or not.
+function arena(outer, holes, h) {
+  const C = CL(), f = holes.length ? holes.reduce((a, b) => (size(b) > size(a) ? b : a)) : field(outer, 300); if (!f || size(f) < 300) return null;
+  const P = ccw(outer), deep = Math.min(...f.map(p => P.reduce((d, a, i) => { const b = P[(i + 1) % P.length], e = sub(b, a), t = Math.max(0, Math.min(1, ((p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1]) / (e[0] ** 2 + e[1] ** 2 || 1))); return Math.min(d, dist(p, [a[0] + e[0] * t, a[1] + e[1] * t])); }, Infinity))); if (deep < 5) return null;
+  const grow = d => { if (!d) return [ccw(f)]; const o = new C.ClipperOffset(2, 100), q = new C.Paths(); o.AddPath(path(ccw(f)), C.JoinType.jtRound, C.EndType.etClosedPolygon); o.Execute(q, d * K); return q.map(back); }, l = []; for (let k = 0; k < 8; k++) { const q = grow(0.85 * deep * k / 7); if (q.length !== 1) return null; l.push(q[0]); }
+  return rows(outer, l, h, 0.94 * h);
+}
+// The way an antique theatre is open: out of the longest straight side of its outline, where sides within 12° of each other count as
+// one; a theatre is wider than it is deep, so a side along the longer extent counts more.
+function openSide(outer) {
+  const p0 = outer.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), chain = ps => { const l = []; ps.forEach(q => { while (l.length > 1 && cross2(sub(l[l.length - 1], l[l.length - 2]), sub(q, l[l.length - 2])) <= 0) l.pop(); l.push(q); }); return l.slice(0, -1); }, H = [...chain(p0), ...chain(p0.slice().reverse())];
+  const E = H.map((a, i) => { const e = sub(H[(i + 1) % H.length], a), l = Math.hypot(...e) || 1; return { l, u: [e[0] / l, e[1] / l] }; }), wide = u => { const s = H.map(p => p[0] * u[0] + p[1] * u[1]); return Math.max(...s) - Math.min(...s); };
+  let best = 0, out = [0, 1]; E.forEach(({ u }) => { const on = E.filter(e => e.u[0] * u[0] + e.u[1] * u[1] > 0.978), v = [0, 1].map(k => on.reduce((s, e) => s + e.l * e.u[k], 0)), l = Math.hypot(...v), w = [v[0] / l, v[1] / l], n = [w[1], -w[0]], score = l * wide(w) / wide(n); if (score > best) { best = score; out = n; } }); return out;
+}
+const eighth = u => (Math.round(Math.atan2(u[0], u[1]) * 4 / Math.PI) + 8) % 8;
+// An antique theatre that stands as a building: seats in half rings that rise from the orchestra to the outer wall, and the stage
+// building across the open side, as high as the wall. open: that side, 0 to 7 from north, when it is chosen.
+function theatre(outer, h, open = null) {
+  const r = ccw(outer), out = open == null ? openSide(r) : [Math.sin(open * Math.PI / 4), Math.cos(open * Math.PI / 4)], al = [-out[1], out[0]], f = p => p[0] * out[0] + p[1] * out[1], g = p => p[0] * al[0] + p[1] * al[1], at = (a, b) => [out[0] * a + al[0] * b, out[1] * a + al[1] * b];
+  const fs = r.map(f), gs = r.map(g), f0 = Math.min(...fs), f1 = Math.max(...fs), g0 = Math.min(...gs), g1 = Math.max(...gs), W = Math.min(g1 - g0, 1.9 * (f1 - f0)), m = (g0 + g1) / 2, stage = Math.max(5, 0.1 * W), front = f1 - stage - 0.06 * W, c = at(front - 0.08 * W, m), inner = offset(r, -Math.max(2, 0.03 * W)).sort((a, b) => size(b) - size(a))[0]; if (!inner || !F().inside(c, inner)) return null;
+  const rim = u => inner.reduce((d, a, i) => { const e = sub(inner[(i + 1) % inner.length], a), w = sub(a, c), den = cross2(u, e); if (Math.abs(den) < 1e-9) return d; const t = cross2(w, e) / den, s = cross2(w, u) / den; return t > 0 && s >= 0 && s <= 1 ? Math.min(d, t) : d; }, Infinity);
+  const N = 24, dirs = Array.from({ length: N + 1 }, (_, i) => { const a = Math.PI * i / N; return [Math.cos(a) * al[0] - Math.sin(a) * out[0], Math.cos(a) * al[1] - Math.sin(a) * out[1]]; }), reach = dirs.map(rim), R = median(reach), r0 = 0.14 * W; if (!(R > 1.6 * r0)) return null;
+  const l = []; for (let k = 0; k < 8; k++) { const q = r0 + (R - r0) * k / 7, arc = dirs.map((u, i) => { const d = Math.min(q, reach[i] * (0.9 + 0.1 * k / 7)); return [c[0] + u[0] * d, c[1] + u[1] * d]; }), e = f(c), s0 = g(arc[0]), s1 = g(arc[N]), up = Math.min(f1 - stage, front) - 0.12 * (7 - k), ring = [...arc, at(up, s1), at(up, s0)].filter((p, i, a) => dist(p, a[(i + 1) % a.length]) > 0.05); const room = k < 7 ? offset(inner, -0.2 * (7 - k)).sort((a, b) => size(b) - size(a))[0] : inner, w = e < up && room ? within(ccw(ring), room) : [];   // every row a little inside the next
+     if (!w.length) return null; l.push(w.sort((a, b) => size(b) - size(a))[0]); }
+  return rows(outer, l, h, 0.94 * h);
+}
+
+// ---------- Houses of an old town ----------
+// A pitched roof over an outline close to a rectangle, its ridge along the longer side, else a hipped one; 32°, at most 45 % of the height
+// and 7 m. Three of four houses in the old towns whose roofs are mapped have such a roof. → { outer, tris, h, rise, shape } or null.
+function pitchedRoof(ring, h) {
+  const B = F().obb(ring); if (!B || B.hw < 1.5) return null;
+  if (B.fill > 0.86 && B.hl > 1.15 * B.hw) {
+    const rise = Math.min(Math.tan(32 * rad) * B.hw, 7, 0.45 * h), k = rise / B.hw, t0 = B.c[0] * B.v[0] + B.c[1] * B.v[1], s = under(ring, [1, -1].map(d => [h - d * k * t0, d * k * B.v[0], d * k * B.v[1]]));
+    if (s.h > h - 0.3 * rise) return { ...s, h, rise, shape: 'gabled' };
+  }
+  const s = hipped(ring, h); return s && { ...s, shape: 'hipped' };
+}
+
 // Monuments by their kind: the usual height (the middle one of the mapped monuments of the kind), or null for no kind.
 const TALL = { rider: 9.6, obelisk: 6.1, statue: 4.7, column: 3, bust: 2.5, stele: 2 };
 function monumentKind(t) {
@@ -265,24 +319,34 @@ function apart(raw, pcs, min, one = 0) {
 // is not drawn by itself; a, b, c: a church tower
 // (one in front, a pair in front, one over the middle); m, f: a dome in the middle or at the front, with its width in metres;
 // g: many small domes, one over every bay.
-// r: a stadium with its stands and a roof over them.
-const CODE = /^(?:r|[xh]?[abc]?(?:[mf]\d{0,2}|g)?)$/;
-const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2})|(g))?$/.exec(s || '') || []; return { ring: s === 'r', plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || q[5] || '', wide: +q[4] || 0 }; };
+// r: a stadium with its stands and a roof over them. o0 to o7: the side on which an antique theatre is open, from north clockwise.
+const CODE = /^(?:r|o[0-7]|[xh]?[abc]?(?:[mf]\d{0,2}|g)?)$/;
+const choice = s => { const q = /^([xh]?)([abc]?)(?:([mf])(\d{0,2})|(g))?$/.exec(s || '') || []; return { ring: s === 'r', open: /^o[0-7]$/.test(s || '') ? +s[1] : null, plain: q[1] === 'x', hip: q[1] === 'h', tower: q[2] || '', dome: q[3] || q[5] || '', wide: +q[4] || 0 }; };
 const CHURCH = /^(church|cathedral|basilica|chapel)$/, HALL = /^(castle|palace|manor|mansion|monastery)$/, INN = /(^|\s)(han|hanı|kervansaray\S*|medrese\S*|caravanserai)$/i, COURT = /^(caravanserai|madrasah?|madrasa|medrese)$/;
-const whole = m => !!(m.gid && !m.part && !m.wall && !m.bridge && !m.ruin && !m.court && !m.body && !m.split && !m.up && m.zr == null && !m.lod2 && !(m.tags || {})['roof:shape'] && !(m.holes || []).length);
+const whole = m => !!(m.gid && !m.part && !m.wall && !m.bridge && !m.ruin && !m.shell && !F().isRuin(m.tags || {}) && !m.court && !m.body && !m.split && !m.up && m.zr == null && !m.lod2 && !(m.tags || {})['roof:shape'] && !(m.holes || []).length);
 // Blocks to live or to work in: a church or a museum on their ground floor does not give them its shape.
 const HOMES = /^(apartments|residential|house|detached|semidetached_house|terrace|bungalow|dormitory|cabin|farm|houseboat|static_caravan)$/, WORK = /^(office|commercial|retail|supermarket|kiosk|industrial|warehouse|factory|garage|garages|parking|hotel)$/;
-// sites: the grounds of castles, whose buildings are the castle's.
-function kindOf(m, sites = []) {
-  const t = m.tags || {}, a = size(m.outer), B = t.building || ''; if (!whole(m)) return null;
+// A house of an old town: by its kind, size and height, and not a new one.
+const HOUSE = /^(yes|house|detached|semidetached_house|terrace|residential|apartments|farm|hotel|retail|commercial|office|public|civic|government|school|historic|building|barn|stable|cowshed|farm_auxiliary|manor|mansion|presbytery|convent|monastery|townhall|restaurant|pub|castle|palace)$/;
+const house = m => { const t = m.tags || {}, a = size(m.outer), h = m.z1 - m.zm, year = parseInt((/\d{4}/.exec(t.start_date || '') || [])[0], 10); return HOUSE.test(t.building || '') && !t.man_made && !(t.historic && /gate|tower|wall|theatre/.test(t.historic)) && a >= 25 && a <= 2500 && h >= 4 && h <= 22 && !(year >= 1950) && !m.domeRule && !m.domes && !(num(t.min_height) > 0) && t.location !== 'underground'; };
+// sites: the grounds of castles, whose buildings are the castle's. old: says of a point if it lies in an old town (ATLand.oldTown).
+function kindOf(m, sites = [], old = null) {
+  const t = m.tags || {}, a = size(m.outer), B = t.building || '', V = F().venue(t);
+  if (V === 'arena' && m.gid && a >= 800 && !m.part && !m.wall && !m.ruin && !m.shell && !m.lod2 && !m.holds && !m.split && !t['roof:shape']) return 'arena';
+  if (!whole(m)) return null; if (V === 'theatre' && !m.holds && a >= 300) { const o = F().obb(m.outer); if (o && (t['theatre:type'] || (o.fill < 0.92 && m.outer.length > 6))) return 'theatre'; }
+  return shapeKind(m, sites) || (old && !m.holds && !V && house(m) && old(mid(m.outer)) ? 'old' : null);
+}
+function shapeKind(m, sites) {
+  const t = m.tags || {}, a = size(m.outer), B = t.building || '';
   if (m.holds && !(CHURCH.test(B) && m.holds > 1.15 * ridge(a))) return null;   // (a church with a mapped tower on it keeps it)
   if (CHURCH.test(B) || CHURCH.test(m.historicArea || '') || (t.amenity === 'place_of_worship' && t.religion === 'christian' && !HOMES.test(B) && !WORK.test(B))) return a >= 40 && !(m.known && m.height < 7) ? 'church' : null;
   if (COURT.test(B) || COURT.test(t.historic || '') || ((INN.test(t.name || '') || INN.test(t.alt_name || '')) && (t.historic || t.tourism || t.wikidata))) { const o = F().obb(m.outer); return o && o.fill > 0.7 && o.hw >= 10 && o.hw <= 45 && o.hw / o.hl > 0.5 ? 'yard' : null; }
   if (a < 900 || m.domeRule || m.domes || (m.z1 - m.zm) < 5) return null;
   return HALL.test(B) || HALL.test(t.historic || '') || (!/^(mosque|temple|synagogue|roof|greenhouse)$/.test(B) && sites.some(s => F().inside(mid(m.outer), s))) ? 'hall' : null;
 }
-// A stadium whose outline leaves its field open can have a roof over the stands.
-const bowl = m => { const t = m.tags || {}, S = window.ATStructures; return !!S && t.building === 'stadium' && !m.part && !m.ruin && !m.wall && !m.lod2 && (m.holes || []).length > 0 && !!m.gid && !!S.stadium(m.outer, m.holes, m.z1 - m.zm); };
+// A stadium can have a roof over its stands, around the field that its outline leaves open, or around a likely one in a large outline.
+const stands = m => ((m.holes || []).length ? m.holes : size(m.outer) >= 8000 ? [field(m.outer)].filter(Boolean) : []);
+const bowl = m => { const t = m.tags || {}, S = window.ATStructures; return !!S && F().venue(t) === 'stadium' && !m.part && !m.ruin && !m.wall && !m.lod2 && !m.split && !!m.gid && stands(m).length > 0 && !!S.stadium(m.outer, stands(m), m.z1 - m.zm); };
 // A dome can be set by hand where such buildings have one: a place of worship, a tomb, a bath, a palace, a theatre, a museum, a
 // library, a parliament or a town hall, said by the tags, by Wikidata (about: { kinds, listed }) or, where the map says only
 // "building", by the name; else a large listed building that is no block of homes. A name alone says nothing, and a tower
@@ -310,7 +374,7 @@ function front(m, r, roads) {
 // flat until it is chosen on the card. (Europe without Türkiye and the coast of North Africa.)
 const pitched = (lat, lng) => lat > 36 && lat < 72 && lng > -25 && lng < 40 && !(lng > 26 && lat < 42.1) && !(lat < 37.6 && lng > -1 && lng < 11.5);
 // Is the estimated form of a building drawn? hips: hipped roofs come by themselves here.
-const drawn = form => { const o = choice(form.code); return !o.plain && (form.kind !== 'hall' || form.hips || o.hip); };
+const drawn = form => { const o = choice(form.code); return !o.plain && !/^bowl$/.test(form.kind || '') && (!/^(hall|old)$/.test(form.kind || '') || form.hips || o.hip); };
 // A church with what the map draws on it. core: its outline without the side rooms, which then stand low around it.
 function shaped(o, m) {
   const tops = m.tops || [], opts = { ...o, tops }, C = m.core && church(m.core, opts); if (!C) return church(m.outer, opts);
@@ -322,8 +386,12 @@ const bays = m => { const B = F().obb(m.outer); return B ? m.domes || F().domeGr
 // the building as the map has it, code: what was chosen, h: its height without tower and dome }.
 function build(m, kind, code = '', { roads = [], roofs = true, hips = true } = {}) {
   const form = { kind, raw: m, code, h: m.z1 - m.zm, hips }, o = choice(code), on = drawn(form), H = form.h, out = [], piece = (s, role) => ({ ...m, outer: s.outer, z1: m.zm + s.h, height: s.h, lod2: { tris: s.tris, h: s.h }, form, role });
-  if (o.ring) { const s = bowl(m) && window.ATStructures.stadium(m.outer, m.holes, H); if (!s) return null; form.kind = 'bowl'; return [{ ...m, form, role: 'bowl', lod2: { tris: s.tris, h: H }, solid: s.solid }]; }
-  if (kind === 'bowl') return [m];
+  if (o.ring) { const s = bowl(m) && window.ATStructures.stadium(m.outer, stands(m), H); if (!s) return null; form.kind = 'bowl'; form.guess = !m.holes.length; return [{ ...m, holes: stands(m), form, role: 'bowl', lod2: { tris: s.tris, h: H }, solid: s.solid }]; }
+  if (kind === 'bowl' || (!kind && o.plain && m.field)) { if (o.plain && m.field) { form.kind = 'bowl'; return [{ ...m, holes: [], form }]; } return [m]; }
+  if (kind === 'arena' || kind === 'theatre') {
+    const s = !on ? null : kind === 'arena' ? arena(m.outer, m.holes || [], H) : theatre(m.outer, H, o.open) || theatre(m.outer, H); if (!s) return code ? [{ ...m, form }] : null;
+    form.tiers = s.tiers; if (kind === 'theatre') form.open = eighth(openSide(ccw(m.outer))); return [{ ...m, holes: [s.hole], form, role: kind, lod2: { tris: s.tris, h: H } }];
+  }
   if (kind === 'stage') return on ? [{ ...m, form }] : [];
   if (o.dome === 'g') { const q = { ...m, domes: bays(m), est: m.est, form }; if (!q.domes || kind === 'church') return null; F().roofs([q]); return [q]; }
   const B = F().obb(m.outer), R = Math.max(1, Math.min(B.hw, (o.wide || Math.round(Math.min(12, 0.6 * B.hw))) / 2));
@@ -334,8 +402,9 @@ function build(m, kind, code = '', { roads = [], roofs = true, hips = true } = {
     if (C) { form.h = C.h; const q = own ? {} : { known: false, est: 'landmark rule', ...((m.known && H > 1.6 * rule) || m.est === 'wikidata' ? { towerH: m.towerH || H } : {}) }; return C.parts.map(p => ({ ...piece(p, p.role), ...q, split: m.gid })); }
   }
   if (on && roofs && kind === 'hall') { const s = hipped(m.outer, H); if (s) out.push({ ...piece(s, 'roof'), roof: { kind: 'hipped', shape: 'hipped', guessed: true, h: s.rise } }); }
+  if (on && roofs && kind === 'old') { const s = pitchedRoof(m.outer, H); if (s) out.push({ ...piece(s, 'roof'), roof: { kind: s.shape, shape: s.shape, guessed: true, h: s.rise } }); }
   if (on && kind === 'yard') { const y = yard(m.outer); if (y) out.push({ ...m, holes: [y], form, role: 'yard' }); }
-  if (kind === 'hall' && !on && !o.dome) out.push({ ...m, form });
+  if ((kind === 'hall' || kind === 'old') && !on && !o.dome) out.push({ ...m, form });
   // A church as a plain block keeps the domes and towers of the map.
   if (kind === 'church' && !out.length && (m.tops || []).length) out.push({ ...m, form, split: m.gid }, ...m.tops.map(q => { const s = q.role === 'dome' ? domed(F().obb(q.outer).c, q.top.r, q.top.foot) : flat(q.outer, q.height); return { ...piece(s, q.role), split: m.gid }; }));
   if (o.dome) { if (!out.length) out.push({ ...m, form }); const c = o.dome === 'f' ? front(m, R, roads) : B.c; out.push({ ...piece(domed(c, R, H + 0.25 * R), 'dome') }); out.forEach(b => { b.split = m.gid; }); }
@@ -348,19 +417,20 @@ function standing(m) {
   const B = F().obb(m.outer), sure = m.known || m.est === 'wikidata', h = sure ? m.z1 - m.zm : Math.min(35, Math.max(TALL[k], (k === 'obelisk' ? 9 : 8) * 2 * B.hw)), q = monument(k, B.c, h);
   return { ...m, outer: q.outer, holes: [], z1: m.zm + h, height: h, est: sure ? m.est : 'monument rule', wall: true, spire: 'monument', figure: k, lod2: { tris: q.tris, h }, tags: { ...t, historic: 'monument' }, landmark: m.landmark || t.name || '' };
 }
-// The buildings of a model with their estimated forms: { list, n: { church, hall, yard } }. may(m): not cut by the edge.
-function apply(ms, { sites = [], roads = [], roofs = true, hips = true, may = () => true } = {}) {
-  const n = { church: 0, hall: 0, yard: 0 }, taken = new Set();
-  return { n, list: ms.flatMap(m => { const pole = standing(m); if (pole) return [pole]; const k = kindOf(m, sites); if (!k || !may(m)) return [m]; let r = null; try { r = build(m, k, '', { roads, roofs, hips }); } catch (e) { r = null; } if (!r) return [m]; if (m.tops) taken.add(m.gid); if (drawn(r[0].form)) n[k]++; return r; }).filter(m => !m.on || !taken.has(m.on)) };
+// The buildings of a model with their estimated forms: { list, n: how many of each kind }.
+function apply(ms, { sites = [], roads = [], roofs = true, hips = true, old = null } = {}) {
+  const n = { church: 0, hall: 0, yard: 0, theatre: 0, arena: 0, old: 0 }, taken = new Set();
+  return { n, list: ms.flatMap(m => { const pole = standing(m); if (pole) return [pole]; const k = kindOf(m, sites, roofs ? old : null); if (!k) return [m]; let r = null; try { r = build(m, k, '', { roads, roofs, hips }); } catch (e) { r = null; } if (!r) return [m]; if (m.tops) taken.add(m.gid); if (drawn(r[0].form)) n[k]++; return r; }).filter(m => !m.on || !taken.has(m.on)) };
 }
 // What the card of a building offers: { kind, code, tower, dome, estimate }, or null. about: its Wikidata item, when known. A dome
 // that was chosen before can always be taken off again.
 function offers(b, about = null) {
-  const raw = b.form ? b.form.raw : b, k = b.form ? b.form.kind : null; if (k === 'bowl' || (!b.form && bowl(b))) return { kind: null, ring: true, code: b.form ? b.form.code : '', estimate: false, tower: false, dome: false };
-  if (!b.form && !(roomy(b) && (wearsDome(b, about) || b.domes))) return null; const has = !!raw.domes || !!(b.form && choice(b.form.code).dome), dome = k !== 'stage' && k !== 'yard' && (!!k || has || wearsDome(raw, about)) && !(raw.tops || []).some(q => q.role === 'dome') && size(raw.outer) >= 60;
+  const raw = b.form ? b.form.raw : b, k = b.form ? b.form.kind : null; if (k === 'bowl' || (!b.form && bowl(b))) return { kind: null, ring: true, field: !!raw.field, code: b.form ? b.form.code : '', estimate: false, tower: false, dome: false };
+  if (k === 'arena' || k === 'theatre') return { kind: k, code: b.form.code, open: k === 'theatre' ? b.form.open : null, estimate: true, tower: false, dome: false };
+  if (!b.form && !(roomy(b) && (wearsDome(b, about) || b.domes))) return null; const has = !!raw.domes || !!(b.form && choice(b.form.code).dome), dome = k !== 'stage' && k !== 'yard' && ((!!k && k !== 'old') || has || wearsDome(raw, about)) && !(raw.tops || []).some(q => q.role === 'dome') && size(raw.outer) >= 60;
   if (b.form && !k && !has) return null;
   return { kind: k, code: b.form ? b.form.code : '', estimate: !!k, tower: k === 'church' && !(raw.tops || []).some(q => q.role === 'tower'), dome, many: dome && k !== 'church' && !!bays(raw), auto: !!raw.domes };
 }
 
-window.ATForms = { CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, apart, monumentKind, monument, TALL, kindOf, build, apply, offers, roomy, pitched, drawn };
+window.ATForms = { arena, theatre, pitchedRoof, field, CODE, choice, ridge, read, church, skeleton, hipped, yard, stage, apart, monumentKind, monument, TALL, kindOf, build, apply, offers, roomy, pitched, drawn };
 })();

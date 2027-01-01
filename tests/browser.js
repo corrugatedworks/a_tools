@@ -25,6 +25,8 @@
 //   browser-site-ready.js    Site Model, ready-made 3D models: the marks, adding, limits, credits, print, link, Undo
 //   browser-site-forms.js    Site Model, the estimated shapes of churches, inns, palaces and monuments, and their card
 //   browser-site-structures.js  Site Model, bridges, aqueducts, gates, towers, walls of old sites, the roof of a stadium
+//   browser-site-edge.js     Site Model, buildings with a shape cut by the edge of the square or of a drawn area; an antique theatre,
+//                            a stadium by its use, houses of an old town, the ruin of a castle
 //   browser-site-names.js   Site Model, names of buildings and the link on the card, the window of a build as a strip, the
 //                            wheel in a level view, the panel on a phone; the city before its province in the search
 //   browser-site-sun.js      Site Model, the sheet with the sun before and after your building
@@ -65,6 +67,7 @@ const { chromium, failed } = require('./browser-shared.js');
   await require('./browser-site-ready.js')(browser);
   await require('./browser-site-forms.js')(browser);
   await require('./browser-site-structures.js')(browser);
+  await require('./browser-site-edge.js')(browser);
   await require('./browser-site-names.js')(browser);
   await require('./browser-site-sun.js')(browser);
   await require('./browser-site-water.js')(browser);

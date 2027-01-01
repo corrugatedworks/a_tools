@@ -48,19 +48,18 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   flatSea();
   // Ruins that are only a line on the ground: judged on the measured ground, before the pads flatten it.
   let traces = [];
-  const massOpts = () => (traces = [], { flat, shown: (r, holes) => ATTerrain.remains(Tn, r, holes), trace: r => traces.push(r), defH: set.defH, floorH: set.floorH, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
+  const massOpts = () => (traces = [], { flat, shown: (r, holes) => ATTerrain.remains(Tn, r, holes), trace: r => traces.push(r), fields: true, defH: set.defH, floorH: set.floorH, ground: (x, y) => ATTerrain.at(T, x, y), ghsl: G, heritage: WD });
   // Buildings cut to the square, or to the area drawn on the map, so the model has a clean edge.
-  const cut = bs => cutPolys(bs.flatMap(b => clipToSquare(b, half))).map(b => ({ ...b, holes: b.holes.filter(h => h.length >= 3 && Math.abs(ATTerrain.signedArea(h)) > 1) }))
-    .filter(b => b.outer.length >= 3 && Math.abs(ATTerrain.signedArea(b.outer)) > (b.wall ? 0.3 : 2));
-  // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked; only on buildings
-  // wholly inside the square (those cut by its edge stay blocks).
+  // One with a shape of its own (a roof, a nave, an arch) is shaped whole first and keeps that shape up to the edge.
+  const cut = bs => cutShapes(bs, half);
+  // Roof shapes from the data (roof:shape, building parts), and guessed house roofs when asked.
   let roofN = null;
-  const roofed = bs => { if (set.roofs) roofN = ATFabric.roofs(bs, { floorH: set.floorH, guess: set.guess, keep: wholly }); return bs; };
+  const roofed = bs => { if (set.roofs) roofN = ATFabric.roofs(bs, { floorH: set.floorH, guess: set.guess }); return bs; };
   // The likely form of the churches, large castles and palaces, caravanserais and antique theatres that the map gives only
-  // as an outline (ATForms); not of those cut by the edge.
+  // as an outline (ATForms).
   let forms = null;
   const wholly = m => m.outer.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half) && wholeIn(m.outer);
-  const formed = bs => { const r = ATForms.apply(bs, { sites: (earth.sites || []).filter(s => s.castle).map(s => s.outer), roofs: set.roofs, hips: ATForms.pitched(o.lat, o.lng), may: wholly }), st = stageSolids(works.stages, bs, gAt).filter(wholly); forms = { ...r.n, stage: st.length, roofs: !!set.roofs }; return r.list.concat(st); };
+  const formed = bs => { const r = ATForms.apply(bs, { sites: (earth.sites || []).filter(s => s.castle).map(s => s.outer), roofs: set.roofs, hips: ATForms.pitched(o.lat, o.lng), old: ATLand.oldTown(earth) }), st = stageSolids(works.stages, bs, gAt); forms = { ...r.n, stage: st.length, roofs: !!set.roofs }; return r.list.concat(st); };
   const gAt = (x, y) => ATTerrain.at(T, x, y);
   // The model has two grounds: T with the surface of the water and Bed.T with the ground under it, and the page shows one or the
   // other (water.js). They differ only in the water, never under a building, so that nothing else moves. The depth of a
@@ -73,19 +72,18 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   const solid = bs => { bands.length = 0; return bs.filter(b => { if (b.part || b.ruin || !b.tags) return true; if (SX.isArcade(b.tags) && SX.strip(b.outer)) { bands.push(b); return false; } return !(b.tags.building === 'bridge' && overs.some(r => r.pts.slice(1).some((p, i) => ATFabric.inside([(p[0] + r.pts[i][0]) / 2, (p[1] + r.pts[i][1]) / 2], b.outer)))); }); };
   let buildings = j && want.b ? solid(ATFabric.masses(j, o, half, massOpts())) : [];
   if (set.pads && buildings.length) { ATTerrain.pads(T, cut(buildings), Math.max(2, T.step * 1.5)); flatSea(); buildings = solid(ATFabric.masses(j, o, half, massOpts())); shaped.push('building pads'); }
-  buildings = cut(roofed(formed(buildings)));
+  buildings = roofed(formed(buildings)); if (want.b) { SX.towers([], buildings, gAt); SX.canopies(buildings); } buildings = cut(buildings);
   lay.ruins = traces.flatMap(t => [t.outer, ...t.holes].map(r => ({ pts: [...r, r[0]], name: t.name })));
   let lod2 = null;
-  if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cutPolys(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
+  if (LB && LB.buildings.length) { const r = mergeLod2(buildings, LB, T, half); buildings = cut(r.buildings); lod2 = { n: r.n, all: r.all, replaced: r.replaced, credit: LB.credit, src: LB.src }; }
   // The arches of an aqueduct go down to the bed of the river they cross.
   const under0 = arcadesHere(bands, lay) && (ways.length || deep) ? bedOf(T, under(buildings)) : T, bAt = (x, y) => ATTerrain.at(under0, x, y);
   // Castle and city walls, defensive towers and bridge decks stand on the shaped ground like buildings. No wall or tower
-  // overlaps another or a mapped building. A piece with a shape of its own that crosses the edge becomes a plain one there.
-  const trim = bs => cut(bs.filter(b => !b.cable || wholly(b)).map(b => (b.lod2 && !wholly(b) ? { ...b, lod2: null } : b)));
+  // overlaps another or a mapped building.
+  const trim = bs => cut(bs.filter(b => !b.cable || wholly(b)));
   // (The levels of an aqueduct are rows of arches and say nothing about its height.) What stands at its ends stops it.
   const tiers = b => b.known && !parseFloat(b.tags.height), stop = bands.map(b => b.outer).concat((lay.arcades || []).map(a => a.ring)), free = p => !buildings.some(b => Math.abs(b.outer[0][0] - p[0]) < 200 && Math.abs(b.outer[0][1] - p[1]) < 200 && ATFabric.inside(p, b.outer)) && !stop.some(r => ATFabric.inside(p, r)) && !lay.roads.some(r => !r.tunnel && !r.bridge && r.car && r.pts.some(q => Math.abs(q[0] - p[0]) < 300 && Math.abs(q[1] - p[1]) < 300) && SX.onLine(p, r.pts).d < r.width / 2 + 1);
   const arcades = want.b ? bands.flatMap(b => SX.arcade(b.outer, b.tags, bAt, { free, h: tiers(b) ? null : b.z1 - b.zm, known: b.known && !tiers(b), est: b.est === 'wikidata' ? 'wikidata' : null, name: b.landmark || b.tags.name || '' }) || []).concat((lay.arcades || []).flatMap(a => SX.arcade(a.ring, a.tags, bAt, { free, h: parseFloat(a.tags.height) || null, known: true }) || [])) : [];
-  if (want.b) { SX.towers([], buildings, gAt); SX.canopies(buildings); }
   const ports = want.b ? SX.gates(lay.gates || [], buildings, lay.walls || [], lay.roads, gAt) : [];
   const walls = want.b ? cut(ATLand.wallSolids(lay.walls || [], lay.towers || [], gAt, [...buildings, ...arcades, ...ports])) : [];
   // What Wikidata knows of a bridge that the map names an item for: that it is an old one of stone, and how many arches it has.
@@ -115,7 +113,7 @@ export async function shape({ o, half, area, SIZE, want, set, T0, jo, OV, S2, W,
   const landmarks = landmarkList(buildings);
   // How much of the built-up land has an outline (nothing to say without the satellite data or without buildings asked for).
   let outlineCover = null;
-  if (SRF && want.b) { try { const sq = SRF.cells.filter(c => inCut(c.x, c.y)); outlineCover = ATGhsl.coverage({ ...SRF, cells: sq, total: sq.length === SRF.cells.length ? SRF.total : sq.reduce((a, c) => a + c.v, 0) }, buildings.map(b => (b.ruin ? { ...b, holes: [] } : b)).concat(traces), half); outlineCover.from = outlineSources(buildings); } catch (e) { console.warn(e); } }
+  if (SRF && want.b) { try { const sq = SRF.cells.filter(c => inCut(c.x, c.y)); outlineCover = ATGhsl.coverage({ ...SRF, cells: sq, total: sq.length === SRF.cells.length ? SRF.total : sq.reduce((a, c) => a + c.v, 0) }, buildings.map(b => (b.ruin || b.shell ? { ...b, holes: [] } : b)).concat(traces), half); outlineCover.from = outlineSources(buildings); } catch (e) { console.warn(e); } }
   tell('shape', 'ok', shaped.join(', ') || 'as measured');
   await tick();
 
@@ -259,13 +257,17 @@ function mergeSources(jo, ov, o, half) {
     if (!g || g.length < 4) return; const r = g.map(q => Lc.xy(q.lat, q.lon)), xs = r.map(p => p[0]), ys = r.map(p => p[1]);
     for (let x = Math.floor(Math.min(...xs) / cell); x <= Math.floor(Math.max(...xs) / cell); x++) for (let y = Math.floor(Math.min(...ys) / cell); y <= Math.floor(Math.max(...ys) / cell); y++) { const k = x + ',' + y; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(r); }
   }));
+  // What a satellite picture takes for a building can be the ruin of a castle: where walls of its kind run along the outline.
+  const walls = osmEls.filter(e => e.type === 'way' && e.geometry && ATLand.wallKind(e.tags || {}) === 'plain').flatMap(e => { const q = e.geometry.map(p => Lc.xy(p.lat, p.lon)); return q.slice(1).map((b, i) => [q[i], b]); });
+  const beside = (p, [a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) < 4; };
+  const walled = r => { const d = ATTerrain.densify([...r, r[0]], 2); return d.filter(p => walls.some(s => beside(p, s))).length > 0.35 * d.length; };
   ovEls.forEach(e => {
     const t = e.tags || {};
     if (t.building) {
       const g = e.type === 'way' ? e.geometry : e.members[0].geometry, r = g.map(q => Lc.xy(q.lat, q.lon));
       const c = ATTerrain.interiorPoint(r) || r[0];
       if (bldOk && (grid.get(key(c[0], c[1])) || []).some(rr => ATLand.inside(c, rr))) return;
-      out.push(e); from.overtureBuildings++;
+      out.push(walls.length && !/openstreetmap/i.test(t['overture:source'] || '') && walled(r) ? { ...e, tags: { ...t, ruins: 'yes', 'atools:walls': 'castle' } } : e); from.overtureBuildings++;
     } else if (!restOk) { if (t['overture:cover'] && osmEls.length) return; out.push(e); from.overtureLayers = true; }
   });
   return { elements: out, osm3s: jo && jo.osm3s, sea: !restOk && ov ? ov.sea : [], from };
@@ -306,16 +308,16 @@ export function withOwnBuildings(j, o, half, OWN) {
 // ---------- National LoD2 buildings ----------
 // 3DBAG buildings take the place of the mapped buildings whose middle lies in their footprint. Inside the square they
 // keep their roof shapes (triangles with heights above their ground, set on the model's ground at the footprint's middle
-// height, the foot of the walls down to its lowest ground); those crossing the edge are cut to it as plain blocks.
+// height, the foot of the walls down to its lowest ground); those crossing the edge are cut to it (cutShapes).
 export function mergeLod2(buildings, LB, T, half) {
   const at = (x, y) => ATTerrain.at(T, x, y), inSq = r => r.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half);
   const bag = [];
   LB.buildings.forEach(b => {
-    const whole = inSq(b.outer), outer = whole ? b.outer : clipSquare(b.outer, half);
-    if (outer.length < 3 || Math.abs(ATTerrain.signedArea(outer)) < 2) return;
+    const outer = b.outer, here = inSq(outer) ? outer : clipSquare(outer, half);
+    if (here.length < 3 || Math.abs(ATTerrain.signedArea(here)) < 2) return;
     const gs = outer.map(([x, y]) => at(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2, h = Math.max(1, b.top - b.ground);
-    bag.push({ gid: 'nl' + b.id, outer, holes: whole ? b.holes : [], z0, zm, z1: zm + h, height: h, known: false, est: '3dbag', tags: { building: 'yes', 'ref:bag:id': b.id },
-      landmark: null, use: null, band: null, bag: { id: b.id, roof: b.roof, year: b.year }, lod2: whole ? { tris: b.tris, h } : null });
+    bag.push({ gid: 'nl' + b.id, outer, holes: b.holes || [], z0, zm, z1: zm + h, height: h, known: false, est: '3dbag', tags: { building: 'yes', 'ref:bag:id': b.id },
+      landmark: null, use: null, band: null, bag: { id: b.id, roof: b.roof, year: b.year }, lod2: { tris: b.tris, h } });
   });
   const C = 60, grid = new Map(), key = (i, j) => i + ',' + j;
   bag.forEach((b, k) => { const xs = b.outer.map(p => p[0]), ys = b.outer.map(p => p[1]);
@@ -385,6 +387,36 @@ export function groupOf(pcs) {
   const grp = { pieces: pcs, main }; pcs.forEach(b => { b.grp = grp; });
 }
 
+// The buildings cut to the model: the square, or the area drawn on the map. A shape (lod2) is cut as a solid and closed again;
+// where that fails the piece becomes a plain block. What was cut keeps the building as the map has it, for a shape that is
+// chosen on its card (uncut), and a form the outline of what is left of it (form.here).
+export function cutShapes(bs, half) {
+  const big = r => r.length >= 3 && Math.abs(ATTerrain.signedArea(r)), edge = CUT || [[-half, -half], [half, -half], [half, half], [-half, half]], inSq = r => r.every(([x, y]) => Math.abs(x) <= half && Math.abs(y) <= half), here = new Map();
+  const flat = b => cutPolys(clipToSquare(b, half)).map(q => ({ ...q, holes: q.holes.filter(h => big(h) > 1) })).filter(q => big(q.outer) > (b.wall ? 0.3 : 2));
+  const left = f => { if (!here.has(f)) here.set(f, { ...f, here: flat({ outer: f.raw.outer, holes: f.raw.holes || [] }) }); return here.get(f); };
+  return bs.flatMap(b => {
+    if (inSq(b.outer) && wholeIn(b.outer)) { const holes = (b.holes || []).filter(h => big(h) > 1); b = b.holes && holes.length === b.holes.length ? b : { ...b, holes }; return [b.form && !(inSq(b.form.raw.outer) && wholeIn(b.form.raw.outer)) ? { ...b, form: left(b.form) } : b]; }
+    const { lod2, solid, ...m } = b; if (m.form) m.form = left(m.form); else if (m.gid && !m.wall && !m.bridge && !m.part && !m.ruin) m.uncut = m.roof && m.roof.guessed ? { ...m, roof: null } : m;
+    const pcs = flat(m); if (!pcs.length) return [];
+    if (b.bay) {   // an opening that is cut is a closed one for the laser
+      const e = clipPair(b.bay.ends, half), q = e.length ? cutLine(e) : []; if (q.length !== 1 || q[0].length < 2) return [];
+      const ends = [q[0][0], q[0][q[0].length - 1]], same = ends.every((p, i) => Math.hypot(p[0] - b.bay.ends[i][0], p[1] - b.bay.ends[i][1]) < 0.01); if (!same) pcs.forEach(p => { p.bay = { ...b.bay, ends, open: false }; });
+    }
+    if (!lod2 || lod2.pos) return pcs.map(p => (lod2 ? { ...p, lod2: null } : p));
+    const parted = T => { const t = ATStructures.trim(T, b.outer, edge); return t && t.length && ATFabric.closedSolid(t) ? pcs.length > 1 ? share(t, pcs) : [t] : null; }, T = parted(lod2.tris), S = T && solid ? parted(solid) : null;
+    return pcs.map((p, i) => (T && T[i].length ? { ...p, lod2: { ...lod2, tris: T[i] }, ...(S && S[i].length ? { solid: S[i] } : {}) } : { ...p, lod2: null, roof: null }));
+  });
+}
+// The triangles of a solid that fell into several pieces, for each of their outlines.
+function share(tris, pcs) {
+  const out = pcs.map(() => []), far = (p, r) => (ATTerrain.inside(p, r) ? 0 : Math.min(...r.map((a, i) => { const b = r[(i + 1) % r.length], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); })));
+  tris.forEach(t => { const c = [0, 1].map(k => (t[0][k] + t[1][k] + t[2][k]) / 3); let k = 0, d = Infinity; pcs.forEach((p, i) => { const v = far(c, p.outer); if (v < d) { d = v; k = i; } }); out[k].push(t); }); return out;
+}
+// A straight line from a to b inside the square, or none.
+function clipPair([a, b], half) {
+  let t0 = 0, t1 = 1; for (const k of [0, 1]) { const d = b[k] - a[k]; if (Math.abs(d) < 1e-9) { if (Math.abs(a[k]) > half) return []; continue; } const u = (-half - a[k]) / d, v = (half - a[k]) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); }
+  const at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; return t1 - t0 > 1e-6 ? [at(t0), at(t1)] : [];
+}
 // A building cut by the square |x|, |y| <= half, as the pieces inside it: a concave outline can fall into several, and a
 // courtyard that reaches the edge opens the outline there. A cut ring by ring would leave a bridge of no width along the
 // edge, or a courtyard lying on the outline's edge, and the solid would not be closed. Outlines anticlockwise,

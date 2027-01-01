@@ -14,7 +14,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `unit-writers.js` | GeoTIFF, DXF, packing, `.3dm` (archive version 7, read back), glTF, COLLADA, 3MF, IFC, Overture tiles, drawing sheets, parcels |
 | `unit-landmarks.js` | castles, walls, bridges, mosques, churches, monuments |
 | `unit-structures.js` | bridges, aqueducts, gates, dams, towers of a kind, open roofs, walls of old sites, stadiums |
-| `unit-forms.js` | estimated shapes: churches, hipped roofs, courtyards, stage buildings, monuments, plain castle walls |
+| `unit-forms.js` | estimated shapes: churches, hipped roofs, courtyards, stage buildings, monuments, plain castle walls, antique theatres, amphitheatres, roofs of old towns, a shape cut by the edge |
 | `browser-shared.js` | the mocked network, counts the failures |
 | `browser-tools.js` | every tool opens; search, hub, sheets, Zoning, the Site Board, shared layout, Climate |
 | `browser-drawings.js` | Urban Analysis |
@@ -33,6 +33,7 @@ Every network call is mocked, so these run offline. `unit.js` and `browser.js` a
 | `browser-growth.js` | Urban Analysis, the Growth sheet: the years from the colours, the outlines, the numbers, the files, a server that fails |
 | `browser-site-forms.js` | Site Model: estimated shapes of historic buildings, the choices on their card, Undo, project file, link, files, report |
 | `browser-site-structures.js` | Site Model: bridges, aqueducts, gates, walls of old sites, the roof of a stadium on its card, Undo, link, files, laser, print, report |
+| `browser-site-edge.js` | Site Model: buildings with a shape cut by the edge of the square or of a drawn area, an antique theatre, a stadium known by its use, houses of an old town, a ruin; their cards, link, files, laser, print |
 | `browser-site-names.js` | Site Model: the names of a building (English / local) and the link on its card, the window of a build as a strip, the wheel in a level view, the panel on a phone, no Undo beside a choice, the lines of the closed settings, the note on the map; place search: the city before its province, suggestions while typing |
 | `browser-site-clicks.js` | Site Model: what a click means (walls, slim towers, your own building), its mark, the ground under bridges, the cut of a dome |
 | `browser-site-ready.js` | Site Model: ready-made 3D models of single buildings, the marks and the note, "Add all" and its limits, the place of a model, the credits in every file, closed solids in the print, Undo, link |
