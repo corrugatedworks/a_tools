@@ -99,7 +99,7 @@ const FAR = 25;   // the most a model is moved, in metres
 // Many models stand some metres beside the building that they show. F: the outline of the model; around: the buildings of the
 // map near it, each a list of its pieces [{ outer, holes }], in metres from the point of the model. → { move: [x, y], fit }: how
 // far to move it so that it covers those buildings best, and how well it does then (0 to 1). It is moved only when it fits
-// clearly better there; it is never turned or made larger.
+// clearly better there. (Turned: placeOf, below.)
 export function fitTo(F, around) {
   const none = { move: [0, 0], fit: 0 }; if (!F.length || !around.length) return none; const all = F.flatMap(f => f.outer), X = all.map(p => p[0]), Y = all.map(p => p[1]), box = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], far = Math.min(FAR, 0.6 * Math.max(box[2] - box[0], box[3] - box[1]));
   const c = Math.max(0.4, Math.max(box[2] - box[0], box[3] - box[1]) / 160), m = Math.ceil(far / c), x0 = box[0] - m * c, y0 = box[1] - m * c, nx = Math.ceil((box[2] - box[0]) / c) + 2 * m, ny = Math.ceil((box[3] - box[1]) / c) + 2 * m;
@@ -121,9 +121,66 @@ function onPlace(F, around) {
   const best = l.slice(0, 40).map(p => fitTo(F, [[p]])).reduce((x, y) => (y.fit > x.fit ? y : x), { fit: 0 }); return best.fit >= 0.7 ? best : whole;
 }
 
+// ---------- Turned onto its building ----------
+// Some models lie turned in their file, or far from their building. placeOf compares the outline, turned all the way round,
+// with the buildings at the point of the model (never one farther off: the map may not have its building at all): the ground that both cover, with and without the yards, and the directions
+// of the walls. How the author laid the model goes first: it is turned only when it fits clearly better then. A model is never
+// made larger or smaller. Its size may differ a little from the map, so the comparison allows for that.
+// → { x, y, a: its middle goes x to the east and y to the north, and it is turned by a degrees to the left around it, fit (0 to
+// 1), round: it was turned, and another way fits nearly as well, doubt: another direction fits a little better, size: how much of its own size the
+// building of the map has, when that is far off and the outline is otherwise the same }
+const NEAR = 12, TURN = 0.12, SAME = 0.05, EVEN = 0.02, SURE = 0.7, RAD = Math.PI / 180, WIDE = 15;   // metres from the point to a building; how much better a turn has to be; nearly as good as; as good as; a good fit; degrees that count as one direction
+const around180 = d => ((d % 360) + 540) % 360 - 180, boxOf = l => { let b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of l) for (const [x, y] of p.outer) b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; return b; };
+export const middleOf = F => { const b = boxOf(F); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
+// The place of a point of the model. mid: its middle in the file
+export const putter = (mid, { x, y, a }) => { const c = Math.cos(a * RAD), s = Math.sin(a * RAD); return (px, py) => [mid[0] + x + c * (px - mid[0]) - s * (py - mid[1]), mid[1] + y + s * (px - mid[0]) + c * (py - mid[1])]; };
+// The pieces as a picture of about 90 cells: the cells they cover, their size in m² and the middle of the covered ground.
+function picture(l, yards) {
+  const b = boxOf(l), c = Math.max(b[2] - b[0], b[3] - b[1], 1) / 90, nx = Math.ceil((b[2] - b[0]) / c) || 1, ny = Math.ceil((b[3] - b[1]) / c) || 1, G = new Uint8Array(nx * ny), pts = []; let sx = 0, sy = 0;
+  for (const p of l) fill(yards ? [p.outer, ...(p.holes || [])] : [p.outer], b[0], b[1], c, nx, ny, (i, j) => { G[j * nx + i] = 1; });
+  G.forEach((v, q) => { if (v) { const x = b[0] + (q % nx + 0.5) * c, y = b[1] + (Math.floor(q / nx) + 0.5) * c; pts.push([x, y]); sx += x; sy += y; } }); const n = pts.length || 1, step = Math.max(1, n / 1000), few = []; for (let i = 0; i < pts.length; i += step) few.push(pts[Math.floor(i)]);
+  return { x0: b[0], y0: b[1], c, nx, ny, G, area: pts.length * c * c, mid: [sx / n, sy / n], few };
+}
+// How long the walls are in each direction, 0 to 179 degrees, a little blurred.
+function wallsOf(l) {
+  const h = new Float64Array(180); for (const p of l) p.outer.forEach((a, i) => { const b = p.outer[(i + 1) % p.outer.length], dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy), t = Math.round(Math.atan2(dy, dx) / RAD) + 360; for (let k = -8; k <= 8; k++) h[(t + k) % 180] += n * Math.exp(-k * k / 18); });
+  const n = Math.hypot(...h) || 1; return h.map(v => v / n);
+}
+// The ground that both cover, of the ground that one of them covers. a in radians, s: the size
+function shared(P, mid, T, a, x, y, s) {
+  const c = Math.cos(a) * s, d = Math.sin(a) * s; let n = 0; for (const p of P.few) { const u = p[0] - mid[0], v = p[1] - mid[1], i = Math.floor((x + c * u - d * v - T.x0) / T.c), j = Math.floor((y + d * u + c * v - T.y0) / T.c); if (i >= 0 && j >= 0 && i < T.nx && j < T.ny && T.G[j * T.nx + i]) n++; }
+  const both = n * P.area * s * s / (P.few.length || 1); return both / (P.area * s * s + T.area - both || 1);
+}
+function away(g) {   // metres from 0, 0
+  let d = Infinity; for (const p of g) { let odd = false; p.outer.forEach((a, i) => { const b = p.outer[(i + 1) % p.outer.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(a[0] + t * dx, a[1] + t * dy)); if (a[1] > 0 !== b[1] > 0 && a[0] - a[1] / dy * dx > 0) odd = !odd; }); if (odd) return 0; } return d;
+}
+// Every direction in which the outline fits one of the buildings, the best first: [{ at: points, fit, a, x, y (where its middle goes), s, g }]
+export function waysOf(F, around) {
+  const open = picture(F, true), full = picture(F, false), mid = middleOf(F), b = boxOf(F), long = Math.max(b[2] - b[0], b[3] - b[1]), walls = wallsOf(F), ways = [];
+  around.forEach((g, n) => {
+    if (away(g) > NEAR) return; const T = picture(g, false); if (T.area < 0.4 * full.area || T.area > 2.5 * full.area) return; const O = picture(g, true), W = wallsOf(g), s0 = Math.min(1.3, Math.max(0.77, Math.sqrt(T.area / full.area)));
+    const same = a => { const k = ((Math.round(a / RAD) % 180) + 180) % 180; let v = 0; for (let i = 0; i < 180; i++) v += walls[i] * W[(i + k) % 180]; return v; }, fit = (a, x, y, s) => (shared(full, mid, T, a, x, y, s) + shared(open, mid, O, a, x, y, s)) / 2, at = q => fit(...q) + 0.15 * same(q[0]) - 0.35 * Math.abs(Math.log(q[3]));
+    const all = []; for (let d = 0; d < 360; d += 5) { const a = d * RAD; all.push([1, s0].map(s => { const u = (mid[0] - full.mid[0]) * s, v = (mid[1] - full.mid[1]) * s, q = [a, T.mid[0] + Math.cos(a) * u - Math.sin(a) * v, T.mid[1] + Math.sin(a) * u + Math.cos(a) * v, s]; return { v: at(q), q }; }).reduce((p, q) => (q.v > p.v ? q : p))); }
+    const tops = all.filter((p, i) => p.v >= all[(i + 71) % 72].v && p.v >= all[(i + 1) % 72].v).sort((p, q) => q.v - p.v).slice(0, 6); tops.push({ ...all[0], still: true });   // and as the author laid it, only moved
+    tops.forEach(({ v, q, still }) => {
+      for (let m = long / 20, a = 4 * RAD, s = 0.05; m > long / 400; m /= 2, a /= 2, s /= 2) for (let more = true, k = 0; more && k < 10; k++) { more = false; for (const d of [...(still ? [] : [[a, 0, 0, 0], [-a, 0, 0, 0]]), [0, m, 0, 0], [0, -m, 0, 0], [0, 0, m, 0], [0, 0, -m, 0], [0, 0, 0, s], [0, 0, 0, -s]]) { const r = q.map((z, i) => z + d[i]); if (r[3] < 0.75 || r[3] > 1.33) continue; const w = at(r); if (w > v + 1e-6) { v = w; q = r; more = true; } } }
+      ways.push({ at: v, fit: Math.min(1, fit(...q)), a: around180(q[0] / RAD), x: q[1], y: q[2], s: q[3], g: n, still: !!still });
+    });
+  });
+  const out = []; ways.sort((p, q) => q.at - p.at).forEach(w => { if (w.still || !out.some(o => !o.still && o.g === w.g && Math.abs(around180(o.a - w.a)) < WIDE)) out.push(w); }); return out;
+}
+export function placeOf(F, around) {
+  const old = onPlace(F, around), as = { x: old.move[0], y: old.move[1], a: 0, fit: old.fit, round: false, doubt: false, size: 1 }, ways = waysOf(F, around); if (!ways.length) return as;
+  // Of the directions that fit equally well the smallest turn. laid: as the author laid it, on the same building.
+  const mid = middleOf(F), top = ways[0], on = ways.filter(w => w.g === top.g), best = on.filter(w => w.at >= top.at - EVEN).reduce((p, w) => (Math.abs(w.a) < Math.abs(p.a) ? w : p)), laid = on.find(w => w.still), turn = Math.abs(best.a) >= 3 && top.at - laid.at > TURN && top.fit > old.fit;
+  const to = (w, a) => ({ x: w.x - mid[0], y: w.y - mid[1], a, fit: w.fit, round: !!a && on.some(o => Math.abs(around180(o.a - w.a)) >= WIDE && o.at > top.at - TURN), doubt: false, size: Math.abs(w.s - 1) > 0.1 ? w.s : 1 });
+  if (turn && best.fit >= SURE) return to(best, (Math.round(best.a * 10) + 3600) % 3600 / 10);
+  if (!turn && old.fit < 0.55 && laid.fit >= SURE) return to(laid, 0); return { ...as, doubt: turn ? best.fit >= 0.55 : Math.abs(best.a) >= WIDE && best.fit >= SURE && top.at > laid.at + SAME && top.fit > old.fit };
+}
+
 // ---------- The whole work, beside the page ----------
 // high: the real height of the model in metres, when its file is not in metres; then it stands on its lowest point.
-// → { pos: the triangles, z from the ground, lo and top (their lowest and highest point), F: the outline, move, fit, mean: the
+// → { pos: the triangles, z from the ground, lo and top (their lowest and highest point), F: the outline, auto: its place (placeOf), mean: the
 // height of a plain block with the same outline, on: which part of the outline each triangle belongs to }
 export function readyWork(buf, around, high = 0) {
   let P = readGlb(buf); if (!P.length) throw fail('This model has no faces.'); let lo = Infinity, hi = -Infinity; for (let i = 2; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
@@ -132,7 +189,7 @@ export function readyWork(buf, around, high = 0) {
   // The part of the outline that a triangle stands in, else the nearest one.
   const boxes = F.map(f => { const x = f.outer.map(p => p[0]), y = f.outer.map(p => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; }), on = new Uint16Array(P.length / 9), away = (b, x, y) => Math.hypot(Math.max(0, b[0] - x, x - b[2]), Math.max(0, b[1] - y, y - b[3]));
   if (F.length > 1) for (let t = 0; t < on.length; t++) { const i = 9 * t, x = (P[i] + P[i + 3] + P[i + 6]) / 3, y = (P[i + 1] + P[i + 4] + P[i + 7]) / 3; let k = F.findIndex((f, n) => away(boxes[n], x, y) === 0 && ATTerrain.inside([x, y], f.outer)); if (k < 0) { let d = Infinity; boxes.forEach((b, n) => { const v = away(b, x, y); if (v < d) { d = v; k = n; } }); } on[t] = k; }
-  return { pos: P, lo: lo + up, top: hi + up, F, ...onPlace(F, around), mean: meanHeight(P, F), on };
+  return { pos: P, lo: lo + up, top: hi + up, F, auto: placeOf(F, around), mean: meanHeight(P, F), on };
 }
 // The same faces, turned so that they look outwards: closed parts by their volume, open ones by where the air is.
 function outwards(pos, outline) {

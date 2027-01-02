@@ -16,7 +16,7 @@ import { mapValues } from './geodata.js';
 import { pickMode, pickOutline, togglePrint } from './laser.js';
 import { isOwn, queueHash } from './files.js';
 import { inCut, mineHeight, mineIn, mineOf, mineText, placeMine, squareTo } from './mine.js';
-import { choiceOf, placeReady } from './ready.js';
+import { choiceOf, placeFacts, placeReady } from './ready.js';
 import { marksAgain, offerFor } from './readyview.js';
 import { FORM, formCode, formFacts, formFields, heightOf, ofForm, placeForms, stageAt } from './forms.js';
 import { crosses } from './area.js';
@@ -54,7 +54,7 @@ const m1 = v => (+v).toFixed(1).replace(/\.0$/, '');
 // What is known about a building, as short lines for its card.
 function factsOf(b, p) {
   const top = highest(b), t = b.whole ? { ...b.tags, 'building:levels': b.whole['building:levels'], start_date: b.whole.start_date || b.tags.start_date } : b.tags || {}, f = [], add = x => { if (x) f.push(x); };
-  if (b.model) { add(`The shape is a ready-made 3D model by ${b.model.author} from 3dmr.eu, ${b.model.licence}`); add(b.model.moved >= 0.8 ? `It was moved by ${m1(b.model.moved)} m, onto the outline of the map` : b.model.fit < 0.5 ? 'It does not match a building of the map well, so please check its place' : ''); }
+  if (b.model) { add(`The shape is a ready-made 3D model by ${b.model.author} from 3dmr.eu, ${b.model.licence}`); placeFacts(b.model).forEach(add); }
   else if (multiPiece(b)) add(`This building is made of ${b.grp.pieces.length} parts, so its height cannot be changed`);
   formFacts(b).forEach(add);
   if (/^(bazaar|bedesten)$/.test(b.historicArea || '')) add('The map shows only the ground of this covered market, so its walls and its roof are an estimate');
