@@ -3,7 +3,8 @@
 import './viewdraw.js';   // first, so that the parts run in the order of ../app.js
 import * as THREE from 'three';
 import { $, M, picking, PRINT, setPicking, MS } from './site.js';
-import { CUT, extents, inCut, spans } from './area.js';
+import { CUT, cutPolys, extents, inCut, spans } from './area.js';
+import { clipToSquare } from './shape.js';
 import { buildingTris, disposeGroup, levelsOf, parts, requestRender, VX, world } from './view.js';
 import { ABOUT, clearMsg, dlg, msg, phone, put, result, say, step, syncSoon } from './frame.js';
 import { pickLayer, select } from './inspect.js';
@@ -533,7 +534,7 @@ function rawBlocks(p) {
   const half = M.half, all = p.make === 'print', toPrint = b => all || (p.make === 'mixed' && printed(b)), cache = M.slim && M.slim.mm === p.mm ? M.slim : (M.slim = { mm: p.mm, of: new WeakMap(), yards: new WeakMap() });
   const slim = (b, ring) => { let v = cache.of.get(b); if (v === undefined || v.n !== b.outer) cache.of.set(b, v = { n: b.outer, slim: ATLaser.slim(ring, GAP_MM / p.mm) }); return v.slim; };
   // Courtyards, where the wings around them are wide enough to be cut at this scale.
-  const yards = (b, ring) => { if (!(b.holes || []).length || b.wall) return []; let v = cache.yards.get(b); if (!v || v.n !== b.holes) cache.yards.set(b, v = { n: b.holes, l: ATLaser.courtyards(ring, b.holes.map(r => simplify(r, DETAIL_MM / p.mm)), GAP_MM / p.mm, YARD_MM / p.mm) }); return v.l; };
+  const yards = (b, ring) => { if (!(b.holes || []).length || b.wall) return []; if (b.shell) b = { ...b, holes: ATFabric.wallRing({ outer: b.outer, holes: [] }, Math.max(0.6, (GAP_MM + 0.1) / p.mm))[0].holes }; let v = cache.yards.get(b); if (!v || v.n !== b.holes) cache.yards.set(b, v = { n: b.holes, l: ATLaser.courtyards(ring, b.holes.map(r => simplify(r, DETAIL_MM / p.mm)), GAP_MM / p.mm, YARD_MM / p.mm) }); return v.l; };
   // Walls that are printed keep their pieces; the laser gets them simplified (wallBlocks), and minarets and monuments as they stand.
   const solids = asBlocks(M.buildings, toPrint).filter(b => !b.bridge && !b.merlon && (!scoredOnly(b) || toPrint(b)) && (!b.wall || b.spire || toPrint(b))).concat(all ? [] : wallBlocks(p).filter(b => !toPrint(b)));
   const cut = all ? solids : besides(solids, p, toPrint);
@@ -581,12 +582,21 @@ function wallParts(xs, p) {
 function besides(list, p, toPrint) {
   const c = M.formCuts || (M.formCuts = new WeakMap()), seen = new Set();
   return list.flatMap(b => {
+    if (b.form && b.form.tiers && b.lod2 && !toPrint(b)) return tiersOf(b, p);
     if (!ofForm(b) || toPrint(b)) return [b]; if (seen.has(b.form)) return []; seen.add(b.form);
     const pcs = list.filter(q => q.form === b.form), key = [p.mm, ...pcs.map(q => q.z1)].join(); let v = c.get(b.form); if (v && v.key === key) return v.list;
-    const from = pcs.map(q => ({ outer: q.outer, role: q.role, h: plainHeight(q) })), tries = [0, 1, 2].map(k => () => ATForms.apart(b.form.raw.outer, from, 0.8 / p.mm, k)); let parts = null; for (const t of tries) { parts = t(); if (!parts.some(q => ATLaser.slim(q.ring, GAP_MM / p.mm))) break; } const main = b.grp && b.grp.main;
+    const from = pcs.map(q => ({ outer: q.outer, role: q.role, h: plainHeight(q) })), here = b.form.here || [b.form.raw], tries = [0, 1, 2].map(k => () => here.flatMap(r => ATForms.apart(r.outer, from, 0.8 / p.mm, k))); let parts = null; for (const t of tries) { parts = t(); if (!parts.some(q => ATLaser.slim(q.ring, GAP_MM / p.mm))) break; } const main = b.grp && b.grp.main;
     const l = parts.map(q => ({ ...b, outer: q.ring, holes: [], z1: b.z0 + q.h, height: q.h, lod2: null, form: null, split: null, grp: b.grp })); if (main && main.form === b.form && l.length) l.reduce((a, q) => (ATTerrain.signedArea(q.outer) > ATTerrain.signedArea(a.outer) ? q : a)).lead = true;
     c.set(b.form, { key, list: l }); return l;
   });
+}
+// The rows of seats of a theatre, a few together, as rings side by side: the more of them the larger the scale. One block where a ring
+// would be too thin.
+function tiersOf(b, p) {
+  const c = M.formCuts, key = [p.mm, b.z1].join(), was = c.get(b); if (was && was.key === key) return was.list; const k = (b.z1 - b.zm) / b.lod2.h, up = b.zm - b.z0;
+  const fits = q => q.holes.every(h => ATLaser.courtyards(q.outer, [h], GAP_MM / p.mm, YARD_MM / p.mm).length === 1);
+  const sets = b.form.tiers.map(l => (l.every(fits) ? l.flatMap(t => cutPolys(clipToSquare({ outer: t.outer, holes: t.holes }, M.half)).map(q => ({ ...q, h: t.h * k + up }))) : [])), l = sets.find(s => s.length && s.every(q => !ATLaser.slim(q.outer, GAP_MM / p.mm)));
+  const list = l ? l.map(q => ({ ...b, outer: q.outer, holes: q.holes, z1: b.z0 + q.h, height: q.h, lod2: null, form: null })) : [b]; if (l) list[list.length - 1].lead = true; c.set(b, { key, list }); return list;
 }
 // ---------- Arches and gates ----------
 // Stacked in sheets, an aqueduct would be a solid wall, or hundreds of crumbs for its piers. It is cut from the side: one

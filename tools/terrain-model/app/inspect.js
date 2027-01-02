@@ -64,7 +64,7 @@ function factsOf(b, p) {
   if (b.kind || (b.spire && ATStructures.kindOf(t))) add('It is drawn in the usual shape of its kind');
   if (t['building:levels']) add(`${t['building:levels']} ${t['building:levels'] === '1' ? 'floor' : 'floors'} in OpenStreetMap`);
   if (b.roof && b.roof.many) add(`There are ${b.roof.many} small domes. ${b.roof.counted ? 'Their number comes from Wikidata, and their places and sizes are an estimate' : 'Their number, places and sizes are an estimate from the size of the plan'}`);
-  else if (b.roof) add(`${ROOFS[b.roof.shape] || 'Roof shape: ' + b.roof.shape}, ${m1(b.roof.h)} m high, ${b.roof.guessed ? 'a guess' : 'from the data'}`);
+  else if (b.roof && !(b.form && b.form.kind === 'old' && ATForms.drawn(b.form))) add(`${ROOFS[b.roof.shape] || 'Roof shape: ' + b.roof.shape}, ${m1(b.roof.h)} m high, ${b.roof.guessed ? 'a guess' : 'from the data'}`);
   if (b.use && kindOf(b) === 'Building') add(b.use === 'residential' ? 'Mostly homes, from satellite data' : 'Mostly not homes, from satellite data');
   if (t.start_date) add('Built in ' + t.start_date);
   if (isOwn(b)) add('The outline is from your file'); else if (t['overture:source'] && !/openstreetmap/i.test(t['overture:source'])) add('The outline was traced from a satellite picture');

@@ -129,6 +129,14 @@ function estimate(t, a, id, g, defH, floorH = 3, bin = null) {
   if (/^(house|bungalow|detached|semidetached_house)$/.test(t.building || '')) fl = Math.min(fl, 2);
   return fl * floorH;
 }
+// What an outline with seats in it is, from everything the map says about it and not from `building` alone: 'stadium', 'arena' (an
+// amphitheatre, seats all around), 'theatre' (an antique one, seats on three sides), or null.
+function venue(t) {
+  const B = t.building || ''; if (!B || B === 'no') return null; const said = (re, ...k) => k.some(v => re.test(v || ''));
+  if (said(/^amphitheatre$/, B, t.historic, t.archaeological_site, t.ruins, t.leisure)) return 'arena';
+  if (said(/^(theatre|odeon)$/, t.historic, t.archaeological_site, t.ruins) || ((t.amenity === 'theatre' || /^(yes|theatre)$/.test(B)) && said(/^(amphi|amphitheatre|antique|ancient|roman|greek)$/, t['theatre:type']))) return 'theatre';
+  return said(/^(stadium|arena)$/, B, t['building:use']) || t.leisure === 'stadium' ? 'stadium' : null;
+}
 // The usual height of a building of a kind that a satellite average says nothing about, or null. Tanks, chimneys and
 // cooling towers go with their diameter, a stadium with the length of its outline. a: the area, ring: the outline.
 function kindHeight(t, a, ring = null) {
@@ -139,7 +147,8 @@ function kindHeight(t, a, ring = null) {
   if (is('storage_tank', 'gasometer')) return a > 0 ? Math.round(clamp(0.9 * d, 3, 12)) : 9;
   if (is('silo')) return 14; if (B === 'greenhouse') return 4; if (is('bunker', 'bunker_silo')) return 3; if (B === 'houseboat') return 4; if (B === 'hangar') return a < 400 ? 6 : 10;
   if (B === 'grandstand' && a < 200) return 3; if (B === 'roof' && a >= 150) return 4.5;
-  if (B === 'stadium' && ring) { const o = obb(ring); return o ? Math.round(clamp(0.12 * 2 * Math.max(o.hl, o.hw), 10, 35)) : null; }
+  const V = ring && venue(t); if (V === 'arena' && a >= 800) { const o = obb(ring); return o ? Math.round(clamp(0.16 * 2 * o.hl, 6, 45)) : null; } if (V === 'theatre' && t['theatre:type'] && a >= 800) return Math.round(clamp(0.17 * 2 * Math.sqrt(a), 6, 24));
+  if (V === 'stadium' && (B === 'stadium' || a >= 4000)) { const o = obb(ring); return o ? Math.round(clamp(0.12 * 2 * Math.max(o.hl, o.hw), 10, 35)) : null; }
   return null;
 }
 // Floors a GHS-BUILT-C height band allows: ≤3 m one, 3–6 m one or two, 6–15 m two to five (3 m floors)…
@@ -275,11 +284,11 @@ function uncovered(pg, parts) {
     .filter(e => e.outer.length >= 3 && Math.abs(signedArea(e.outer)) - e.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0) >= 10).sort((a, b) => Math.abs(signedArea(b.outer)) - Math.abs(signedArea(a.outer)));
 }
 
-// Ruins. A ruin with no height or floors in the map is not a block: its walls stand as a ring 0.6 m thick and 2 m high, open
-// inside. An outline over 2000 m², or one of an archaeological site, is the edge of the grounds and only a line on them.
+// Ruins. A ruin is not a block: its walls stand as a ring, open inside. With no height or floors in the map they are 0.6 m thick
+// and 2 m high; with one they are that high, and thicker (shell). An outline over 2000 m², or one of an archaeological site, is the edge of the grounds and only a line on them.
 const RUIN = { w: 0.6, h: 2, max: 2000 };
 const isRuin = t => t.building === 'ruins' || (t.ruins && t.ruins !== 'no') || t.historic === 'ruins' || (!t.building && t.historic === 'archaeological_site');
-const lowRuin = t => isRuin(t) && !osmHeight(t).known;
+const lowRuin = t => isRuin(t) && !osmHeight(t).known, tallRuin = t => isRuin(t) && osmHeight(t).known && !t['roof:shape'] && !t['building:part'];
 // The walls along an outline and its courtyards: [{ outer, holes }]. Where the outline is too narrow to be open inside, and
 // without the clipping library, it stays a low block.
 function wallRing(pg, w = RUIN.w) {
@@ -334,7 +343,7 @@ function topHeights(H, list, { church = false, area: a = 0, top = 0 } = {}) {
 // Ruins without a height become low walls (est 'ruin rule', ruin: true); those that are only a line on the ground go to
 // trace({ outer, holes, name }) instead, also where shown(outer, holes) says that the ground itself shows the remains.
 // flat: the elements (type and id) that the shaped ground shows already (an antique theatre); only their line is given.
-function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = null, heritage = null, shown = null, trace = null, flat = null } = {}) {
+function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = null, heritage = null, shown = null, trace = null, flat = null, fields = false } = {}) {
   const P = g => xy(g.lat, g.lon, site), polys = [];
   const inBox = r => r.some(([x, y]) => Math.abs(x) <= R && Math.abs(y) <= R);
   j.elements.forEach(el => {
@@ -359,6 +368,12 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (lmKind && a > (/^(bazaar|bedesten)$/.test(lmKind) ? 120000 : t.historic && !/^(mosque|church|chapel|synagogue)$/.test(t.historic) ? 20000 : 2500)) return;
       polys.push({ outer, holes: p.holes.map(hh => clean(hh, false)).filter(hh => hh.length >= 3), t, a, gid: outlineId(p.g), part: !lmKind && (!t.building || t.building === 'no'), lm: lmKind, flat: !!(flat && flat.has(el.type + el.id)), osm: t['overture:source'] == null && el.id > 0 ? el.type + '/' + el.id : '' });
     });
+  });
+  // A stadium whose outline covers its field: the pitch that the map draws in it is open to the sky.
+  if (fields) polys.forEach(pg => {
+    const t = pg.t; if (pg.part || pg.holes.length || pg.a < 4000 || venue(t) !== 'stadium' || t['roof:shape'] || /^(sports_hall|ice_rink)$/.test(t.building) || t.covered === 'yes' || t.indoor === 'yes') return; let best = null;
+    j.elements.forEach(e => { const q = e.tags || {}; if (q.leisure !== 'pitch' || q.indoor === 'yes' || q.covered === 'yes' || q.building || !e.geometry || e.geometry.length < 4) return; const r = clean(e.geometry.map(P), false), a = Math.abs(signedArea(r)); if (a > 3000 && a < 0.7 * pg.a && (!best || a > best.a) && r.every(p => inside(p, pg.outer))) best = { r, a }; });
+    if (best) { pg.holes = [best.r]; pg.field = true; }
   });
   // A landmark area that has real buildings on it (a museum outline around its halls, a mosque outline drawn twice) adds
   // nothing: only the ones that stand alone become buildings.
@@ -507,6 +522,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   });
   const stands = polys.flatMap(pg => {
     if (pg.flat) { if (trace) trace({ outer: pg.outer, holes: pg.holes, name: pg.t.name || '' }); return []; }
+    if (!pg.part && !pg.lm && tallRuin(pg.t) && !partsIn(pg.outer).length) return wallRing(pg, Math.min(1.5, Math.max(RUIN.w, 0.12 * osmHeight(pg.t, defH, floorH).h))).map((s, i, all) => ({ ...pg, ...s, shell: true, domeRule: false, gid: pg.gid + (i ? 'r' + i : ''), ...(all.length > 1 ? { split: pg.gid } : {}) }));
     if (pg.part || !lowRuin(pg.t)) return [pg];
     if (pg.a > RUIN.max || pg.t.historic === 'archaeological_site' || (shown && shown(pg.outer, pg.holes))) { if (trace) trace({ outer: pg.outer, holes: pg.holes, name: pg.t.name || '' }); return []; }
     return wallRing(pg).map((s, i, all) => ({ ...pg, ...s, ruin: true, gid: pg.gid + (i ? 'r' + i : ''), ...(all.length > 1 ? { split: pg.gid } : {}) }));
@@ -516,7 +532,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
   const of = q => { const c = mid0(q.outer), pg = gone.find(g => inside(c, g.outer)); return pg && pg.tag; };
   const list = stands.map(pg => {
     // The floors of a stadium say little about it: its stands are higher than so many storeys of a house.
-    let oh = osmHeight(pg.t, defH, floorH); if (pg.t.building === 'stadium' && oh.known && !num(pg.t.height) && kindHeight(pg.t, pg.a, pg.outer) > oh.h) oh = { h: defH, known: false };
+    let oh = osmHeight(pg.t, defH, floorH); if (venue(pg.t) === 'stadium' && oh.known && !num(pg.t.height) && kindHeight(pg.t, pg.a, pg.outer) > oh.h) oh = { h: defH, known: false };
     const { outer, holes, t, a, gid } = pg, minH = num(t.min_height) || 0;
     // Base at the lowest ground under the footprint; the height counts from the middle ground, so on a slope the uphill side is not buried.
     const gs = outer.map(([x, y]) => ground(x, y)), z0 = Math.min(...gs), zm = (z0 + Math.max(...gs)) / 2;
@@ -537,7 +553,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       else if (w && (pg.towers || pg.holds) && w.height) { h = pg.complex && !pg.domeWide ? 9 : (areaHeight(t.building || '', pg.bodyA || a) || defH); est = 'landmark rule'; landmark = w.name || t.name || null; towerH = w.height; }
       else if (pg.body) { h = areaHeight('church', pg.bodyA); est = 'landmark rule'; landmark = (w && w.name) || t.name || null; }
       else if (w) { h = w.height || kindHeight(t, a, outer) || landmarkRule(w, a); est = w.height ? 'wikidata' : 'landmark rule'; landmark = w.name || t.name || null; }
-      else if (kindHeight(t, a, outer)) { h = kindHeight(t, a, outer); est = 'type rule'; if (/^(lighthouse|water_tower|windmill)$/.test(t.man_made || '') || t.building === 'stadium') landmark = t.name || null; }
+      else if (kindHeight(t, a, outer)) { h = kindHeight(t, a, outer); est = 'type rule'; if (/^(lighthouse|water_tower|windmill)$/.test(t.man_made || '') || venue(t)) landmark = t.name || null; }
       else {
         const g = ghsl ? ghsl.at(cx, cy) : 0;
         h = estimate(t, a, posKey(site.lat + cy / ATUtm.mpd(site.lat)[1], site.lng + cx / ATUtm.mpd(site.lat)[0]), g, defH, floorH, bin); est = bin ? 'ghsl-c' : g > 0 ? 'ghsl' : 'default';
@@ -547,7 +563,7 @@ function masses(j, site, R, { defH = 9, floorH = 3, ground = () => 0, ghsl = nul
       if (pg.partTop && !pg.court) h = Math.min(h, Math.max(3, 0.6 * pg.partTop));
     }
     if (pg.lm && !landmark) landmark = t.name || null;
-    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, osm: pg.osm, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true, homes: pg.homes || [] } : { home: pg.home }), ...(pg.ruin ? { ruin: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.domes ? { domes: pg.domes } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
+    return { gid, outer, holes, z0: z0 + minH, zm, z1: zm + Math.max(h, minH + 1), height: h, known: oh.known && !est, est, tags: t, osm: pg.osm, landmark, use: bin ? bin.use : null, band: bin ? bin.label : null, ...(pg.part ? { part: true, homes: pg.homes || [] } : { home: pg.home }), ...(pg.ruin ? { ruin: true } : {}), ...(pg.shell ? { shell: true } : {}), ...(pg.field ? { field: true } : {}), ...(pg.body ? { body: true } : {}), ...(pg.holds ? { holds: pg.partTop || 1 } : {}), ...(pg.domeRule ? { domeRule: true } : {}), ...(pg.domeWide ? { domeWide: true } : {}), ...(pg.domes ? { domes: pg.domes } : {}), ...(pg.court ? { court: true } : {}), ...(pg.split ? { split: pg.split } : {}), ...(towerH ? { towerH } : {}), ...(pg.lm ? { historicArea: pg.lm } : {}), ...(pg.tops ? { tops: pg.tops } : {}), ...(pg.core ? { core: pg.core } : {}), ...(pg.part && of(pg) ? { whole: of(pg) } : {}) };
   });
   // The tops, each as a piece of its building (on: its id).
   const topsOn = (host, H, tops, opts, more) => topHeights(H, tops, opts).map(({ pg: q, outer, role, h, foot, r }) => ({ ...host, tops: undefined, core: undefined, holds: undefined, split: undefined, body: undefined, towerH: undefined, gid: q.gid, outer, holes: q.holes, z1: host.zm + h, height: h, known: false, est: role === 'tower' ? 'landmark rule' : 'dome rule', tags: q.t, landmark: null, part: true, role, top: { foot, r }, ...more }));
@@ -760,7 +776,7 @@ const DOME_PART = 0.72;   // the dome of a whole building against its width
 function roofPlan(m, floorH = 3, guess = false) {
   const t = m.tags || {}, r = m.outer;
   const eye = domeEye(m);
-  if (!r || r.length < 3 || (m.holes && m.holes.length && !eye && !roofKind(t)) || m.wall || m.bridge || m.ruin || m.lod2) return null;
+  if (!r || r.length < 3 || (m.holes && m.holes.length && !eye && !roofKind(t)) || m.wall || m.bridge || m.ruin || m.shell || m.lod2) return null;
   let kind = roofKind(t), guessed = false;
   if (m.domes && !kind && !(m.holes && m.holes.length)) {   // a dome on every bay; the height of the building is that of the domes
     const g = m.domes, total = m.z1 - m.zm, roofH = Math.min(domeRise(g), 0.45 * total); return roofH < 0.5 ? null : { kind: 'dome', roofH, wallH: total - roofH, guessed: true, B: obb(r), across: false, domeR: 0.42 * g.cell, grid: g, fan: null, eye: 0 };
@@ -932,5 +948,5 @@ function roofs(ms, { floorH = 3, guess = false, keep = () => true } = {}) {
   return { n, guessed: g };
 }
 
-window.ATFabric = { domeGrid, domeRise, joinRings, topRole, topHeights, starCentre, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, closedSolid, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, kindHeight, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
+window.ATFabric = { venue, isRuin, wallRing, domeGrid, domeRise, joinRings, topRole, topHeights, starCentre, underground, landmarkArea, areaHeight, roofKind, roofPlan, roofSolid, roofs, closedSolid, obb, LANDMARK, landmarkRule, posKey, outlineId, seaRings, estimate, kindHeight, band, inBand, bandFloors, genericName, destair, destairGrid, openProfile, openGrid, load, parse, svg, stats, area, xy, signedArea, clean, inside, osmHeight, fetchMasses, masses };
 })();

@@ -71,15 +71,16 @@ function sweep(secs, arch = false) {
   end(secs[0], false); end(secs[secs.length - 1], true);
   return turned(out);
 }
-// The part of a closed body on the left of the line from a to b, closed again along the cut.
-function slice(tris, a, b) {
+// The part of a closed body on the left of the line from a to b, closed again along the cut. faces: its faces stay whole (rings of
+// points) for the next cut, or every cut would part them in more triangles; fanned() makes triangles of them.
+function slice(tris, a, b, faces = false) {
   const L = dist(a, b), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], D = p => { const d = (p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1]; return Math.abs(d) < 1e-5 ? 0 : d; };
   const mix = (p, q) => { if (p[0] > q[0] || (p[0] === q[0] && (p[1] > q[1] || (p[1] === q[1] && p[2] > q[2])))) [p, q] = [q, p]; const e = D(p), t = e / (e - D(q)); return p.map((v, i) => v + (q[i] - v) * t); };
   const out = [], key = p => [0, 1, 2].map(i => Math.round(p[i] * 1e4)).join(), E = new Map();
   tris.forEach(t => {
     const d = t.map(D); if (d.every(v => v <= 0)) return; if (d.every(v => v > 0)) { out.push(t); return; }
-    const P = []; t.forEach((p, i) => { const q = t[(i + 1) % 3], e = d[(i + 1) % 3]; if (d[i] >= 0) P.push([p, d[i] === 0]); if (d[i] * e < 0) P.push([mix(p, q), true]); });
-    for (let i = 1; i + 1 < P.length; i++) out.push([P[0][0], P[i][0], P[i + 1][0]]);
+    const P = []; t.forEach((p, i) => { const q = t[(i + 1) % t.length], e = d[(i + 1) % t.length]; if (d[i] >= 0) P.push([p, d[i] === 0]); if (d[i] * e < 0) P.push([mix(p, q), true]); });
+    if (faces) out.push(P.map(q => q[0])); else for (let i = 1; i + 1 < P.length; i++) out.push([P[0][0], P[i][0], P[i + 1][0]]);
     P.forEach(([p, on], i) => { const [q, too] = P[(i + 1) % P.length]; if (!on || !too) return; const k = key(p), m = key(q); if (k === m) return; if (E.has(k + '>' + m)) E.delete(k + '>' + m); else E.set(m + '>' + k, [q, p]); });
   });
   const from = new Map(); E.forEach(([p, q]) => { const k = key(p); (from.get(k) || from.set(k, []).get(k)).push([p, q]); });
@@ -91,6 +92,28 @@ function slice(tris, a, b) {
     else { const ix = earcut(T.flat(), null, 2); for (let i = 0; i < ix.length; i += 3) out.push((turn(ix[i], ix[i + 1], ix[i + 2]) < 0 ? [ix[i], ix[i + 2], ix[i + 1]] : [ix[i], ix[i + 1], ix[i + 2]]).map(k => loop[k])); }
   } });
   return out;
+}
+const fanned = faces => faces.flatMap(f => {
+  const n = f.length; if (n === 3) return [f]; const big = (p, q, r) => { const a = p.slice(0, 3).map((v, i) => q[i] - v), b = p.slice(0, 3).map((v, i) => r[i] - v); return Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) > 1e-5; };
+  for (let s = 0; s < n; s++) { const T = []; for (let i = 1; i + 1 < n; i++) T.push([f[s], f[(s + i) % n], f[(s + i + 1) % n]]); if (T.every(t => big(...t))) return T; }
+  const c = f[0].map((_, i) => f.reduce((v, p) => v + p[i], 0) / n); return f.map((p, i) => [c, p, f[(i + 1) % n]]);   // points in a line on every side
+});
+// A closed body cut to an outline of any shape (anticlockwise), closed again along it. Only the sides that meet the body cut
+// it, one by one. Where the outline turns inwards near it, it is parted in two first, and the faces between the two halves go
+// again. ring: the outline of the body. → triangles, none when nothing is left, or null when it cannot be parted.
+function trim(tris, ring, edge, deep = 0) {
+  const B = box(ring), n = edge.length, side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]), turn = edge.findIndex((p, i) => side(edge[(i + n - 1) % n], p, edge[(i + 1) % n]) < -1e-3);
+  if (turn < 0) {   // a square, a circle
+    const on = (a, b) => { let t0 = 0, t1 = 1; for (const k of [0, 1]) { const d = b[k] - a[k], lo = B[k] - 0.01 - a[k], hi = B[k + 2] + 0.01 - a[k]; if (Math.abs(d) < 1e-9) { if (lo > 0 || hi < 0) return false; continue; } t0 = Math.max(t0, Math.min(lo / d, hi / d)); t1 = Math.min(t1, Math.max(lo / d, hi / d)); } return t0 <= t1; };
+    const cuts = edge.map((a, i) => [a, edge[(i + 1) % n]]).filter(s => on(...s)); return cuts.length ? fanned(cuts.reduce((t, [a, b]) => slice(t, a, b, true), tris)) : inside(ring[0], edge) ? tris : [];
+  }
+  if (deep > 12) return null;
+  const room = [[B[0] - 1, B[1] - 1], [B[2] + 1, B[1] - 1], [B[2] + 1, B[3] + 1], [B[0] - 1, B[3] + 1]], here = clip(edge, [room], 0), parts = l => l.map(r => trim(tris, ring, r, deep + 1));
+  const bent = here.length === 1 ? here[0].findIndex((p, i, r) => side(r[(i + r.length - 1) % r.length], p, r[(i + 1) % r.length]) < -1e-3) : -1;
+  if (bent < 0) { const l = parts(here); return l.includes(null) ? null : l.flat(); }
+  const r = here[0], a = r[(bent + r.length - 1) % r.length], p = r[bent], L = dist(a, p), u = [(p[0] - a[0]) / L, (p[1] - a[1]) / L], far = 4 * Math.max(B[2] - B[0], B[3] - B[1]) + 10, at = (s, t) => [p[0] + u[0] * s - u[1] * t, p[1] + u[1] * s + u[0] * t];
+  const l = [1, -1].flatMap(k => parts(clip(r, [[at(-far, 0), at(far, 0), at(far, k * far), at(-far, k * far)]], 0))); if (l.includes(null)) return null;
+  const all = l.flat(), open = all.filter(t => !t.every(q => Math.abs((q[0] - p[0]) * u[1] - (q[1] - p[1]) * u[0]) < 2e-3)); return F().closedSolid(open) ? open : all;
 }
 const outlineOf = secs => [...secs.map(q => q.l), ...secs.map(q => q.r).reverse()];
 // Sections that say nothing new (on a straight, even stretch) left out: e, how far off the rest may be.
@@ -546,5 +569,5 @@ function stadium(outer, holes, h) {
   return { tris, h, solid: [...seats, ...ring(S * (N - 1) / N, stand - 0.1, h - t + 0.1), ...roof] };
 }
 
-window.ATStructures = { bridges, strip, arch, arcade, isArcade, isGate, gateway, gates, dams, lathe, kindOf, towers, canopies, siteWalls, stadium, onLine };
+window.ATStructures = { bridges, trim, strip, arch, arcade, isArcade, isGate, gateway, gates, dams, lathe, kindOf, towers, canopies, siteWalls, stadium, onLine };
 })();
