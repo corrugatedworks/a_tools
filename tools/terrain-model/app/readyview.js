@@ -10,7 +10,7 @@ import { lineLook } from './paint.js';
 import { buildingTris, clip, disposeGroup, requestRender, scene, VX } from './view.js';
 import { escH, setReady } from './inspect.js';
 import { renderNote } from './build.js';
-import { ALL, canAdd, chosen, clash, creditOf, findReady, loadReady, needsHigh, READY, readyList, setHigh, SITE } from './ready.js';
+import { ALL, canAdd, chosen, clash, creditOf, findReady, forgetPlace, loadReady, needsHigh, placeFacts, placeNow, READY, readyList, setHigh, setPlace, SITE } from './ready.js';
 import { job, JOB, setTab } from './layout.js';
 
 export const READY_COLOR = '#8f7cc0';
@@ -44,14 +44,29 @@ export function readyNote() {
   return { title: `${some(l.length, 'building here has', 'buildings here have')} a ready-made 3D model.`, text: `${l.length === 1 ? 'It is' : 'They are'} marked in violet. You can add ${l.length === 1 ? 'it' : 'them'} to your model.`, links: l.length === 1 ? [[`data-ready="add" data-id="${l[0].id}"`, 'Add it'], ['data-ready="list"', 'See what it is']] : [['data-ready="all"', 'Add all'], ['data-ready="list"', 'Choose one by one']] };
 }
 const line = q => (q.state === 'wait' ? 'Looking at the model…' : [q.tris ? `${n0(q.tris)} faces` : '', q.bytes ? mb(q.bytes) : '', q.author ? 'by ' + q.author : '', q.licence].filter(Boolean).join(', '));
-const TYPED = new Map(); let last = '';   // the real heights that are written, by the numbers of the models; the list as it is shown
+const TYPED = new Map(), SHOWN = new Set(); let last = '';   // the real heights that are written, by the numbers of the models; the list as it is shown; SHOWN: the models whose place is open to be changed
 $('readyList').addEventListener('input', e => { if (/^rdyH/.test(e.target.id)) TYPED.set(+e.target.id.slice(4), e.target.value); });
+// The place of a model that stands in the model, to be changed by hand.
+function placeBox(q) {
+  const p = q.on && placeNow(q.id); if (!p) return ''; const turn = p.a > 180 ? Math.round((p.a - 360) * 10) / 10 : p.a, m = (M.models || []).find(x => x.id === q.id), f = (k, name, v, unit, step) => `<label>${name}<span><input type="number" step="${step}" id="rdy${k}${q.id}" data-place="${q.id}" value="${Math.round(v * 10) / 10}"> ${unit}</span></label>`;
+  return `<div class="rdyw">${m ? placeFacts(m, true).map(t => `<small class="chk">${escH(t)}.</small>`).join('') : ''}<details class="rdyp" data-id="${q.id}"${SHOWN.has(q.id) ? ' open' : ''}><summary>Move or turn it</summary><div>${f('X', 'To the east', p.x, 'm', 0.5)}${f('Y', 'To the north', p.y, 'm', 0.5)}${f('A', 'Turned to the left', turn, '°', 1)}</div><div><button type="button" class="btn qt" data-ready="round" data-id="${q.id}">Turn 180°</button>${p.hand ? `<button type="button" class="btn qt" data-ready="auto" data-id="${q.id}">Place it automatically</button>` : ''}</div></details></div>`;
+}
+$('readyList').addEventListener('toggle', e => { if (e.target.matches('.rdyp') && e.target.isConnected) SHOWN[e.target.open ? 'add' : 'delete'](+e.target.dataset.id); }, true);
+$('readyList').addEventListener('change', e => { const id = +e.target.dataset.place; if (!id) return; const v = k => parseFloat($('rdy' + k + id).value), p = { x: v('X'), y: v('Y'), a: v('A') }; if (Object.values(p).every(Number.isFinite)) putAt(id, p); else { last = ''; list(); } });
+// Puts a model there, as a step for Undo. null: where the page would put it
+function putAt(id, p) {
+  const q = readyList().find(x => x.id === id); if (!q || !q.on || working) return; const focus = document.activeElement && document.activeElement.id;
+  const ids = chosen();   // (read before, as reading the choice gives every model the place it has there)
+  const why = setPlace(id, p); if (why) { last = ''; list(); msg(`${q.title} stays where it is.`, why, { warn: 1, id: 'ready' }); return false; }
+  setReady(ids); news(); const e = focus && $(focus); if (e && e.closest('#readyList')) e.focus({ preventScroll: true }); return true;
+}
+export const roundReady = id => { const p = placeNow(id), q = readyList().find(x => x.id === id); if (p && putAt(id, { ...p, a: p.a + 180 })) msg(`${q ? q.title : 'The 3D model'} is turned round.`, 'The drawings, the files and the print have it that way too.', { id: 'ready', ms: 9000, links: [['Undo', undo]] }); };
 function list() {
   const box = $('readyBox'), l = readyList(), fail = READY.m === M && READY.state === 'fail', more = open(), on = l.filter(q => q.on); box.hidden = !M || !(l.length || fail); if (box.hidden) return;
   $('readyNote').innerHTML = fail ? 'The list of ready-made models could not be loaded. <button type="button" class="link" data-ready="again">Try again</button>'
     : `People have drawn ${l.length === 1 ? 'this building' : 'these buildings'} in 3D and shared ${l.length === 1 ? 'it' : 'them'} on <a href="${SITE}" target="_blank" rel="noopener">3dmr.eu</a>. A model takes the place of the building of the map in the view, the drawings, the files and the print. Its colours are left out.`;
   const m1 = v => (v < 10 ? +v.toFixed(1) : Math.round(v)), ask = q => (!q.ask || q.on || q.state !== 'ok' ? '' : `<small>${q.ask.map ? `In its file the model is ${m1(q.ask.high)} m high, but on the map the building here is ${m1(q.ask.map)} m high.` : `In its file the model is ${m1(q.ask.high)} m high, which cannot be right.`} So the file does not seem to be in metres. Write how high the whole model really is, and then add it.</small><label class="rdyh">Real height <input type="number" min="1" max="1000" step="0.1" id="rdyH${q.id}"> m</label>`);
-  const want = chosen(), html = l.map(q => `<div class="rdy${q.on ? ' on' : ''}"><div><a href="${SITE}/model/${q.id}" target="_blank" rel="noopener">${escH(q.title)}</a><small>${escH(line(q))}</small>${q.why ? `<small>${escH(q.why)}</small>` : ''}${ask(q)}</div>${q.on || (want.includes(q.id) && q.state !== 'wait') ? `<button type="button" class="btn qt" data-ready="off" data-id="${q.id}">Take off</button>` : q.state === 'ok' ? `<button type="button" class="btn qt" data-ready="add" data-id="${q.id}">Add</button>` : ''}</div>`).join('');
+  const want = chosen(), html = l.map(q => `<div class="rdy${q.on ? ' on' : ''}"><div><a href="${SITE}/model/${q.id}" target="_blank" rel="noopener">${escH(q.title)}</a><small>${escH(line(q))}</small>${q.why ? `<small>${escH(q.why)}</small>` : ''}${ask(q)}</div>${q.on || (want.includes(q.id) && q.state !== 'wait') ? `<button type="button" class="btn qt" data-ready="off" data-id="${q.id}">Take off</button>` : q.state === 'ok' ? `<button type="button" class="btn qt" data-ready="add" data-id="${q.id}">Add</button>` : ''}${placeBox(q)}</div>`).join('');
   if (last !== html) { last = html; $('readyList').innerHTML = html; l.forEach(q => { const e = $('rdyH' + q.id), v = TYPED.get(q.id) || q.tall; if (e && v) e.value = v; }); }
   $('readyAll').hidden = !(more.length > 1 || (on.length > 1 && !more.length)); $('readyAll').dataset.ready = more.length > 1 ? 'all' : 'none'; $('readyAll').querySelector('span').textContent = more.length > 1 ? 'Add all' : 'Take all off'; $('readyMarks').hidden = !more.length; $('readyAll').querySelector('svg').style.display = more.length > 1 ? '' : 'none';
   box.querySelectorAll('button').forEach(b => { b.disabled = working; });
@@ -60,7 +75,7 @@ onSync(list);
 const news = () => { list(); renderNote(); marksAgain(); };
 // The button on the card of a building.
 export function offerFor(b) {
-  if (b.model) return `<button type="button" class="link" data-ready="off" data-id="${b.model.id}">Take the 3D model off</button>`;
+  if (b.model) return `<button type="button" class="link" data-ready="off" data-id="${b.model.id}">Take the 3D model off</button><button type="button" class="link" data-ready="round" data-id="${b.model.id}">Turn it 180°</button><button type="button" class="link" data-ready="place" data-id="${b.model.id}">Move or turn it</button>`;
   const l = open().filter(q => q.of && b.grp === q.of); return l.map(q => `<button type="button" class="btn qt wide" data-ready="add" data-id="${q.id}">${ic('add')}Add the ready-made 3D model</button><p class="soft sm">${escH(`${q.title}, ${line(q)}`)}</p>`).join('');
 }
 
@@ -79,7 +94,8 @@ async function add(ids, again = false) {
     // Two models of one building: a new choice takes the place of the one that stood there; of all of them the first one stays.
     const left = [], next = again ? was : was.filter(id => !fine.includes(id)); if (!again) fine.forEach(id => { const o = next.filter(x => clash(x, id)); if (o.length && n > 1) { left.push(name(id) + ' (another model stands there)'); return; } o.forEach(x => next.splice(next.indexOf(x), 1)); next.push(id); });
     setReady(next, !again); const now = ids.filter(id => list_.some(q => q.id === id && q.on)), out = [...bad.map(b => `${name(b.id)}: ${b.why}`), ...left.map(t => t + '.'), ...(ids.left || [])];
-    if (now.length) msg(now.length === 1 ? `${name(now[0])} is now in the model.` : `${now.length} ready-made 3D models are now in the model.`, out.length ? `Not added: ${out.join(' ')}` : 'The drawings, the files and the print have it too.'.replace('it too', now.length === 1 ? 'it too' : 'them too'), { id: 'ready', ms: out.length ? 20000 : 9000, links: again ? [] : [['Undo', undo]] });
+    const look = (M.models || []).filter(q => now.includes(q.id)).map(q => [q, placeFacts(q, true)[0]]).filter(x => x[1]).map(([q, t]) => ` ${now.length > 1 ? q.title + ': ' : ''}${t}.`).join('');
+    if (now.length) msg(now.length === 1 ? `${name(now[0])} is now in the model.` : `${now.length} ready-made 3D models are now in the model.`, out.length ? `Not added: ${out.join(' ')}${look}` : 'The drawings, the files and the print have it too.'.replace('it too', now.length === 1 ? 'it too' : 'them too') + look, { id: 'ready', ms: out.length || look ? 20000 : 9000, links: again ? [] : [['Undo', undo]] });
     else msg(n === 1 ? 'The 3D model could not be added.' : 'The 3D models could not be added.', out.join(' '), { warn: 1, id: 'ready' });
   } finally { working = false; news(); }
 }
@@ -97,10 +113,11 @@ export function addReady(id) {
   return add([id]);
 }
 const showList = () => { job('explore'); setTab('layers'); if (phone()) shut(false); hidden = M; renderNote(); $('readyBox').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
-export const offReady = id => { const gone = readyList().find(q => q.id === id); setReady(chosen().filter(x => x !== id)); news(); msg(`${gone ? gone.title : 'The 3D model'} is no longer in the model.`, 'The building of the map stands there again.', { ic: 'undo', id: 'ready', ms: 9000, links: [['Undo', undo]] }); };
+export const offReady = id => { const gone = readyList().find(q => q.id === id); const ids = chosen().filter(x => x !== id); forgetPlace(id); setReady(ids); news(); msg(`${gone ? gone.title : 'The 3D model'} is no longer in the model.`, 'The building of the map stands there again.', { ic: 'undo', id: 'ready', ms: 9000, links: [['Undo', undo]] }); };
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-ready]'); if (!b || b.disabled) return; const k = b.dataset.ready, id = +b.dataset.id;
-  if (k === 'hide') { hidden = M; renderNote(); } else if (k === 'add') addReady(id); else if (k === 'all') addAll(); else if (k === 'off') offReady(id); else if (k === 'none') { setReady([]); news(); } else if (k === 'again') startReady();
+  if (k === 'hide') { hidden = M; renderNote(); } else if (k === 'add') addReady(id); else if (k === 'all') addAll(); else if (k === 'off') offReady(id); else if (k === 'none') { chosen().forEach(forgetPlace); setReady([]); news(); } else if (k === 'round') roundReady(id); else if (k === 'auto') putAt(id, null);
+  else if (k === 'place') { SHOWN.add(id); last = ''; showList(); list(); const e = $('rdyA' + id); if (e) e.closest('.rdy').scrollIntoView({ block: 'center', behavior: 'smooth' }); } else if (k === 'again') startReady();
   else if (k === 'list') showList();
 });
 // Whoever passes a file on names the authors: the .stl has no room for it.

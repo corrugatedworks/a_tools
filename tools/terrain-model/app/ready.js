@@ -1,15 +1,15 @@
 // a_tools © 2026 Utku Coşkuner. Free for non-commercial use only, commercial use is not allowed: PolyForm Noncommercial 1.0.0, see LICENSE.
 // Site Model: ready-made 3D models of single buildings, which people share on 3dmr.eu under CC0 or CC BY 4.0. Finds the ones
 // in the area, loads the ones that are chosen and puts them in the place of the buildings of the map, so that the view, the
-// drawings, the files and the print all have them. #ready keeps the choice (their numbers, joined with -, and the height of one whose file is not in metres) for the link, the
-// project file and Undo. M.unready keeps the model without them, M.models is what stands. What the page shows about them is
+// drawings, the files and the print all have them. #ready keeps the choice (their numbers, joined with -, the height of one
+// whose file is not in metres and the place of one that was moved by hand) for the link, the project file and Undo. M.unready keeps the model without them, M.models is what stands. What the page shows about them is
 // in readyview.js, their shape in readymesh.js. The list of parts is in ../app.js.
 import { CUT, inCut } from './area.js';
 import { $, M } from './site.js';
 import { areaOf, clearUnder, clip, groundOf } from './mine.js';
 import { beside } from './beside.js';
 import { JOBS } from './jobs.js';
-import { glbHead } from './readymesh.js';
+import { glbHead, middleOf, putter } from './readymesh.js';
 
 export const SITE = 'https://3dmr.eu';
 // The most that one model may have, and the most that "Add all" adds: more would make the view, the files and the print slow.
@@ -19,10 +19,13 @@ const KNOWN = new Map(), PEOPLE = new Map(), LISTS = new Map(), FILES = new Map(
 // { m: the built model, state: 'run', 'ok' or 'fail', list: the models in its area }
 export let READY = { m: null, state: '', list: [] };
 export const readyList = () => (READY.m === M && M ? READY.list : []);
-// A model whose file is not in metres has the height that was written for it after an x, as in 74x93-135.
-const HIGH = new Map();
-export const chosen = (v = $('ready').value) => [...new Set(String(v || '').split('-').map(s => /^(\d{1,7})(?:x(\d{1,4}(?:\.\d)?))?$/.exec(s)).filter(Boolean).map(([, id, h]) => { if (+h > 0) HIGH.set(+id, +h); return +id; }))];
-export const choiceOf = ids => ids.map(id => (HIGH.has(id) ? `${id}x${HIGH.get(id)}` : id)).join('-');
+// A model whose file is not in metres has the height that was written for it after an x, as in 74x93-135. One that was moved or
+// turned by hand has its place after an a, as in 40a99w22.1s40.5: degrees to the left, metres to the west or east and to the
+// south or north of the place in its file. Without it the page finds the place (placeOf in readymesh.js).
+const HIGH = new Map(), PLACE = new Map(), TOKEN = /^(\d{1,7})(?:x(\d{1,4}(?:\.\d)?))?(?:a(\d{1,3}(?:\.\d)?)([ew])(\d{1,4}(?:\.\d)?)([ns])(\d{1,4}(?:\.\d)?))?$/;
+export const chosen = (v = $('ready').value) => [...new Set(String(v || '').split('-').map(s => TOKEN.exec(s)).filter(Boolean).map(([, id, h, a, ew, x, ns, y]) => { if (+h > 0) HIGH.set(+id, +h); if (a) PLACE.set(+id, { x: ew === 'w' ? -x : +x, y: ns === 's' ? -y : +y, a: a % 360 }); else PLACE.delete(+id); return +id; }))];
+const placeCode = ({ x, y, a }) => `a${a}${x < 0 ? 'w' : 'e'}${Math.abs(x)}${y < 0 ? 's' : 'n'}${Math.abs(y)}`;
+export const choiceOf = ids => ids.map(id => id + (HIGH.has(id) ? 'x' + HIGH.get(id) : '') + (PLACE.has(id) ? placeCode(PLACE.get(id)) : '')).join('-');
 export const setHigh = (id, h) => { if (h > 0) HIGH.set(id, h); else HIGH.delete(id); };
 // Whether the real height of a model is still to be written. ask: { high: its height in the file, map: the height of the building of the map }
 export const needsHigh = q => !!q.ask && !HIGH.has(q.id);
@@ -86,7 +89,24 @@ function under(q) {
 }
 
 // ---------- Loading the chosen ones ----------
-const keyOf = id => id + 'x' + (HIGH.get(id) || 0), shapeOf = (m, id) => (m.shapes || (m.shapes = new Map())).get(keyOf(id));
+// m.shapes keeps every loaded model as it is in its file, in metres from its point; shapeOf gives it where it stands now.
+const keyOf = id => id + 'x' + (HIGH.get(id) || 0), turnOf = p => [p.x, p.y, p.a].join();
+function shapeOf(m, id, place = PLACE.get(id)) {
+  const s = (m.shapes || (m.shapes = new Map())).get(keyOf(id)); if (!s) return null; const at = place || s.auto, k = turnOf(at); if (s.now && s.now.k === k) return s.now;
+  const put = putter(s.mid, at), go = ([x, y]) => { const q = put(x, y); return [q[0] + s.x, q[1] + s.y]; }, pos = new Float32Array(s.pos); for (let i = 0; i < pos.length; i += 3) { const q = go([pos[i], pos[i + 1]]); pos[i] = q[0]; pos[i + 1] = q[1]; }
+  return (s.now = { ...s, now: null, k, at, pos, F: s.F.map(f => ({ outer: f.outer.map(go), holes: f.holes.map(h => h.map(go)) })) });
+}
+const over = (m, F, slack = 0.5) => F.some(f => f.outer.some(([x, y]) => (CUT ? !inCut(x, y) : Math.abs(x) > m.half + slack || Math.abs(y) > m.half + slack)));
+// Where a model of the model stands: { x, y, a, hand: whether it was put there by hand }
+export const placeNow = id => { const s = M && shapeOf(M, id); return s && { ...s.at, hand: PLACE.has(id) }; };
+// Puts a model somewhere by hand, or with null back where the page would put it. → why it cannot stand
+// there, or ''. setReady() comes after it.
+export function setPlace(id, p) {
+  if (p) { const r = v => Math.round(v * 10) / 10 || 0; p = { x: r(p.x), y: r(p.y), a: r(((p.a % 360) + 360) % 360) % 360 }; if (![p.x, p.y].every(v => Math.abs(v) < 1000) || !Number.isFinite(p.a)) return 'That is too far away.'; }
+  const s = shapeOf(M, id, p || undefined), free = p ? s : s && shapeOf(M, id, s.auto); if (!free || over(M, free.F)) return 'It would reach over the edge of your area there.';
+  if (M.models.some(o => o.id !== id && hit(free, shapeOf(M, o.id)))) return 'Another 3D model stands there.'; if (p) PLACE.set(id, p); else PLACE.delete(id); return '';
+}
+export const forgetPlace = id => PLACE.delete(id);
 // Loads these models and works out where they stand. → the ones that cannot be placed, as [{ id, why }]
 export async function loadReady(ids, tell = () => {}) {
   const m = M, out = []; let n = 0;
@@ -97,10 +117,8 @@ export async function loadReady(ids, tell = () => {}) {
       if (!FILES.has(id)) { const { u8, size } = await stream(`${SITE}/api/model/${id}`, (_, size, n) => Math.max(size, n) > MOST.bytes, 120000); if (size > MOST.bytes || u8.length > MOST.bytes) throw Object.assign(new Error('big'), { why: 'Its file is too large.' }); FILES.set(id, u8.buffer); }
       if (M !== m) return out; const reach = 250, near = new Map(); (m.unready || m.before || m).buildings.forEach(b => { if (b.wall || b.bridge || b.mine || b.model || !b.outer.some(p => Math.hypot(p[0] - q.x, p[1] - q.y) < reach)) return; const g = b.grp || b, move = r => r.map(p => [p[0] - q.x, p[1] - q.y]); (near.get(g) || near.set(g, []).get(g)).push({ outer: move(b.outer), holes: (b.holes || []).map(move) }); });
       const r = await beside('ready', [FILES.get(id), [...near.values()], HIGH.get(id) || 0], () => {}, JOBS.ready).done; if (M !== m) return out; if (r.pos.length / 9 > MOST.tris) throw Object.assign(new Error('big'), { why: 'It has too many faces.' });
-      const dx = q.x + r.move[0], dy = q.y + r.move[1], go = l => l.map(p => [p[0] + dx, p[1] + dy]), F = r.F.map(f => ({ outer: go(f.outer), holes: f.holes.map(go) })), slack = 0.5;
-      if (F.some(f => f.outer.some(([x, y]) => (CUT ? !inCut(x, y) : Math.abs(x) > m.half + slack || Math.abs(y) > m.half + slack)))) throw Object.assign(new Error('edge'), { why: 'It reaches over the edge of your area. It can be added when the area is larger.' });
-      for (let i = 0; i < r.pos.length; i += 3) { r.pos[i] += dx; r.pos[i + 1] += dy; }
-      shapeOf(m, id); m.shapes.set(keyOf(id), { ...r, F });
+      m.shapes.set(keyOf(id), { ...r, x: q.x, y: q.y, mid: middleOf(r.F) });
+      if (over(m, shapeOf(m, id).F)) { m.shapes.delete(keyOf(id)); throw Object.assign(new Error('edge'), { why: 'It reaches over the edge of your area. It can be added when the area is larger.' }); }
     } catch (e) { console.warn(e); out.push({ id, why: e.why || 'It could not be read.' }); }
   }
   tell(ids.length, ids.length); return out;
@@ -109,8 +127,9 @@ export async function loadReady(ids, tell = () => {}) {
 // ---------- In the model ----------
 const PLAIN = new WeakMap();   // a model's group → plain blocks in its place
 const share = (F, G) => { const a = F.reduce((s, f) => s + areaOf(f), 0); return F.reduce((s, f) => s + clip(f, G, ClipperLib.ClipType.ctIntersection).reduce((t, p) => t + areaOf(p), 0), 0) / (a || 1); };
+const hit = (A, B) => share(A.F, B.F) > 0.3 || share(B.F, A.F) > 0.3;
 // Two models of one building cannot both stand: whether these two do more than touch.
-export const clash = (a, b) => { const A = shapeOf(M, a), B = shapeOf(M, b); return !!A && !!B && (share(A.F, B.F) > 0.3 || share(B.F, A.F) > 0.3); };
+export const clash = (a, b) => { const A = shapeOf(M, a), B = shapeOf(M, b); return !!A && !!B && hit(A, B); };
 // Puts the chosen models that are loaded in the place of the buildings of the map. placeMine() comes after it.
 export function placeReady() {
   if (!M) return; M.credit = ''; if (M.before) { Object.assign(M, M.before); M.before = null; } if (M.unready) { Object.assign(M, M.unready); M.unready = null; } M.models = [];
@@ -120,15 +139,22 @@ export function placeReady() {
     const s = shapeOf(M, id), q = list.find(x => x.id === id); if (!q || M.models.some(o => clash(o.id, id))) return;
     const N = clearUnder(R, s.F, b => !!b.model, true), { z0, zm, low } = groundOf(s.F), gone = N.gone.flat(), old = gone.length ? gone.reduce((a, b) => (areaOf(b) > areaOf(a) ? b : a)) : null, main0 = old && (old.grp ? old.grp.main : old);
     const { min_height, 'roof:shape': rs, 'roof:height': rh, ...tags } = { building: 'yes', ...(main0 ? main0.whole || main0.tags : {}) }; if (!tags.name) tags.name = q.title;
-    const model = { id, title: q.title, licence: q.licence, author: q.author, tris: s.pos.length / 9, moved: Math.hypot(...s.move), fit: s.fit, high: HIGH.get(id) || 0 }, common = { gid: 'm3d' + String(id).padStart(6, '0'), z0, zm, z1: zm + s.top, height: zm + s.top - low, known: true, est: null, edited: false, landmark: main0 ? main0.landmark || null : null, use: null, band: null, tags, whole: null };
+    const model = { id, title: q.title, licence: q.licence, author: q.author, tris: s.pos.length / 9, moved: Math.hypot(s.at.x, s.at.y), turned: Math.abs(((s.at.a + 540) % 360) - 180), left: s.at.a < 180, hand: PLACE.has(id), fit: s.auto.fit, round: s.auto.round, doubt: s.auto.doubt, size: s.auto.size, high: HIGH.get(id) || 0 }, common = { gid: 'm3d' + String(id).padStart(6, '0'), z0, zm, z1: zm + s.top, height: zm + s.top - low, known: true, est: null, edited: false, landmark: main0 ? main0.landmark || null : null, use: null, band: null, tags, whole: null };
     const count = s.F.map((_, k) => { let n = 0; for (const v of s.on) if (v === k) n++; return n; });
     const ps = s.F.map((f, k) => { let pos = s.pos; if (s.F.length > 1) { pos = new Float32Array(count[k] * 9); let n = 0; for (let t = 0; t < s.on.length; t++) if (s.on[t] === k) { pos.set(s.pos.subarray(9 * t, 9 * t + 9), n); n += 9; } } return { ...common, outer: f.outer, holes: f.holes, model, lod2: { pos, h: s.top, mean: s.mean } }; }).filter(b => b.lod2.pos.length);
     const grp = { pieces: ps, main: ps[0] }; ps.forEach(b => { b.grp = grp; }); N.groups.push(ps.map(N.put)); R = { buildings: N.buildings, groups: N.groups, trees: N.trees };
-    // Where only plain blocks can stand: the buildings of the map when their height is known, else blocks of the mean height.
-    const plain = gone.length && main0.known && !gone.some(b => b.wall || b.bridge || b.ruin) ? gone : s.F.map(f => ({ ...common, outer: f.outer, holes: f.holes, z1: zm + s.mean, height: zm + s.mean - low, lod2: null })); if (plain !== gone) { const g = { pieces: plain, main: plain[0] }; plain.forEach(b => { b.grp = g; }); }
+    // Where only plain blocks can stand: the buildings of the map when their height is known and the model was not moved by hand, else blocks of the mean height.
+    const plain = !model.hand && gone.length && main0.known && !gone.some(b => b.wall || b.bridge || b.ruin) ? gone : s.F.map(f => ({ ...common, outer: f.outer, holes: f.holes, z1: zm + s.mean, height: zm + s.mean - low, lod2: null })); if (plain !== gone) { const g = { pieces: plain, main: plain[0] }; plain.forEach(b => { b.grp = g; }); }
     PLAIN.set(grp, plain); M.models.push({ ...model, out: N.gone.length }); q.on = true;
   });
   Object.assign(M, R); M.credit = readyCredit(); M.wallBlocks = null; (M.places || []).forEach(p => { p._of = null; });
+}
+// What is to be said about the place of a model, for its card and the list. what: only what should be checked
+export function placeFacts(q, what = false) {
+  const m1 = v => (+v).toFixed(1).replace(/\.0$/, ''), moved = q.moved >= 0.8, turned = q.turned >= 0.1, how = [moved ? `moved by ${m1(q.moved)} m` : '', turned ? `turned by ${m1(q.turned)}°${q.turned < 179.95 ? ` to the ${q.left ? 'left' : 'right'}` : ''}` : ''].filter(Boolean).join(' and ');
+  if (q.hand) return what ? [] : [how ? `You placed it yourself. It was ${how}` : 'You placed it yourself, where its file has it'];
+  const ask = [q.round && turned ? 'The other way round it fits as well, so please check which way it faces' : q.doubt ? 'Turned another way it fits the map a little better, so please check which way it faces' : '', !how && !q.doubt && q.fit < 0.5 ? 'It does not match a building of the map well, so please check its place' : ''].filter(Boolean); if (what) return ask;
+  return [how ? `It was ${how}, onto the outline of the map` : '', ...ask, q.size !== 1 ? `On the map this building is about ${Math.round(Math.abs(q.size - 1) * 100)} % ${q.size < 1 ? 'smaller' : 'larger'}. The size of the model was not changed` : ''].filter(Boolean);
 }
 // The buildings for what works with plain blocks only: the pieces for the laser, the sun and wind maps, the shadows of the
 // plan. keep(b): a model that stays as it is.
